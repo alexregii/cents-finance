@@ -1,0 +1,187 @@
+import {memo, useId, useLayoutEffect, useMemo, useState} from "react";
+import {displayEuro, formatDate} from "../../format";
+import {prepareRuleForMovement} from "../../shared/lib/categoryRuleDraftHandoff";
+import {movementIllustration} from "../../shared/adapters/movementIllustration";
+import {MovementIllustration} from "../../ui/finance/MovementIllustration";
+import {TextButton} from "../../ui/controls/Button";
+import {MoneyAmount} from "../../ui/finance/MoneyAmount";
+import {ReviewChanges, ReviewTransactionCard} from "../../ui/finance/ReviewTransactionCard";
+import type {PreparedReview, ReviewDraft} from "./adapters/reviewAdapterTypes";
+import {ReviewCategory} from "./PreparedReviewFields";
+import {ReviewActions, type TransferLink} from "./ReviewActions";
+import {ReviewDetails} from "./ReviewDetails";
+import type {ReviewQueue} from "./useReviewQueue";
+import type {ReviewEntry} from "./useReviewExitQueue";
+import {getIntlLocale} from "../../shared/i18n/locale";
+import {useI18n} from "../../shared/i18n/catalog";
+
+const rowStatuses = {imported: "review.rowImported", skipped: "review.rowSkipped", pending: "review.rowPending"} as const;
+const entryDate = (entry: ReviewEntry) => "sourceId" in entry ? entry.item.date : entry.date;
+export const hasWarning = (entry: ReviewEntry) => "sourceId" in entry && entry.decision === "pending" && entry.attentionIssues.length > 0;
+const shortDate = (value: string) => {
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(getIntlLocale(), {day: "numeric", month: "short", timeZone: "UTC"}).format(date);
+};
+
+type NewRule = (search: URLSearchParams) => void;
+
+export function ReviewList({bank, csv, warningsOnly, transfer, emptyText, onNewRule}: {
+  onNewRule: NewRule;
+  bank?: ReviewQueue;
+  csv?: ReviewQueue;
+  warningsOnly: boolean;
+  transfer: TransferLink;
+  emptyText: string;
+}) {
+  const {t} = useI18n();
+  const entries = useMemo(() => {
+    const merged = [...bank?.display ?? [], ...csv?.display ?? []];
+    return (warningsOnly ? merged.filter(hasWarning) : merged)
+      .sort((a, b) => entryDate(b).localeCompare(entryDate(a)));
+  }, [bank?.display, csv?.display, warningsOnly]);
+  return <div className="review-list" aria-busy={csv?.loading || undefined}>
+    {entries.map((row) => {
+      if (!("sourceId" in row)) return <div className="review-history-row" key={`csv:${row.id}`}>
+        <strong>{row.description}</strong>
+        <MoneyAmount value={row.kind === "expense" ? -row.amount : row.amount} privateAmounts={csv?.privateAmounts} animated={false} />
+        <small>{t("review.row", {num: row.row_number})} · {formatDate(row.date)} · {row.category?.display_name || t("tx.uncategorized")} · {Object.prototype.hasOwnProperty.call(rowStatuses, row.status) ? t(rowStatuses[row.status as keyof typeof rowStatuses]) : row.status_display}</small>
+      </div>;
+      const queue = row.source === "bank" ? bank : csv;
+      return queue && <PreparedReviewCard key={row.item.id} queue={queue} prepared={row}
+        transfer={row.source === "bank" ? transfer : undefined} onNewRule={onNewRule} />;
+    })}
+    {!entries.length && emptyText && <p id="review-empty" className="empty-state" tabIndex={-1}>{emptyText}</p>}
+  </div>;
+}
+
+const ReviewIdentity = memo(function ReviewIdentity({prepared, privateAmounts}: {prepared: PreparedReview; privateAmounts: boolean}) {
+  const {t} = useI18n();
+  const {item, source} = prepared;
+  const transfer = prepared.attentionIssues.some(({code}) => code === "possible-transfer");
+  const illustration = transfer ? "shift" : movementIllustration(item.description, item.category?.name);
+  return <>
+    <MovementIllustration kind={illustration} />
+    <strong data-review-inline-field="description">{item.description}</strong>
+    <span data-review-inline-field="amount"><MoneyAmount value={item.signedAmount} showPlus privateAmounts={privateAmounts}
+      animated={false} tone={item.signedAmount > 0 ? "income" : "neutral"} /></span>
+    <span className="review-origin">
+      <small data-review-inline-field="account">{t(source === "csv" ? "review.csv" : "review.bank")} · {item.account?.name || t("review.noAccount")}
+      {prepared.history === "reopened" && ` · ${t("review.reopened")}`}</small>
+      <time data-review-inline-field="date" dateTime={item.date} title={formatDate(item.date)}>{shortDate(item.date)}</time>
+    </span>
+  </>;
+});
+
+function ReviewComparison({prepared, queue}: {prepared: PreparedReview; queue: ReviewQueue}) {
+  const {t} = useI18n();
+  const {comparisonsStale, privateAmounts, review} = queue;
+  const {comparison, attentionIssues, item} = prepared;
+  const duplicate = attentionIssues.some(({code}) => code === "possible-duplicate");
+  return <>
+    {(duplicate || prepared.actions.force) && comparisonsStale && <p role="status">
+      {t("review.comparisonStale")} <TextButton onClick={review.reload}>{t("review.recheck")}</TextButton>
+    </p>}
+    {duplicate && !comparisonsStale && (comparison ? <div className="review-comparison">
+      <small>{t(comparison.source === "ledger" ? "review.alreadyRecorded" : comparison.source === "csv" ? "review.pendingInCsv" : "review.pendingInBank")}</small>
+      <strong>{comparison.description}</strong>
+      <MoneyAmount value={comparison.signed_amount} showPlus privateAmounts={privateAmounts} animated={false} />
+      <small>{formatDate(comparison.date)} · {item.account?.name}</small>
+      <p>{t(comparison.source === "ledger" ? "review.dupLedgerHint" : "review.dupQueueHint")}</p>
+    </div> : <p>{t("review.dupNoMatch")}</p>)}
+    {attentionIssues.filter(({code}) => code !== "possible-duplicate").map(({code, message}) => <p key={code}>{message}</p>)}
+  </>;
+}
+
+function PreparedReviewCard({prepared, queue, transfer, onNewRule}: {prepared: PreparedReview; queue: ReviewQueue; transfer?: TransferLink; onNewRule: NewRule}) {
+  const {t} = useI18n();
+  const {review, privateAmounts, selectionMode, editor} = queue;
+  const {sourceId: id, item} = prepared;
+  const exiting = queue.exiting.has(id);
+  const disabled = queue.loading || queue.batchBusy || exiting;
+  const editingDisabled = disabled || (queue.actions.has(id) && prepared.source === "bank");
+  const selected = queue.selected.has(id);
+  const canSelect = selectionMode && queue.selectable.has(id);
+  const edit = (patch: Partial<ReviewDraft>) => review.editDraft(prepared, patch);
+  const [panel, setPanel] = useState<"comparison" | "details" | null>(null);
+  const open = panel !== null;
+  const comparing = panel === "comparison";
+  const detailsId = useId();
+  if (selectionMode && open) setPanel(null);
+  useLayoutEffect(() => {
+    if (comparing) document.getElementById(detailsId)?.closest("[data-review-item]")?.scrollIntoView?.({block: "nearest"});
+  }, [comparing, detailsId]);
+  const closePanel = () => {
+    if (transfer?.id === id) transfer.close(id);
+    setPanel(null);
+  };
+  const onToggle = () => {
+    if (open) return closePanel();
+    const duplicateOnly = prepared.attentionIssues.length === 1 && prepared.attentionIssues[0].code === "possible-duplicate";
+    setPanel(duplicateOnly && !prepared.draftIsDirty ? "comparison" : "details");
+  };
+  const [handoffError, setHandoffError] = useState(false);
+  const createRule = () => {
+    if (prepared.draft.kind === "transfer") return;
+    if (!prepareRuleForMovement({
+      kind: prepared.draft.kind, description: item.description, category: Number(prepared.draft.category),
+      account: prepared.contextAccountId ?? null,
+    })) {
+      setHandoffError(true);
+      return;
+    }
+    setHandoffError(false);
+    onNewRule(new URLSearchParams("focus=new-rule"));
+  };
+  const actionProps = {prepared, queue, transfer, open, detailsId, onToggle};
+  const identity = <ReviewIdentity prepared={prepared} privateAmounts={privateAmounts} />;
+  const incorporated = prepared.decision !== "pending";
+  return <ReviewTransactionCard
+    item={item} privateAmounts={privateAmounts} selectionMode={selectionMode} selected={canSelect && selected}
+    onSelect={canSelect && !disabled ? () => queue.select(id, !selected) : undefined}
+    preparationKey={prepared.preparation} historyKey={prepared.history} decisionKey={prepared.decision}
+    reopened={prepared.history === "reopened"} editing={open} exiting={exiting} onExitComplete={() => queue.completeExit(id)}
+    content={<>
+      <div className="review-card-main">
+        {selectionMode ? <div className="review-identity">{identity}</div> :
+          <button type="button" className="review-identity" aria-label={t(panel === "details" ? "review.closeDetailsOf" : "review.moreDetailsOf", {name: item.description})}
+            aria-description={[item.account?.name, formatDate(item.date), displayEuro(item.signedAmount, privateAmounts)].filter(Boolean).join(" · ")}
+            aria-expanded={panel === "details"} aria-controls={open ? detailsId : undefined}
+            onClick={(event) => {
+              event.currentTarget.focus({preventScroll: true});
+              if (panel === "details") closePanel();
+              else setPanel("details");
+            }}>{identity}</button>}
+        <div className="review-category" data-review-inline-field="category">
+          <ReviewCategory prepared={prepared} disabled={editingDisabled} readOnly={selectionMode}
+            categoriesByKind={editor.categoriesByKind} onCategoryChange={(category) => edit({category})} />
+        </div>
+        <div className="review-decision">
+          {incorporated ? <span>{t("review.incorporated")}</span> : selectionMode ? canSelect ?
+            <label className="prepared-review-select">
+              <input type="checkbox" aria-label={t("tx.selectItem", {description: item.description})}
+                aria-description={`${formatDate(item.date)}, ${t("review.accountLabel", {name: item.account?.name || item.sourceLabel || t("review.noAccount")})}`}
+                checked={selected} disabled={disabled} onChange={(event) => queue.select(id, event.target.checked)} />
+            </label> : <span>{t("review.individualReview")}</span> :
+            <ReviewActions {...actionProps} />}
+        </div>
+      </div>
+      {prepared.blockingIssues.map(({code, message}) => code === "category-missing"
+        ? <span className="sr-only" key={code}>{t("review.chooseCategoryBlocker")}</span>
+        : <span className="review-blocker" key={code} role="alert">{message}</span>)}
+      {open && <section id={detailsId} className="review-card-expanded" aria-label={t(comparing ? "review.comparisonOf" : "review.moreDetailsOf", {name: item.description})}>
+        <ReviewComparison prepared={prepared} queue={queue} />
+        {!comparing && <>
+          <small className="prepared-review-origin">{formatDate(item.date)} · {t(item.kind === "expense" ? "review.expense" : "review.income")} · {item.sourceLabel}</small>
+          <ReviewChanges changes={prepared.changes} privateAmounts={privateAmounts} />
+          <ReviewDetails prepared={prepared} disabled={editingDisabled} refundCandidates={editor.refundCandidates} edit={edit} />
+          {!incorporated && prepared.capabilities.canEditDraft && prepared.draft.category &&
+            !prepared.draft.new_category && !prepared.draft.new_subcategory && prepared.draft.kind !== "transfer" &&
+            <TextButton className="review-new-rule" disabled={editingDisabled} onClick={createRule}>{t("tx.createRuleButton")}</TextButton>}
+          {handoffError && <p role="alert">{t("review.createRuleError")}</p>}
+        </>}
+        {!incorporated && <ReviewActions {...actionProps} secondary comparing={comparing} />}
+        {transfer?.id === id && transfer.panel}
+      </section>}
+    </>}
+  />;
+}

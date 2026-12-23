@@ -1,0 +1,95 @@
+/adjuntos/{pk}/	html:auth+csrf@1048576	GET:auth@1048576	GET
+/api/accounts/	html:auth+csrf@1048576	GET:auth+csrf@1048576	POST:auth+csrf@1048576	GET, POST
+/api/accounts/{pk}/	html:auth+csrf@1048576	GET:auth+csrf@1048576	PATCH:auth+csrf@1048576	DELETE:auth+csrf@1048576	GET, PATCH, DELETE
+/api/accounts/{pk}/reconciliations/	html:auth+csrf@1048576	GET:auth+csrf@1048576	POST:auth+csrf@1048576	GET, POST
+/api/auth/login/	json:public@1048576	POST:public+csrf@1048576	POST
+/api/auth/logout/	json:public@1048576	POST:auth+csrf@1048576	POST
+/api/auth/passkeys/	json:public@1048576	GET:auth+csrf@1048576	POST:auth+csrf@1048576	DELETE:auth+csrf@1048576	GET, POST, DELETE
+/api/auth/passkeys/login/	json:public@1048576	POST:public+csrf@1048576	POST
+/api/auth/session/	json:public@1048576	GET:public@1048576	GET
+/api/auth/setup/	json:public@1048576	POST:public+csrf@1048576	POST
+/api/bank-connect/	html:auth+csrf@1048576	GET:auth+csrf@1048576	POST:auth+csrf@1048576	GET, POST
+/api/bank-connect/setup/	json:public@1048576	GET:auth+csrf@1048576	POST:auth+csrf@1048576	GET, POST
+/api/bank-connections/sync/auto/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/bank-connections/{pk}/disconnect/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/bank-connections/{pk}/reconnect/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/bank-connections/{pk}/status/	html:auth+csrf@1048576	GET:auth+csrf@1048576	GET
+/api/bank-connections/{pk}/sync/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/bank-connections/{pk}/sync/async/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/bank-connections/{pk}/sync/status/	html:auth+csrf@1048576	GET:auth+csrf@1048576	GET
+/api/bank-review/	html:auth+csrf@1048576	GET:auth@1048576	GET
+/api/bank-review/bulk/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/bank-review/{pk}/transfer-options/	html:auth+csrf@1048576	GET:auth@1048576	GET
+/api/bank-review/{pk}/{action}/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/bootstrap/	html:auth+csrf@1048576	GET:auth@1048576	GET
+/api/budgets/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/budgets/copy-preview/	html:auth@1048576	GET:auth@1048576	GET
+/api/budgets/copy/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/budgets/{pk}/	html:auth+csrf@1048576	PATCH:auth+csrf@1048576	DELETE:auth+csrf@1048576	PATCH, DELETE
+/api/categories/	json:public@1048576	GET:auth@1048576	POST:auth+csrf@1048576	GET, POST
+/api/categories/duplicates/	html:auth+csrf@1048576	GET:auth+csrf@1048576	GET
+/api/categories/favorites/	html:auth+csrf@1048576	PUT:auth+csrf@1048576	PUT
+/api/categories/merge-preview/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/categories/merge/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/categories/merge/{pk}/undo/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/categories/order/	html:auth+csrf@1048576	PUT:auth+csrf@1048576	PUT
+/api/categories/unused/	html:auth+csrf@1048576	GET:auth+csrf@1048576	GET
+/api/categories/{pk}/	html:auth+csrf@1048576	PATCH:auth+csrf@1048576	PATCH
+/api/categories/{pk}/deactivate/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/categories/{pk}/preview-deactivate/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/categories/{pk}/transactions/	html:auth+csrf@1048576	GET:auth+csrf@1048576	GET
+/api/category-rule-applications/	html:auth+csrf@1048576	GET:auth@1048576	GET
+/api/category-rules/	html:auth+csrf@1048576	GET:auth@1048576	POST:auth+csrf@1048576	GET, POST
+/api/category-rules/conflicts/	html:auth+csrf@1048576	GET:auth@1048576	GET
+/api/category-rules/from-transaction/{pk}/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/category-rules/order/	html:auth+csrf@1048576	PUT:auth+csrf@1048576	PUT
+/api/category-rules/{pk}/	html:auth+csrf@1048576	PATCH:auth+csrf@1048576	DELETE:auth+csrf@1048576	PATCH, DELETE
+/api/category-rules/{pk}/apply/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/category-rules/{pk}/preview/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/category-rules/{pk}/review/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/category-rules/{pk}/undo/{application_id}/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/dashboard/overview/	html:auth+csrf@1048576	GET:auth@1048576	GET
+/api/dashboard/preferences/	html:auth+csrf@1048576	GET:auth@1048576	PUT:auth+csrf@1048576	GET, PUT
+/api/dashboard/preferences/reset/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/dashboard/snapshot/	html:auth+csrf@1048576	GET:auth@1048576	POST:auth+csrf@1048576	GET, POST
+/api/import-profiles/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/import-rows/{pk}/{action}/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/imports/	html:auth@1048576	GET:auth@1048576	GET
+/api/imports/upload/	html:auth+csrf@2147614720	POST:auth+csrf@2147614720+stream-form	POST
+/api/imports/{pk}/	html:auth+csrf@1048576	GET:auth@1048576	DELETE:auth+csrf@1048576	GET, DELETE
+/api/imports/{pk}/bulk/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/imports/{pk}/confirm/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/imports/{pk}/rows/	html:auth@1048576	GET:auth@1048576	GET
+/api/mcp/clients/	json:public@1048576	GET:auth+csrf@1048576	POST:auth+csrf@1048576	DELETE:auth+csrf@1048576	GET, POST, DELETE
+/api/mcp/export/	json:public@1048576	GET:auth+csrf@1048576	GET
+/api/mcp/summary/	json:public@1048576	GET:public@1048576	GET
+/api/monthly-closes/	html:auth+csrf@1048576	GET:auth+csrf@1048576	POST:auth+csrf@1048576	GET, POST
+/api/occurrences/{pk}/{action}/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/options/	html:auth+csrf@1048576	GET:auth+csrf@1048576	GET
+/api/planning/	html:auth@1048576	GET:auth@1048576	OPTIONS:auth@1048576	GET, POST
+/api/planning/calendar/	html:auth+csrf@1048576	GET:auth@1048576	GET
+/api/planning/liquidity/	html:auth@1048576	GET:auth@1048576	GET
+/api/planning/prepare/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/planning/savings-objectives/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/planning/savings-objectives/{pk}/	html:auth+csrf@1048576	PATCH:auth+csrf@1048576	PATCH
+/api/planning/savings-objectives/{pk}/allocation/	html:auth+csrf@1048576	PUT:auth+csrf@1048576	PUT
+/api/recovery/	html:auth+csrf@1048576	GET:auth@1048576	POST:auth+csrf@1048576	GET, POST
+/api/recovery/export/	html:auth+csrf@1048576	GET:auth@1048576	GET
+/api/recovery/restore/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/recovery/restore/preview/	html:auth+csrf@1048576	POST:auth+csrf@2147614720+stream	POST
+/api/recurring-rules/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/recurring-rules/{pk}/	html:auth+csrf@1048576	PATCH:auth+csrf@1048576	DELETE:auth+csrf@1048576	PATCH, DELETE
+/api/search/	html:auth+csrf@1048576	GET:auth+csrf@1048576	POST:auth+csrf@1048576	GET, POST
+/api/settings/automation/	html:auth+csrf@1048576	GET:auth@1048576	PUT:auth+csrf@1048576	GET, PUT
+/api/settings/savings-goal/	html:auth+csrf@1048576	GET:auth+csrf@1048576	PUT:auth+csrf@1048576	GET, PUT
+/api/statistics/	html:auth+csrf@1048576	GET:auth+csrf@1048576	GET
+/api/statistics/{year}/{month}/	html:auth+csrf@1048576	GET:auth+csrf@1048576	GET
+/api/subscription-reviews/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/api/transactions/	html:auth+csrf@10485760	GET:auth@1048576	POST:auth+csrf@10485760	GET, POST
+/api/transactions/bulk-category/	html:auth+csrf@10485760	POST:auth+csrf@10485760	POST
+/api/transactions/{pk}/	html:auth+csrf@10485760	PATCH:auth+csrf@10485760	PATCH
+/api/transactions/{pk}/archive/	html:auth+csrf@10485760	POST:auth+csrf@10485760	POST
+/api/transactions/{pk}/reopen/	html:auth+csrf@10485760	POST:auth+csrf@10485760	POST
+/api/transfers/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
+/bancos/enable-banking/callback/	html:public+csrf@1048576	GET:public+csrf@1048576	GET
+/exportar/excel/	html:auth+csrf@1048576	GET:auth@1048576	GET

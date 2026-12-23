@@ -1,0 +1,251 @@
+:root:has(.app-frame) {
+  --app-header-height: calc(env(safe-area-inset-top) + 3.5rem);
+  scroll-padding-top: calc(var(--app-header-height) + 0.5rem);
+}
+
+/* The caret is already inside the sticky header. Reserving its height again
+   makes WebKit scroll the list when the search text changes. */
+:root:has(.app-header input[type="search"]:focus) {
+  scroll-padding-top: 0;
+}
+
+.app-frame {
+  --app-inset: 1rem;
+  --ui-page-title-size: clamp(1.16rem, 6.15vw, 1.58rem);
+  --app-width: calc(68.75rem + 2 * var(--app-inset));
+  min-height: 100dvh;
+  background: var(--app-page);
+}
+
+.app-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: var(--z-sticky);
+  min-width: 0;
+  background: var(--app-page);
+}
+
+.app-header-line,
+.app-header-status,
+.app-shell {
+  width: min(100%, var(--app-width));
+  margin-inline: auto;
+  padding-inline: var(--app-inset);
+  min-width: 0;
+}
+
+.app-header-line,
+.app-header-status,
+.app-header-context,
+.header-actions,
+.app-section-tools {
+  display: flex;
+  align-items: center;
+}
+
+.app-header-line {
+  min-height: var(--app-header-height);
+  padding-block-start: env(safe-area-inset-top);
+  justify-content: space-between;
+}
+
+.app-header-context {
+  min-width: 0;
+  gap: 0.5rem;
+}
+
+.app-header-context-label {
+  overflow: hidden;
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--ui-page-title-size);
+  font-weight: 665;
+  line-height: 1.16;
+  letter-spacing: -0.039em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.brand-button {
+  display: grid;
+  place-items: center;
+  min-height: var(--control-height);
+  width: var(--control-height);
+  margin-left: -0.5rem;
+  padding: 0;
+  border: none;
+  border-radius: var(--ui-radius-control);
+  background: transparent;
+}
+
+.header-actions {
+  margin-inline-end: -0.56rem;
+  justify-content: flex-end;
+}
+
+.app-header .ui-icon-button {
+  flex: none;
+  width: var(--control-height);
+  height: var(--control-height);
+  background: transparent;
+  color: var(--ink);
+  border: 0;
+  border-radius: 50%;
+  box-shadow: none;
+}
+
+.app-header .ui-icon-button svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.app-header .ui-icon-button:hover {
+  background: var(--ui-faint);
+}
+
+.app-section-tools:empty,
+.app-section-tools:not(:empty):not(:has([data-header-additive])) ~ .app-command-trigger,
+.app-header-status:empty,
+.app-header-line:has([data-header-replace]) .app-header-context {
+  display: none;
+}
+
+.app-header-line:has([data-header-replace]) :is(.header-actions, .app-section-tools) {
+  width: 100%;
+  margin: 0;
+}
+
+/* Connectivity and updates can change mid-edit. Never push the active row away. */
+.app-header-status {
+  position: fixed;
+  inset: auto var(--app-inset) calc(var(--bottom-nav-height, 0px) + 0.5rem);
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--app-inset));
+  gap: 0.5rem;
+  padding: 0;
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-card-surface);
+  box-shadow: var(--ui-overlay-shadow);
+}
+
+.app-header-status:not(:has(.app-pwa-update-action)) {
+  pointer-events: none;
+}
+
+.app-frame:has(.app-header-status:not(:empty)) {
+  --app-status-gap: 3rem;
+}
+
+.ui-button.app-pwa-update-action {
+  padding-inline: 0.625rem;
+  font-size: 0.8125rem;
+}
+
+.app-offline-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 590;
+  padding: 0.375rem 0.75rem;
+}
+
+.app-connection-state {
+  padding: 0.3125rem 0.75rem;
+  border-radius: 2rem;
+  background: var(--ink);
+  color: var(--app-page);
+  white-space: nowrap;
+}
+
+.app-offline-indicator svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.app-global-error-indicator {
+  color: var(--danger);
+}
+
+.brand-icon {
+  display: grid;
+  width: 2.05rem;
+  height: 2.05rem;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 0.62rem;
+  color: var(--surface-strong);
+}
+
+.brand-icon img,
+.auth-brand-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.app-shell {
+  padding-block: 0.75rem calc(var(--bottom-nav-height, 0px) + 1.5rem + var(--app-status-gap, 0px));
+}
+
+.view-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.motion-page {
+  min-width: 0;
+}
+
+/* A translated page can move the browser's scroll anchor during a gesture. */
+@media (prefers-reduced-motion: no-preference) {
+  .motion-page:not(.database-screen-cache__inactive) {
+    animation: section-enter var(--ui-motion-duration) var(--ui-motion-ease);
+  }
+  @keyframes section-enter {
+    from { opacity: .68; }
+    to { opacity: 1; }
+  }
+}
+
+.database-screen-cache {
+  min-width: 0;
+}
+
+/* Retain React state without laying out hidden screens or inheriting hidden visibility on return. */
+.database-screen-cache__inactive {
+  display: none;
+}
+
+.app-selection-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.375rem;
+  font-size: 0.91rem;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+}
+
+.app-selection-header .ui-text-button,
+.app-selection-header strong {
+  color: inherit;
+  font-size: inherit;
+  font-weight: 565;
+}
+
+.app-selection-header .ui-text-button {
+  padding-inline: 0.125rem;
+}
+
+.app-selection-header .ui-button {
+  padding-inline: 1rem;
+  font-size: inherit;
+}
+
+.app-frame:has(.app-selection-header) :is(.bottom-nav, .desktop-rail .rail-new-movement) {
+  display: none;
+}

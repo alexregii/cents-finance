@@ -1,0 +1,50 @@
+.dual-grid,
+.entry-form {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.entry-form {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.inline-actions,
+.bulk-toolbar,
+.row-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.bulk-toolbar,
+.row-footer {
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.top-gap-small {
+  margin-top: 0.55rem;
+}
+
+.inline-actions {
+  gap: 0.45rem;
+  margin-block-start: 0.2rem;
+}
+
+.full {
+  grid-column: 1 / -1;
+}
+
+.stack-list,
+.import-row-list {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.compact-stack {
+  gap: 0.5rem;
+}
+
+.top-gap {
+  margin-top: 0.85rem;
+}

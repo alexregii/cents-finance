@@ -1,0 +1,153 @@
+.ui-transaction-editor {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.ui-transaction-editor > label {
+  display: grid;
+  gap: var(--space-2xs);
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: .78rem;
+  font-weight: 700;
+}
+
+.ui-transaction-editor__full,
+.ui-transaction-editor > .full {
+  grid-column: 1 / -1;
+}
+
+.ui-transaction-editor__heading { display: grid; gap: var(--space-3xs); }
+
+.ui-transaction-editor__heading h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.ui-transaction-editor__heading p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: .8rem;
+  line-height: 1.4;
+}
+
+.ui-transaction-editor__field-hint {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: .78rem;
+  line-height: 1.4;
+}
+
+.ui-transaction-editor__quick-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.ui-transaction-editor__quick-picker button {
+  display: grid;
+  gap: var(--space-3xs);
+  min-width: 7.5rem;
+  min-height: 2.75rem;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--ui-separator);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface);
+  color: var(--ink);
+  text-align: start;
+}
+
+.ui-transaction-editor__quick-picker button.selected {
+  border-color: var(--accent-border);
+  background: var(--accent-surface);
+  color: var(--accent-text);
+}
+
+.ui-transaction-editor__quick-picker small { color: var(--ink-2); font-weight: 650; }
+
+.ui-transaction-editor__quick-picker--category button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+}
+
+.ui-transaction-editor__quick-picker--category i {
+  width: .6rem;
+  height: .6rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--chip-color, var(--accent-solid));
+}
+
+.ui-transaction-editor .field-error {
+  color: var(--expense);
+  font-size: .75rem;
+  line-height: 1.35;
+}
+
+.ui-transaction-editor > button[aria-disabled="true"] { cursor: not-allowed; opacity: .58; }
+.ui-transaction-editor > .message { grid-column: 1 / -1; margin: 0; }
+
+@media (max-width: 42rem) {
+  .ui-transaction-editor { grid-template-columns: minmax(0, 1fr); }
+
+  .ui-transaction-editor__full,
+  .ui-transaction-editor > .full {
+    grid-column: auto;
+  }
+}
+
+.ui-sheet .ui-transaction-editor {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.875rem;
+}
+
+.ui-sheet .ui-transaction-editor > :not(:has(input[name="amount"], input[name="date"])) {
+  grid-column: 1 / -1;
+}
+
+.ui-sheet .ui-transaction-editor input[name="amount"] {
+  font-size: 1.1875rem;
+  font-weight: 625;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-sheet .ui-transaction-editor input[name="date"] {
+  padding-inline: 0.5rem;
+}
+
+.ui-sheet .ui-transaction-editor__kind {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.ui-sheet .ui-transaction-editor__kind select {
+  min-height: 2.5rem;
+  width: auto;
+  padding-block: 0.375rem;
+  font-size: 0.925rem;
+  font-weight: 555;
+  color: var(--accent-text);
+}
+
+.ui-sheet .ui-transaction-editor .ui-sheet__actions {
+  position: sticky;
+  bottom: 0;
+  padding-block: .5rem;
+  border-top: 1px solid var(--ui-soft-line);
+  background: var(--ui-card-surface);
+}
+
+@media (max-width: 22rem) {
+  .ui-sheet .ui-transaction-editor {
+    gap: 0.75rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

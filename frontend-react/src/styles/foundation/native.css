@@ -1,0 +1,12 @@
+input,
+select,
+textarea {
+  min-height: 2.9rem;
+  background: var(--ui-surface);
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  border-color: var(--focus-ring);
+}

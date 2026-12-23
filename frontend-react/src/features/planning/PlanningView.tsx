@@ -1,0 +1,192 @@
+import {useNamedAction} from "../../shared/hooks/useAsyncAction";
+import {useCallback, useEffect, useState} from "react";
+import {createPortal} from "react-dom";
+import {motion, useReducedMotion} from "motion/react";
+import {CalendarRange, Repeat2, Target, WalletCards, X} from "lucide-react";
+import {formatDate, formatMonth} from "../../format";
+import {ViewLoadError} from "../../shared/components/ViewLoadError";
+import {ErrorBanner, LoadingPanel, StatusBanner} from "../../shared/components/ui";
+import {useMonthlyPlan} from "./useMonthlyPlan";
+import {navigateRoute, type AppNavigation, type Tab} from "../../shared/lib/navigation";
+import {PlanningForms, type ComposerRequest} from "./PlanningForms";
+import {PlanningAutomationPanel} from "./PlanningForecastPanels";
+import {PlanningResults, PlanningTracking} from "./PlanningResults";
+import {motionEase} from "../../shared/lib/motion";
+import {PlanningSavingsGoal} from "./PlanningSavingsGoal";
+import {PlanningCalendar} from "./PlanningCalendar";
+import {Button, IconButton} from "../../ui/controls/Button";
+import {useFocusPlanningRouteTarget, type ComposerKind} from "./focusPlanningResult";
+import {isValidPlanMonth, usePlanRoute} from "./usePlanRoute";
+import {PlanningLiquidityPanel} from "./PlanningLiquidityPanel";
+import {useI18n} from "../../shared/i18n/catalog";
+import {getIntlLocale} from "../../shared/i18n/locale";
+import {PlanningSavingsObjectives} from "./PlanningSavingsObjectives";
+
+function formatShortMonth(month: string) {
+  return new Intl.DateTimeFormat(getIntlLocale(), {month: "short", year: "numeric"}).format(new Date(`${month}-01T00:00:00`));
+}
+
+function PlanningMonthControl({month, disabled, onChange}: {
+  month: string;
+  disabled: boolean;
+  onChange: (month: string) => void;
+}) {
+  const {t} = useI18n();
+  // Browsers without a month picker expose a text field. A partial edit is not a new plan.
+  const [draft, setDraft] = useState<{month: string; text: string}>();
+  const text = draft?.month === month ? draft.text : month;
+  return <label className="planning-month-control" title={formatMonth(`${month}-01`)}>
+    <CalendarRange aria-hidden="true" />
+    <span aria-hidden="true">{formatShortMonth(month)}</span>
+    <input aria-label={t("planning.monthLabel")} type="month" placeholder={t("planning.monthPlaceholder")} value={text} disabled={disabled}
+      onBlur={() => setDraft(undefined)}
+      onChange={({currentTarget}) => {
+        const next = currentTarget.value;
+        if (currentTarget.type === "text" && !isValidPlanMonth(next)) {
+          setDraft({month, text: next});
+          return;
+        }
+        setDraft(undefined);
+        onChange(next);
+      }} />
+  </label>;
+}
+
+const fallbackNavigate: AppNavigation["navigate"] = (tab: Tab, transition = {}) =>
+  navigateRoute({tab, ...transition});
+
+function focusChoice(group: HTMLDivElement | null) {
+  group?.scrollIntoView?.({block: "nearest", behavior: "instant"});
+  group?.querySelector("button")?.focus({preventScroll: true});
+}
+
+type Props = {
+  openComposerToken?: number;
+  routeKey?: string;
+  isActive?: boolean;
+  navigate?: AppNavigation["navigate"];
+  navigateToSettings?: (search: URLSearchParams) => void;
+};
+
+export function PlanningView({
+  openComposerToken = 0, routeKey: suppliedRoute, isActive = true, navigate = fallbackNavigate,
+  navigateToSettings = (search) => navigateRoute({tab: "settings", search}),
+}: Props) {
+  const {t} = useI18n();
+  const {routeKey, selectedMonth, selectMonth, clearPreparedBudgetRoute, budgetFor} =
+    usePlanRoute(suppliedRoute, isActive, navigate);
+  const clearCreateLink = useCallback(() => navigate("planning", {hash: "", history: "replace"}), [navigate]);
+  const {
+    planning, calendar, loading, error, setError, savedResult, setSavedResult, showSaved, retry, load, reload, refreshMargin,
+  } = useMonthlyPlan(isActive, selectedMonth);
+  const [status, setStatus] = useState("");
+  const [feedbackHost, setFeedbackHost] = useState<HTMLDivElement | null>(null);
+  const feedback = {setError, setStatus, feedbackRef: setFeedbackHost};
+  const [composer, setComposer] = useState<{token: number; request: ComposerRequest | null}>({token: 0, request: null});
+  const actions = useNamedAction("");
+  const reduceMotion = useReducedMotion();
+  const {preparedBudget, issue, pending} = budgetFor(planning, loading);
+  useFocusPlanningRouteTarget(routeKey, isActive, planning?.period.month);
+  useEffect(() => {
+    if (!isActive || error || !status) return;
+    const timer = window.setTimeout(() => setStatus(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, [isActive, error, status]);
+
+  if (!planning && loading) return <LoadingPanel label={t("planning.loading")} />;
+  if (!planning) return <ViewLoadError title={t("planning.title")} message={error} onRetry={retry} />;
+
+  const openComposer = (request: ComposerRequest) => setComposer({token: openComposerToken, request});
+  const newBudget = () => openComposer({kind: "budget", month: selectedMonth});
+  const closeComposer = (kind: ComposerKind) => {
+    setComposer((current) => current.request?.kind === kind ? {...current, request: null} : current);
+    if (kind === "budget") clearPreparedBudgetRoute();
+  };
+  const saved = (kind: ComposerKind, id: number, message: string) => {
+    setStatus(message);
+    return showSaved({kind, id});
+  };
+
+  const {status: period, start, as_of} = planning.period;
+  const retained = start.slice(0, 7) !== selectedMonth;
+  const label = retained
+    ? t("planning.dataOf", {month: formatMonth(start), closed: period === "past" ? t("planning.closedSuffix") : ""})
+    : period === "current" ? t("planning.partialPeriod") : period === "future" ? t("planning.forecast") : t("planning.closedPeriod");
+  const details = period === "past" ? "" : period === "current"
+    ? t(retained ? "planning.partialDataAsOf" : "planning.dataAsOf", {date: formatDate(as_of)})
+    : t(retained ? "planning.forecastCalcAsOf" : "planning.calcAsOf", {date: formatDate(as_of)});
+  const reviewCategory = () => {
+    if (issue?.categoryId) navigateToSettings(new URLSearchParams({settings_section: "classification", category: String(issue.categoryId)}));
+  };
+
+  return (
+    <div className="view-stack planning-view" aria-busy={loading}>
+      {pending && <StatusBanner message={t("planning.checkingPreparedBudget")} />}
+      {issue && <div className="planning-prepared-budget-recovery">
+        <ErrorBanner message={t("planning.preparedBudgetNotSaved", {message: issue.message})} />
+        <div className="inline-actions">
+          <Button variant="secondary" onClick={() => {clearPreparedBudgetRoute(); newBudget();}}>{t("planning.chooseCategoryAndMonth")}</Button>
+          {issue.categoryId && <Button variant="secondary" onClick={reviewCategory}>{t("planning.reviewCategory")}</Button>}
+          {issue.retry && <Button variant="secondary" onClick={retry}>{t("common.retry")}</Button>}
+        </div>
+      </div>}
+      {isActive && (error || status) ? createPortal(
+        <motion.div
+          key={error ? `error:${error}` : `status:${status}`}
+          className="planning-feedback"
+          initial={reduceMotion ? false : {opacity: 0, y: -4}}
+          animate={{opacity: 1, y: 0}}
+          transition={reduceMotion ? {duration: 0} : {duration: 0.16, ease: motionEase}}
+        >
+          {error ? <ErrorBanner message={t("planning.errorKeptData", {error})} /> : <StatusBanner message={status} />}
+          <IconButton aria-label={t("review.dismissNotice")} onClick={() => {setError(""); setStatus("");}}><X aria-hidden="true" /></IconButton>
+        </motion.div>,
+        feedbackHost ?? document.body,
+      ) : null}
+
+      {composer.token !== openComposerToken ? <div key={openComposerToken} className="planning-composer-choice" ref={focusChoice} role="group" aria-label={t("planning.whatToAdd")}>
+        <strong>{t("planning.whatToAdd")}</strong>
+        <div className="inline-actions">
+          <Button variant="primary" onClick={newBudget}><WalletCards aria-hidden="true" />{t("planning.budget")}</Button>
+          <Button variant="secondary" onClick={() => openComposer({kind: "recurring"})}><Repeat2 aria-hidden="true" />{t("planning.recurring")}</Button>
+          <Button variant="secondary" aria-haspopup="dialog" onClick={() => {
+            setComposer({...composer, token: openComposerToken});
+            navigate("planning", {hash: "#planning-objective-create", history: "replace"});
+          }}><Target aria-hidden="true" />{t("planning.goal")}</Button>
+        </div>
+      </div> : null}
+
+      <PlanningResults planning={planning}
+        monthControl={<PlanningMonthControl month={selectedMonth} disabled={actions[0] === "budget-copy"}
+          onChange={(month) => {setStatus(""); selectMonth(month);}} />}
+        periodNote={<span className="planning-period-note"><strong>{label}</strong>{details && <span> · {details}</span>}</span>}
+      >
+        <PlanningSavingsObjectives objectives={planning.savings_objectives} rules={planning.rules}
+          clearCreateLink={clearCreateLink}
+          routeKey={routeKey} isActive={isActive} refreshPlan={reload} {...feedback} />
+        <div id="planning-savings-goal" tabIndex={-1}>
+          <PlanningSavingsGoal goal={planning.goal} refreshMargin={refreshMargin} {...feedback} />
+        </div>
+      </PlanningResults>
+      <PlanningLiquidityPanel accounts={planning.accounts} today={as_of} routeKey={routeKey} navigate={navigate} isActive={isActive} />
+      <PlanningTracking
+        planning={planning} selectedMonth={selectedMonth} loading={loading} load={load} isActive={isActive}
+        actions={actions} onEdit={openComposer} savedResult={savedResult} {...feedback}
+        onEntryComplete={(kind, id) => setSavedResult((current) => current?.kind === kind && current.id === id ? null : current)}
+        onBudgetCopySaved={(id, message) => saved("budget", id, message)}
+      >
+        <PlanningForms
+          planning={planning} selectedMonth={selectedMonth} preparedBudget={preparedBudget}
+          actions={actions} request={composer.request} onClose={closeComposer}
+          onSaved={(kind, id, message) => {
+            if (kind === "budget") clearPreparedBudgetRoute();
+            return saved(kind, id, message);
+          }}
+        />
+      </PlanningTracking>
+      {calendar && <PlanningCalendar key={calendar.month} calendar={calendar} />}
+      {calendar?.warning && <p className="planning-period-note">{calendar.warning}</p>}
+      <PlanningAutomationPanel planning={planning} load={reload} navigateToSettings={navigateToSettings} isActive={isActive} {...feedback} />
+    </div>
+  );
+}

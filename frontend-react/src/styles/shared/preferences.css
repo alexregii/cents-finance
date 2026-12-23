@@ -1,0 +1,9 @@
+@media (prefers-reduced-transparency: reduce) {
+  .panel,
+  .bulk-toolbar,
+  .list-card,
+  .button,
+  .icon-button {
+    background: var(--surface-strong);
+  }
+}

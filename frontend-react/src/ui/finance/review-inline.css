@@ -1,0 +1,288 @@
+.ui-review-inline {
+  display: grid;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
+.ui-review-inline__concept { min-width: 0; }
+
+.ui-review-inline__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2xs) var(--space-xs);
+  min-width: 0;
+}
+
+.ui-review-inline__editor-wrap,
+.ui-review-inline__field {
+  display: grid;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+
+.ui-review-inline__label {
+  color: var(--muted);
+  font-size: .6875rem;
+  font-weight: 760;
+  letter-spacing: .06em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.ui-review-inline__value {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: var(--space-2xs) var(--space-xs);
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-control);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: .9rem;
+  font-weight: 650;
+  line-height: 1.25;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.ui-review-inline__value--editable { cursor: pointer; }
+.ui-review-inline__value--readonly { cursor: default; }
+
+.ui-review-inline__value:hover,
+.ui-review-inline__value:focus-visible {
+  border-color: var(--accent-border);
+  background: var(--accent-surface);
+  color: var(--accent-text);
+}
+
+.ui-review-inline--readonly .ui-review-inline__value:hover,
+.ui-review-inline--readonly .ui-review-inline__value:focus-visible {
+  border-color: transparent;
+  background: transparent;
+  color: inherit;
+}
+
+.ui-review-inline--readonly .ui-review-inline__value { border-block-end-color: transparent; pointer-events: none; }
+
+.ui-review-inline__field[data-review-issue-kind] {
+  padding: var(--space-2xs);
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-control);
+}
+
+.ui-review-inline__field--attention { border-color: color-mix(in srgb, var(--warning) 34%, var(--ui-separator)); background: color-mix(in srgb, var(--warning) 7%, transparent); }
+.ui-review-inline__field--blocking { border-color: color-mix(in srgb, var(--expense) 34%, var(--ui-separator)); background: color-mix(in srgb, var(--expense) 6%, transparent); }
+
+.ui-review-inline__field--attention .ui-review-inline__value,
+.ui-review-inline__field--blocking .ui-review-inline__value {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.ui-review-inline__input,
+.ui-review-choice-combobox > input {
+  min-height: 2.5rem;
+  padding: var(--space-2xs) var(--space-xs);
+  font-size: .9rem;
+}
+
+.ui-review-inline__amount {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: end;
+  gap: var(--space-3xs);
+  min-width: min(100%, 13rem);
+}
+
+.ui-review-inline__amount--blocking {
+  padding: var(--space-2xs) var(--space-xs);
+  border: 1px solid color-mix(in srgb, var(--expense) 34%, var(--ui-separator));
+  border-radius: var(--ui-radius-control);
+  background: color-mix(in srgb, var(--expense) 6%, transparent);
+}
+
+.ui-review-inline__amount .ui-review-inline__value {
+  justify-content: flex-end;
+  color: var(--ink);
+  font-size: 1.2rem;
+  font-weight: 760;
+  text-align: end;
+}
+
+.ui-review-inline__amount .ui-review-inline__value:hover,
+.ui-review-inline__amount .ui-review-inline__value:focus-visible {
+  color: var(--accent-text);
+}
+
+.ui-review-inline__amount-input { width: min(100%, 10rem); text-align: end; }
+
+.ui-review-inline__change del {
+  color: var(--muted);
+  font-size: .78em;
+  font-weight: 560;
+}
+
+.ui-review-inline__change > span { color: var(--muted); }
+.ui-review-inline__change strong { color: inherit; font-weight: 760; }
+
+.ui-review-inline__secondary {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: .75rem;
+}
+
+.ui-review-inline__issues {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs);
+  min-height: 1lh;
+  margin-top: var(--space-2xs);
+  padding-inline-start: var(--space-sm);
+  border-inline-start: 1px solid transparent;
+  color: var(--expense);
+  font-size: .78rem;
+}
+
+.ui-review-inline__issues--blocking {
+  row-gap: var(--space-3xs);
+  padding: var(--space-xs) 0;
+  border-inline-start: 0;
+  border-top: 1px solid color-mix(in srgb, var(--expense) 34%, var(--ui-separator));
+}
+
+.ui-review-inline__issues--blocking + .ui-review-transaction-card__actions { margin-top: var(--space-xs); }
+.ui-review-inline__issues:not([aria-hidden="true"]) { border-inline-start-color: var(--expense); }
+.ui-review-inline__issues.ui-review-inline__issues--attention { border-inline-start-color: var(--warning); color: var(--warning); }
+
+.ui-review-inline__issues strong {
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.ui-review-inline__issues--blocking strong { text-transform: none; letter-spacing: 0; }
+.ui-review-inline__issues span { color: var(--ink-2); overflow-wrap: anywhere; }
+
+.ui-review-inline__field-error {
+  display: block;
+  width: 100%;
+  margin: 0;
+  color: var(--expense);
+  font-size: .75rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.ui-review-inline__field-error--attention { color: var(--warning); }
+.ui-review-inline__amount > .ui-review-inline__field-error { grid-column: 1; text-align: end; }
+
+.ui-review-inline__dependency {
+  display: grid;
+  gap: var(--space-3xs);
+  margin-top: var(--space-2xs);
+  padding-top: var(--space-xs);
+  border-top: 1px solid var(--ui-separator);
+  color: var(--ink-2);
+  font-size: .78rem;
+  line-height: 1.35;
+}
+
+.ui-review-inline__dependency strong {
+  color: var(--ink);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.ui-review-inline__dependency[data-review-dependency-status="pending"] > span:last-child { color: var(--warning); font-weight: 700; }
+.ui-review-inline__dependency[data-review-dependency-status="available"] > span:last-child { color: var(--positive); font-weight: 700; }
+
+.ui-review-transaction-card__date {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.ui-review-transaction-card__headline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(38%, 10rem));
+  align-items: start;
+  gap: var(--space-xs);
+}
+
+.ui-review-transaction-card[data-review-layout="chronological"] .ui-review-inline__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ui-review-transaction-card[data-review-layout="chronological"] .ui-review-inline__field:is([data-review-inline-field="transfer_source_account"], [data-review-inline-field="transfer_target_account"]) .ui-review-inline__label {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+}
+
+.ui-review-transaction-card[data-review-layout="chronological"] .ui-review-inline__grid {
+  align-items: start;
+  column-gap: var(--space-xs);
+}
+
+.ui-review-transaction-card[data-review-layout="chronological"] .ui-review-inline__field[data-review-inline-field="category"] {
+  grid-column: 1 / -1;
+  min-height: var(--control-height);
+  justify-items: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.ui-review-transaction-card[data-review-layout="chronological"] .ui-review-inline__field[data-review-inline-field="category"] .ui-review-inline__editor-wrap {
+  width: min(100%, 22rem);
+}
+
+.ui-review-transaction-card[data-review-layout="chronological"] .ui-review-inline__field[data-review-inline-field="category"] :is(button.ui-button, .ui-review-inline__value, .ui-category-combobox input) {
+  min-height: var(--control-height);
+}
+
+.ui-review-transaction-card[data-review-layout="chronological"] .ui-review-inline__value {
+  align-items: center;
+  padding-inline: var(--space-2xs);
+}
+
+.ui-review-transaction-card[data-review-layout="chronological"] .ui-review-inline__value--readonly {
+  min-height: 1.5rem;
+}
+
+.ui-review-transaction-card__date .ui-review-inline__value {
+  color: var(--ink-2);
+  font-size: .8125rem;
+}
+
+.ui-review-transaction-card__headline .ui-review-inline__field[data-review-inline-field="description"] .ui-review-inline__value {
+  font-size: 1rem;
+  font-weight: 720;
+}
+
+.ui-review-transaction-card__headline .ui-review-inline__amount {
+  min-width: 0;
+}
+
+.ui-review-transaction-card__headline .ui-review-inline__amount .ui-review-inline__editor-wrap {
+  width: 100%;
+}
+
+.ui-review-transaction-card[data-review-layout="chronological"] .ui-review-transaction-card__primary-action {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 42rem) {
+  .ui-review-inline__grid { column-gap: var(--space-sm); }
+}

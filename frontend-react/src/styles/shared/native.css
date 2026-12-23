@@ -1,0 +1,9 @@
+.list-card:hover {
+  border-color: var(--accent-border);
+  background: color-mix(in srgb, var(--accent-surface) 36%, var(--ui-surface));
+}
+
+.list-card.selected {
+  border-color: var(--accent-border);
+  background: var(--accent-surface);
+}

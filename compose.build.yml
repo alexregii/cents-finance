@@ -1,0 +1,5 @@
+services:
+  app:
+    build: .
+    image: cents-finance:local
+    pull_policy: never

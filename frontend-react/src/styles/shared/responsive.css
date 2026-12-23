@@ -1,0 +1,45 @@
+@media (min-width: 48rem) {
+  .dual-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 48rem) {
+  .icon-button.subtle {
+    width: var(--control-height-lg);
+    min-height: var(--control-height-lg);
+  }
+}
+
+@media (max-width: 40rem) {
+  .section-header {
+    display: grid;
+  }
+
+  .section-header > .inline-actions {
+    width: 100%;
+  }
+
+  .bulk-toolbar {
+    display: grid;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .bulk-toolbar > span,
+  .bulk-toolbar > small {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .entry-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bulk-toolbar .inline-actions,
+  .inline-actions:not(:has(.ui-icon-button)) {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

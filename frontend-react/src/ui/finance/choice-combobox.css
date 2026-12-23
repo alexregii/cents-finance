@@ -1,0 +1,59 @@
+.ui-category-combobox { position: relative; }
+.ui-review-choice-combobox { position: relative; min-width: 0; }
+
+.ui-category-combobox-options,
+.ui-review-choice-combobox__options {
+  position: absolute;
+  z-index: var(--z-tooltip);
+  inset: calc(100% + var(--space-2xs)) 0 auto;
+  display: grid;
+  max-height: 15rem;
+  overflow-y: auto;
+  padding: var(--space-2xs);
+  border: 1px solid var(--ui-separator);
+  border-radius: var(--ui-radius-overlay);
+  background: var(--ui-overlay);
+  box-shadow: var(--ui-overlay-shadow);
+}
+
+.ui-category-combobox-options button,
+.ui-review-choice-combobox__options button {
+  min-height: 2.5rem;
+  padding: var(--space-xs) var(--space-sm);
+  border: 0;
+  border-radius: var(--ui-radius-control);
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+}
+
+.ui-category-combobox-options button:is(:hover, .active, [aria-selected="true"]) { background: var(--accent-soft); color: var(--accent-strong); }
+.ui-category-combobox-empty { padding: .65rem; color: var(--muted); }
+
+.ui-review-inline__field .ui-category-combobox { min-width: 0; }
+.ui-review-inline__field .ui-category-combobox input { min-height: 2.5rem; }
+
+.ui-review-choice-combobox button,
+.ui-review-transaction-card .ui-category-combobox button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border-radius: calc(var(--ui-radius-control) - 2px);
+  font-size: .8rem;
+  font-weight: 650;
+}
+
+.ui-review-transaction-card .ui-category-combobox-options button { justify-content: flex-start; line-height: 1.2; }
+
+.ui-review-choice-combobox__options button:is(:hover, .active, [aria-selected="true"]),
+.ui-review-transaction-card .ui-category-combobox-options button:is(:hover, .active, [aria-selected="true"]) {
+  background: var(--accent-surface);
+  color: var(--accent-text);
+}
+
+.ui-review-choice-combobox__empty,
+.ui-review-transaction-card .ui-category-combobox-empty {
+  padding: var(--space-sm);
+  color: var(--muted);
+  font-size: .8rem;
+}

@@ -1,0 +1,204 @@
+import {ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, Repeat2, Store} from "lucide-react";
+import {memo, useId, useState, type CSSProperties} from "react";
+import {formatMonth} from "../../../format";
+import {useAmountsPrivate, useChartFormat} from "../charts/chartPresentation";
+import {Panel, SectionHeader} from "../../../shared/components/ui";
+import {categoryChartColor, categoryChartColors, formatPercent, type StatisticsCategoryColorMap} from "../statisticsFormatting";
+import type {StatisticsAnalysis, StatisticsComparison} from "../types";
+import {Select} from "../../../ui/controls/FormField";
+import {ButtonLink, TextButton} from "../../../ui/controls/Button";
+import {SegmentedControl, SegmentedItem} from "../../../ui/controls/SegmentedControl";
+import {ActionSheet} from "../../../ui/layout/ActionSheet";
+import {StatisticsList} from "./StatisticsList";
+import {MoneyAmount} from "../../../ui/finance/MoneyAmount";
+import {useI18n} from "../../../shared/i18n/catalog";
+
+const analysisSectionKeys = ["evolution", "changes", "patterns"] as const;
+type AnalysisSectionKey = typeof analysisSectionKeys[number];
+
+const matrixFamilyKey = (family: Pick<StatisticsAnalysis["category_matrix"]["rows"][number], "family_id" | "family_name">) => `${family.family_id ?? "uncategorized"}-${family.family_name}`;
+const formatMatrixMonth = (month: string, intlLocale: string) => new Intl.DateTimeFormat(intlLocale, {month: "short", year: "numeric"}).format(new Date(`${month}T00:00:00`));
+const matrixIntensity = (amount: number, maximum: number) => maximum > 0 ? Math.sqrt(amount / maximum) : 0;
+const matrixLink = (amount: string, familyName: string, month: string, url: string, label: string) => (
+  <a href={url} aria-label={label}>{amount}</a>
+);
+
+function StatisticsCategoryVariationPanel({comparison, categoryColors}: {comparison: StatisticsComparison; categoryColors: StatisticsCategoryColorMap}) {
+  const {t} = useI18n();
+  const privateAmounts = useAmountsPrivate();
+  if (!comparison.is_comparable) {
+    return <Panel className="stats-analysis-panel"><SectionHeader title={t("stats.analysis.whatChanged")} detail={t("stats.analysis.comparedWith", {label: comparison.scope.label})} /><p className="empty-state empty-state--plain">{t("stats.analysis.notComparable")}</p></Panel>;
+  }
+  const rows = comparison.category_variations ?? [];
+  return (
+    <Panel className="stats-analysis-panel">
+      <SectionHeader title={t("stats.analysis.whatChanged")} detail={comparison.scope.label} />
+      {rows.length ? <StatisticsList className="stats-variation-list" items={rows} pageSize={6}>
+        {(item) => {
+          const increased = item.change > 0;
+          const categoryColor = categoryChartColor(item, categoryColors);
+          return (
+            <li
+              key={`${item.family_id ?? "uncategorized"}-${item.family_name}`}
+              className={privateAmounts ? undefined : increased ? "is-increase" : "is-decrease"}
+            >
+              <div className="stats-variation-category">
+                <i style={{background: categoryColor}} aria-hidden="true" />
+                <div>
+                  <strong>{item.family_name}</strong>
+                  <small><MoneyAmount animated={false} tone="inherit" value={item.current_net_expense} label={item.family_name} /> {t("stats.analysis.now")} · <MoneyAmount animated={false} tone="inherit" value={item.previous_net_expense} label={item.family_name} /> {t("stats.analysis.before")}</small>
+                </div>
+              </div>
+              <div className={`stats-variation-change${privateAmounts ? "" : increased ? " expense" : " income"}`}>
+                <span className="stats-variation-amount">
+                  {!privateAmounts && (increased ? <><ArrowUpRight aria-hidden="true" />+</> : <ArrowDownRight aria-hidden="true" />)}
+                  <MoneyAmount animated={false} tone="inherit" value={item.change} label={item.family_name} />
+                </span>
+                {privateAmounts ? null : <small>{item.percentage === null ? t("stats.analysis.noPctBase") : formatPercent(item.percentage)}</small>}
+              </div>
+              <span className="stats-driver-actions stats-variation-actions"><a href={item.current_movements_url} aria-label={t("stats.analysis.viewCurrentTx", {name: item.family_name})}>{t("stats.analysis.currentPeriod")}</a><a href={item.previous_movements_url} aria-label={t("stats.analysis.viewPrevTx", {name: item.family_name})}>{t("stats.analysis.prevPeriod")}</a></span>
+            </li>
+          );
+        }}
+      </StatisticsList> : <p className="empty-state empty-state--plain">{t("stats.analysis.noVariations")}</p>}
+    </Panel>
+  );
+}
+
+function ObservedExpenseList({items, kind}: {items: StatisticsAnalysis["merchants"]; kind: "recurring" | "merchant"}) {
+  const {t, intlLocale} = useI18n();
+  const countFormatter = new Intl.NumberFormat(intlLocale);
+  const privateAmounts = useAmountsPrivate();
+  return (
+    <StatisticsList className="stats-observed-list" items={items} pageSize={3}>
+      {(item) => (
+        <li key={item.description}>
+          <div>
+            <strong>{item.description}</strong>
+            <small>{kind === "recurring"
+              ? <>{t(item.active_months === 1 ? "stats.monthCountOne" : "stats.monthCountMany", {count: item.active_months})}{!privateAmounts && <> · {t("stats.analysis.typicalMonthly")} <MoneyAmount animated={false} tone="inherit" value={item.typical_monthly_expense} label={t("stats.analysis.typicalMonthly")} /></>}</>
+              : <>{t(item.transaction_count === 1 ? "accounts.movementOne" : "accounts.movementMany", {count: countFormatter.format(item.transaction_count)})}{privateAmounts ? null : ` · ${t("stats.analysis.ofSpending", {pct: formatPercent(item.percentage)})}`}</>}</small>
+          </div>
+          <div>
+            <b><MoneyAmount animated={false} tone="inherit" value={item.net_expense} label={item.description} /></b>
+            <a href={item.movements_url} aria-label={t("stats.viewTxOf", {name: item.description})}>{t("stats.movements")}</a>
+          </div>
+        </li>
+      )}
+    </StatisticsList>
+  );
+}
+
+function StatisticsObservedPatternsPanel({analysis}: {analysis: StatisticsAnalysis}) {
+  const {t} = useI18n();
+  return (
+    <Panel className="stats-analysis-panel stats-patterns-panel">
+      <SectionHeader title={t("stats.analysis.observedPatterns")} />
+      {analysis.recurring.length || analysis.merchants.length ? <div className="stats-pattern-grid">
+        {analysis.recurring.length > 0 && <section aria-labelledby="statistics-recurring-title">
+          <h3 id="statistics-recurring-title"><Repeat2 aria-hidden="true" />{t("stats.analysis.repeatedExpenses")}</h3>
+          <ObservedExpenseList items={analysis.recurring} kind="recurring" />
+        </section>}
+        {analysis.merchants.length > 0 && <section aria-labelledby="statistics-merchant-title">
+          <h3 id="statistics-merchant-title"><Store aria-hidden="true" />{t("stats.analysis.topMerchants")}</h3>
+          <ObservedExpenseList items={analysis.merchants} kind="merchant" />
+        </section>}
+      </div> : <p className="empty-state empty-state--plain">{t("stats.analysis.notEnoughHistory")}</p>}
+      <ButtonLink variant="secondary" href="/?tab=planning#planning-candidates-heading">{t("dashboard.reviewSubsInPlan")}</ButtonLink>
+    </Panel>
+  );
+}
+
+function StatisticsCategoryMatrixPanel({analysis, categoryColors}: {analysis: StatisticsAnalysis; categoryColors: StatisticsCategoryColorMap}) {
+  const {t} = useI18n();
+  const privateAmounts = useAmountsPrivate();
+  const {months, rows} = analysis.category_matrix;
+  if (!rows.length || !months.length) return <p className="empty-state empty-state--plain stats-matrix-empty">{t("stats.analysis.noCategorized")}</p>;
+  const maximum = privateAmounts ? 0 : rows.reduce((max, row) => Math.max(max, ...row.values.map((value) => value.net_expense)), 0);
+  const colors = categoryChartColors(rows, categoryColors);
+  return <><MatrixMobileExplorer rows={rows} months={months} maximum={maximum} colors={colors} /><div className="stats-matrix-desktop"><StatisticsCategoryMatrixTable rows={rows} months={months} maximum={maximum} colors={colors} /></div></>;
+}
+
+function MatrixMobileExplorer({rows, months, maximum, colors}: Pick<StatisticsAnalysis["category_matrix"], "rows" | "months"> & {maximum: number; colors: string[]}) {
+  const {t} = useI18n();
+  const {amount: euro} = useChartFormat();
+  const [selectedFamily, setSelectedFamily] = useState(() => rows[0] ? matrixFamilyKey(rows[0]) : "");
+  const row = rows.find((item) => matrixFamilyKey(item) === selectedFamily) ?? rows[0];
+  if (!row) return null;
+  return (
+    <div className="stats-matrix-mobile-explorer">
+      <label htmlFor="statistics-matrix-family">{t("stats.analysis.familyToExplore")}</label>
+      <Select id="statistics-matrix-family" value={matrixFamilyKey(row)} onChange={(event) => setSelectedFamily(event.target.value)}>{rows.map((item) => <option key={matrixFamilyKey(item)} value={matrixFamilyKey(item)}>{item.family_name}</option>)}</Select>
+      <p className="stats-matrix-family-total" style={{"--stats-category-color": colors[rows.indexOf(row)]} as CSSProperties}><span>{row.family_name}</span><small>{t("stats.analysis.periodTotal")}</small><b><MoneyAmount animated={false} tone="inherit" value={row.net_expense} label={row.family_name} /></b></p>
+      <ul>{row.values.map((value) => {
+        const month = months.find((item) => item.month === value.month);
+        const unknown = month?.activity_status === "unknown";
+        const monthLabel = formatMonth(value.month);
+        return <li key={value.month} data-empty={!unknown && value.net_expense === 0 ? "true" : undefined} data-unknown={unknown ? "true" : undefined} style={{"--matrix-intensity": matrixIntensity(value.net_expense, maximum)} as CSSProperties}><span>{monthLabel}{month?.is_partial ? t("stats.partialSuffix") : ""}{unknown ? ` · ${t("stats.noCoverage").toLowerCase()}` : ""}</span>{unknown ? <b title={t("stats.analysis.unknownMonthTitle")}><span className="sr-only">{t("stats.analysis.unknownMonthSr", {month: monthLabel})}</span><span aria-hidden="true">?</span></b> : value.net_expense > 0 ? matrixLink(euro(value.net_expense), row.family_name, value.month, value.movements_url, t("stats.analysis.matrixLink", {amount: euro(value.net_expense), name: row.family_name, month: monthLabel})) : <b><span className="sr-only">{t("stats.analysis.noReportableSr", {month: monthLabel})}</span><span aria-hidden="true">—</span></b>}</li>;
+      })}</ul>
+    </div>
+  );
+}
+
+function StatisticsCategoryMatrixTable({rows, months, maximum, colors}: {rows: StatisticsAnalysis["category_matrix"]["rows"]; months: StatisticsAnalysis["category_matrix"]["months"]; maximum: number; colors: string[]}) {
+  const {t, intlLocale} = useI18n();
+  const {amount: euro} = useChartFormat();
+  const matrixId = useId();
+  // Six months per table preserve readable exact amounts without lateral scrolling.
+  const groups = Array.from({length: Math.ceil(months.length / 6)}, (_, index) => months.slice(index * 6, index * 6 + 6));
+  return (
+      <div className="stats-matrix-scroll" role="region" aria-label={t("stats.analysis.matrixLabel")}>
+        {groups.map((group, groupIndex) => <table className="stats-category-matrix" key={group[0].month}>
+          <caption className="sr-only">{groupIndex === 0 ? t("stats.analysis.matrixCaption") : t("stats.analysis.matrixCaptionRange", {from: formatMonth(group[0].month), to: formatMonth(group[group.length - 1].month)})}</caption>
+          <thead><tr><th scope="col"><span>{t("stats.analysis.family")}</span><small>{t("stats.analysis.periodTotal")}</small></th>{group.map((month) => <th scope="col" id={`${matrixId}-${month.month}`} key={month.month} title={formatMonth(month.month)}><span aria-hidden="true">{formatMatrixMonth(month.month, intlLocale)}{month.is_partial ? t("stats.partialSuffix") : ""}</span><span className="sr-only">{formatMonth(month.month)}{month.is_partial ? t("stats.partialSuffix") : ""}</span></th>)}</tr></thead>
+          <tbody>
+            {rows.map((row, index) => <tr key={matrixFamilyKey(row)} style={{"--stats-category-color": colors[index]} as CSSProperties}>
+              <th scope="row" id={`${matrixId}-${groupIndex}-${index}`}><span className="stats-matrix-family-label">{row.family_name}</span><small><MoneyAmount animated={false} tone="inherit" value={row.net_expense} label={row.family_name} /></small></th>
+              {row.values.filter(value => group.some(month => month.month === value.month)).map((value) => {
+                const month = group.find((item) => item.month === value.month);
+                const unknown = month?.activity_status === "unknown";
+                const monthLabel = formatMonth(value.month);
+                return <td key={value.month} headers={`${matrixId}-${groupIndex}-${index} ${matrixId}-${value.month}`} data-empty={!unknown && value.net_expense === 0 ? "true" : undefined} data-unknown={unknown ? "true" : undefined} style={{"--matrix-intensity": matrixIntensity(value.net_expense, maximum)} as CSSProperties}>
+                  {unknown ? <span title={t("stats.analysis.unknownMonthTitle")}><span className="sr-only">{t("stats.analysis.unknownMonthSr", {month: monthLabel})}</span><span aria-hidden="true">?</span></span> : value.net_expense > 0 ? matrixLink(euro(value.net_expense), row.family_name, value.month, value.movements_url, t("stats.analysis.matrixLink", {amount: euro(value.net_expense), name: row.family_name, month: monthLabel})) : <span><span className="sr-only">{t("stats.analysis.noReportableSr", {month: monthLabel})}</span><span aria-hidden="true">—</span></span>}
+                </td>;
+              })}
+            </tr>)}
+          </tbody>
+        </table>)}
+      </div>
+  );
+}
+
+export const StatisticsAdvancedAnalysis = memo(function StatisticsAdvancedAnalysis({analysis, comparison, categoryColors}: {analysis: StatisticsAnalysis; comparison: StatisticsComparison; categoryColors: StatisticsCategoryColorMap}) {
+  const {t} = useI18n();
+  const [section, setSection] = useState<AnalysisSectionKey | null>(null);
+  const privateAmounts = useAmountsPrivate();
+  const hasCategoryMatrix = analysis.category_matrix.rows.length > 0 && analysis.category_matrix.months.length > 0;
+  return (
+    <>
+      <TextButton className="stats-report-action" aria-haspopup="dialog" onClick={(event) => {
+        event.currentTarget.focus({preventScroll: true});
+        setSection("evolution");
+      }}>
+        <ChartNoAxesCombined aria-hidden="true" />
+        <span>{t("stats.analysis.title")}</span>
+        <small>{t("stats.analysis.subtitle")}</small>
+      </TextButton>
+      {section && <ActionSheet title={t("stats.analysis.title")} className="stats-report-sheet stats-advanced-analysis" onClose={() => setSection(null)}>
+        <SegmentedControl className="stats-report-options" aria-label={t("stats.analysis.type")}>
+          {analysisSectionKeys.map((key) =>
+            <SegmentedItem key={key} selected={section === key} onClick={() => setSection(key)}>{t(`stats.analysis.${key}`)}</SegmentedItem>
+          )}
+        </SegmentedControl>
+        <div className="stats-advanced-analysis-content">
+          {section === "changes" && <StatisticsCategoryVariationPanel comparison={comparison} categoryColors={categoryColors} />}
+          {section === "patterns" && <StatisticsObservedPatternsPanel analysis={analysis} />}
+          {section === "evolution" && <Panel className="stats-analysis-panel">
+            <SectionHeader title={t("stats.analysis.catsAcrossMonths")} detail={hasCategoryMatrix ? t("stats.analysis.catsAcrossMonthsDetail") : undefined} action={hasCategoryMatrix && !privateAmounts ? <div className="stats-matrix-legend"><span>{t("stats.analysis.lowIntensity")}</span><span aria-hidden="true"><i /><i /><i /></span><span>{t("stats.analysis.highExpense")}</span></div> : undefined} />
+            <StatisticsCategoryMatrixPanel analysis={analysis} categoryColors={categoryColors} />
+          </Panel>}
+        </div>
+      </ActionSheet>}
+    </>
+  );
+});

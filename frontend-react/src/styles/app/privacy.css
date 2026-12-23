@@ -1,0 +1,7 @@
+.is-privacy-mode :is(input[type="number"], input[inputmode="decimal"]) {
+  -webkit-text-security: disc;
+}
+
+.is-privacy-mode :is(input[type="number"], input[inputmode="decimal"])::selection {
+  background: transparent;
+}

@@ -1,0 +1,86 @@
+# Importar movimientos
+
+La conexión bancaria es opcional. Puedes llevar **cuentas en euros de cualquier
+país** a mano o con perfiles CSV. Cents usa un solo libro en EUR y no convierte
+otras divisas.
+
+## Empezar con un CSV
+
+Crea una cuenta y elige el perfil **CSV genérico**. Importa el
+[primer archivo](../examples/csv/01-enero.csv), revisa las cuatro filas y
+confirma. En el [segundo archivo](../examples/csv/02-solapamiento-febrero.csv)
+se repite la compra del supermercado de 53,20 €. Omite el duplicado. Los seis
+movimientos únicos suman 962,56 €. Si creaste las categorías en inglés,
+usa los [ejemplos en inglés](banking.md#csv-first).
+
+### Adaptar el perfil a tu extracto
+
+En **Ajustes → Importación → Perfiles CSV**, copia los nombres de las columnas
+tal como aparecen en tu extracto. Estos dos ejemplos usan punto y coma (`;`)
+como separador y una sola columna de importe, con los gastos en negativo.
+Deja vacías las columnas de categoría y subcategoría si el archivo no las incluye.
+
+| Ejemplo | Fecha | Formato de fecha | Descripción | Importe con signo |
+| --- | --- | --- | --- | --- |
+| Francés | `Date` | `%d/%m/%Y` | `Libellé` | `Montant` |
+| Alemán | `Buchungstag` | `%d.%m.%Y` | `Verwendungszweck` | `Betrag` |
+
+Comprueba la vista previa antes de confirmar. `05/03/2026;Boulangerie;-3,25`
+es un gasto de 3,25 € del 5 de marzo. `07.03.2026;Überweisung;1.234,56`
+es un ingreso de 1.234,56 € del 7 de marzo.
+
+## Conectar con Enable Banking
+
+### Antes de empezar
+
+En **Cuentas → Conectar banco**, comprueba el **País del banco**. Cents sugiere
+la región del navegador si está habilitada. Si no está disponible, utiliza
+España cuando esté autorizada o el primer código disponible. Puedes cambiar el
+país antes de elegir banco. Si la lista es larga, escribe parte del nombre
+en **Buscar banco**. La búsqueda admite nombres sin tildes.
+
+- Si tu entidad aparece en varios países, elige el directorio donde tengas
+  vinculada la cuenta. Por ejemplo, elige Francia para una cuenta vinculada
+  en el directorio francés aunque uses Cents en español.
+- Si falta un país, comprueba los permisos de tu aplicación en el panel
+  de Enable Banking. Debe estar activa, con acceso a información de cuentas
+  (`AIS`) y al país que buscas. Vuelve a abrir la página tras cambiar permisos.
+- Si falta un banco, revisa la [cobertura del proveedor](https://enablebanking.com/knowledge-base).
+  Cents solo ofrece conexiones personales. Puedes importar un CSV en euros
+  mientras tu entidad no esté disponible.
+
+Tanto al conectar como al renovar, Cents consulta el
+[plazo de autorización del banco](https://enablebanking.com/docs/api/reference)
+y solicita el máximo que admite en ese momento. El banco confirma la fecha
+efectiva. Las autorizaciones vigentes mantienen su fecha hasta que las renueves.
+La renovación conserva el banco y el país originales. Solo se vinculan las
+cuentas identificadas en EUR. Si ninguna está en euros, no se crea la conexión.
+
+El asistente utiliza una aplicación de Enable Banking registrada por ti para
+tus propias cuentas en euros. El proveedor permite el
+[uso individual no comercial en modo restringido](https://enablebanking.com/docs/api/linked-accounts/)
+sin firmar el contrato para ofrecer acceso al público. Necesitas una cuenta en
+su panel, aceptar sus [condiciones](https://enablebanking.com/terms/) y
+autorizar a tu banco. Comprueba antes las condiciones vigentes y la cobertura
+de tu entidad.
+
+- Abre tu instalación de Cents como propietario en su [dirección HTTPS](operations.md#https-and-phones). El proxy debe conservar el dominio y establecer `X-Forwarded-Proto` en `https`. Configura `APP_ORIGIN` con el origen exacto, sin rutas. Mantén activas las cookies seguras.
+- Cada instalación utiliza sus propias claves. La demo pública no admite esta función. Si ya hay variables `ENABLE_BANKING_*` o una clave externa montada, prevalece la [configuración manual](banking.md#manual-configuration).
+
+## Desde el móvil o el ordenador
+
+1. En **Cuentas → Configurar Enable Banking**, pulsa **Crear certificado**. El servidor genera la clave privada y entrega únicamente el certificado público. Si cierras el asistente puedes volver y descargar el mismo certificado.
+2. Descarga el archivo .crt y copia la dirección de retorno. Abre el [panel del proveedor](https://enablebanking.com/cp/applications). Registra una aplicación de Production para información de cuentas (AIS), adjunta el certificado y pega la dirección completa, incluida la barra final. Revisa las condiciones y los campos que solicite el proveedor.
+3. En el panel elige **Activate by linking accounts** y vincula cada cuenta que quieras utilizar. Copia el identificador de aplicación. Si el banco autoriza la conexión y la lista queda vacía, revisa [qué cuentas has vinculado](https://enablebanking.com/docs/faq/).
+4. Vuelve a Cents, pulsa **Ya la he registrado** e introduce el identificador y tu contraseña de Cents. Cents verifica la contraseña localmente y firma la consulta al proveedor. Nunca introduzcas aquí las credenciales de tu banco ni el token del panel.
+5. Tras la comprobación elige el país y el banco y autoriza el acceso desde su entorno. Comprueba los movimientos antes de conciliar, especialmente si también importaste un CSV.
+
+## Custodia de las claves
+
+El directorio privado `/app/state/banking` contiene la clave privada, el certificado y la referencia a la aplicación. Se conserva al reiniciar. Las copias ZIP de la interfaz no lo incluyen. Una copia completa del volumen sí lo incluye y debes protegerla igual que la clave. Al restaurar conserva el propietario 10001, permisos 700 en el directorio y 600 en la clave.
+
+La aplicación personal queda vinculada al propietario que la activó. Si habilitas a otro usuario, Cents suspende el acceso bancario personal y las nuevas sincronizaciones hasta que el propietario vuelva a ser el único usuario activo.
+
+Si cambias de dominio o de puerto HTTPS, actualiza `APP_ORIGIN` y la configuración del proxy. En **Cuentas → Configurar Enable Banking**, copia la nueva dirección de retorno y actualízala en la aplicación que ya tienes en Enable Banking. Pulsa **Ya he actualizado la dirección**, introduce el mismo ID y confirma tu contraseña de Cents. La sincronización se reanudará tras la validación. El certificado y la clave se conservan.
+
+Si perdiste la clave o sospechas que se ha filtrado, revoca el acceso en el proveedor y el banco antes de registrar una aplicación nueva. Borrar archivos locales no revoca el consentimiento.

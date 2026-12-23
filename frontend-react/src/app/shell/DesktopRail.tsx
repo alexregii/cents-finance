@@ -1,0 +1,98 @@
+import {useEffect, useState} from "react";
+import {LogOut, Menu, RefreshCw, WifiOff} from "lucide-react";
+import type {AppNavigationState, SectionDefinition} from "../contracts";
+import {addMovementAction, primarySections, secondarySections, sectionById} from "../sections";
+import {NavigationItem} from "./NavigationItem";
+import {updateButtonProps, type PwaUpdate} from "./updateButton";
+import {useI18n} from "../../shared/i18n/catalog";
+
+const otherSections = secondarySections.filter(({id}) => id !== "settings");
+
+function useRailHint() {
+  const [hint, setHint] = useState<{label: string; top: number; left: number; keyboard: boolean} | null>(null);
+  const hide = () => setHint(null);
+  const show = (target: EventTarget | null, keyboard = false) => {
+    if (!(target instanceof Element) || target.closest(".rail-hint")) return;
+    const button = target.closest<HTMLButtonElement>("button[data-tooltip]");
+    if (!button?.dataset.tooltip || (keyboard && !button.matches(":focus-visible"))) return hide();
+    const rect = button.getBoundingClientRect();
+    setHint({label: button.dataset.tooltip, left: rect.right, top: rect.top + rect.height / 2, keyboard});
+  };
+
+  useEffect(() => {
+    if (!hint) return;
+    const dismiss = (event: KeyboardEvent) => {if (event.key === "Escape") setHint(null);};
+    window.addEventListener("keydown", dismiss);
+    window.addEventListener("resize", hide);
+    return () => {
+      window.removeEventListener("keydown", dismiss);
+      window.removeEventListener("resize", hide);
+    };
+  }, [hint]);
+  return {hint, hide, show};
+}
+
+export function DesktopRail({navigation, pendingReviews, offlineMessage, pwaUpdate, collapsed, toggleCollapsed, onLogout}: {
+  navigation: AppNavigationState;
+  pendingReviews: number;
+  offlineMessage: string;
+  pwaUpdate: PwaUpdate;
+  collapsed: boolean;
+  toggleCollapsed: () => void;
+  onLogout: () => void;
+}) {
+  const {t} = useI18n();
+  const {hint, show, hide} = useRailHint();
+  const toggleLabel = t(collapsed ? "nav.expandRail" : "nav.collapseRail");
+  const updateButton = updateButtonProps(pwaUpdate);
+  const renderSection = (section: SectionDefinition) => (
+    <NavigationItem key={section.id} section={section} navigation={navigation} collapsed={collapsed} pendingReviews={pendingReviews} />
+  );
+
+  return (
+    <aside id="desktop-rail" className="desktop-rail"
+      onPointerOver={(event) => {if (event.pointerType === "mouse") show(event.target);}}
+      onPointerLeave={hide} onFocus={(event) => show(event.target, true)} onBlur={hide} onClick={hide} onScroll={hide}>
+      <div className="rail-head">
+        <button className="rail-collapse-toggle" type="button" onClick={(event) => {
+          event.currentTarget.focus({preventScroll: true});
+          toggleCollapsed();
+        }} aria-controls="desktop-rail" aria-expanded={!collapsed} aria-label={toggleLabel} data-tooltip={toggleLabel}>
+          <Menu aria-hidden="true" />
+        </button>
+        {!collapsed && <button className="rail-brand" type="button" onClick={() => navigation.navigate("dashboard")} aria-label={t("nav.goToDashboard")}>
+          <img src="/brand/logo.svg?v=3" alt="" />
+          {t("brand.name")}
+        </button>}
+      </div>
+      <nav className="rail-nav" aria-label={t("nav.desktopNav")}>
+        <div className="rail-nav-group">{primarySections.map(renderSection)}</div>
+        <div className="rail-nav-group">{otherSections.map(renderSection)}</div>
+        <button className="rail-new-movement" type="button" onClick={navigation.openNewMovement}
+          aria-label={addMovementAction.label} data-tooltip={collapsed ? addMovementAction.label : undefined}>
+          <addMovementAction.Icon aria-hidden="true" />
+          <span className="nav-label">{addMovementAction.label}</span>
+        </button>
+        {renderSection(sectionById("settings"))}
+      </nav>
+      <div className="rail-actions">
+        {offlineMessage && <div className="rail-offline-indicator" role="status" aria-label={offlineMessage} title={offlineMessage}>
+          <WifiOff aria-hidden="true" />
+          <span className="nav-label">{t("common.offline")}</span>
+        </div>}
+        {pwaUpdate.updateAvailable && <button className="rail-pwa-update-action" type="button" {...updateButton}
+          data-tooltip={collapsed ? updateButton["aria-label"] : undefined}>
+          <RefreshCw aria-hidden="true" className={pwaUpdate.applying ? "spin" : undefined} />
+          <span className="nav-label">{t(pwaUpdate.applying ? "common.updatingApp" : "common.updateApp")}</span>
+        </button>}
+        <button type="button" aria-label={t("common.logout")} data-tooltip={collapsed ? t("common.logout") : undefined} onClick={onLogout}>
+          <LogOut aria-hidden="true" />
+          <span className="nav-label">{t("common.logout")}</span>
+        </button>
+      </div>
+      {hint && <div className="rail-hint" data-keyboard={hint.keyboard} aria-hidden="true" style={{left: hint.left, top: hint.top}}>
+        <span>{hint.label}</span>
+      </div>}
+    </aside>
+  );
+}

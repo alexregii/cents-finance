@@ -1,0 +1,46 @@
+import {createContext, useContext} from "react";
+import {areAmountsPrivate, compactEuroNumberFormat, displayCompactEuro, displayEuro, euroNumberFormat, euroSuffix, maskedEuro} from "../../format";
+import {uiText, useUiLocale} from "../foundations/locale";
+import {AnimatedNumber} from "./AnimatedNumber";
+
+export type MoneyTone = "income" | "expense" | "neutral" | "inherit";
+export const MoneyAmountPrivacy = createContext(false);
+
+type TransactionAmountProps = {
+  value: number;
+  privateAmounts?: boolean;
+  tone?: MoneyTone;
+  label?: string;
+  animated?: boolean;
+  compact?: boolean;
+  showPlus?: boolean;
+  separateDecimals?: boolean;
+};
+
+export function TransactionAmount(props: TransactionAmountProps) {
+  const locale = useUiLocale();
+  const {value, privateAmounts = false, tone = "neutral", label, animated = true, compact = false} = props;
+  const amountLabel = label ?? uiText("Importe", "Amount", locale);
+  const scopedPrivacy = useContext(MoneyAmountPrivacy);
+  const className = `ui-money-amount ui-money-amount--${tone}`;
+
+  // Explicit privacy and inherited privacy have different masks. Neither mounts the number animation.
+  if (privateAmounts || scopedPrivacy || areAmountsPrivate()) {
+    return <span className={className} aria-label={uiText("Importe oculto", "Hidden amount", locale)}>
+      {privateAmounts ? displayEuro(value, true) : maskedEuro}
+    </span>;
+  }
+
+  const sign = props.showPlus && value > 0 ? "+" : "";
+  const displayValue = sign + (compact ? displayCompactEuro(value) : displayEuro(value, false));
+  const decimalSeparator = locale === "en" ? "." : ",";
+  const split = props.separateDecimals && !compact ? displayValue.lastIndexOf(decimalSeparator) : -1;
+  return <span className={className} role={animated ? "img" : undefined} aria-label={`${amountLabel}: ${displayValue}`}>
+    {animated ? <AnimatedNumber
+      label={displayValue}
+      value={value}
+      format={compact ? compactEuroNumberFormat : euroNumberFormat}
+      suffix={compact ? euroSuffix : undefined}
+    /> : split < 0 ? displayValue : <>{displayValue.slice(0, split)}<span className="ui-money-amount__decimals">{displayValue.slice(split)}</span></>}
+  </span>;
+}

@@ -1,0 +1,105 @@
+html {
+  background: var(--app-page);
+  letter-spacing: -0.018em;
+  accent-color: var(--accent);
+  caret-color: var(--accent);
+  text-underline-offset: 0.2em;
+  scrollbar-color: var(--rule-strong) transparent;
+  scrollbar-width: thin;
+  -webkit-text-size-adjust: 100%;
+}
+
+html:has(dialog.ui-sheet[open]) {
+  overflow: hidden;
+}
+
+body {
+  min-height: 100vh;
+  line-height: 1.425;
+  margin: 0;
+  color: var(--ink);
+  background: var(--app-page);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+button svg,
+a svg,
+.button svg,
+.icon-button svg {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  stroke-width: 1.85;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.68rem 0.78rem;
+  border: 1px solid var(--ui-separator);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--ink-2);
+}
+
+textarea {
+  resize: vertical;
+}
+
+::selection {
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+
+h1, h2, h3 {
+  letter-spacing: -0.033em;
+  font-weight: 650;
+  text-wrap: pretty;
+}
+
+strong, b {
+  font-weight: 630;
+}
+
+/* iOS WebKit adds inline padding to the full width of native date controls
+   (webkit.org/b/301648). Keep the inset on the displayed value, even in
+   compact forms that override the shared input padding. */
+@supports (-webkit-touch-callout: none) {
+  input:is([type="date"], [type="month"]) {
+    padding-inline: 0 !important;
+    max-width: 100%;
+  }
+
+  input:is([type="date"], [type="month"])::-webkit-date-and-time-value {
+    box-sizing: border-box;
+    min-width: 0;
+    padding-inline: 0.5rem;
+  }
+}

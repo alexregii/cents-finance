@@ -1,0 +1,722 @@
+.accounts-summary {
+  display: grid;
+  grid-template-columns: minmax(18rem, 1fr) auto;
+  align-items: stretch;
+  gap: 1rem;
+  padding-block: 1rem;
+  border-block: 1px solid var(--rule);
+}
+
+.accounts-summary dt {
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.accounts-summary dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.accounts-summary dl div {
+  display: grid;
+  gap: 0.2rem;
+  padding-left: 0.8rem;
+  border-left: 1px solid var(--rule);
+}
+
+.accounts-summary dd {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.accounts-summary dl div:first-child dd {
+  font-size: 1.28rem;
+}
+
+.accounts-summary .ui-button {
+  align-self: center;
+}
+
+.accounts-view {
+  container: accounts / inline-size;
+}
+
+.accounts-overview,
+.accounts-portfolio,
+.accounts-management-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1.25rem;
+}
+
+.accounts-summary.accounts-summary--registry {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 5px 3px 0;
+  border: 0;
+}
+
+.accounts-summary.accounts-summary--registry dl {
+  container-type: inline-size;
+  grid-column: auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+}
+
+.accounts-summary--registry dt {
+  font-size: 1rem;
+  font-weight: 490;
+  letter-spacing: -.02em;
+  text-transform: none;
+}
+
+.accounts-summary--registry dd {
+  font-size: min(14cqi, clamp(2rem, 10vw, 2.7rem));
+  font-weight: 605;
+  letter-spacing: -.04em;
+  line-height: 1.16;
+}
+
+.accounts-summary--registry dd[data-long-amount] { font-size: clamp(1.1rem, 9cqi, 2.7rem); }
+
+.accounts-summary--registry .ui-money-amount,
+.account-card-detail .ui-money-amount {
+  letter-spacing: inherit;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.accounts-summary--registry .ui-icon-button {
+  border-radius: 50%;
+  border-color: transparent;
+  background: var(--ui-card-surface, var(--surface-strong));
+  color: var(--accent-strong);
+}
+
+.accounts-unavailable {
+  font-size: 1.2rem;
+  letter-spacing: -.02em;
+}
+
+.accounts-section-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin: 0 3px 11px;
+}
+
+.accounts-section-heading h2 {
+  margin: 0 auto 0 0;
+  font-size: 1.12rem;
+  font-weight: 640;
+  line-height: 1.22;
+  letter-spacing: -.033em;
+}
+
+.accounts-section-heading :is(.ui-icon-button, .ui-text-button) {
+  min-height: 44px;
+  margin-block: -10px;
+}
+
+.accounts-section-heading .ui-icon-button {
+  width: 44px;
+  color: var(--accent-strong);
+}
+
+.accounts-origins {
+  background: var(--ui-card-surface, var(--surface-strong));
+  border-radius: var(--ui-radius-surface);
+  box-shadow: var(--ui-card-shadow, none);
+}
+
+.accounts-origin.ui-button,
+.connection-row .accounts-origin {
+  display: grid;
+  grid-template-columns: 21px minmax(0, 1fr) 16px;
+  gap: 10px;
+  width: 100%;
+  min-height: 62px;
+  padding: 14px 16px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--ui-radius-surface);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: .971rem;
+  line-height: 1.36;
+  letter-spacing: -.02em;
+  font-weight: 565;
+}
+
+.accounts-origin > svg {
+  width: 21px;
+  height: 21px;
+  color: var(--accent-strong);
+}
+
+.accounts-origin > svg:last-child {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+
+.connection-row .accounts-origin {
+  grid-template-columns: 21px minmax(0, 1fr);
+  align-items: center;
+  padding-bottom: 8px;
+}
+
+.accounts-origin small {
+  display: block;
+  margin-top: 3px;
+  font-size: .835rem;
+  font-weight: 450;
+  color: var(--ink-2);
+}
+
+.accounts-management-grid .section-heading h2 {
+  font-size: .97rem;
+  font-weight: 565;
+  letter-spacing: -.02em;
+}
+
+.account-form-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  min-height: 2lh;
+  color: var(--ink-2);
+  font-size: .865rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.account-form-note[role="alert"] {
+  color: var(--expense);
+}
+
+.accounts-attention {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.65rem;
+  margin-block: 0.85rem;
+  padding: 0.72rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--rule));
+  border-radius: var(--ui-radius-surface);
+  background: var(--warning-soft);
+}
+
+.accounts-attention > svg {
+  color: var(--warning);
+}
+
+.accounts-attention div {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.accounts-attention span {
+  color: var(--ink-2);
+  font-size: 0.78rem;
+}
+
+.accounts-registry,
+.account-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.accounts-registry > .empty-state {
+  display: grid;
+  place-items: center;
+  min-height: 150px;
+  margin: 0;
+}
+
+.account-card {
+  position: relative;
+}
+
+.account-card > .ui-overflow-menu {
+  position: absolute;
+  inset: auto 8px 7px auto;
+}
+
+.account-card .ui-overflow-menu__trigger {
+  color: var(--accent-ink);
+}
+
+.account-card .ui-overflow-menu__trigger:hover,
+.account-card .is-open > .ui-overflow-menu__trigger {
+  background: color-mix(in srgb, var(--accent-ink) 16%, transparent);
+}
+
+.account-card .ui-overflow-menu__trigger:focus-visible {
+  outline-color: var(--accent-ink);
+}
+
+.account-card-detail.ui-button {
+  --account-cover: var(--accent-strong);
+  container-type: inline-size;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 150px;
+  padding: 20px;
+  background: var(--account-cover);
+  border: 0;
+  border-radius: var(--ui-radius-surface);
+  text-align: left;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--accent-ink);
+  white-space: normal;
+}
+
+.account-card-detail[data-kind="savings"] {
+  --account-cover: color-mix(in srgb, var(--entity-6) 44%, var(--accent-strong));
+}
+
+@supports (color: light-dark(currentColor, currentColor)) {
+  .account-card-detail[data-kind="savings"] {
+    --account-cover: light-dark(color-mix(in srgb, var(--entity-6) 44%, var(--accent-strong)), color-mix(in srgb, var(--entity-6) 67%, var(--accent-strong)));
+  }
+}
+
+.account-card-detail.ui-button:not(:disabled):hover {
+  background: color-mix(in srgb, var(--account-cover) 94%, var(--ink));
+}
+
+.account-card-detail > :is(strong, small, b) {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.account-card-detail strong {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 17px;
+  gap: 9px;
+  align-items: center;
+  width: 100%;
+  font-size: 1rem;
+  font-weight: 575;
+  letter-spacing: -.02em;
+}
+
+.account-card-detail strong svg {
+  width: 20px;
+  height: 20px;
+}
+
+.account-card-detail strong svg:last-child {
+  width: 17px;
+  height: 17px;
+}
+
+.account-card-detail b {
+  font-size: clamp(1.15rem, 9.5cqi, 1.86rem);
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.036em;
+}
+
+.account-card-detail small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline-end: 36px;
+  font-size: .835rem;
+  font-weight: 500;
+  letter-spacing: -.015em;
+  color: inherit;
+}
+
+.account-card-detail small i {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+
+.account-cover-shape {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.account-cover-shape i {
+  position: absolute;
+  width: 60%;
+  height: 140%;
+  top: 20%;
+  right: -24%;
+  border: clamp(13px, 3vw, 23px) solid currentColor;
+  opacity: .13;
+  border-radius: 24%;
+  transform: rotate(-22deg);
+}
+
+.account-cover-shape i:nth-child(2) { top: 44%; right: -28%; opacity: .18; }
+.account-cover-shape i:nth-child(3) { top: 69%; right: -31%; opacity: .24; }
+
+.account-card-detail[data-kind="savings"] .account-cover-shape {
+  transform: scaleX(-1) rotate(-12deg);
+  left: 50%;
+  right: -12%;
+  mask-image: linear-gradient(to left, transparent, currentColor 28%);
+}
+
+.account-card-detail[data-kind="savings"] .account-cover-shape i {
+  left: -36%;
+  width: 132%;
+  border-radius: 50%;
+  transform: none;
+}
+
+#bank-connections {
+  scroll-margin-top: 5rem;
+}
+
+.inactive-accounts {
+  border-top: 1px solid var(--rule);
+  padding-top: 0.7rem;
+}
+
+.inactive-accounts h3 {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: .9rem;
+  font-weight: 610;
+}
+
+.inactive-accounts .account-grid {
+  margin-top: 0.65rem;
+}
+
+.account-detail-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+}
+
+.account-detail-header h1 {
+  margin: 0;
+  font-weight: 640;
+  font-size: clamp(1.45rem, 4vw, 1.9rem);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+}
+
+.account-detail-header p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+
+.account-detail-back {
+  justify-self: start;
+  min-height: 44px;
+}
+
+.account-detail-identity,
+.account-detail-error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.account-detail-identity,
+.account-detail-identity > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-detail-identity > i {
+  flex: 0 0 0.35rem;
+  align-self: stretch;
+  min-height: 2.65rem;
+  border-radius: 1rem;
+}
+
+.account-detail .accounts-summary {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-sm);
+  padding: 1rem;
+  border: 0;
+  border-radius: var(--ui-radius-surface);
+  background: var(--ui-card-surface, var(--surface-strong));
+  box-shadow: var(--ui-card-shadow, none);
+}
+
+.account-detail .accounts-summary dl div {
+  min-width: 0;
+  container-type: inline-size;
+  padding: 0;
+  border: 0;
+}
+
+.account-detail .accounts-summary dt,
+.account-detail .accounts-summary p {
+  font-size: .84rem;
+  font-weight: 490;
+  letter-spacing: -.015em;
+  text-transform: none;
+  color: var(--ink-2);
+}
+
+.account-detail .accounts-summary dl div dd {
+  font-size: clamp(.9375rem, 14cqi, 1.4rem);
+  letter-spacing: -.032em;
+  font-weight: 620;
+}
+
+.account-detail .accounts-summary dl div dd[data-long-amount] {
+  font-size: clamp(.875rem, 11cqi, 1.35rem);
+}
+
+.account-detail dd .ui-money-amount {
+  max-width: 100%;
+  letter-spacing: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.account-detail-actions {
+  position: relative;
+  z-index: calc(var(--z-sticky) - 1);
+}
+
+.account-detail-error {
+  flex-wrap: wrap;
+}
+
+.account-detail-workbench {
+  display: grid;
+  grid-template-columns: minmax(16rem, .78fr) minmax(0, 1.22fr);
+  align-items: start;
+  gap: var(--space-md);
+}
+
+.account-detail-bank,
+.account-detail-reconciliation,
+.account-detail-activity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  align-content: start;
+  gap: var(--space-sm);
+  overflow-wrap: anywhere;
+  background: var(--ui-card-surface, var(--surface-strong));
+  border-color: transparent;
+  border-radius: var(--ui-radius-surface);
+  box-shadow: var(--ui-card-shadow, none);
+}
+
+.account-detail-activity {
+  grid-column: 1 / -1;
+}
+
+.account-detail-workbench .section-header {
+  margin-bottom: 0;
+}
+
+.account-detail-workbench .section-header h2 {
+  font-size: 1.12rem;
+  line-height: 1.22;
+  font-weight: 640;
+  letter-spacing: -.033em;
+}
+
+.account-detail-bank-balance,
+.account-detail-reconciliation-result {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--rule);
+}
+
+.account-detail-bank-balance > div {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 0.8fr) minmax(0, 1.2fr);
+  align-items: baseline;
+  gap: var(--space-sm);
+}
+
+.account-detail-bank-balance dt {
+  color: var(--ink-2);
+  font-size: 0.82rem;
+}
+
+.account-detail-bank-balance dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.account-detail-bank-balance > div:first-child dd {
+  font-weight: 580;
+}
+
+.account-detail-workbench .ui-text-button {
+  max-width: 100%;
+  justify-self: start;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.35;
+}
+
+.account-detail-bank.needs-attention,
+.account-detail-reconciliation.needs-attention {
+  border-color: color-mix(in srgb, var(--warning) 48%, var(--rule));
+}
+
+.account-detail-reconciliation-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: var(--space-sm);
+}
+
+.account-detail-reconciliation-form label {
+  gap: var(--space-3xs);
+  font-weight: 680;
+}
+
+.account-detail-reconciliation-form .ui-button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.account-detail-reconciliation-form .ui-button[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: .58;
+}
+
+.account-detail-reconciliation-transition {
+  overflow: hidden;
+}
+
+.account-detail-reconciliation-result {
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 0.9rem;
+}
+
+.account-detail-reconciliation-result dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: var(--space-xs);
+  margin: 0;
+}
+
+.account-detail-reconciliation-result dt {
+  color: var(--ink-2);
+  font-size: 0.74rem;
+}
+
+.account-detail-reconciliation-result dd {
+  margin: var(--space-3xs) 0 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 720;
+}
+
+.account-detail-history :is(small, p) {
+  color: var(--ink-2);
+  font-size: .82rem;
+}
+
+.account-detail-history .account-detail-reconciliation-result {
+  display: grid;
+  gap: var(--space-xs);
+  padding-block: var(--space-sm);
+}
+.account-detail-history .account-detail-reconciliation-result + .account-detail-reconciliation-result {
+  border-top: 1px solid var(--ui-soft-line);
+}
+.account-detail-history dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+
+.account-detail-reconciliation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-sm);
+}
+
+.account-detail-status {
+  color: var(--ink-2);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.account-detail-status p {
+  margin: 0;
+}
+
+.account-detail-bank.needs-attention .account-detail-status {
+  color: var(--ink);
+}
+
+.account-detail-activity .section-header {
+  padding-bottom: var(--space-sm);
+  border-bottom: 1px solid var(--rule);
+}
+
+.accounts-bank-setup,
+.accounts-bank-setup form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.accounts-bank-setup h3,
+.accounts-bank-setup p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.accounts-bank-setup p {
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+
+.accounts-bank-setup .ui-input {
+  width: 100%;
+  min-width: 0;
+  font-size: 1rem;
+}
+
+.accounts-bank-address {
+  display: grid;
+  gap: .45rem;
+}
+
+.accounts-bank-address textarea {
+  min-width: 0;
+  width: 100%;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+  resize: vertical;
+}

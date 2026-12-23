@@ -1,0 +1,1169 @@
+{
+  "django": "5.2.15",
+  "content_types": [
+    [
+      "admin",
+      "logentry"
+    ],
+    [
+      "auth",
+      "permission"
+    ],
+    [
+      "auth",
+      "group"
+    ],
+    [
+      "auth",
+      "user"
+    ],
+    [
+      "contenttypes",
+      "contenttype"
+    ],
+    [
+      "sessions",
+      "session"
+    ],
+    [
+      "ledger",
+      "account"
+    ],
+    [
+      "ledger",
+      "importprofile"
+    ],
+    [
+      "ledger",
+      "savingsgoal"
+    ],
+    [
+      "ledger",
+      "tag"
+    ],
+    [
+      "ledger",
+      "category"
+    ],
+    [
+      "ledger",
+      "budget"
+    ],
+    [
+      "ledger",
+      "importbatch"
+    ],
+    [
+      "ledger",
+      "recurringrule"
+    ],
+    [
+      "ledger",
+      "recurringoccurrence"
+    ],
+    [
+      "ledger",
+      "transaction"
+    ],
+    [
+      "ledger",
+      "importrow"
+    ],
+    [
+      "ledger",
+      "attachment"
+    ],
+    [
+      "ledger",
+      "automationsettings"
+    ],
+    [
+      "ledger",
+      "bankconnection"
+    ],
+    [
+      "ledger",
+      "bankaccount"
+    ],
+    [
+      "ledger",
+      "banksyncrun"
+    ],
+    [
+      "ledger",
+      "banktransaction"
+    ],
+    [
+      "ledger",
+      "categoryprediction"
+    ],
+    [
+      "ledger",
+      "categoryrule"
+    ],
+    [
+      "ledger",
+      "dashboardpreferences"
+    ],
+    [
+      "ledger",
+      "monthlydashboardsnapshot"
+    ],
+    [
+      "ledger",
+      "categorymergeoperation"
+    ],
+    [
+      "ledger",
+      "categoryruleapplication"
+    ],
+    [
+      "ledger",
+      "reconciliationsnapshot"
+    ],
+    [
+      "ledger",
+      "monthlyfinancialaggregate"
+    ],
+    [
+      "ledger",
+      "monthlyclose"
+    ],
+    [
+      "ledger",
+      "subscriptionreview"
+    ],
+    [
+      "ledger",
+      "savingsobjective"
+    ],
+    [
+      "ledger",
+      "transactionallocation"
+    ]
+  ],
+  "permissions": [
+    [
+      "admin",
+      "logentry",
+      "add_logentry",
+      "Can add log entry"
+    ],
+    [
+      "admin",
+      "logentry",
+      "change_logentry",
+      "Can change log entry"
+    ],
+    [
+      "admin",
+      "logentry",
+      "delete_logentry",
+      "Can delete log entry"
+    ],
+    [
+      "admin",
+      "logentry",
+      "view_logentry",
+      "Can view log entry"
+    ],
+    [
+      "auth",
+      "permission",
+      "add_permission",
+      "Can add permission"
+    ],
+    [
+      "auth",
+      "permission",
+      "change_permission",
+      "Can change permission"
+    ],
+    [
+      "auth",
+      "permission",
+      "delete_permission",
+      "Can delete permission"
+    ],
+    [
+      "auth",
+      "permission",
+      "view_permission",
+      "Can view permission"
+    ],
+    [
+      "auth",
+      "group",
+      "add_group",
+      "Can add group"
+    ],
+    [
+      "auth",
+      "group",
+      "change_group",
+      "Can change group"
+    ],
+    [
+      "auth",
+      "group",
+      "delete_group",
+      "Can delete group"
+    ],
+    [
+      "auth",
+      "group",
+      "view_group",
+      "Can view group"
+    ],
+    [
+      "auth",
+      "user",
+      "add_user",
+      "Can add user"
+    ],
+    [
+      "auth",
+      "user",
+      "change_user",
+      "Can change user"
+    ],
+    [
+      "auth",
+      "user",
+      "delete_user",
+      "Can delete user"
+    ],
+    [
+      "auth",
+      "user",
+      "view_user",
+      "Can view user"
+    ],
+    [
+      "contenttypes",
+      "contenttype",
+      "add_contenttype",
+      "Can add content type"
+    ],
+    [
+      "contenttypes",
+      "contenttype",
+      "change_contenttype",
+      "Can change content type"
+    ],
+    [
+      "contenttypes",
+      "contenttype",
+      "delete_contenttype",
+      "Can delete content type"
+    ],
+    [
+      "contenttypes",
+      "contenttype",
+      "view_contenttype",
+      "Can view content type"
+    ],
+    [
+      "sessions",
+      "session",
+      "add_session",
+      "Can add session"
+    ],
+    [
+      "sessions",
+      "session",
+      "change_session",
+      "Can change session"
+    ],
+    [
+      "sessions",
+      "session",
+      "delete_session",
+      "Can delete session"
+    ],
+    [
+      "sessions",
+      "session",
+      "view_session",
+      "Can view session"
+    ],
+    [
+      "ledger",
+      "account",
+      "add_account",
+      "Can add cuenta"
+    ],
+    [
+      "ledger",
+      "account",
+      "change_account",
+      "Can change cuenta"
+    ],
+    [
+      "ledger",
+      "account",
+      "delete_account",
+      "Can delete cuenta"
+    ],
+    [
+      "ledger",
+      "account",
+      "view_account",
+      "Can view cuenta"
+    ],
+    [
+      "ledger",
+      "importprofile",
+      "add_importprofile",
+      "Can add perfil de importación"
+    ],
+    [
+      "ledger",
+      "importprofile",
+      "change_importprofile",
+      "Can change perfil de importación"
+    ],
+    [
+      "ledger",
+      "importprofile",
+      "delete_importprofile",
+      "Can delete perfil de importación"
+    ],
+    [
+      "ledger",
+      "importprofile",
+      "view_importprofile",
+      "Can view perfil de importación"
+    ],
+    [
+      "ledger",
+      "savingsgoal",
+      "add_savingsgoal",
+      "Can add objetivo de ahorro"
+    ],
+    [
+      "ledger",
+      "savingsgoal",
+      "change_savingsgoal",
+      "Can change objetivo de ahorro"
+    ],
+    [
+      "ledger",
+      "savingsgoal",
+      "delete_savingsgoal",
+      "Can delete objetivo de ahorro"
+    ],
+    [
+      "ledger",
+      "savingsgoal",
+      "view_savingsgoal",
+      "Can view objetivo de ahorro"
+    ],
+    [
+      "ledger",
+      "tag",
+      "add_tag",
+      "Can add etiqueta"
+    ],
+    [
+      "ledger",
+      "tag",
+      "change_tag",
+      "Can change etiqueta"
+    ],
+    [
+      "ledger",
+      "tag",
+      "delete_tag",
+      "Can delete etiqueta"
+    ],
+    [
+      "ledger",
+      "tag",
+      "view_tag",
+      "Can view etiqueta"
+    ],
+    [
+      "ledger",
+      "category",
+      "add_category",
+      "Can add categoría"
+    ],
+    [
+      "ledger",
+      "category",
+      "change_category",
+      "Can change categoría"
+    ],
+    [
+      "ledger",
+      "category",
+      "delete_category",
+      "Can delete categoría"
+    ],
+    [
+      "ledger",
+      "category",
+      "view_category",
+      "Can view categoría"
+    ],
+    [
+      "ledger",
+      "budget",
+      "add_budget",
+      "Can add presupuesto"
+    ],
+    [
+      "ledger",
+      "budget",
+      "change_budget",
+      "Can change presupuesto"
+    ],
+    [
+      "ledger",
+      "budget",
+      "delete_budget",
+      "Can delete presupuesto"
+    ],
+    [
+      "ledger",
+      "budget",
+      "view_budget",
+      "Can view presupuesto"
+    ],
+    [
+      "ledger",
+      "importbatch",
+      "add_importbatch",
+      "Can add lote de importación"
+    ],
+    [
+      "ledger",
+      "importbatch",
+      "change_importbatch",
+      "Can change lote de importación"
+    ],
+    [
+      "ledger",
+      "importbatch",
+      "delete_importbatch",
+      "Can delete lote de importación"
+    ],
+    [
+      "ledger",
+      "importbatch",
+      "view_importbatch",
+      "Can view lote de importación"
+    ],
+    [
+      "ledger",
+      "recurringrule",
+      "add_recurringrule",
+      "Can add regla recurrente"
+    ],
+    [
+      "ledger",
+      "recurringrule",
+      "change_recurringrule",
+      "Can change regla recurrente"
+    ],
+    [
+      "ledger",
+      "recurringrule",
+      "delete_recurringrule",
+      "Can delete regla recurrente"
+    ],
+    [
+      "ledger",
+      "recurringrule",
+      "view_recurringrule",
+      "Can view regla recurrente"
+    ],
+    [
+      "ledger",
+      "recurringoccurrence",
+      "add_recurringoccurrence",
+      "Can add ocurrencia recurrente"
+    ],
+    [
+      "ledger",
+      "recurringoccurrence",
+      "change_recurringoccurrence",
+      "Can change ocurrencia recurrente"
+    ],
+    [
+      "ledger",
+      "recurringoccurrence",
+      "delete_recurringoccurrence",
+      "Can delete ocurrencia recurrente"
+    ],
+    [
+      "ledger",
+      "recurringoccurrence",
+      "view_recurringoccurrence",
+      "Can view ocurrencia recurrente"
+    ],
+    [
+      "ledger",
+      "transaction",
+      "add_transaction",
+      "Can add movimiento"
+    ],
+    [
+      "ledger",
+      "transaction",
+      "change_transaction",
+      "Can change movimiento"
+    ],
+    [
+      "ledger",
+      "transaction",
+      "delete_transaction",
+      "Can delete movimiento"
+    ],
+    [
+      "ledger",
+      "transaction",
+      "view_transaction",
+      "Can view movimiento"
+    ],
+    [
+      "ledger",
+      "importrow",
+      "add_importrow",
+      "Can add fila importada"
+    ],
+    [
+      "ledger",
+      "importrow",
+      "change_importrow",
+      "Can change fila importada"
+    ],
+    [
+      "ledger",
+      "importrow",
+      "delete_importrow",
+      "Can delete fila importada"
+    ],
+    [
+      "ledger",
+      "importrow",
+      "view_importrow",
+      "Can view fila importada"
+    ],
+    [
+      "ledger",
+      "attachment",
+      "add_attachment",
+      "Can add adjunto"
+    ],
+    [
+      "ledger",
+      "attachment",
+      "change_attachment",
+      "Can change adjunto"
+    ],
+    [
+      "ledger",
+      "attachment",
+      "delete_attachment",
+      "Can delete adjunto"
+    ],
+    [
+      "ledger",
+      "attachment",
+      "view_attachment",
+      "Can view adjunto"
+    ],
+    [
+      "ledger",
+      "automationsettings",
+      "add_automationsettings",
+      "Can add automation settings"
+    ],
+    [
+      "ledger",
+      "automationsettings",
+      "change_automationsettings",
+      "Can change automation settings"
+    ],
+    [
+      "ledger",
+      "automationsettings",
+      "delete_automationsettings",
+      "Can delete automation settings"
+    ],
+    [
+      "ledger",
+      "automationsettings",
+      "view_automationsettings",
+      "Can view automation settings"
+    ],
+    [
+      "ledger",
+      "bankconnection",
+      "add_bankconnection",
+      "Can add bank connection"
+    ],
+    [
+      "ledger",
+      "bankconnection",
+      "change_bankconnection",
+      "Can change bank connection"
+    ],
+    [
+      "ledger",
+      "bankconnection",
+      "delete_bankconnection",
+      "Can delete bank connection"
+    ],
+    [
+      "ledger",
+      "bankconnection",
+      "view_bankconnection",
+      "Can view bank connection"
+    ],
+    [
+      "ledger",
+      "bankaccount",
+      "add_bankaccount",
+      "Can add bank account"
+    ],
+    [
+      "ledger",
+      "bankaccount",
+      "change_bankaccount",
+      "Can change bank account"
+    ],
+    [
+      "ledger",
+      "bankaccount",
+      "delete_bankaccount",
+      "Can delete bank account"
+    ],
+    [
+      "ledger",
+      "bankaccount",
+      "view_bankaccount",
+      "Can view bank account"
+    ],
+    [
+      "ledger",
+      "banksyncrun",
+      "add_banksyncrun",
+      "Can add bank sync run"
+    ],
+    [
+      "ledger",
+      "banksyncrun",
+      "change_banksyncrun",
+      "Can change bank sync run"
+    ],
+    [
+      "ledger",
+      "banksyncrun",
+      "delete_banksyncrun",
+      "Can delete bank sync run"
+    ],
+    [
+      "ledger",
+      "banksyncrun",
+      "view_banksyncrun",
+      "Can view bank sync run"
+    ],
+    [
+      "ledger",
+      "banktransaction",
+      "add_banktransaction",
+      "Can add bank transaction"
+    ],
+    [
+      "ledger",
+      "banktransaction",
+      "change_banktransaction",
+      "Can change bank transaction"
+    ],
+    [
+      "ledger",
+      "banktransaction",
+      "delete_banktransaction",
+      "Can delete bank transaction"
+    ],
+    [
+      "ledger",
+      "banktransaction",
+      "view_banktransaction",
+      "Can view bank transaction"
+    ],
+    [
+      "ledger",
+      "categoryprediction",
+      "add_categoryprediction",
+      "Can add category prediction"
+    ],
+    [
+      "ledger",
+      "categoryprediction",
+      "change_categoryprediction",
+      "Can change category prediction"
+    ],
+    [
+      "ledger",
+      "categoryprediction",
+      "delete_categoryprediction",
+      "Can delete category prediction"
+    ],
+    [
+      "ledger",
+      "categoryprediction",
+      "view_categoryprediction",
+      "Can view category prediction"
+    ],
+    [
+      "ledger",
+      "categoryrule",
+      "add_categoryrule",
+      "Can add regla de categoría"
+    ],
+    [
+      "ledger",
+      "categoryrule",
+      "change_categoryrule",
+      "Can change regla de categoría"
+    ],
+    [
+      "ledger",
+      "categoryrule",
+      "delete_categoryrule",
+      "Can delete regla de categoría"
+    ],
+    [
+      "ledger",
+      "categoryrule",
+      "view_categoryrule",
+      "Can view regla de categoría"
+    ],
+    [
+      "ledger",
+      "dashboardpreferences",
+      "add_dashboardpreferences",
+      "Can add preferencias del dashboard"
+    ],
+    [
+      "ledger",
+      "dashboardpreferences",
+      "change_dashboardpreferences",
+      "Can change preferencias del dashboard"
+    ],
+    [
+      "ledger",
+      "dashboardpreferences",
+      "delete_dashboardpreferences",
+      "Can delete preferencias del dashboard"
+    ],
+    [
+      "ledger",
+      "dashboardpreferences",
+      "view_dashboardpreferences",
+      "Can view preferencias del dashboard"
+    ],
+    [
+      "ledger",
+      "monthlydashboardsnapshot",
+      "add_monthlydashboardsnapshot",
+      "Can add monthly dashboard snapshot"
+    ],
+    [
+      "ledger",
+      "monthlydashboardsnapshot",
+      "change_monthlydashboardsnapshot",
+      "Can change monthly dashboard snapshot"
+    ],
+    [
+      "ledger",
+      "monthlydashboardsnapshot",
+      "delete_monthlydashboardsnapshot",
+      "Can delete monthly dashboard snapshot"
+    ],
+    [
+      "ledger",
+      "monthlydashboardsnapshot",
+      "view_monthlydashboardsnapshot",
+      "Can view monthly dashboard snapshot"
+    ],
+    [
+      "ledger",
+      "categorymergeoperation",
+      "add_categorymergeoperation",
+      "Can add category merge operation"
+    ],
+    [
+      "ledger",
+      "categorymergeoperation",
+      "change_categorymergeoperation",
+      "Can change category merge operation"
+    ],
+    [
+      "ledger",
+      "categorymergeoperation",
+      "delete_categorymergeoperation",
+      "Can delete category merge operation"
+    ],
+    [
+      "ledger",
+      "categorymergeoperation",
+      "view_categorymergeoperation",
+      "Can view category merge operation"
+    ],
+    [
+      "ledger",
+      "categoryruleapplication",
+      "add_categoryruleapplication",
+      "Can add category rule application"
+    ],
+    [
+      "ledger",
+      "categoryruleapplication",
+      "change_categoryruleapplication",
+      "Can change category rule application"
+    ],
+    [
+      "ledger",
+      "categoryruleapplication",
+      "delete_categoryruleapplication",
+      "Can delete category rule application"
+    ],
+    [
+      "ledger",
+      "categoryruleapplication",
+      "view_categoryruleapplication",
+      "Can view category rule application"
+    ],
+    [
+      "ledger",
+      "reconciliationsnapshot",
+      "add_reconciliationsnapshot",
+      "Can add reconciliación"
+    ],
+    [
+      "ledger",
+      "reconciliationsnapshot",
+      "change_reconciliationsnapshot",
+      "Can change reconciliación"
+    ],
+    [
+      "ledger",
+      "reconciliationsnapshot",
+      "delete_reconciliationsnapshot",
+      "Can delete reconciliación"
+    ],
+    [
+      "ledger",
+      "reconciliationsnapshot",
+      "view_reconciliationsnapshot",
+      "Can view reconciliación"
+    ],
+    [
+      "ledger",
+      "monthlyfinancialaggregate",
+      "add_monthlyfinancialaggregate",
+      "Can add monthly financial aggregate"
+    ],
+    [
+      "ledger",
+      "monthlyfinancialaggregate",
+      "change_monthlyfinancialaggregate",
+      "Can change monthly financial aggregate"
+    ],
+    [
+      "ledger",
+      "monthlyfinancialaggregate",
+      "delete_monthlyfinancialaggregate",
+      "Can delete monthly financial aggregate"
+    ],
+    [
+      "ledger",
+      "monthlyfinancialaggregate",
+      "view_monthlyfinancialaggregate",
+      "Can view monthly financial aggregate"
+    ],
+    [
+      "ledger",
+      "monthlyclose",
+      "add_monthlyclose",
+      "Can add cierre mensual"
+    ],
+    [
+      "ledger",
+      "monthlyclose",
+      "change_monthlyclose",
+      "Can change cierre mensual"
+    ],
+    [
+      "ledger",
+      "monthlyclose",
+      "delete_monthlyclose",
+      "Can delete cierre mensual"
+    ],
+    [
+      "ledger",
+      "monthlyclose",
+      "view_monthlyclose",
+      "Can view cierre mensual"
+    ],
+    [
+      "ledger",
+      "subscriptionreview",
+      "add_subscriptionreview",
+      "Can add revisión de suscripción"
+    ],
+    [
+      "ledger",
+      "subscriptionreview",
+      "change_subscriptionreview",
+      "Can change revisión de suscripción"
+    ],
+    [
+      "ledger",
+      "subscriptionreview",
+      "delete_subscriptionreview",
+      "Can delete revisión de suscripción"
+    ],
+    [
+      "ledger",
+      "subscriptionreview",
+      "view_subscriptionreview",
+      "Can view revisión de suscripción"
+    ],
+    [
+      "ledger",
+      "savingsobjective",
+      "add_savingsobjective",
+      "Can add meta de ahorro"
+    ],
+    [
+      "ledger",
+      "savingsobjective",
+      "change_savingsobjective",
+      "Can change meta de ahorro"
+    ],
+    [
+      "ledger",
+      "savingsobjective",
+      "delete_savingsobjective",
+      "Can delete meta de ahorro"
+    ],
+    [
+      "ledger",
+      "savingsobjective",
+      "view_savingsobjective",
+      "Can view meta de ahorro"
+    ],
+    [
+      "ledger",
+      "transactionallocation",
+      "add_transactionallocation",
+      "Can add partida de movimiento"
+    ],
+    [
+      "ledger",
+      "transactionallocation",
+      "change_transactionallocation",
+      "Can change partida de movimiento"
+    ],
+    [
+      "ledger",
+      "transactionallocation",
+      "delete_transactionallocation",
+      "Can delete partida de movimiento"
+    ],
+    [
+      "ledger",
+      "transactionallocation",
+      "view_transactionallocation",
+      "Can view partida de movimiento"
+    ]
+  ],
+  "migrations": [
+    [
+      "admin",
+      "0001_initial"
+    ],
+    [
+      "admin",
+      "0002_logentry_remove_auto_add"
+    ],
+    [
+      "admin",
+      "0003_logentry_add_action_flag_choices"
+    ],
+    [
+      "auth",
+      "0001_initial"
+    ],
+    [
+      "auth",
+      "0002_alter_permission_name_max_length"
+    ],
+    [
+      "auth",
+      "0003_alter_user_email_max_length"
+    ],
+    [
+      "auth",
+      "0004_alter_user_username_opts"
+    ],
+    [
+      "auth",
+      "0005_alter_user_last_login_null"
+    ],
+    [
+      "auth",
+      "0006_require_contenttypes_0002"
+    ],
+    [
+      "auth",
+      "0007_alter_validators_add_error_messages"
+    ],
+    [
+      "auth",
+      "0008_alter_user_username_max_length"
+    ],
+    [
+      "auth",
+      "0009_alter_user_last_name_max_length"
+    ],
+    [
+      "auth",
+      "0010_alter_group_name_max_length"
+    ],
+    [
+      "auth",
+      "0011_update_proxy_permissions"
+    ],
+    [
+      "auth",
+      "0012_alter_user_first_name_max_length"
+    ],
+    [
+      "contenttypes",
+      "0001_initial"
+    ],
+    [
+      "contenttypes",
+      "0002_remove_content_type_name"
+    ],
+    [
+      "ledger",
+      "0001_initial"
+    ],
+    [
+      "ledger",
+      "0002_importprofile_category_columns"
+    ],
+    [
+      "ledger",
+      "0003_automationsettings_bankconnection_and_more"
+    ],
+    [
+      "ledger",
+      "0004_category_exclude_from_analytics_categoryrule"
+    ],
+    [
+      "ledger",
+      "0005_transaction_refund_for"
+    ],
+    [
+      "ledger",
+      "0006_bankconnection_sync_status"
+    ],
+    [
+      "ledger",
+      "0007_dashboard_preferences_snapshot"
+    ],
+    [
+      "ledger",
+      "0008_advanced_category_catalog"
+    ],
+    [
+      "ledger",
+      "0009_alter_dashboardpreferences_options"
+    ],
+    [
+      "ledger",
+      "0010_alter_categoryruleapplication_rule"
+    ],
+    [
+      "ledger",
+      "0011_reconciliationsnapshot"
+    ],
+    [
+      "ledger",
+      "0012_reconciliation_history"
+    ],
+    [
+      "ledger",
+      "0013_monthlyfinancialaggregate"
+    ],
+    [
+      "ledger",
+      "0014_bank_sync_and_financial_dirty_version"
+    ],
+    [
+      "ledger",
+      "0015_bank_transaction_fee_transaction"
+    ],
+    [
+      "ledger",
+      "0016_bank_balance_provenance"
+    ],
+    [
+      "ledger",
+      "0017_monthly_close_versions"
+    ],
+    [
+      "ledger",
+      "0018_subscriptionreview"
+    ],
+    [
+      "ledger",
+      "0019_subscriptionreview_revision"
+    ],
+    [
+      "ledger",
+      "0020_savingsobjective"
+    ],
+    [
+      "ledger",
+      "0021_savingsobjective_create_digest"
+    ],
+    [
+      "ledger",
+      "0022_transaction_allocation_revision_and_more"
+    ],
+    [
+      "ledger",
+      "0023_recurringoccurrence_reserve_consumed_amount_and_more"
+    ],
+    [
+      "ledger",
+      "0024_bankaccount_identification_hash"
+    ],
+    [
+      "ledger",
+      "0025_bank_transaction_balances"
+    ],
+    [
+      "ledger",
+      "0026_bank_balance_conflict_marker"
+    ],
+    [
+      "ledger",
+      "0027_refresh_merchant_families"
+    ],
+    [
+      "sessions",
+      "0001_initial"
+    ]
+  ]
+}

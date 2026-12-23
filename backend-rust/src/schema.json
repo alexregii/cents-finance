@@ -1,0 +1,562 @@
+[
+  {
+    "model": "admin.LogEntry",
+    "table": "django_admin_log",
+    "columns": [
+      "action_flag",
+      "action_time",
+      "change_message",
+      "content_type_id",
+      "id",
+      "object_id",
+      "object_repr",
+      "user_id"
+    ]
+  },
+  {
+    "model": "auth.Permission",
+    "table": "auth_permission",
+    "columns": [
+      "codename",
+      "content_type_id",
+      "id",
+      "name"
+    ]
+  },
+  {
+    "model": "auth.Group_permissions",
+    "table": "auth_group_permissions",
+    "columns": [
+      "group_id",
+      "id",
+      "permission_id"
+    ]
+  },
+  {
+    "model": "auth.Group",
+    "table": "auth_group",
+    "columns": [
+      "id",
+      "name"
+    ]
+  },
+  {
+    "model": "auth.User_groups",
+    "table": "auth_user_groups",
+    "columns": [
+      "group_id",
+      "id",
+      "user_id"
+    ]
+  },
+  {
+    "model": "auth.User_user_permissions",
+    "table": "auth_user_user_permissions",
+    "columns": [
+      "id",
+      "permission_id",
+      "user_id"
+    ]
+  },
+  {
+    "model": "auth.User",
+    "table": "auth_user",
+    "columns": [
+      "date_joined",
+      "email",
+      "first_name",
+      "id",
+      "is_active",
+      "is_staff",
+      "is_superuser",
+      "last_login",
+      "last_name",
+      "password",
+      "username"
+    ]
+  },
+  {
+    "model": "contenttypes.ContentType",
+    "table": "django_content_type",
+    "columns": [
+      "app_label",
+      "id",
+      "model"
+    ]
+  },
+  {
+    "model": "sessions.Session",
+    "table": "django_session",
+    "columns": [
+      "expire_date",
+      "session_data",
+      "session_key"
+    ]
+  },
+  {
+    "model": "ledger.Account",
+    "table": "ledger_account",
+    "columns": [
+      "active",
+      "color",
+      "created_at",
+      "id",
+      "kind",
+      "name",
+      "opening_balance"
+    ]
+  },
+  {
+    "model": "ledger.ReconciliationSnapshot",
+    "table": "ledger_reconciliationsnapshot",
+    "columns": [
+      "account_id",
+      "created_at",
+      "date",
+      "difference",
+      "id",
+      "ledger_balance",
+      "statement_balance",
+      "status"
+    ]
+  },
+  {
+    "model": "ledger.DashboardPreferences",
+    "table": "ledger_dashboardpreferences",
+    "columns": [
+      "content_mode",
+      "created_at",
+      "density",
+      "hidden_widgets",
+      "id",
+      "last_snapshot_month",
+      "updated_at",
+      "user_id",
+      "widget_order"
+    ]
+  },
+  {
+    "model": "ledger.MonthlyDashboardSnapshot",
+    "table": "ledger_monthlydashboardsnapshot",
+    "columns": [
+      "captured_at",
+      "id",
+      "month",
+      "payload",
+      "user_id"
+    ]
+  },
+  {
+    "model": "ledger.MonthlyFinancialAggregate",
+    "table": "ledger_monthlyfinancialaggregate",
+    "columns": [
+      "basis",
+      "calculated_at",
+      "dirty",
+      "dirty_version",
+      "extra_income",
+      "gross_expense",
+      "id",
+      "income",
+      "month",
+      "payload",
+      "refunds_applied"
+    ]
+  },
+  {
+    "model": "ledger.MonthlyClose",
+    "table": "ledger_monthlyclose",
+    "columns": [
+      "accounts",
+      "basis",
+      "correction_reason",
+      "created_at",
+      "declarations",
+      "id",
+      "idempotency_key",
+      "issues",
+      "month",
+      "origin",
+      "report",
+      "request_digest",
+      "source_digest",
+      "status_at_close",
+      "version"
+    ]
+  },
+  {
+    "model": "ledger.SubscriptionReview",
+    "table": "ledger_subscriptionreview",
+    "columns": [
+      "account_id",
+      "confirmed_annual_cost",
+      "evidence_signature",
+      "id",
+      "monthly_periodicity_confirmed",
+      "next_review_date",
+      "normalized_description",
+      "reviewed_at",
+      "reviewed_monthly_amount",
+      "reviewed_months_seen",
+      "revision",
+      "status",
+      "updated_at"
+    ]
+  },
+  {
+    "model": "ledger.BankConnection",
+    "table": "ledger_bankconnection",
+    "columns": [
+      "authorized_until",
+      "bank_country",
+      "bank_name",
+      "created_at",
+      "id",
+      "last_error",
+      "last_synced_at",
+      "session_id",
+      "status",
+      "sync_started_at",
+      "sync_status"
+    ]
+  },
+  {
+    "model": "ledger.BankAccount",
+    "table": "ledger_bankaccount",
+    "columns": [
+      "account_id",
+      "balance_provenance_updated_at",
+      "balance_updated_at",
+      "connection_id",
+      "currency",
+      "display_name",
+      "id",
+      "identification_hash",
+      "last_transaction_date",
+      "remote_balance",
+      "remote_balance_currency",
+      "remote_balance_reference_date",
+      "remote_balance_type",
+      "remote_uid",
+      "verified_daily_closes"
+    ]
+  },
+  {
+    "model": "ledger.Category",
+    "table": "ledger_category",
+    "columns": [
+      "active",
+      "color",
+      "deactivated_at",
+      "exclude_from_analytics",
+      "icon",
+      "id",
+      "is_favorite",
+      "kind",
+      "merged_into_id",
+      "name",
+      "parent_id",
+      "sort_order"
+    ]
+  },
+  {
+    "model": "ledger.CategoryRule",
+    "table": "ledger_categoryrule",
+    "columns": [
+      "account_id",
+      "active",
+      "amount_max",
+      "amount_min",
+      "application_count",
+      "category_id",
+      "created_at",
+      "description",
+      "id",
+      "kind",
+      "last_test_result",
+      "last_tested_at",
+      "match_mode",
+      "normalized_description",
+      "priority",
+      "updated_at"
+    ]
+  },
+  {
+    "model": "ledger.CategoryMergeOperation",
+    "table": "ledger_categorymergeoperation",
+    "columns": [
+      "budget_count",
+      "created_at",
+      "destination_id",
+      "id",
+      "import_count",
+      "operation_type",
+      "reversible",
+      "rule_count",
+      "snapshot",
+      "source_categories",
+      "status",
+      "transaction_count",
+      "user_id"
+    ]
+  },
+  {
+    "model": "ledger.CategoryRuleApplication",
+    "table": "ledger_categoryruleapplication",
+    "columns": [
+      "affected_records",
+      "applied_at",
+      "filters_used",
+      "id",
+      "new_values",
+      "previous_values",
+      "reversible",
+      "rule_id",
+      "status"
+    ]
+  },
+  {
+    "model": "ledger.Tag",
+    "table": "ledger_tag",
+    "columns": [
+      "id",
+      "name"
+    ]
+  },
+  {
+    "model": "ledger.RecurringRule",
+    "table": "ledger_recurringrule",
+    "columns": [
+      "account_id",
+      "active",
+      "amount",
+      "category_id",
+      "day_of_month",
+      "end_date",
+      "frequency",
+      "id",
+      "kind",
+      "name",
+      "notes",
+      "start_date"
+    ]
+  },
+  {
+    "model": "ledger.RecurringOccurrence",
+    "table": "ledger_recurringoccurrence",
+    "columns": [
+      "amount",
+      "created_at",
+      "due_date",
+      "id",
+      "reserve_consumed_amount",
+      "reserve_objective_id",
+      "rule_id",
+      "status"
+    ]
+  },
+  {
+    "model": "ledger.Transaction_tags",
+    "table": "ledger_transaction_tags",
+    "columns": [
+      "id",
+      "tag_id",
+      "transaction_id"
+    ]
+  },
+  {
+    "model": "ledger.Transaction",
+    "table": "ledger_transaction",
+    "columns": [
+      "account_id",
+      "allocation_revision",
+      "amount",
+      "archived",
+      "category_id",
+      "created_at",
+      "date",
+      "description",
+      "fingerprint",
+      "id",
+      "kind",
+      "notes",
+      "recurring_occurrence_id",
+      "refund_for_id",
+      "source",
+      "transfer_group",
+      "updated_at"
+    ]
+  },
+  {
+    "model": "ledger.TransactionAllocation",
+    "table": "ledger_transactionallocation",
+    "columns": [
+      "amount",
+      "category_id",
+      "id",
+      "position",
+      "transaction_id"
+    ]
+  },
+  {
+    "model": "ledger.Attachment",
+    "table": "ledger_attachment",
+    "columns": [
+      "content_type",
+      "file",
+      "id",
+      "original_name",
+      "transaction_id",
+      "uploaded_at"
+    ]
+  },
+  {
+    "model": "ledger.Budget",
+    "table": "ledger_budget",
+    "columns": [
+      "category_id",
+      "id",
+      "limit",
+      "month"
+    ]
+  },
+  {
+    "model": "ledger.SavingsGoal",
+    "table": "ledger_savingsgoal",
+    "columns": [
+      "active",
+      "id",
+      "minimum",
+      "percentage",
+      "updated_at"
+    ]
+  },
+  {
+    "model": "ledger.SavingsObjective",
+    "table": "ledger_savingsobjective",
+    "columns": [
+      "archived",
+      "assigned_amount",
+      "create_digest",
+      "id",
+      "idempotency_key",
+      "name",
+      "priority",
+      "recurring_rule_id",
+      "revision",
+      "target_amount",
+      "target_date"
+    ]
+  },
+  {
+    "model": "ledger.ImportProfile",
+    "table": "ledger_importprofile",
+    "columns": [
+      "amount_column",
+      "category_column",
+      "date_column",
+      "date_format",
+      "delimiter",
+      "description_column",
+      "id",
+      "name",
+      "subcategory_column"
+    ]
+  },
+  {
+    "model": "ledger.ImportBatch",
+    "table": "ledger_importbatch",
+    "columns": [
+      "account_id",
+      "created_at",
+      "filename",
+      "id",
+      "profile_id",
+      "status"
+    ]
+  },
+  {
+    "model": "ledger.ImportRow",
+    "table": "ledger_importrow",
+    "columns": [
+      "amount",
+      "batch_id",
+      "category_id",
+      "date",
+      "description",
+      "fingerprint",
+      "id",
+      "kind",
+      "possible_duplicate",
+      "row_number",
+      "status",
+      "transaction_id"
+    ]
+  },
+  {
+    "model": "ledger.BankTransaction",
+    "table": "ledger_banktransaction",
+    "columns": [
+      "amount",
+      "balance_after_amount",
+      "balance_after_conflicted",
+      "balance_after_currency",
+      "bank_account_id",
+      "booking_date",
+      "category_id",
+      "created_at",
+      "currency",
+      "description",
+      "fee_transaction_id",
+      "fingerprint",
+      "id",
+      "kind",
+      "possible_duplicate",
+      "possible_transfer",
+      "raw_summary",
+      "remote_id",
+      "status",
+      "transaction_id"
+    ]
+  },
+  {
+    "model": "ledger.CategoryPrediction",
+    "table": "ledger_categoryprediction",
+    "columns": [
+      "bank_transaction_id",
+      "category_id",
+      "confidence",
+      "created_at",
+      "id",
+      "model_name",
+      "reason",
+      "status",
+      "updated_at"
+    ]
+  },
+  {
+    "model": "ledger.BankSyncRun",
+    "table": "ledger_banksyncrun",
+    "columns": [
+      "connection_id",
+      "error",
+      "finished_at",
+      "id",
+      "imported_count",
+      "pending_count",
+      "started_at",
+      "status"
+    ]
+  },
+  {
+    "model": "ledger.AutomationSettings",
+    "table": "ledger_automationsettings",
+    "columns": [
+      "auto_apply_enabled",
+      "confidence_threshold",
+      "id",
+      "llm_enabled",
+      "updated_at"
+    ]
+  }
+]

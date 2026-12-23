@@ -1,0 +1,2091 @@
+{
+  "django": "5.2.15",
+  "apps": {
+    "auth": [
+      {
+        "version": 0,
+        "migration": null,
+        "objects": []
+      },
+      {
+        "version": 1,
+        "migration": "0001_initial",
+        "objects": [
+          [
+            "index",
+            "auth_group_permissions_group_id_b120cbf9",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_group_id_b120cbf9\" ON \"auth_group_permissions\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_group_id_permission_id_0cd325b0_uniq",
+            "auth_group_permissions",
+            "CREATE UNIQUE INDEX \"auth_group_permissions_group_id_permission_id_0cd325b0_uniq\" ON \"auth_group_permissions\" (\"group_id\", \"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_permission_id_84c5c92e",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_permission_id_84c5c92e\" ON \"auth_group_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_2f476e4b",
+            "auth_permission",
+            "CREATE INDEX \"auth_permission_content_type_id_2f476e4b\" ON \"auth_permission\" (\"content_type_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_codename_01ab375a_uniq",
+            "auth_permission",
+            "CREATE UNIQUE INDEX \"auth_permission_content_type_id_codename_01ab375a_uniq\" ON \"auth_permission\" (\"content_type_id\", \"codename\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_group_id_97559544",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_group_id_97559544\" ON \"auth_user_groups\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_6a12ed8b",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_user_id_6a12ed8b\" ON \"auth_user_groups\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_group_id_94350c0c_uniq",
+            "auth_user_groups",
+            "CREATE UNIQUE INDEX \"auth_user_groups_user_id_group_id_94350c0c_uniq\" ON \"auth_user_groups\" (\"user_id\", \"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_permission_id_1fbb5f2c",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_permission_id_1fbb5f2c\" ON \"auth_user_user_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_a95ead1b",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_user_id_a95ead1b\" ON \"auth_user_user_permissions\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_permission_id_14a6b632_uniq",
+            "auth_user_user_permissions",
+            "CREATE UNIQUE INDEX \"auth_user_user_permissions_user_id_permission_id_14a6b632_uniq\" ON \"auth_user_user_permissions\" (\"user_id\", \"permission_id\")"
+          ],
+          [
+            "table",
+            "auth_group",
+            "auth_group",
+            "CREATE TABLE \"auth_group\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(80) NOT NULL UNIQUE)"
+          ],
+          [
+            "table",
+            "auth_group_permissions",
+            "auth_group_permissions",
+            "CREATE TABLE \"auth_group_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_permission",
+            "auth_permission",
+            "CREATE TABLE \"auth_permission\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(50) NOT NULL, \"content_type_id\" integer NOT NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"codename\" varchar(100) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user",
+            "auth_user",
+            "CREATE TABLE \"auth_user\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"password\" varchar(128) NOT NULL, \"last_login\" datetime NOT NULL, \"is_superuser\" bool NOT NULL, \"username\" varchar(30) NOT NULL UNIQUE, \"first_name\" varchar(30) NOT NULL, \"last_name\" varchar(30) NOT NULL, \"email\" varchar(75) NOT NULL, \"is_staff\" bool NOT NULL, \"is_active\" bool NOT NULL, \"date_joined\" datetime NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user_groups",
+            "auth_user_groups",
+            "CREATE TABLE \"auth_user_groups\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_user_user_permissions",
+            "auth_user_user_permissions",
+            "CREATE TABLE \"auth_user_user_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ]
+        ]
+      },
+      {
+        "version": 2,
+        "migration": "0002_alter_permission_name_max_length",
+        "objects": [
+          [
+            "index",
+            "auth_group_permissions_group_id_b120cbf9",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_group_id_b120cbf9\" ON \"auth_group_permissions\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_group_id_permission_id_0cd325b0_uniq",
+            "auth_group_permissions",
+            "CREATE UNIQUE INDEX \"auth_group_permissions_group_id_permission_id_0cd325b0_uniq\" ON \"auth_group_permissions\" (\"group_id\", \"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_permission_id_84c5c92e",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_permission_id_84c5c92e\" ON \"auth_group_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_2f476e4b",
+            "auth_permission",
+            "CREATE INDEX \"auth_permission_content_type_id_2f476e4b\" ON \"auth_permission\" (\"content_type_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_codename_01ab375a_uniq",
+            "auth_permission",
+            "CREATE UNIQUE INDEX \"auth_permission_content_type_id_codename_01ab375a_uniq\" ON \"auth_permission\" (\"content_type_id\", \"codename\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_group_id_97559544",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_group_id_97559544\" ON \"auth_user_groups\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_6a12ed8b",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_user_id_6a12ed8b\" ON \"auth_user_groups\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_group_id_94350c0c_uniq",
+            "auth_user_groups",
+            "CREATE UNIQUE INDEX \"auth_user_groups_user_id_group_id_94350c0c_uniq\" ON \"auth_user_groups\" (\"user_id\", \"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_permission_id_1fbb5f2c",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_permission_id_1fbb5f2c\" ON \"auth_user_user_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_a95ead1b",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_user_id_a95ead1b\" ON \"auth_user_user_permissions\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_permission_id_14a6b632_uniq",
+            "auth_user_user_permissions",
+            "CREATE UNIQUE INDEX \"auth_user_user_permissions_user_id_permission_id_14a6b632_uniq\" ON \"auth_user_user_permissions\" (\"user_id\", \"permission_id\")"
+          ],
+          [
+            "table",
+            "auth_group",
+            "auth_group",
+            "CREATE TABLE \"auth_group\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(80) NOT NULL UNIQUE)"
+          ],
+          [
+            "table",
+            "auth_group_permissions",
+            "auth_group_permissions",
+            "CREATE TABLE \"auth_group_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_permission",
+            "auth_permission",
+            "CREATE TABLE \"auth_permission\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"content_type_id\" integer NOT NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"codename\" varchar(100) NOT NULL, \"name\" varchar(255) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user",
+            "auth_user",
+            "CREATE TABLE \"auth_user\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"password\" varchar(128) NOT NULL, \"last_login\" datetime NOT NULL, \"is_superuser\" bool NOT NULL, \"username\" varchar(30) NOT NULL UNIQUE, \"first_name\" varchar(30) NOT NULL, \"last_name\" varchar(30) NOT NULL, \"email\" varchar(75) NOT NULL, \"is_staff\" bool NOT NULL, \"is_active\" bool NOT NULL, \"date_joined\" datetime NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user_groups",
+            "auth_user_groups",
+            "CREATE TABLE \"auth_user_groups\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_user_user_permissions",
+            "auth_user_user_permissions",
+            "CREATE TABLE \"auth_user_user_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ]
+        ]
+      },
+      {
+        "version": 3,
+        "migration": "0003_alter_user_email_max_length",
+        "objects": [
+          [
+            "index",
+            "auth_group_permissions_group_id_b120cbf9",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_group_id_b120cbf9\" ON \"auth_group_permissions\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_group_id_permission_id_0cd325b0_uniq",
+            "auth_group_permissions",
+            "CREATE UNIQUE INDEX \"auth_group_permissions_group_id_permission_id_0cd325b0_uniq\" ON \"auth_group_permissions\" (\"group_id\", \"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_permission_id_84c5c92e",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_permission_id_84c5c92e\" ON \"auth_group_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_2f476e4b",
+            "auth_permission",
+            "CREATE INDEX \"auth_permission_content_type_id_2f476e4b\" ON \"auth_permission\" (\"content_type_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_codename_01ab375a_uniq",
+            "auth_permission",
+            "CREATE UNIQUE INDEX \"auth_permission_content_type_id_codename_01ab375a_uniq\" ON \"auth_permission\" (\"content_type_id\", \"codename\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_group_id_97559544",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_group_id_97559544\" ON \"auth_user_groups\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_6a12ed8b",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_user_id_6a12ed8b\" ON \"auth_user_groups\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_group_id_94350c0c_uniq",
+            "auth_user_groups",
+            "CREATE UNIQUE INDEX \"auth_user_groups_user_id_group_id_94350c0c_uniq\" ON \"auth_user_groups\" (\"user_id\", \"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_permission_id_1fbb5f2c",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_permission_id_1fbb5f2c\" ON \"auth_user_user_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_a95ead1b",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_user_id_a95ead1b\" ON \"auth_user_user_permissions\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_permission_id_14a6b632_uniq",
+            "auth_user_user_permissions",
+            "CREATE UNIQUE INDEX \"auth_user_user_permissions_user_id_permission_id_14a6b632_uniq\" ON \"auth_user_user_permissions\" (\"user_id\", \"permission_id\")"
+          ],
+          [
+            "table",
+            "auth_group",
+            "auth_group",
+            "CREATE TABLE \"auth_group\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(80) NOT NULL UNIQUE)"
+          ],
+          [
+            "table",
+            "auth_group_permissions",
+            "auth_group_permissions",
+            "CREATE TABLE \"auth_group_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_permission",
+            "auth_permission",
+            "CREATE TABLE \"auth_permission\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"content_type_id\" integer NOT NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"codename\" varchar(100) NOT NULL, \"name\" varchar(255) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user",
+            "auth_user",
+            "CREATE TABLE \"auth_user\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"password\" varchar(128) NOT NULL, \"last_login\" datetime NOT NULL, \"is_superuser\" bool NOT NULL, \"username\" varchar(30) NOT NULL UNIQUE, \"first_name\" varchar(30) NOT NULL, \"last_name\" varchar(30) NOT NULL, \"is_staff\" bool NOT NULL, \"is_active\" bool NOT NULL, \"date_joined\" datetime NOT NULL, \"email\" varchar(254) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user_groups",
+            "auth_user_groups",
+            "CREATE TABLE \"auth_user_groups\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_user_user_permissions",
+            "auth_user_user_permissions",
+            "CREATE TABLE \"auth_user_user_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ]
+        ]
+      },
+      {
+        "version": 4,
+        "migration": "0004_alter_user_username_opts",
+        "objects": [
+          [
+            "index",
+            "auth_group_permissions_group_id_b120cbf9",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_group_id_b120cbf9\" ON \"auth_group_permissions\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_group_id_permission_id_0cd325b0_uniq",
+            "auth_group_permissions",
+            "CREATE UNIQUE INDEX \"auth_group_permissions_group_id_permission_id_0cd325b0_uniq\" ON \"auth_group_permissions\" (\"group_id\", \"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_permission_id_84c5c92e",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_permission_id_84c5c92e\" ON \"auth_group_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_2f476e4b",
+            "auth_permission",
+            "CREATE INDEX \"auth_permission_content_type_id_2f476e4b\" ON \"auth_permission\" (\"content_type_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_codename_01ab375a_uniq",
+            "auth_permission",
+            "CREATE UNIQUE INDEX \"auth_permission_content_type_id_codename_01ab375a_uniq\" ON \"auth_permission\" (\"content_type_id\", \"codename\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_group_id_97559544",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_group_id_97559544\" ON \"auth_user_groups\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_6a12ed8b",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_user_id_6a12ed8b\" ON \"auth_user_groups\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_group_id_94350c0c_uniq",
+            "auth_user_groups",
+            "CREATE UNIQUE INDEX \"auth_user_groups_user_id_group_id_94350c0c_uniq\" ON \"auth_user_groups\" (\"user_id\", \"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_permission_id_1fbb5f2c",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_permission_id_1fbb5f2c\" ON \"auth_user_user_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_a95ead1b",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_user_id_a95ead1b\" ON \"auth_user_user_permissions\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_permission_id_14a6b632_uniq",
+            "auth_user_user_permissions",
+            "CREATE UNIQUE INDEX \"auth_user_user_permissions_user_id_permission_id_14a6b632_uniq\" ON \"auth_user_user_permissions\" (\"user_id\", \"permission_id\")"
+          ],
+          [
+            "table",
+            "auth_group",
+            "auth_group",
+            "CREATE TABLE \"auth_group\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(80) NOT NULL UNIQUE)"
+          ],
+          [
+            "table",
+            "auth_group_permissions",
+            "auth_group_permissions",
+            "CREATE TABLE \"auth_group_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_permission",
+            "auth_permission",
+            "CREATE TABLE \"auth_permission\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"content_type_id\" integer NOT NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"codename\" varchar(100) NOT NULL, \"name\" varchar(255) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user",
+            "auth_user",
+            "CREATE TABLE \"auth_user\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"password\" varchar(128) NOT NULL, \"last_login\" datetime NOT NULL, \"is_superuser\" bool NOT NULL, \"username\" varchar(30) NOT NULL UNIQUE, \"first_name\" varchar(30) NOT NULL, \"last_name\" varchar(30) NOT NULL, \"is_staff\" bool NOT NULL, \"is_active\" bool NOT NULL, \"date_joined\" datetime NOT NULL, \"email\" varchar(254) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user_groups",
+            "auth_user_groups",
+            "CREATE TABLE \"auth_user_groups\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_user_user_permissions",
+            "auth_user_user_permissions",
+            "CREATE TABLE \"auth_user_user_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ]
+        ]
+      },
+      {
+        "version": 5,
+        "migration": "0005_alter_user_last_login_null",
+        "objects": [
+          [
+            "index",
+            "auth_group_permissions_group_id_b120cbf9",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_group_id_b120cbf9\" ON \"auth_group_permissions\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_group_id_permission_id_0cd325b0_uniq",
+            "auth_group_permissions",
+            "CREATE UNIQUE INDEX \"auth_group_permissions_group_id_permission_id_0cd325b0_uniq\" ON \"auth_group_permissions\" (\"group_id\", \"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_permission_id_84c5c92e",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_permission_id_84c5c92e\" ON \"auth_group_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_2f476e4b",
+            "auth_permission",
+            "CREATE INDEX \"auth_permission_content_type_id_2f476e4b\" ON \"auth_permission\" (\"content_type_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_codename_01ab375a_uniq",
+            "auth_permission",
+            "CREATE UNIQUE INDEX \"auth_permission_content_type_id_codename_01ab375a_uniq\" ON \"auth_permission\" (\"content_type_id\", \"codename\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_group_id_97559544",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_group_id_97559544\" ON \"auth_user_groups\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_6a12ed8b",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_user_id_6a12ed8b\" ON \"auth_user_groups\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_group_id_94350c0c_uniq",
+            "auth_user_groups",
+            "CREATE UNIQUE INDEX \"auth_user_groups_user_id_group_id_94350c0c_uniq\" ON \"auth_user_groups\" (\"user_id\", \"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_permission_id_1fbb5f2c",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_permission_id_1fbb5f2c\" ON \"auth_user_user_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_a95ead1b",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_user_id_a95ead1b\" ON \"auth_user_user_permissions\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_permission_id_14a6b632_uniq",
+            "auth_user_user_permissions",
+            "CREATE UNIQUE INDEX \"auth_user_user_permissions_user_id_permission_id_14a6b632_uniq\" ON \"auth_user_user_permissions\" (\"user_id\", \"permission_id\")"
+          ],
+          [
+            "table",
+            "auth_group",
+            "auth_group",
+            "CREATE TABLE \"auth_group\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(80) NOT NULL UNIQUE)"
+          ],
+          [
+            "table",
+            "auth_group_permissions",
+            "auth_group_permissions",
+            "CREATE TABLE \"auth_group_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_permission",
+            "auth_permission",
+            "CREATE TABLE \"auth_permission\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"content_type_id\" integer NOT NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"codename\" varchar(100) NOT NULL, \"name\" varchar(255) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user",
+            "auth_user",
+            "CREATE TABLE \"auth_user\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"password\" varchar(128) NOT NULL, \"is_superuser\" bool NOT NULL, \"username\" varchar(30) NOT NULL UNIQUE, \"first_name\" varchar(30) NOT NULL, \"last_name\" varchar(30) NOT NULL, \"email\" varchar(254) NOT NULL, \"is_staff\" bool NOT NULL, \"is_active\" bool NOT NULL, \"date_joined\" datetime NOT NULL, \"last_login\" datetime NULL)"
+          ],
+          [
+            "table",
+            "auth_user_groups",
+            "auth_user_groups",
+            "CREATE TABLE \"auth_user_groups\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_user_user_permissions",
+            "auth_user_user_permissions",
+            "CREATE TABLE \"auth_user_user_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ]
+        ]
+      },
+      {
+        "version": 6,
+        "migration": "0006_require_contenttypes_0002",
+        "objects": [
+          [
+            "index",
+            "auth_group_permissions_group_id_b120cbf9",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_group_id_b120cbf9\" ON \"auth_group_permissions\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_group_id_permission_id_0cd325b0_uniq",
+            "auth_group_permissions",
+            "CREATE UNIQUE INDEX \"auth_group_permissions_group_id_permission_id_0cd325b0_uniq\" ON \"auth_group_permissions\" (\"group_id\", \"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_permission_id_84c5c92e",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_permission_id_84c5c92e\" ON \"auth_group_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_2f476e4b",
+            "auth_permission",
+            "CREATE INDEX \"auth_permission_content_type_id_2f476e4b\" ON \"auth_permission\" (\"content_type_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_codename_01ab375a_uniq",
+            "auth_permission",
+            "CREATE UNIQUE INDEX \"auth_permission_content_type_id_codename_01ab375a_uniq\" ON \"auth_permission\" (\"content_type_id\", \"codename\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_group_id_97559544",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_group_id_97559544\" ON \"auth_user_groups\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_6a12ed8b",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_user_id_6a12ed8b\" ON \"auth_user_groups\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_group_id_94350c0c_uniq",
+            "auth_user_groups",
+            "CREATE UNIQUE INDEX \"auth_user_groups_user_id_group_id_94350c0c_uniq\" ON \"auth_user_groups\" (\"user_id\", \"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_permission_id_1fbb5f2c",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_permission_id_1fbb5f2c\" ON \"auth_user_user_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_a95ead1b",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_user_id_a95ead1b\" ON \"auth_user_user_permissions\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_permission_id_14a6b632_uniq",
+            "auth_user_user_permissions",
+            "CREATE UNIQUE INDEX \"auth_user_user_permissions_user_id_permission_id_14a6b632_uniq\" ON \"auth_user_user_permissions\" (\"user_id\", \"permission_id\")"
+          ],
+          [
+            "table",
+            "auth_group",
+            "auth_group",
+            "CREATE TABLE \"auth_group\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(80) NOT NULL UNIQUE)"
+          ],
+          [
+            "table",
+            "auth_group_permissions",
+            "auth_group_permissions",
+            "CREATE TABLE \"auth_group_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_permission",
+            "auth_permission",
+            "CREATE TABLE \"auth_permission\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"content_type_id\" integer NOT NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"codename\" varchar(100) NOT NULL, \"name\" varchar(255) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user",
+            "auth_user",
+            "CREATE TABLE \"auth_user\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"password\" varchar(128) NOT NULL, \"is_superuser\" bool NOT NULL, \"username\" varchar(30) NOT NULL UNIQUE, \"first_name\" varchar(30) NOT NULL, \"last_name\" varchar(30) NOT NULL, \"email\" varchar(254) NOT NULL, \"is_staff\" bool NOT NULL, \"is_active\" bool NOT NULL, \"date_joined\" datetime NOT NULL, \"last_login\" datetime NULL)"
+          ],
+          [
+            "table",
+            "auth_user_groups",
+            "auth_user_groups",
+            "CREATE TABLE \"auth_user_groups\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_user_user_permissions",
+            "auth_user_user_permissions",
+            "CREATE TABLE \"auth_user_user_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ]
+        ]
+      },
+      {
+        "version": 7,
+        "migration": "0007_alter_validators_add_error_messages",
+        "objects": [
+          [
+            "index",
+            "auth_group_permissions_group_id_b120cbf9",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_group_id_b120cbf9\" ON \"auth_group_permissions\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_group_id_permission_id_0cd325b0_uniq",
+            "auth_group_permissions",
+            "CREATE UNIQUE INDEX \"auth_group_permissions_group_id_permission_id_0cd325b0_uniq\" ON \"auth_group_permissions\" (\"group_id\", \"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_permission_id_84c5c92e",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_permission_id_84c5c92e\" ON \"auth_group_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_2f476e4b",
+            "auth_permission",
+            "CREATE INDEX \"auth_permission_content_type_id_2f476e4b\" ON \"auth_permission\" (\"content_type_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_codename_01ab375a_uniq",
+            "auth_permission",
+            "CREATE UNIQUE INDEX \"auth_permission_content_type_id_codename_01ab375a_uniq\" ON \"auth_permission\" (\"content_type_id\", \"codename\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_group_id_97559544",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_group_id_97559544\" ON \"auth_user_groups\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_6a12ed8b",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_user_id_6a12ed8b\" ON \"auth_user_groups\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_group_id_94350c0c_uniq",
+            "auth_user_groups",
+            "CREATE UNIQUE INDEX \"auth_user_groups_user_id_group_id_94350c0c_uniq\" ON \"auth_user_groups\" (\"user_id\", \"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_permission_id_1fbb5f2c",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_permission_id_1fbb5f2c\" ON \"auth_user_user_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_a95ead1b",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_user_id_a95ead1b\" ON \"auth_user_user_permissions\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_permission_id_14a6b632_uniq",
+            "auth_user_user_permissions",
+            "CREATE UNIQUE INDEX \"auth_user_user_permissions_user_id_permission_id_14a6b632_uniq\" ON \"auth_user_user_permissions\" (\"user_id\", \"permission_id\")"
+          ],
+          [
+            "table",
+            "auth_group",
+            "auth_group",
+            "CREATE TABLE \"auth_group\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(80) NOT NULL UNIQUE)"
+          ],
+          [
+            "table",
+            "auth_group_permissions",
+            "auth_group_permissions",
+            "CREATE TABLE \"auth_group_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_permission",
+            "auth_permission",
+            "CREATE TABLE \"auth_permission\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"content_type_id\" integer NOT NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"codename\" varchar(100) NOT NULL, \"name\" varchar(255) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user",
+            "auth_user",
+            "CREATE TABLE \"auth_user\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"password\" varchar(128) NOT NULL, \"is_superuser\" bool NOT NULL, \"username\" varchar(30) NOT NULL UNIQUE, \"first_name\" varchar(30) NOT NULL, \"last_name\" varchar(30) NOT NULL, \"email\" varchar(254) NOT NULL, \"is_staff\" bool NOT NULL, \"is_active\" bool NOT NULL, \"date_joined\" datetime NOT NULL, \"last_login\" datetime NULL)"
+          ],
+          [
+            "table",
+            "auth_user_groups",
+            "auth_user_groups",
+            "CREATE TABLE \"auth_user_groups\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_user_user_permissions",
+            "auth_user_user_permissions",
+            "CREATE TABLE \"auth_user_user_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ]
+        ]
+      },
+      {
+        "version": 8,
+        "migration": "0008_alter_user_username_max_length",
+        "objects": [
+          [
+            "index",
+            "auth_group_permissions_group_id_b120cbf9",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_group_id_b120cbf9\" ON \"auth_group_permissions\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_group_id_permission_id_0cd325b0_uniq",
+            "auth_group_permissions",
+            "CREATE UNIQUE INDEX \"auth_group_permissions_group_id_permission_id_0cd325b0_uniq\" ON \"auth_group_permissions\" (\"group_id\", \"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_permission_id_84c5c92e",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_permission_id_84c5c92e\" ON \"auth_group_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_2f476e4b",
+            "auth_permission",
+            "CREATE INDEX \"auth_permission_content_type_id_2f476e4b\" ON \"auth_permission\" (\"content_type_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_codename_01ab375a_uniq",
+            "auth_permission",
+            "CREATE UNIQUE INDEX \"auth_permission_content_type_id_codename_01ab375a_uniq\" ON \"auth_permission\" (\"content_type_id\", \"codename\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_group_id_97559544",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_group_id_97559544\" ON \"auth_user_groups\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_6a12ed8b",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_user_id_6a12ed8b\" ON \"auth_user_groups\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_group_id_94350c0c_uniq",
+            "auth_user_groups",
+            "CREATE UNIQUE INDEX \"auth_user_groups_user_id_group_id_94350c0c_uniq\" ON \"auth_user_groups\" (\"user_id\", \"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_permission_id_1fbb5f2c",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_permission_id_1fbb5f2c\" ON \"auth_user_user_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_a95ead1b",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_user_id_a95ead1b\" ON \"auth_user_user_permissions\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_permission_id_14a6b632_uniq",
+            "auth_user_user_permissions",
+            "CREATE UNIQUE INDEX \"auth_user_user_permissions_user_id_permission_id_14a6b632_uniq\" ON \"auth_user_user_permissions\" (\"user_id\", \"permission_id\")"
+          ],
+          [
+            "table",
+            "auth_group",
+            "auth_group",
+            "CREATE TABLE \"auth_group\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(80) NOT NULL UNIQUE)"
+          ],
+          [
+            "table",
+            "auth_group_permissions",
+            "auth_group_permissions",
+            "CREATE TABLE \"auth_group_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_permission",
+            "auth_permission",
+            "CREATE TABLE \"auth_permission\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"content_type_id\" integer NOT NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"codename\" varchar(100) NOT NULL, \"name\" varchar(255) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user",
+            "auth_user",
+            "CREATE TABLE \"auth_user\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"password\" varchar(128) NOT NULL, \"last_login\" datetime NULL, \"is_superuser\" bool NOT NULL, \"first_name\" varchar(30) NOT NULL, \"last_name\" varchar(30) NOT NULL, \"email\" varchar(254) NOT NULL, \"is_staff\" bool NOT NULL, \"is_active\" bool NOT NULL, \"date_joined\" datetime NOT NULL, \"username\" varchar(150) NOT NULL UNIQUE)"
+          ],
+          [
+            "table",
+            "auth_user_groups",
+            "auth_user_groups",
+            "CREATE TABLE \"auth_user_groups\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_user_user_permissions",
+            "auth_user_user_permissions",
+            "CREATE TABLE \"auth_user_user_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ]
+        ]
+      },
+      {
+        "version": 9,
+        "migration": "0009_alter_user_last_name_max_length",
+        "objects": [
+          [
+            "index",
+            "auth_group_permissions_group_id_b120cbf9",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_group_id_b120cbf9\" ON \"auth_group_permissions\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_group_id_permission_id_0cd325b0_uniq",
+            "auth_group_permissions",
+            "CREATE UNIQUE INDEX \"auth_group_permissions_group_id_permission_id_0cd325b0_uniq\" ON \"auth_group_permissions\" (\"group_id\", \"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_permission_id_84c5c92e",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_permission_id_84c5c92e\" ON \"auth_group_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_2f476e4b",
+            "auth_permission",
+            "CREATE INDEX \"auth_permission_content_type_id_2f476e4b\" ON \"auth_permission\" (\"content_type_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_codename_01ab375a_uniq",
+            "auth_permission",
+            "CREATE UNIQUE INDEX \"auth_permission_content_type_id_codename_01ab375a_uniq\" ON \"auth_permission\" (\"content_type_id\", \"codename\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_group_id_97559544",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_group_id_97559544\" ON \"auth_user_groups\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_6a12ed8b",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_user_id_6a12ed8b\" ON \"auth_user_groups\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_group_id_94350c0c_uniq",
+            "auth_user_groups",
+            "CREATE UNIQUE INDEX \"auth_user_groups_user_id_group_id_94350c0c_uniq\" ON \"auth_user_groups\" (\"user_id\", \"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_permission_id_1fbb5f2c",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_permission_id_1fbb5f2c\" ON \"auth_user_user_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_a95ead1b",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_user_id_a95ead1b\" ON \"auth_user_user_permissions\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_permission_id_14a6b632_uniq",
+            "auth_user_user_permissions",
+            "CREATE UNIQUE INDEX \"auth_user_user_permissions_user_id_permission_id_14a6b632_uniq\" ON \"auth_user_user_permissions\" (\"user_id\", \"permission_id\")"
+          ],
+          [
+            "table",
+            "auth_group",
+            "auth_group",
+            "CREATE TABLE \"auth_group\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(80) NOT NULL UNIQUE)"
+          ],
+          [
+            "table",
+            "auth_group_permissions",
+            "auth_group_permissions",
+            "CREATE TABLE \"auth_group_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_permission",
+            "auth_permission",
+            "CREATE TABLE \"auth_permission\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"content_type_id\" integer NOT NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"codename\" varchar(100) NOT NULL, \"name\" varchar(255) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user",
+            "auth_user",
+            "CREATE TABLE \"auth_user\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"password\" varchar(128) NOT NULL, \"last_login\" datetime NULL, \"is_superuser\" bool NOT NULL, \"username\" varchar(150) NOT NULL UNIQUE, \"first_name\" varchar(30) NOT NULL, \"email\" varchar(254) NOT NULL, \"is_staff\" bool NOT NULL, \"is_active\" bool NOT NULL, \"date_joined\" datetime NOT NULL, \"last_name\" varchar(150) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user_groups",
+            "auth_user_groups",
+            "CREATE TABLE \"auth_user_groups\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_user_user_permissions",
+            "auth_user_user_permissions",
+            "CREATE TABLE \"auth_user_user_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ]
+        ]
+      },
+      {
+        "version": 10,
+        "migration": "0010_alter_group_name_max_length",
+        "objects": [
+          [
+            "index",
+            "auth_group_permissions_group_id_b120cbf9",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_group_id_b120cbf9\" ON \"auth_group_permissions\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_group_id_permission_id_0cd325b0_uniq",
+            "auth_group_permissions",
+            "CREATE UNIQUE INDEX \"auth_group_permissions_group_id_permission_id_0cd325b0_uniq\" ON \"auth_group_permissions\" (\"group_id\", \"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_permission_id_84c5c92e",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_permission_id_84c5c92e\" ON \"auth_group_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_2f476e4b",
+            "auth_permission",
+            "CREATE INDEX \"auth_permission_content_type_id_2f476e4b\" ON \"auth_permission\" (\"content_type_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_codename_01ab375a_uniq",
+            "auth_permission",
+            "CREATE UNIQUE INDEX \"auth_permission_content_type_id_codename_01ab375a_uniq\" ON \"auth_permission\" (\"content_type_id\", \"codename\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_group_id_97559544",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_group_id_97559544\" ON \"auth_user_groups\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_6a12ed8b",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_user_id_6a12ed8b\" ON \"auth_user_groups\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_group_id_94350c0c_uniq",
+            "auth_user_groups",
+            "CREATE UNIQUE INDEX \"auth_user_groups_user_id_group_id_94350c0c_uniq\" ON \"auth_user_groups\" (\"user_id\", \"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_permission_id_1fbb5f2c",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_permission_id_1fbb5f2c\" ON \"auth_user_user_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_a95ead1b",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_user_id_a95ead1b\" ON \"auth_user_user_permissions\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_permission_id_14a6b632_uniq",
+            "auth_user_user_permissions",
+            "CREATE UNIQUE INDEX \"auth_user_user_permissions_user_id_permission_id_14a6b632_uniq\" ON \"auth_user_user_permissions\" (\"user_id\", \"permission_id\")"
+          ],
+          [
+            "table",
+            "auth_group",
+            "auth_group",
+            "CREATE TABLE \"auth_group\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(150) NOT NULL UNIQUE)"
+          ],
+          [
+            "table",
+            "auth_group_permissions",
+            "auth_group_permissions",
+            "CREATE TABLE \"auth_group_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_permission",
+            "auth_permission",
+            "CREATE TABLE \"auth_permission\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"content_type_id\" integer NOT NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"codename\" varchar(100) NOT NULL, \"name\" varchar(255) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user",
+            "auth_user",
+            "CREATE TABLE \"auth_user\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"password\" varchar(128) NOT NULL, \"last_login\" datetime NULL, \"is_superuser\" bool NOT NULL, \"username\" varchar(150) NOT NULL UNIQUE, \"first_name\" varchar(30) NOT NULL, \"email\" varchar(254) NOT NULL, \"is_staff\" bool NOT NULL, \"is_active\" bool NOT NULL, \"date_joined\" datetime NOT NULL, \"last_name\" varchar(150) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user_groups",
+            "auth_user_groups",
+            "CREATE TABLE \"auth_user_groups\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_user_user_permissions",
+            "auth_user_user_permissions",
+            "CREATE TABLE \"auth_user_user_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ]
+        ]
+      },
+      {
+        "version": 11,
+        "migration": "0011_update_proxy_permissions",
+        "objects": [
+          [
+            "index",
+            "auth_group_permissions_group_id_b120cbf9",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_group_id_b120cbf9\" ON \"auth_group_permissions\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_group_id_permission_id_0cd325b0_uniq",
+            "auth_group_permissions",
+            "CREATE UNIQUE INDEX \"auth_group_permissions_group_id_permission_id_0cd325b0_uniq\" ON \"auth_group_permissions\" (\"group_id\", \"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_permission_id_84c5c92e",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_permission_id_84c5c92e\" ON \"auth_group_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_2f476e4b",
+            "auth_permission",
+            "CREATE INDEX \"auth_permission_content_type_id_2f476e4b\" ON \"auth_permission\" (\"content_type_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_codename_01ab375a_uniq",
+            "auth_permission",
+            "CREATE UNIQUE INDEX \"auth_permission_content_type_id_codename_01ab375a_uniq\" ON \"auth_permission\" (\"content_type_id\", \"codename\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_group_id_97559544",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_group_id_97559544\" ON \"auth_user_groups\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_6a12ed8b",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_user_id_6a12ed8b\" ON \"auth_user_groups\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_group_id_94350c0c_uniq",
+            "auth_user_groups",
+            "CREATE UNIQUE INDEX \"auth_user_groups_user_id_group_id_94350c0c_uniq\" ON \"auth_user_groups\" (\"user_id\", \"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_permission_id_1fbb5f2c",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_permission_id_1fbb5f2c\" ON \"auth_user_user_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_a95ead1b",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_user_id_a95ead1b\" ON \"auth_user_user_permissions\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_permission_id_14a6b632_uniq",
+            "auth_user_user_permissions",
+            "CREATE UNIQUE INDEX \"auth_user_user_permissions_user_id_permission_id_14a6b632_uniq\" ON \"auth_user_user_permissions\" (\"user_id\", \"permission_id\")"
+          ],
+          [
+            "table",
+            "auth_group",
+            "auth_group",
+            "CREATE TABLE \"auth_group\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(150) NOT NULL UNIQUE)"
+          ],
+          [
+            "table",
+            "auth_group_permissions",
+            "auth_group_permissions",
+            "CREATE TABLE \"auth_group_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_permission",
+            "auth_permission",
+            "CREATE TABLE \"auth_permission\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"content_type_id\" integer NOT NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"codename\" varchar(100) NOT NULL, \"name\" varchar(255) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user",
+            "auth_user",
+            "CREATE TABLE \"auth_user\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"password\" varchar(128) NOT NULL, \"last_login\" datetime NULL, \"is_superuser\" bool NOT NULL, \"username\" varchar(150) NOT NULL UNIQUE, \"first_name\" varchar(30) NOT NULL, \"email\" varchar(254) NOT NULL, \"is_staff\" bool NOT NULL, \"is_active\" bool NOT NULL, \"date_joined\" datetime NOT NULL, \"last_name\" varchar(150) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user_groups",
+            "auth_user_groups",
+            "CREATE TABLE \"auth_user_groups\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_user_user_permissions",
+            "auth_user_user_permissions",
+            "CREATE TABLE \"auth_user_user_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ]
+        ]
+      },
+      {
+        "version": 12,
+        "migration": "0012_alter_user_first_name_max_length",
+        "objects": [
+          [
+            "index",
+            "auth_group_permissions_group_id_b120cbf9",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_group_id_b120cbf9\" ON \"auth_group_permissions\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_group_id_permission_id_0cd325b0_uniq",
+            "auth_group_permissions",
+            "CREATE UNIQUE INDEX \"auth_group_permissions_group_id_permission_id_0cd325b0_uniq\" ON \"auth_group_permissions\" (\"group_id\", \"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_group_permissions_permission_id_84c5c92e",
+            "auth_group_permissions",
+            "CREATE INDEX \"auth_group_permissions_permission_id_84c5c92e\" ON \"auth_group_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_2f476e4b",
+            "auth_permission",
+            "CREATE INDEX \"auth_permission_content_type_id_2f476e4b\" ON \"auth_permission\" (\"content_type_id\")"
+          ],
+          [
+            "index",
+            "auth_permission_content_type_id_codename_01ab375a_uniq",
+            "auth_permission",
+            "CREATE UNIQUE INDEX \"auth_permission_content_type_id_codename_01ab375a_uniq\" ON \"auth_permission\" (\"content_type_id\", \"codename\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_group_id_97559544",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_group_id_97559544\" ON \"auth_user_groups\" (\"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_6a12ed8b",
+            "auth_user_groups",
+            "CREATE INDEX \"auth_user_groups_user_id_6a12ed8b\" ON \"auth_user_groups\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_groups_user_id_group_id_94350c0c_uniq",
+            "auth_user_groups",
+            "CREATE UNIQUE INDEX \"auth_user_groups_user_id_group_id_94350c0c_uniq\" ON \"auth_user_groups\" (\"user_id\", \"group_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_permission_id_1fbb5f2c",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_permission_id_1fbb5f2c\" ON \"auth_user_user_permissions\" (\"permission_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_a95ead1b",
+            "auth_user_user_permissions",
+            "CREATE INDEX \"auth_user_user_permissions_user_id_a95ead1b\" ON \"auth_user_user_permissions\" (\"user_id\")"
+          ],
+          [
+            "index",
+            "auth_user_user_permissions_user_id_permission_id_14a6b632_uniq",
+            "auth_user_user_permissions",
+            "CREATE UNIQUE INDEX \"auth_user_user_permissions_user_id_permission_id_14a6b632_uniq\" ON \"auth_user_user_permissions\" (\"user_id\", \"permission_id\")"
+          ],
+          [
+            "table",
+            "auth_group",
+            "auth_group",
+            "CREATE TABLE \"auth_group\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(150) NOT NULL UNIQUE)"
+          ],
+          [
+            "table",
+            "auth_group_permissions",
+            "auth_group_permissions",
+            "CREATE TABLE \"auth_group_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_permission",
+            "auth_permission",
+            "CREATE TABLE \"auth_permission\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"content_type_id\" integer NOT NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"codename\" varchar(100) NOT NULL, \"name\" varchar(255) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user",
+            "auth_user",
+            "CREATE TABLE \"auth_user\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"password\" varchar(128) NOT NULL, \"last_login\" datetime NULL, \"is_superuser\" bool NOT NULL, \"username\" varchar(150) NOT NULL UNIQUE, \"last_name\" varchar(150) NOT NULL, \"email\" varchar(254) NOT NULL, \"is_staff\" bool NOT NULL, \"is_active\" bool NOT NULL, \"date_joined\" datetime NOT NULL, \"first_name\" varchar(150) NOT NULL)"
+          ],
+          [
+            "table",
+            "auth_user_groups",
+            "auth_user_groups",
+            "CREATE TABLE \"auth_user_groups\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ],
+          [
+            "table",
+            "auth_user_user_permissions",
+            "auth_user_user_permissions",
+            "CREATE TABLE \"auth_user_user_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ]
+        ]
+      }
+    ],
+    "admin": [
+      {
+        "version": 0,
+        "migration": null,
+        "objects": []
+      },
+      {
+        "version": 1,
+        "migration": "0001_initial",
+        "objects": [
+          [
+            "index",
+            "django_admin_log_content_type_id_c4bce8eb",
+            "django_admin_log",
+            "CREATE INDEX \"django_admin_log_content_type_id_c4bce8eb\" ON \"django_admin_log\" (\"content_type_id\")"
+          ],
+          [
+            "index",
+            "django_admin_log_user_id_c564eba6",
+            "django_admin_log",
+            "CREATE INDEX \"django_admin_log_user_id_c564eba6\" ON \"django_admin_log\" (\"user_id\")"
+          ],
+          [
+            "table",
+            "django_admin_log",
+            "django_admin_log",
+            "CREATE TABLE \"django_admin_log\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"action_time\" datetime NOT NULL, \"object_id\" text NULL, \"object_repr\" varchar(200) NOT NULL, \"action_flag\" smallint unsigned NOT NULL CHECK (\"action_flag\" >= 0), \"change_message\" text NOT NULL, \"content_type_id\" integer NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+          ]
+        ]
+      },
+      {
+        "version": 2,
+        "migration": "0002_logentry_remove_auto_add",
+        "objects": [
+          [
+            "index",
+            "django_admin_log_content_type_id_c4bce8eb",
+            "django_admin_log",
+            "CREATE INDEX \"django_admin_log_content_type_id_c4bce8eb\" ON \"django_admin_log\" (\"content_type_id\")"
+          ],
+          [
+            "index",
+            "django_admin_log_user_id_c564eba6",
+            "django_admin_log",
+            "CREATE INDEX \"django_admin_log_user_id_c564eba6\" ON \"django_admin_log\" (\"user_id\")"
+          ],
+          [
+            "table",
+            "django_admin_log",
+            "django_admin_log",
+            "CREATE TABLE \"django_admin_log\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"object_id\" text NULL, \"object_repr\" varchar(200) NOT NULL, \"action_flag\" smallint unsigned NOT NULL CHECK (\"action_flag\" >= 0), \"change_message\" text NOT NULL, \"content_type_id\" integer NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"action_time\" datetime NOT NULL)"
+          ]
+        ]
+      },
+      {
+        "version": 3,
+        "migration": "0003_logentry_add_action_flag_choices",
+        "objects": [
+          [
+            "index",
+            "django_admin_log_content_type_id_c4bce8eb",
+            "django_admin_log",
+            "CREATE INDEX \"django_admin_log_content_type_id_c4bce8eb\" ON \"django_admin_log\" (\"content_type_id\")"
+          ],
+          [
+            "index",
+            "django_admin_log_user_id_c564eba6",
+            "django_admin_log",
+            "CREATE INDEX \"django_admin_log_user_id_c564eba6\" ON \"django_admin_log\" (\"user_id\")"
+          ],
+          [
+            "table",
+            "django_admin_log",
+            "django_admin_log",
+            "CREATE TABLE \"django_admin_log\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"object_id\" text NULL, \"object_repr\" varchar(200) NOT NULL, \"action_flag\" smallint unsigned NOT NULL CHECK (\"action_flag\" >= 0), \"change_message\" text NOT NULL, \"content_type_id\" integer NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"action_time\" datetime NOT NULL)"
+          ]
+        ]
+      }
+    ],
+    "contenttypes": [
+      {
+        "version": 0,
+        "migration": null,
+        "objects": []
+      },
+      {
+        "version": 1,
+        "migration": "0001_initial",
+        "objects": [
+          [
+            "index",
+            "django_content_type_app_label_model_76bd3d3b_uniq",
+            "django_content_type",
+            "CREATE UNIQUE INDEX \"django_content_type_app_label_model_76bd3d3b_uniq\" ON \"django_content_type\" (\"app_label\", \"model\")"
+          ],
+          [
+            "table",
+            "django_content_type",
+            "django_content_type",
+            "CREATE TABLE \"django_content_type\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(100) NOT NULL, \"app_label\" varchar(100) NOT NULL, \"model\" varchar(100) NOT NULL)"
+          ]
+        ]
+      },
+      {
+        "version": 2,
+        "migration": "0002_remove_content_type_name",
+        "objects": [
+          [
+            "index",
+            "django_content_type_app_label_model_76bd3d3b_uniq",
+            "django_content_type",
+            "CREATE UNIQUE INDEX \"django_content_type_app_label_model_76bd3d3b_uniq\" ON \"django_content_type\" (\"app_label\", \"model\")"
+          ],
+          [
+            "table",
+            "django_content_type",
+            "django_content_type",
+            "CREATE TABLE \"django_content_type\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"app_label\" varchar(100) NOT NULL, \"model\" varchar(100) NOT NULL)"
+          ]
+        ]
+      }
+    ],
+    "sessions": [
+      {
+        "version": 0,
+        "migration": null,
+        "objects": []
+      },
+      {
+        "version": 1,
+        "migration": "0001_initial",
+        "objects": [
+          [
+            "index",
+            "django_session_expire_date_a5c62663",
+            "django_session",
+            "CREATE INDEX \"django_session_expire_date_a5c62663\" ON \"django_session\" (\"expire_date\")"
+          ],
+          [
+            "table",
+            "django_session",
+            "django_session",
+            "CREATE TABLE \"django_session\" (\"session_key\" varchar(40) NOT NULL PRIMARY KEY, \"session_data\" text NOT NULL, \"expire_date\" datetime NOT NULL)"
+          ]
+        ]
+      }
+    ]
+  },
+  "graph": [
+    {
+      "app": "admin",
+      "name": "0001_initial",
+      "dependencies": [
+        [
+          "auth",
+          "0001_initial"
+        ],
+        [
+          "contenttypes",
+          "0001_initial"
+        ]
+      ]
+    },
+    {
+      "app": "admin",
+      "name": "0002_logentry_remove_auto_add",
+      "dependencies": [
+        [
+          "admin",
+          "0001_initial"
+        ]
+      ]
+    },
+    {
+      "app": "admin",
+      "name": "0003_logentry_add_action_flag_choices",
+      "dependencies": [
+        [
+          "admin",
+          "0002_logentry_remove_auto_add"
+        ]
+      ]
+    },
+    {
+      "app": "auth",
+      "name": "0001_initial",
+      "dependencies": [
+        [
+          "contenttypes",
+          "0001_initial"
+        ]
+      ]
+    },
+    {
+      "app": "auth",
+      "name": "0002_alter_permission_name_max_length",
+      "dependencies": [
+        [
+          "auth",
+          "0001_initial"
+        ]
+      ]
+    },
+    {
+      "app": "auth",
+      "name": "0003_alter_user_email_max_length",
+      "dependencies": [
+        [
+          "auth",
+          "0002_alter_permission_name_max_length"
+        ]
+      ]
+    },
+    {
+      "app": "auth",
+      "name": "0004_alter_user_username_opts",
+      "dependencies": [
+        [
+          "auth",
+          "0003_alter_user_email_max_length"
+        ]
+      ]
+    },
+    {
+      "app": "auth",
+      "name": "0005_alter_user_last_login_null",
+      "dependencies": [
+        [
+          "auth",
+          "0004_alter_user_username_opts"
+        ]
+      ]
+    },
+    {
+      "app": "auth",
+      "name": "0006_require_contenttypes_0002",
+      "dependencies": [
+        [
+          "auth",
+          "0005_alter_user_last_login_null"
+        ],
+        [
+          "contenttypes",
+          "0002_remove_content_type_name"
+        ]
+      ]
+    },
+    {
+      "app": "auth",
+      "name": "0007_alter_validators_add_error_messages",
+      "dependencies": [
+        [
+          "auth",
+          "0006_require_contenttypes_0002"
+        ]
+      ]
+    },
+    {
+      "app": "auth",
+      "name": "0008_alter_user_username_max_length",
+      "dependencies": [
+        [
+          "auth",
+          "0007_alter_validators_add_error_messages"
+        ]
+      ]
+    },
+    {
+      "app": "auth",
+      "name": "0009_alter_user_last_name_max_length",
+      "dependencies": [
+        [
+          "auth",
+          "0008_alter_user_username_max_length"
+        ]
+      ]
+    },
+    {
+      "app": "auth",
+      "name": "0010_alter_group_name_max_length",
+      "dependencies": [
+        [
+          "auth",
+          "0009_alter_user_last_name_max_length"
+        ]
+      ]
+    },
+    {
+      "app": "auth",
+      "name": "0011_update_proxy_permissions",
+      "dependencies": [
+        [
+          "auth",
+          "0010_alter_group_name_max_length"
+        ],
+        [
+          "contenttypes",
+          "0002_remove_content_type_name"
+        ]
+      ]
+    },
+    {
+      "app": "auth",
+      "name": "0012_alter_user_first_name_max_length",
+      "dependencies": [
+        [
+          "auth",
+          "0011_update_proxy_permissions"
+        ]
+      ]
+    },
+    {
+      "app": "contenttypes",
+      "name": "0001_initial",
+      "dependencies": []
+    },
+    {
+      "app": "contenttypes",
+      "name": "0002_remove_content_type_name",
+      "dependencies": [
+        [
+          "contenttypes",
+          "0001_initial"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0001_initial",
+      "dependencies": []
+    },
+    {
+      "app": "ledger",
+      "name": "0002_importprofile_category_columns",
+      "dependencies": [
+        [
+          "ledger",
+          "0001_initial"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0003_automationsettings_bankconnection_and_more",
+      "dependencies": [
+        [
+          "ledger",
+          "0002_importprofile_category_columns"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0004_category_exclude_from_analytics_categoryrule",
+      "dependencies": [
+        [
+          "ledger",
+          "0003_automationsettings_bankconnection_and_more"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0005_transaction_refund_for",
+      "dependencies": [
+        [
+          "ledger",
+          "0004_category_exclude_from_analytics_categoryrule"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0006_bankconnection_sync_status",
+      "dependencies": [
+        [
+          "ledger",
+          "0005_transaction_refund_for"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0007_dashboard_preferences_snapshot",
+      "dependencies": [
+        [
+          "auth",
+          "0001_initial"
+        ],
+        [
+          "ledger",
+          "0006_bankconnection_sync_status"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0008_advanced_category_catalog",
+      "dependencies": [
+        [
+          "ledger",
+          "0007_dashboard_preferences_snapshot"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0009_alter_dashboardpreferences_options",
+      "dependencies": [
+        [
+          "ledger",
+          "0008_advanced_category_catalog"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0010_alter_categoryruleapplication_rule",
+      "dependencies": [
+        [
+          "ledger",
+          "0009_alter_dashboardpreferences_options"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0011_reconciliationsnapshot",
+      "dependencies": [
+        [
+          "ledger",
+          "0010_alter_categoryruleapplication_rule"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0012_reconciliation_history",
+      "dependencies": [
+        [
+          "ledger",
+          "0011_reconciliationsnapshot"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0013_monthlyfinancialaggregate",
+      "dependencies": [
+        [
+          "ledger",
+          "0012_reconciliation_history"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0014_bank_sync_and_financial_dirty_version",
+      "dependencies": [
+        [
+          "ledger",
+          "0013_monthlyfinancialaggregate"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0015_bank_transaction_fee_transaction",
+      "dependencies": [
+        [
+          "ledger",
+          "0014_bank_sync_and_financial_dirty_version"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0016_bank_balance_provenance",
+      "dependencies": [
+        [
+          "ledger",
+          "0015_bank_transaction_fee_transaction"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0017_monthly_close_versions",
+      "dependencies": [
+        [
+          "ledger",
+          "0016_bank_balance_provenance"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0018_subscriptionreview",
+      "dependencies": [
+        [
+          "ledger",
+          "0017_monthly_close_versions"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0019_subscriptionreview_revision",
+      "dependencies": [
+        [
+          "ledger",
+          "0018_subscriptionreview"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0020_savingsobjective",
+      "dependencies": [
+        [
+          "ledger",
+          "0019_subscriptionreview_revision"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0021_savingsobjective_create_digest",
+      "dependencies": [
+        [
+          "ledger",
+          "0020_savingsobjective"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0022_transaction_allocation_revision_and_more",
+      "dependencies": [
+        [
+          "ledger",
+          "0021_savingsobjective_create_digest"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0023_recurringoccurrence_reserve_consumed_amount_and_more",
+      "dependencies": [
+        [
+          "ledger",
+          "0022_transaction_allocation_revision_and_more"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0024_bankaccount_identification_hash",
+      "dependencies": [
+        [
+          "ledger",
+          "0023_recurringoccurrence_reserve_consumed_amount_and_more"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0025_bank_transaction_balances",
+      "dependencies": [
+        [
+          "ledger",
+          "0024_bankaccount_identification_hash"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0026_bank_balance_conflict_marker",
+      "dependencies": [
+        [
+          "ledger",
+          "0025_bank_transaction_balances"
+        ]
+      ]
+    },
+    {
+      "app": "ledger",
+      "name": "0027_refresh_merchant_families",
+      "dependencies": [
+        [
+          "ledger",
+          "0026_bank_balance_conflict_marker"
+        ]
+      ]
+    },
+    {
+      "app": "sessions",
+      "name": "0001_initial",
+      "dependencies": []
+    }
+  ],
+  "plan": [
+    [
+      "contenttypes",
+      "0001_initial"
+    ],
+    [
+      "auth",
+      "0001_initial"
+    ],
+    [
+      "admin",
+      "0001_initial"
+    ],
+    [
+      "admin",
+      "0002_logentry_remove_auto_add"
+    ],
+    [
+      "admin",
+      "0003_logentry_add_action_flag_choices"
+    ],
+    [
+      "contenttypes",
+      "0002_remove_content_type_name"
+    ],
+    [
+      "auth",
+      "0002_alter_permission_name_max_length"
+    ],
+    [
+      "auth",
+      "0003_alter_user_email_max_length"
+    ],
+    [
+      "auth",
+      "0004_alter_user_username_opts"
+    ],
+    [
+      "auth",
+      "0005_alter_user_last_login_null"
+    ],
+    [
+      "auth",
+      "0006_require_contenttypes_0002"
+    ],
+    [
+      "auth",
+      "0007_alter_validators_add_error_messages"
+    ],
+    [
+      "auth",
+      "0008_alter_user_username_max_length"
+    ],
+    [
+      "auth",
+      "0009_alter_user_last_name_max_length"
+    ],
+    [
+      "auth",
+      "0010_alter_group_name_max_length"
+    ],
+    [
+      "auth",
+      "0011_update_proxy_permissions"
+    ],
+    [
+      "auth",
+      "0012_alter_user_first_name_max_length"
+    ],
+    [
+      "ledger",
+      "0001_initial"
+    ],
+    [
+      "ledger",
+      "0002_importprofile_category_columns"
+    ],
+    [
+      "ledger",
+      "0003_automationsettings_bankconnection_and_more"
+    ],
+    [
+      "ledger",
+      "0004_category_exclude_from_analytics_categoryrule"
+    ],
+    [
+      "ledger",
+      "0005_transaction_refund_for"
+    ],
+    [
+      "ledger",
+      "0006_bankconnection_sync_status"
+    ],
+    [
+      "ledger",
+      "0007_dashboard_preferences_snapshot"
+    ],
+    [
+      "ledger",
+      "0008_advanced_category_catalog"
+    ],
+    [
+      "ledger",
+      "0009_alter_dashboardpreferences_options"
+    ],
+    [
+      "ledger",
+      "0010_alter_categoryruleapplication_rule"
+    ],
+    [
+      "ledger",
+      "0011_reconciliationsnapshot"
+    ],
+    [
+      "ledger",
+      "0012_reconciliation_history"
+    ],
+    [
+      "ledger",
+      "0013_monthlyfinancialaggregate"
+    ],
+    [
+      "ledger",
+      "0014_bank_sync_and_financial_dirty_version"
+    ],
+    [
+      "ledger",
+      "0015_bank_transaction_fee_transaction"
+    ],
+    [
+      "ledger",
+      "0016_bank_balance_provenance"
+    ],
+    [
+      "ledger",
+      "0017_monthly_close_versions"
+    ],
+    [
+      "ledger",
+      "0018_subscriptionreview"
+    ],
+    [
+      "ledger",
+      "0019_subscriptionreview_revision"
+    ],
+    [
+      "ledger",
+      "0020_savingsobjective"
+    ],
+    [
+      "ledger",
+      "0021_savingsobjective_create_digest"
+    ],
+    [
+      "ledger",
+      "0022_transaction_allocation_revision_and_more"
+    ],
+    [
+      "ledger",
+      "0023_recurringoccurrence_reserve_consumed_amount_and_more"
+    ],
+    [
+      "ledger",
+      "0024_bankaccount_identification_hash"
+    ],
+    [
+      "ledger",
+      "0025_bank_transaction_balances"
+    ],
+    [
+      "ledger",
+      "0026_bank_balance_conflict_marker"
+    ],
+    [
+      "ledger",
+      "0027_refresh_merchant_families"
+    ],
+    [
+      "sessions",
+      "0001_initial"
+    ]
+  ],
+  "proxies": []
+}

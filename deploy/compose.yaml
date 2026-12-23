@@ -1,0 +1,27 @@
+# For standalone Docker stacks and NAS editors. Keep the same stack name.
+services:
+  app:
+    image: ghcr.io/alexregii/cents-finance:v0.1.0@sha256:51d5f572f791995e67cec02ded171b4e76f0d4fdb97e173dcef9bd72c1fd0f48
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      APP_SETUP_ENABLED: "loopback"
+      APP_INTERNAL_WORKERS: "true"
+    volumes:
+      - cents:/app/state
+      - cents_keys:/app/keys
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+volumes:
+  cents_keys: {}
+  cents: {}
+x-casaos:
+  architectures: [amd64, arm64]
+  main: app
+  icon: https://raw.githubusercontent.com/alexregii/cents-finance/main/frontend-react/public/brand/icon-192.png
+  title:
+    en_us: Cents
+    es_es: Cents
+  port_map: "8080"

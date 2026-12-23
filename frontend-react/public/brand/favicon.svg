@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <title>Cents</title>
+  <style>@media (prefers-color-scheme: dark) { .back { fill: #FFFFFF } }</style>
+  <path class="back" fill="#02284F" d="M12.5 62.5Q3 59 3 48V32Q3 18 18 14L47 6Q60 3 60 14L27 23Q12.5 27 12.5 43Z"/>
+  <path fill="#18AFC0" d="M26.5 79Q18 76 18 65V49Q18 35 33 31L62 23Q75 20 75 31L42 40Q26.5 44 26.5 60Z"/>
+  <path fill="#0689FF" d="M32 65Q32 52 46 48L78 39Q97 34 97 51Q97 56.25 91 56.25H59.375A9.375 9.375 0 0 0 59.375 75H91Q99 75 96 82Q92 93.75 78 93.75H49Q32 93.75 32 77Z"/>
+</svg>

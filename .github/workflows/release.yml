@@ -1,0 +1,131 @@
+name: Container
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+env:
+  IMAGE: ghcr.io/alexregii/cents-finance
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+  test:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Identify the release and its source
+        id: source
+        run: |
+          version="v$(jq -r .version frontend-react/package.json)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "inputs=$(sh scripts/image-inputs.sh)" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            [[ "$GITHUB_REF_NAME" == "$version" ]]
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        if: github.event_name == 'workflow_dispatch'
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          context: .
+          load: true
+          tags: cents:check
+          build-args: |
+            SOURCE_REVISION=${{ steps.source.outputs.version }}
+            SOURCE_INPUTS=${{ steps.source.outputs.inputs }}
+          cache-from: type=gha,scope=cents-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=cents-${{ matrix.arch }}
+      # Fail before tagging a package users cannot pull anonymously.
+      - name: Pull the exact candidate pinned by the installer
+        if: github.event_name == 'push'
+        run: |
+          pinned=$(docker compose config --images)
+          digest="${pinned##*@}"
+          [[ "$pinned" == "$IMAGE:$GITHUB_REF_NAME@$digest" && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker pull "$IMAGE@$digest"
+          docker tag "$IMAGE@$digest" cents:check
+      - name: Verify the native image and exercise storage and login
+        run: |
+          [[ "$(docker inspect -f '{{.Architecture}}' cents:check)" == "${{ matrix.arch }}" ]]
+          [[ "$(docker inspect -f '{{ index .Config.Labels "io.github.alexregii.cents.source-sha256" }}' cents:check)" == "$(sh scripts/image-inputs.sh)" ]]
+          [[ "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' cents:check)" == "${{ steps.source.outputs.version }}" ]]
+          python3 scripts/smoke.py cents:check
+      - name: Save tested release for offline installs
+        if: github.event_name == 'push'
+        run: |
+          docker tag cents:check "cents-finance:$GITHUB_REF_NAME"
+          docker save "cents-finance:$GITHUB_REF_NAME" | gzip -1 > "cents-linux-${{ matrix.arch }}.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name == 'push'
+        with:
+          name: cents-linux-${{ matrix.arch }}
+          path: cents-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push candidate
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          target="$IMAGE:sha-${GITHUB_SHA}-${{ matrix.arch }}"
+          # Copy the tested archive from the native runner. Precompute the
+          # compressed layer digests before sending them to GHCR.
+          archive="$RUNNER_TEMP/cents.tar"
+          docker save -o "$archive" cents:check
+          skopeo copy --retry-times 3 --dest-precompute-digests \
+            --dest-authfile "$HOME/.docker/config.json" \
+            "docker-archive:$archive" "docker://$target"
+          config=$(docker buildx imagetools inspect "$target" --raw | jq -er .config.digest)
+          [[ "$config" == "$(docker image inspect -f '{{.Id}}' cents:check)" ]]
+  manifest:
+    needs: test
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Combine tested candidates
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          docker buildx imagetools create -t "$IMAGE:sha-$GITHUB_SHA" "$IMAGE:sha-$GITHUB_SHA-amd64" "$IMAGE:sha-$GITHUB_SHA-arm64"
+          docker buildx imagetools inspect "$IMAGE:sha-$GITHUB_SHA"
+      - name: Promote the tested index without rebuilding either architecture
+        if: github.event_name == 'push'
+        run: |
+          pinned=$(docker compose config --images)
+          digest="${pinned##*@}"
+          tags=(-t "$IMAGE:$GITHUB_REF_NAME" -t "$IMAGE:sha-$GITHUB_SHA")
+          if [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+)\.[0-9]+$ ]]; then
+            tags+=(-t "$IMAGE:v${BASH_REMATCH[1]}" -t "$IMAGE:latest")
+          fi
+          docker buildx imagetools create "${tags[@]}" "$IMAGE@$digest"
+          docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME" --format '{{json .Manifest}}' |
+            jq -e --arg digest "$digest" '.digest == $digest and ([.manifests[].platform | select(.os=="linux") | .architecture] | sort == ["amd64","arm64"])'

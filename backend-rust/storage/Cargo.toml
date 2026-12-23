@@ -1,0 +1,9 @@
+[package]
+name = "cents-storage"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rusqlite.workspace = true
+tempfile.workspace = true
+ring = "=0.17.14"

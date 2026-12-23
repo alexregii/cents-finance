@@ -1,0 +1,288 @@
+import {useEffect, useEffectEvent, useId, useRef, useState} from "react";
+import {createPortal} from "react-dom";
+import {CornerDownLeft, Search} from "lucide-react";
+import {commandSearchApi} from "../commandSearchApi";
+import {useDebouncedValue} from "../../shared/hooks/useDebouncedValue";
+import {wrapTabFocus} from "../../ui/controls/wrapTabFocus";
+import {isComposing} from "../../ui/foundations/isComposing";
+import {ensureCurrentHistoryEntryId, historyEntryId, historyParentEntryId, subscribeRoute} from "../../shared/lib/navigation";
+import type {SectionActionRuntime, SectionDefinition} from "../contracts";
+import type {CommandSearchGroup} from "../../shared/model/search";
+import {t, useI18n} from "../../shared/i18n/catalog";
+
+const recentCommandsKey = "app.command-palette.recent";
+const focusableSelector = "button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex='-1'])";
+const childAfterAncestor = (parentByEntry: Map<string, string>, ancestorId: string, descendantId: string): string | null => {
+  let childId = descendantId;
+  const visited = new Set<string>();
+  while (!visited.has(childId)) {
+    visited.add(childId);
+    const parentId = parentByEntry.get(childId);
+    if (!parentId) return null;
+    if (parentId === ancestorId) return childId;
+    childId = parentId;
+  }
+  return null;
+};
+
+const searchKey = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\breglas\b/g, "regla");
+
+type PaletteItem = {
+  id: string;
+  title: string;
+  detail: string;
+  run: () => void;
+  recent: boolean;
+};
+
+const readRecentCommandIds = () => {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(recentCommandsKey) || "[]");
+    return Array.isArray(stored) ? stored.filter((item): item is string => typeof item === "string").slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+};
+
+export function CommandPalette({
+  open,
+  onOpen,
+  onClose,
+  sections,
+  runtime,
+  onOpenHref,
+  demoMode = false,
+  privacyMode = false,
+  togglePrivacyMode,
+}: {
+  open: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+  sections: readonly SectionDefinition[];
+  runtime: SectionActionRuntime;
+  onOpenHref: (href: string) => void;
+  demoMode?: boolean;
+  privacyMode?: boolean;
+  togglePrivacyMode?: () => void;
+}) {
+  const {t: tr} = useI18n();
+  const [query, setQuery] = useState("");
+  const [result, setResult] = useState<{query: string; groups: CommandSearchGroup[]; error?: string} | null>(null);
+  const [recentIds, setRecentIds] = useState(readRecentCommandIds);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const term = query.trim();
+  const debounced = useDebouncedValue(open ? term : "", 200);
+  const remoteQuery = open && debounced === term && term.length >= 2 ? term : "";
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const skipFocusReturnRef = useRef(false);
+  const categoryQueriesByEntryRef = useRef(new Map<string, string>());
+  const listboxId = useId();
+  const showSearch = useEffectEvent((text?: string) => {
+    if (text !== undefined) setQuery(text);
+    setActiveIndex(0);
+    onOpen();
+  });
+  const closeSearch = useEffectEvent((navigating = false) => {
+    if (!open) return;
+    skipFocusReturnRef.current = navigating;
+    onClose();
+  });
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isComposing(event)) return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        showSearch();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    const parents = new Map<string, string>();
+    const searches = categoryQueriesByEntryRef.current;
+    let active = ensureCurrentHistoryEntryId();
+    return subscribeRoute((event) => {
+      const previous = active;
+      active = ensureCurrentHistoryEntryId();
+      const parent = historyParentEntryId();
+      if (parent) parents.set(active, parent);
+      if (!event || previous === active) return;
+      const child = childAfterAncestor(parents, active, previous);
+      const query = child && searches.get(child);
+      if (query != null) showSearch(query);
+      else if (searches.has(active) && childAfterAncestor(parents, previous, active)) closeSearch(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    inputRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isComposing(event)) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeSearch();
+        return;
+      }
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      wrapTabFocus(event, Array.from(dialogRef.current.querySelectorAll<HTMLElement>(focusableSelector)));
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      if (skipFocusReturnRef.current) {
+        skipFocusReturnRef.current = false;
+        return;
+      }
+      returnFocus?.focus();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    setResult(null);
+    if (!remoteQuery) return;
+    const controller = new AbortController();
+    const {signal} = controller;
+    commandSearchApi.search(remoteQuery, signal).then((payload) => {
+      if (signal.aborted) return;
+      setResult({query: remoteQuery, groups: payload.groups});
+      setActiveIndex(0);
+    }).catch(() => {
+      if (!signal.aborted) setResult({query: remoteQuery, groups: [], error: t("common.searchError")});
+    });
+    return () => controller.abort();
+  }, [remoteQuery]);
+
+  if (!open) return null;
+  const commands: PaletteItem[] = sections.map(({id, label}) => ({
+    id: `section:${id}`, title: label, detail: tr("palette.openSection"), recent: true,
+    run: () => runtime.navigate(id),
+  }));
+  const actions = new Set<string>();
+  for (const {id, label, action} of sections) {
+    if (actions.has(action.label)) continue;
+    actions.add(action.label);
+    commands.push({
+      id: `action:${id}`, title: action.label, detail: tr("palette.actionOf", {label}), recent: true,
+      run: () => { void action.onClick(runtime); },
+    });
+  }
+
+  const shortcuts = [
+    ["apply", tr("palette.shortcutApply"), "review", "focus=review-rules"],
+    ["rules", tr("palette.shortcutRules"), "settings", "focus=rules"],
+    ["new-rule", tr("palette.shortcutNewRule"), "settings", "focus=new-rule"],
+    ["csv", tr("palette.shortcutCsv"), "review", "focus=csv-import"],
+    ["profiles", tr("palette.shortcutProfiles"), "settings", "settings_section=imports"],
+    ["categories", tr("palette.shortcutCategories"), "settings", "settings_section=classification"],
+    ["data", tr("palette.shortcutData"), "settings", "settings_section=data"],
+    ["security", tr("settings.section.security.title"), "settings", "settings_section=security"],
+    ["mcp", tr("settings.section.mcp.title"), "settings", "settings_section=mcp"],
+  ] as const;
+  const frequent = commands.slice();
+  for (const [id, title, tab, query] of shortcuts) {
+    if (demoMode && (id === "security" || id === "mcp")) continue;
+    commands.push({
+      id: `shortcut:${id}`, title, detail: tr(tab === "review" ? "nav.review" : "nav.settings"), recent: true,
+      run: () => runtime.navigate(tab, {search: new URLSearchParams(query)}),
+    });
+  }
+  if (togglePrivacyMode) {
+    commands.push({
+      id: "action:privacy",
+      title: tr(privacyMode ? "common.showAmounts" : "common.hideAmounts"),
+      detail: tr("palette.privacy"),
+      recent: true,
+      run: togglePrivacyMode,
+    });
+  }
+
+  const visible = remoteQuery === result?.query ? result : null;
+  const groups: {label: string; items: PaletteItem[]}[] = [];
+  if (term) {
+    const search = searchKey(term);
+    const matches = commands.filter((item) => searchKey(`${item.title} ${item.detail}`).includes(search));
+    if (matches.length) groups.push({label: tr("palette.actionsAndSections"), items: matches});
+    const labels = {accounts: tr("nav.accounts"), categories: tr("settings.categories"), transactions: tr("nav.transactions"), rules: tr("settings.rules")};
+    for (const {id, label, items} of visible?.groups ?? []) {
+      groups.push({label: labels[id] ?? label, items: items.map((item) => {
+        let detail = item.detail;
+        if (id === "accounts" && detail === "Cuenta corriente") detail = tr("accounts.checking");
+        if (id === "accounts" && detail === "Cuenta de ahorro") detail = tr("accounts.savings");
+        if (id === "categories" && detail === "Gasto") detail = tr("review.expense");
+        if (id === "categories" && detail === "Ingreso") detail = tr("review.income");
+        return {...item, detail, recent: false, run: () => onOpenHref(item.href)};
+      })});
+    }
+  } else {
+    const recent = recentIds.flatMap((id) => commands.filter((item) => item.id === id));
+    if (recent.length) groups.push({label: tr("palette.recent"), items: recent});
+    groups.push({label: tr("palette.frequent"), items: frequent});
+  }
+  const items = groups.flatMap((group) => group.items);
+  const optionId = (index: number) => `${listboxId}-${index}`;
+  let optionIndex = 0;
+
+  const run = (item: PaletteItem) => {
+    if (item.recent) {
+      const next = [item.id, ...recentIds.filter((id) => id !== item.id)].slice(0, 5);
+      setRecentIds(next);
+      try {
+        window.localStorage.setItem(recentCommandsKey, JSON.stringify(next));
+      } catch {
+        // Storage can be disabled or full; the selected action must still run.
+      }
+    }
+    onClose();
+    item.run();
+    const destination = historyEntryId();
+    if (destination && item.id.startsWith("category:") && new URL(window.location.href).searchParams.has("category")) {
+      categoryQueriesByEntryRef.current.set(destination, query);
+    }
+  };
+
+  return createPortal(
+    <div className="command-palette-backdrop" role="presentation" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose();
+    }}>
+      <div ref={dialogRef} className="command-palette" role="dialog" aria-modal="true" aria-label={tr("nav.searchAndRun")}>
+        <label className="command-palette-search">
+          <Search aria-hidden="true" />
+          <input
+            ref={inputRef}
+            type="search"
+            value={query}
+            placeholder={tr("palette.placeholder")}
+            aria-controls={listboxId}
+            aria-activedescendant={items[activeIndex] ? optionId(activeIndex) : undefined}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setActiveIndex(0);
+            }}
+            onKeyDown={(event) => {
+              if (isComposing(event.nativeEvent)) return;
+              if (event.key === "ArrowDown") { event.preventDefault(); setActiveIndex((value) => Math.min(value + 1, Math.max(items.length - 1, 0))); }
+              if (event.key === "ArrowUp") { event.preventDefault(); setActiveIndex((value) => Math.max(value - 1, 0)); }
+              if (event.key === "Enter" && items[activeIndex]) { event.preventDefault(); run(items[activeIndex]); }
+            }}
+          />
+          <kbd>Ctrl K</kbd>
+        </label>
+        <div id={listboxId} className="command-palette-results" role="listbox" aria-label={tr("palette.resultsLabel")}>
+          {groups.map((group) => <section key={group.label} className="command-palette-group"><h2>{group.label}</h2>{group.items.map((item) => {
+            const index = optionIndex++;
+            return <button id={optionId(index)} key={item.id} className={index === activeIndex ? "active" : ""} role="option" aria-selected={index === activeIndex} type="button" onMouseMove={() => setActiveIndex(index)} onClick={() => run(item)}><span><strong>{item.title}</strong><small>{item.detail}</small></span><CornerDownLeft aria-hidden="true" /></button>;
+          })}</section>)}
+          {!items.length && !visible?.error ? <p className="command-palette-empty">{tr("common.noResults")}</p> : null}
+          {visible?.error ? <p className="command-palette-empty" role="alert">{visible?.error}</p> : null}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}

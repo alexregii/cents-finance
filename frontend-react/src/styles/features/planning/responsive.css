@@ -1,0 +1,155 @@
+@container planning (min-width: 42rem) {
+  .planning-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: clamp(20px, 3vw, 38px);
+  }
+
+  .planning-margin-card { padding: 25px 23px 14px; }
+  .planning-margin-bar { height: 20px; margin-top: 27px; }
+  .planning-margin-breakdown { margin-top: 27px; }
+  .planning-margin-breakdown > div { min-height: 56px; }
+  .planning-goals .section-heading h2 { font-size: 1.195rem; }
+  .planning-tracking:not(:has(.planning-composers form)) { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  .planning-tracking > .panel { grid-column: 1 / -1; }
+  .planning-composer-actions { justify-content: end; }
+  .planning-tracking-heading { margin: 0; }
+}
+
+@media (min-width: 40rem) {
+  .planning-composer-choice {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .planning-composer-choice .inline-actions,
+  .planning-composer-choice .ui-button {
+    width: auto;
+  }
+}
+
+@media (min-width: 48rem) {
+  .planning-projection-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .planning-projection-strip > div {
+    padding: var(--space-sm);
+    border-block-end: 0;
+    border-inline-end: 1px solid var(--rule);
+  }
+
+  .planning-projection-strip > div:last-child {
+    border-inline-end: 0;
+  }
+
+  .planning-watchlist {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .planning-watchlist a:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+  .planning-candidate { grid-template-columns: minmax(0, 1fr) minmax(10rem, max-content) auto; gap: var(--space-lg); }
+  .planning-candidate > .ui-button { grid-column: 3; grid-row: 1; }
+  .planning-candidate-cost { text-align: end; }
+  .planning-candidate-sheet .ui-sheet__body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .planning-candidate-sheet .ui-sheet__body > :not(.inline-actions) { grid-column: 1 / -1; }
+  .planning-candidate-sheet .planning-candidate-automation { padding-block-start: 0; border-block-start: 0; }
+  .planning-candidate-review-fields { grid-template-columns: minmax(9.25rem, .8fr) minmax(0, 1fr); align-items: end; }
+  .planning-candidate-periodicity { grid-column: 1 / -1; }
+}
+
+@media (max-width: 63.999rem) {
+  .planning-feedback {
+    inset-block: auto calc(env(safe-area-inset-bottom) + 5rem);
+    inset-inline: var(--space-sm);
+    width: auto;
+  }
+}
+
+@media (max-width: 47.99rem) {
+  .planning-calendar-month { padding:var(--space-md) var(--space-2xs); }
+  .planning-calendar-heading { display:grid; align-items:start; gap:var(--space-xs); padding-bottom:var(--space-2xs); }
+  .planning-calendar-legend { gap:var(--space-md); }
+  .planning-calendar-weekdays span { padding:var(--space-2xs); font-size:.7rem; }
+  .planning-calendar-day { min-height:3.5rem; padding:var(--space-2xs); }
+  .planning-calendar-day-number { font-size:.84rem; }
+  .planning-calendar-day-amounts { font-size:.7rem; }
+  .planning-calendar-day-signals i { min-width:.88rem; min-height:.88rem; font-size:.64rem; }
+  .planning-calendar-detail { padding:var(--space-sm); }
+  .planning-calendar-item { column-gap:var(--space-xs); font-size:.8rem; }
+  .planning-calendar-item-state { font-size:.68rem; }
+
+  .planning-objective-allocation .ui-button,
+  .planning-objective-form-actions .ui-button,
+  .planning-objective-actions > .ui-button,
+  .planning-objective-confirmation .ui-button,
+  .planning-objective-archive-confirm .ui-button { width: 100%; }
+  .planning-objective-archive-confirm { align-items: stretch; }
+}
+
+@container planning (max-width: 36rem) {
+  .planning-liquidity-summary > .ui-button { width: 100%; }
+  .planning-composer-actions > .ui-button { flex: auto; }
+  .planning-composer-actions h3 { flex-basis: 100%; }
+}
+
+@container planning (max-width: 23rem) {
+  .planning-liquidity-filters { grid-template-columns: minmax(0, 1fr); }
+  .planning-annual-reserves li > :is(small, .ui-button) { grid-column: 1 / -1; justify-self: start; }
+}
+
+@container planning (max-width: 27rem) {
+  .planning-objective-summary { grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); }
+  .planning-objective-summary > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2xs); }
+}
+
+@media (max-width: 40rem) {
+  .planning-liquidity-outcome { grid-template-columns:minmax(0, 1fr); }
+  .planning-liquidity-outcome > span { justify-self:start; text-align:start; }
+  .planning-liquidity-causes li, .planning-liquidity-flows li { gap:var(--space-2xs) var(--space-sm); }
+  .planning-liquidity-flow-copy { grid-column:1; }
+  .planning-liquidity-table-wrap th, .planning-liquidity-table-wrap td { padding-inline:var(--space-2xs); }
+  .budget-copy-intro { display:grid; gap:.25rem; }
+  .budget-copy-form { grid-template-columns:minmax(0, 1fr); }
+  .budget-copy-actions { display:grid; grid-template-columns:minmax(0, 1fr); }
+  .budget-copy-actions .ui-button { width:100%; white-space:normal; }
+  .budget-copy-item { grid-template-columns:44px minmax(0, 1fr); }
+  .budget-copy-item > .status-chip { grid-column:2; justify-self:start; }
+  .budget-copy-confirm .ui-button { width:100%; }
+}
+
+@media (max-width: 35rem) {
+  .planning-candidate-reviewed li { grid-template-columns: minmax(0, 1fr) auto; }
+  .planning-candidate-reviewed li > .ui-button { grid-column: 1 / -1; width: 100%; }
+}
+
+@container planning (max-width: 36rem) {
+  .planning-calendar-day-amounts { display: none; }
+  .planning-calendar-item { grid-template-columns: minmax(0, 1fr) fit-content(50%); }
+  .planning-calendar-item-state { justify-self: start; }
+  .planning-calendar-item-description, .planning-calendar-item-account { grid-column: 1; }
+  .planning-calendar-item strong { grid-column: 2; grid-row: 1 / span 3; white-space: normal; overflow-wrap: anywhere; }
+}
+
+@media (max-width: 24.375rem) {
+  .planning-decision-list li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .planning-decision-list li > svg {
+    display: none;
+  }
+
+  .planning-view .section-header:not(.planning-goals .section-header) {
+    align-items: start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel.planning-empty-panel,
+  .panel.planning-projection-panel.is-empty { transition: none; }
+
+  .planning-view * {
+    animation-duration: 0.01ms !important;
+  }
+}

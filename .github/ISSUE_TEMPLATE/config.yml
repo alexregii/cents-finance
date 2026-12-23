@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ideas and installation help
+    url: https://github.com/alexregii/cents-finance/discussions
+    about: Discuss a new workflow or ask how to get started.
+  - name: Security report
+    url: https://github.com/alexregii/cents-finance/security/advisories/new
+    about: Share sensitive issues privately.

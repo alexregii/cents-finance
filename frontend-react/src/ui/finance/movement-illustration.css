@@ -1,0 +1,19 @@
+.ui-movement-illustration {
+  --deep: color-mix(in srgb, var(--paint) 60%, var(--ui-illustration-shade));
+  --light: white;
+  --pastel: color-mix(in srgb, var(--paint) 42%, white);
+  display: grid;
+  place-items: center;
+  width: var(--illustration-size, 2.4375rem);
+  aspect-ratio: 1;
+  flex: none;
+  color: var(--paint);
+}
+
+.ui-movement-illustration > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  stroke: none;
+}

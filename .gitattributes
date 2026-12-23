@@ -1,0 +1,2 @@
+*.sh text eol=lf
+docs/DEPENDENCY-LICENSES.txt linguist-generated=true

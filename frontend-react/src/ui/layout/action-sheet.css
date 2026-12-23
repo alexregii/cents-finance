@@ -1,0 +1,172 @@
+.ui-sheet {
+  --sheet-inset: clamp(1rem, 5.34vw, 1.5rem);
+  --illustration-size: 2.25rem;
+  inset: auto 0 0;
+  width: 100%;
+  max-width: 100%;
+  max-height: calc(100dvh - env(safe-area-inset-top) - 0.75rem);
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--ui-radius-overlay) var(--ui-radius-overlay) 0 0;
+  color: var(--ink);
+  background: var(--ui-card-surface);
+  font: inherit;
+  box-shadow: var(--ui-overlay-shadow);
+  overscroll-behavior: contain;
+  scroll-padding: 5rem 0 1rem;
+  scrollbar-color: var(--rule-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.ui-sheet::backdrop {
+  background: var(--ui-overlay-dim);
+}
+
+.ui-sheet__heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem calc(var(--sheet-inset) - 0.375rem) 0.625rem var(--sheet-inset);
+  gap: 0.75rem;
+  background: var(--ui-card-surface);
+}
+
+.ui-sheet__heading h2 {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 0.75rem;
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 650;
+  letter-spacing: -0.036em;
+  line-height: 1.26;
+  overflow-wrap: anywhere;
+}
+
+.ui-sheet .ui-sheet__close {
+  border-radius: 50%;
+  color: var(--ink-2);
+  background: var(--ui-faint);
+  border: none;
+  width: var(--control-height);
+  min-height: var(--control-height);
+  flex: none;
+}
+
+.ui-sheet__close svg {
+  width: 1.1875rem;
+  height: 1.1875rem;
+}
+
+.ui-sheet__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  min-width: 0;
+  padding: 0.625rem var(--sheet-inset) calc(1.25rem + env(safe-area-inset-bottom));
+}
+
+.ui-sheet__body :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  border-color: transparent;
+  border-radius: var(--ui-radius-control);
+  background-color: var(--ui-faint);
+  min-height: 3rem;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 470;
+  letter-spacing: -0.013em;
+}
+
+.ui-sheet__body label {
+  display: grid;
+  min-width: 0;
+  gap: 0.375rem;
+  color: var(--ink-2);
+  font-weight: 530;
+  font-size: 0.875rem;
+}
+
+.ui-sheet__body label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.ui-sheet__body input[type="checkbox"] {
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  margin: 0;
+}
+
+.ui-sheet__actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+.ui-sheet__menu {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ui-sheet__menu > button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 1rem;
+  padding: 0.625rem 0;
+  border: 0;
+  border-radius: 0;
+  min-height: 3.375rem;
+  font-size: 1rem;
+  font-weight: 525;
+  color: var(--ink);
+  background: transparent;
+  text-align: left;
+}
+
+.ui-sheet__menu > button:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 2.375rem;
+  height: 1px;
+  background: var(--ui-soft-line);
+}
+
+.ui-sheet__menu > button > svg {
+  width: 1.375rem;
+  height: 1.375rem;
+  color: var(--accent-text);
+}
+
+@media (min-width: 40rem) {
+  .ui-sheet {
+    inset: 0;
+    width: min(var(--sheet-width, 28rem), calc(100vw - 3rem));
+    max-height: calc(100dvh - 3rem);
+    margin: auto;
+    border-radius: var(--ui-radius-overlay);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-sheet[open] {
+    animation: ui-sheet-enter 180ms var(--ui-motion-ease);
+  }
+}
+
+@keyframes ui-sheet-enter {
+  from { opacity: 0.8; transform: translateY(0.75rem); }
+}

@@ -1,0 +1,237 @@
+import {useEffectEvent, useLayoutEffect, useMemo, useRef, useState} from "react";
+import {afterPendingInvalidations, dataLifetime, hasPendingInvalidations} from "../../shared/api/client";
+import {readLatest, useLatestTask, useRequestScope} from "../../shared/hooks/useLatestRead";
+import {t} from "../../shared/i18n/catalog";
+import {errorMessage} from "../../shared/lib/errors";
+import {useCsvPages, type CsvLocation} from "./useCsvPages";
+import type {Connection} from "../../shared/model/accounts";
+import type {PreparedReview, ReviewSubmission} from "./adapters/reviewAdapterTypes";
+import type {ReviewDraftPatch} from "./adapters/reviewDraft";
+import {undoCategoryRule} from "../../shared/api/categoryRules";
+import {reviewApi, type PendingRuleRow} from "./api";
+import {submitReview} from "./submitReview";
+import type {BankReviewPayload, ReviewActionFeedback} from "./types";
+import {useReviewBankSync} from "./useReviewBankSync";
+import {bulkConflict, useReviewRows} from "./useReviewRows";
+
+export function useReviewData(connections: Connection[], isActive = true, refreshConnections?: () => Promise<void>,
+  route?: CsvLocation, ruleEntry?: string) {
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const active = useRef(isActive);
+  const [bankData, setBank] = useState<BankReviewPayload | null>(null);
+  const bankReads = useRequestScope();
+  const banking = useReviewRows();
+  const csv = useReviewRows();
+
+  const bank = useMemo(() => {
+    const {confirmed} = banking;
+    if (!bankData || !confirmed.size) return bankData;
+    return {
+      ...bankData,
+      // Server totals describe the unfiltered snapshot, never the optimistic remainder.
+      summary: undefined,
+      rows: bankData.rows.filter((row) => row.status !== "pending" || !confirmed.has(row.id)),
+      unlinked_transfers: bankData.unlinked_transfers?.filter((row) => confirmed.get(row.id) !== "linked"),
+    };
+  }, [bankData, banking.confirmed]);
+
+  async function loadBank(afterWrite = false) {
+    if (!active.current) return;
+    const cache = ruleEntry ? "reload" : undefined;
+    try {
+      await readLatest(bankReads, (signal) => afterPendingInvalidations(() => reviewApi.bankReview({signal, cache})), (payload) => {
+        setBank(payload);
+        banking.reconcile(payload, afterWrite);
+      });
+    } catch (reason) {
+      banking.setStale(true);
+      throw reason;
+    }
+  }
+  // A committed write also affects the overview and account totals, even if
+  // the user has left the queue while waiting for the server.
+  const [summaryError, setSummaryError] = useState("");
+  function refreshSummary() {
+    setSummaryError("");
+    void refreshConnections?.().catch((reason) => setSummaryError(errorMessage(reason, t("review.summaryRefreshError"))));
+  }
+  function csvBatchesChanged() {
+    // Uploading or deleting a batch can change the bank's duplicate candidates
+    // even if the user never opens the CSV page.
+    banking.setStale(true);
+    csv.setStale(true);
+    refreshSummary();
+    void loadBank(true).catch((reason) => setError(errorMessage(reason, t("review.bankComparisonsError"))));
+  }
+  const {refreshCsv, samePage, canEditRows, refreshAfterWrite, suspend, resume, csvError, ...page} =
+    useCsvPages(csv, setStatus, isActive, active, csvBatchesChanged, route, Boolean(ruleEntry));
+  const [syncReadError, setSyncReadError] = useState<{id: number; message: string}>();
+  async function refreshAll(syncId?: number) {
+    if (!active.current) return;
+    try {
+      await Promise.all([loadBank(), refreshCsv()]);
+      setSyncReadError(undefined);
+    } catch (reason) {
+      if (syncId === undefined) throw reason;
+      const detail = reason instanceof Error ? ` ${reason.message}` : "";
+      setSyncReadError({id: syncId, message: t("review.syncRequestedRefreshError", {detail})});
+    }
+  }
+  async function pollBank() {
+    // The final tick can finish syncing. Only a newer read or leaving the view supersedes it.
+    const current = bankReads.snapshot();
+    await refreshConnections?.();
+    if (current()) await (syncReadError ? refreshAll() : loadBank());
+  }
+  const bankSync = useReviewBankSync({connections, isActive, refreshConnections, refreshReview: refreshAll, pollBank});
+  const bankSyncErrors = syncReadError
+    ? {...bankSync.bankSyncErrors, [syncReadError.id]: bankSync.bankSyncErrors[syncReadError.id] || syncReadError.message}
+    : bankSync.bankSyncErrors;
+
+  const {loading: refreshing, read: refresh} = useLatestTask();
+  const reload = () => {
+    setError("");
+    if (summaryError) refreshSummary();
+    void refresh(async (current) => {
+      try {
+        await refreshAll();
+      } catch (reason) {
+        if (current()) setError(errorMessage(reason, t("review.loadError")));
+      }
+    });
+  };
+
+  // A rule or category merge in Settings can change both cached queues while hidden.
+  const lifetimeOnLeave = useRef<AbortSignal | null>(null);
+  const activate = useEffectEvent(() => {
+    if (lifetimeOnLeave.current?.aborted || hasPendingInvalidations()) {
+      if (bankData?.rows.length) banking.setCategoriesOutdated(true);
+      if (page.rows?.results.length) csv.setCategoriesOutdated(true);
+    }
+    resume();
+    reload();
+  });
+  const deactivate = useEffectEvent(() => {
+    lifetimeOnLeave.current = dataLifetime();
+    bankReads.invalidate();
+    suspend();
+  });
+  useLayoutEffect(() => {
+    if (!isActive) return;
+    active.current = true;
+    activate();
+    return () => {
+      active.current = false;
+      deactivate();
+    };
+  }, [isActive, ruleEntry]);
+
+  function editDraft(prepared: PreparedReview, patch: ReviewDraftPatch) {
+    if (prepared.source === "bank") {
+      const row = bank?.rows.find(({id}) => id === prepared.sourceId);
+      if (row) banking.edit({source: "bank", row}, patch);
+    } else if (page.rows && canEditRows()) {
+      const row = page.rows.results.find(({id}) => id === prepared.sourceId);
+      if (row) csv.edit({source: "csv", row, batch: page.rows.batch}, patch);
+    }
+  }
+
+  // Keep the two queues locked together while a rule is committed. A failed
+  // follow-up read must never let a stale category be sent by one-tap confirm.
+  function changeRule(ruleId: number, rows: PendingRuleRow[], undoId?: number) {
+    const bankChanged = rows.some((row) => row.source === "bank");
+    const csvChanged = rows.some((row) => row.source === "csv");
+    if (!active.current || !rows.length || (csvChanged && !canEditRows())) return;
+    if (!undoId && rows.some(({source, id}) => {
+      const state = source === "csv" ? csv : banking;
+      return state.stale || state.categoriesOutdated || state.edits[id];
+    })) return;
+    return banking.run("batch", () => csv.run("batch", async () => {
+      try {
+        return undoId ? await undoCategoryRule(ruleId, undoId) : await reviewApi.applyReviewRule(ruleId, rows);
+      } finally {
+        // A conflict or a lost response also makes the displayed categories unsafe to submit.
+        if (bankChanged) banking.setCategoriesOutdated(true);
+        if (csvChanged) csv.setCategoriesOutdated(true);
+        if (active.current) {
+          setError("");
+          const reads = await Promise.allSettled([bankChanged && loadBank(true), csvChanged && refreshAfterWrite(false)]);
+          if (reads.some((read) => read.status === "rejected")) {
+            setError(t("review.checkCategoriesError"));
+          }
+        }
+      }
+    }));
+  }
+
+  async function submit(request: ReviewSubmission, onRemoved: (ids: readonly number[], partial?: boolean) => void) {
+    const isCsv = request.source === "csv";
+    const bulk = "bulk" in request;
+    const source = isCsv ? csv : banking;
+    if (!active.current || source.categoriesOutdated || (isCsv && !canEditRows())) return false;
+    if (!bulk) {
+      const rows = isCsv ? page.rows?.results : bank?.rows;
+      const pending = rows?.find((row) => row.id === request.sourceId && row.status === "pending");
+      if (source.stale && (request.kind === "force" || (request.kind === "skip" && pending?.possible_duplicate))) return false;
+      if (!pending && !(request.kind === "transfer" && bank?.unlinked_transfers?.some((row) => row.id === request.sourceId))) return false;
+    }
+    if (bulk) {
+      if (isCsv && page.query?.batchId !== request.batchId) return false;
+      const conflict = bulkConflict(request, source.edits);
+      if (conflict) {
+        source.setFeedback({kind: "error", message: conflict});
+        return false;
+      }
+    }
+    const success = await source.run(bulk ? "batch" : request.sourceId, () => {
+      if (!isCsv) setError("");
+      source.setFeedback(null);
+      function publish(feedback: ReviewActionFeedback) {
+        if (isCsv && !samePage()) {
+          if (feedback.kind === "error") setError(feedback.message);
+          return;
+        }
+        if (!isCsv && bulk) (feedback.kind === "error" ? setError : setStatus)(feedback.message);
+        else source.setFeedback((previous) => {
+          if (previous?.kind !== "error") return feedback;
+          if (feedback.kind !== "error" || feedback.message === previous.message) return previous;
+          return {kind: "error", message: [previous.message, feedback.message].join(" ")};
+        });
+      }
+      return submitReview(request, publish, async (removed, partial) => {
+        source.commit(request, removed);
+        if (bulk || request.kind !== "category") {
+          // A decision in either source can turn the other source's pending match into a booking.
+          banking.setStale(true);
+          csv.setStale(true);
+          refreshSummary();
+        }
+        if (!active.current) return;
+        if (!isCsv || samePage()) {
+          if (bulk && partial) onRemoved(removed, true);
+          else onRemoved(removed);
+        }
+        await Promise.all([loadBank(true), refreshAfterWrite(isCsv)]);
+      });
+    });
+    if (success === false && isCsv && !bulk) csv.failedSave(request.sourceId);
+    return success ?? false;
+  }
+
+  return {
+    isActive, error: error || csvError || summaryError, status, reload, refreshing, changeRule,
+    csvCategoriesOutdated: Boolean(page.rows?.results.length) && csv.categoriesOutdated, bankCategoriesOutdated: banking.categoriesOutdated,
+    csvComparisonsStale: csv.stale, bankComparisonsStale: banking.stale, csvBatchesChanged, ...bankSync, bankSyncErrors, ...page, bank, editDraft, submit,
+    clearFeedback(includeErrors: boolean) {
+      setStatus("");
+      for (const {setFeedback} of [banking, csv]) {
+        setFeedback((previous) => !includeErrors && previous?.kind === "error" ? previous : null);
+      }
+    },
+    bankDraftById: banking.edits, bankActions: banking.actions, bankActionFeedback: banking.feedback,
+    csvDrafts: csv.edits, csvActions: csv.actions, csvActionFeedback: csv.feedback, csvBulkBusy: csv.actions.has("batch"),
+  };
+}
+
+export type ReviewData = ReturnType<typeof useReviewData>;

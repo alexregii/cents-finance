@@ -1,0 +1,24 @@
+name: Bug report
+description: Reproduce a problem using fictional data
+body:
+  - type: markdown
+    attributes:
+      value: "For security issues use [private reporting](https://github.com/alexregii/cents-finance/security/advisories/new). Never attach real records, keys or logs."
+  - type: input
+    id: version
+    attributes:
+      label: Commit or image tag, platform and browser
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce this with fictional data?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect and what happened?
+    validations:
+      required: true

@@ -1,0 +1,14 @@
+name: cents-finance-demo
+services:
+  demo:
+    image: ${CENTS_IMAGE:-ghcr.io/alexregii/cents-finance:v0.1.0@sha256:51d5f572f791995e67cec02ded171b4e76f0d4fdb97e173dcef9bd72c1fd0f48}
+    environment:
+      DEMO_MODE: "true"
+    ports:
+      - "127.0.0.1:${CENTS_DEMO_PORT:-8081}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=256m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]

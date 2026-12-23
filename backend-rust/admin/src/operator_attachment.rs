@@ -1,0 +1,66 @@
+use crate::{Model, escape};
+use backend_rust::attachments::{MAX_BYTES, UploadedAttachment};
+use rusqlite::Connection;
+use std::fmt::Write as _;
+
+pub(super) fn validate(
+    upload: Option<&UploadedAttachment>,
+    existing: bool,
+) -> Result<(), &'static str> {
+    let Some(upload) = upload else {
+        return if existing {
+            Ok(())
+        } else {
+            Err("Este campo es obligatorio.")
+        };
+    };
+    if upload.bytes.is_empty() {
+        return Err("El archivo enviado está vacío.");
+    }
+    if upload.bytes.len() > MAX_BYTES {
+        return Err("El archivo no puede superar 10 MB.");
+    }
+    if upload.expected_type().is_none() {
+        return Err("La extensión del archivo no está permitida.");
+    }
+    Ok(())
+}
+
+pub(super) fn files_to_delete(
+    connection: &Connection,
+    model: &Model,
+    id: i64,
+) -> rusqlite::Result<Vec<String>> {
+    let column = match (model.app, model.name) {
+        ("ledger", "attachment") => "id",
+        ("ledger", "transaction") => "transaction_id",
+        _ => return Ok(Vec::new()),
+    };
+    let mut statement = connection.prepare(&format!(
+        "SELECT file FROM ledger_attachment WHERE {column}=?1"
+    ))?;
+    statement
+        .query_map([id], |row| row.get::<_, String>(0))?
+        .collect()
+}
+
+pub(super) fn deletion_children(
+    connection: &Connection,
+    model: &Model,
+    id: i64,
+) -> rusqlite::Result<String> {
+    if (model.app, model.name) != ("ledger", "transaction") {
+        return Ok(String::new());
+    }
+    let mut statement = connection.prepare(
+        "SELECT original_name FROM ledger_attachment WHERE transaction_id=?1 ORDER BY id",
+    )?;
+    let mut items = String::new();
+    for name in statement.query_map([id], |row| row.get::<_, String>(0))? {
+        let _ = write!(items, "<li>Adjunto: {}</li>", escape(&name?));
+    }
+    if !items.is_empty() {
+        items = format!("<ul>{items}</ul>");
+    }
+    Ok(items)
+}

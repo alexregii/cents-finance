@@ -1,0 +1,19 @@
+.ui-money-amount {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+/* A fixed reading changes how Chromium smooths the animated digits in scrollable dialogs. */
+.ui-money-amount > .sr-only { position: absolute; }
+
+.ui-money-amount--income { color: var(--income); }
+.ui-money-amount--expense { color: var(--expense); }
+.ui-money-amount--neutral { color: var(--ink); }
+
+.ui-money-amount__decimals {
+  font-size: 0.65em;
+  font-weight: 525;
+  letter-spacing: -0.02em;
+}

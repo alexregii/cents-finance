@@ -1,0 +1,559 @@
+{
+  "django": "5.2.15",
+  "tables": [
+    [
+      "auth_group",
+      "CREATE TABLE \"auth_group\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(150) NOT NULL UNIQUE)"
+    ],
+    [
+      "auth_group_permissions",
+      "CREATE TABLE \"auth_group_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "auth_permission",
+      "CREATE TABLE \"auth_permission\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"content_type_id\" integer NOT NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"codename\" varchar(100) NOT NULL, \"name\" varchar(255) NOT NULL)"
+    ],
+    [
+      "auth_user",
+      "CREATE TABLE \"auth_user\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"password\" varchar(128) NOT NULL, \"last_login\" datetime NULL, \"is_superuser\" bool NOT NULL, \"username\" varchar(150) NOT NULL UNIQUE, \"last_name\" varchar(150) NOT NULL, \"email\" varchar(254) NOT NULL, \"is_staff\" bool NOT NULL, \"is_active\" bool NOT NULL, \"date_joined\" datetime NOT NULL, \"first_name\" varchar(150) NOT NULL)"
+    ],
+    [
+      "auth_user_groups",
+      "CREATE TABLE \"auth_user_groups\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"group_id\" integer NOT NULL REFERENCES \"auth_group\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "auth_user_user_permissions",
+      "CREATE TABLE \"auth_user_user_permissions\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"permission_id\" integer NOT NULL REFERENCES \"auth_permission\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "django_admin_log",
+      "CREATE TABLE \"django_admin_log\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"object_id\" text NULL, \"object_repr\" varchar(200) NOT NULL, \"action_flag\" smallint unsigned NOT NULL CHECK (\"action_flag\" >= 0), \"change_message\" text NOT NULL, \"content_type_id\" integer NULL REFERENCES \"django_content_type\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" integer NOT NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"action_time\" datetime NOT NULL)"
+    ],
+    [
+      "django_content_type",
+      "CREATE TABLE \"django_content_type\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"app_label\" varchar(100) NOT NULL, \"model\" varchar(100) NOT NULL)"
+    ],
+    [
+      "django_migrations",
+      "CREATE TABLE \"django_migrations\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"app\" varchar(255) NOT NULL, \"name\" varchar(255) NOT NULL, \"applied\" datetime NOT NULL)"
+    ],
+    [
+      "django_session",
+      "CREATE TABLE \"django_session\" (\"session_key\" varchar(40) NOT NULL PRIMARY KEY, \"session_data\" text NOT NULL, \"expire_date\" datetime NOT NULL)"
+    ],
+    [
+      "ledger_account",
+      "CREATE TABLE \"ledger_account\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(80) NOT NULL UNIQUE, \"kind\" varchar(16) NOT NULL, \"opening_balance\" decimal NOT NULL, \"active\" bool NOT NULL, \"color\" varchar(7) NOT NULL, \"created_at\" datetime NOT NULL)"
+    ],
+    [
+      "ledger_attachment",
+      "CREATE TABLE \"ledger_attachment\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"file\" varchar(100) NOT NULL, \"original_name\" varchar(255) NOT NULL, \"content_type\" varchar(100) NOT NULL, \"uploaded_at\" datetime NOT NULL, \"transaction_id\" bigint NOT NULL REFERENCES \"ledger_transaction\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_automationsettings",
+      "CREATE TABLE \"ledger_automationsettings\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"llm_enabled\" bool NOT NULL, \"auto_apply_enabled\" bool NOT NULL, \"confidence_threshold\" decimal NOT NULL, \"updated_at\" datetime NOT NULL)"
+    ],
+    [
+      "ledger_bankaccount",
+      "CREATE TABLE \"ledger_bankaccount\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"remote_uid\" varchar(160) NOT NULL UNIQUE, \"display_name\" varchar(160) NOT NULL, \"currency\" varchar(3) NOT NULL, \"remote_balance\" decimal NULL, \"balance_updated_at\" datetime NULL, \"last_transaction_date\" date NULL, \"account_id\" bigint NOT NULL UNIQUE REFERENCES \"ledger_account\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"connection_id\" bigint NOT NULL REFERENCES \"ledger_bankconnection\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"balance_provenance_updated_at\" datetime NULL, \"remote_balance_currency\" varchar(3) NOT NULL, \"remote_balance_reference_date\" date NULL, \"remote_balance_type\" varchar(4) NOT NULL, \"identification_hash\" varchar(128) NOT NULL, \"verified_daily_closes\" text NOT NULL CHECK ((JSON_VALID(\"verified_daily_closes\") OR \"verified_daily_closes\" IS NULL)))"
+    ],
+    [
+      "ledger_bankconnection",
+      "CREATE TABLE \"ledger_bankconnection\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"bank_name\" varchar(120) NOT NULL, \"bank_country\" varchar(2) NOT NULL, \"session_id\" varchar(120) NOT NULL UNIQUE, \"status\" varchar(20) NOT NULL, \"authorized_until\" datetime NULL, \"last_synced_at\" datetime NULL, \"last_error\" varchar(240) NOT NULL, \"created_at\" datetime NOT NULL, \"sync_status\" varchar(12) NOT NULL, \"sync_started_at\" datetime NULL)"
+    ],
+    [
+      "ledger_banksyncrun",
+      "CREATE TABLE \"ledger_banksyncrun\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"status\" varchar(12) NOT NULL, \"imported_count\" integer unsigned NOT NULL CHECK (\"imported_count\" >= 0), \"pending_count\" integer unsigned NOT NULL CHECK (\"pending_count\" >= 0), \"error\" varchar(240) NOT NULL, \"started_at\" datetime NOT NULL, \"finished_at\" datetime NULL, \"connection_id\" bigint NULL REFERENCES \"ledger_bankconnection\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_banktransaction",
+      "CREATE TABLE \"ledger_banktransaction\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"remote_id\" varchar(240) NOT NULL, \"booking_date\" date NOT NULL, \"description\" varchar(240) NOT NULL, \"amount\" decimal NOT NULL, \"kind\" varchar(10) NOT NULL, \"currency\" varchar(3) NOT NULL, \"fingerprint\" varchar(64) NOT NULL, \"possible_duplicate\" bool NOT NULL, \"possible_transfer\" bool NOT NULL, \"status\" varchar(10) NOT NULL, \"raw_summary\" text NOT NULL CHECK ((JSON_VALID(\"raw_summary\") OR \"raw_summary\" IS NULL)), \"created_at\" datetime NOT NULL, \"bank_account_id\" bigint NOT NULL REFERENCES \"ledger_bankaccount\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"category_id\" bigint NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"transaction_id\" bigint NULL UNIQUE REFERENCES \"ledger_transaction\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"fee_transaction_id\" bigint NULL UNIQUE REFERENCES \"ledger_transaction\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"balance_after_amount\" decimal NULL, \"balance_after_currency\" varchar(3) NOT NULL, \"balance_after_conflicted\" bool NOT NULL, CONSTRAINT \"unique_bank_remote_transaction\" UNIQUE (\"bank_account_id\", \"remote_id\"))"
+    ],
+    [
+      "ledger_budget",
+      "CREATE TABLE \"ledger_budget\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"month\" date NOT NULL, \"limit\" decimal NOT NULL, \"category_id\" bigint NOT NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"unique_month_category_budget\" UNIQUE (\"month\", \"category_id\"))"
+    ],
+    [
+      "ledger_category",
+      "CREATE TABLE \"ledger_category\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(80) NOT NULL, \"kind\" varchar(10) NOT NULL, \"color\" varchar(7) NOT NULL, \"icon\" varchar(30) NOT NULL, \"active\" bool NOT NULL, \"exclude_from_analytics\" bool NOT NULL, \"sort_order\" integer NOT NULL, \"is_favorite\" bool NOT NULL, \"parent_id\" bigint NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"deactivated_at\" datetime NULL, \"merged_into_id\" bigint NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"unique_category_path\" UNIQUE (\"name\", \"kind\", \"parent_id\"))"
+    ],
+    [
+      "ledger_categorymergeoperation",
+      "CREATE TABLE \"ledger_categorymergeoperation\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"source_categories\" text NOT NULL CHECK ((JSON_VALID(\"source_categories\") OR \"source_categories\" IS NULL)), \"operation_type\" varchar(24) NOT NULL, \"created_at\" datetime NOT NULL, \"transaction_count\" integer unsigned NOT NULL CHECK (\"transaction_count\" >= 0), \"budget_count\" integer unsigned NOT NULL CHECK (\"budget_count\" >= 0), \"rule_count\" integer unsigned NOT NULL CHECK (\"rule_count\" >= 0), \"import_count\" integer unsigned NOT NULL CHECK (\"import_count\" >= 0), \"status\" varchar(12) NOT NULL, \"reversible\" bool NOT NULL, \"snapshot\" text NOT NULL CHECK ((JSON_VALID(\"snapshot\") OR \"snapshot\" IS NULL)), \"destination_id\" bigint NOT NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" integer NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_categoryprediction",
+      "CREATE TABLE \"ledger_categoryprediction\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"model_name\" varchar(100) NOT NULL, \"confidence\" decimal NOT NULL, \"reason\" varchar(240) NOT NULL, \"status\" varchar(12) NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"bank_transaction_id\" bigint NOT NULL UNIQUE REFERENCES \"ledger_banktransaction\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"category_id\" bigint NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_categoryrule",
+      "CREATE TABLE \"ledger_categoryrule\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"description\" varchar(180) NOT NULL, \"normalized_description\" varchar(180) NOT NULL, \"kind\" varchar(10) NOT NULL, \"active\" bool NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"category_id\" bigint NOT NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"priority\" integer unsigned NOT NULL CHECK (\"priority\" >= 0), \"match_mode\" varchar(16) NOT NULL, \"account_id\" bigint NULL REFERENCES \"ledger_account\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"amount_min\" decimal NULL, \"amount_max\" decimal NULL, \"last_tested_at\" datetime NULL, \"last_test_result\" text NOT NULL CHECK ((JSON_VALID(\"last_test_result\") OR \"last_test_result\" IS NULL)), \"application_count\" integer unsigned NOT NULL CHECK (\"application_count\" >= 0), CONSTRAINT \"unique_category_rule_description_kind\" UNIQUE (\"normalized_description\", \"kind\"))"
+    ],
+    [
+      "ledger_categoryruleapplication",
+      "CREATE TABLE \"ledger_categoryruleapplication\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"applied_at\" datetime NOT NULL, \"filters_used\" text NOT NULL CHECK ((JSON_VALID(\"filters_used\") OR \"filters_used\" IS NULL)), \"affected_records\" text NOT NULL CHECK ((JSON_VALID(\"affected_records\") OR \"affected_records\" IS NULL)), \"previous_values\" text NOT NULL CHECK ((JSON_VALID(\"previous_values\") OR \"previous_values\" IS NULL)), \"new_values\" text NOT NULL CHECK ((JSON_VALID(\"new_values\") OR \"new_values\" IS NULL)), \"status\" varchar(12) NOT NULL, \"reversible\" bool NOT NULL, \"rule_id\" bigint NULL REFERENCES \"ledger_categoryrule\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_dashboardpreferences",
+      "CREATE TABLE \"ledger_dashboardpreferences\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"widget_order\" text NOT NULL CHECK ((JSON_VALID(\"widget_order\") OR \"widget_order\" IS NULL)), \"hidden_widgets\" text NOT NULL CHECK ((JSON_VALID(\"hidden_widgets\") OR \"hidden_widgets\" IS NULL)), \"density\" varchar(10) NOT NULL, \"content_mode\" varchar(10) NOT NULL, \"last_snapshot_month\" varchar(7) NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" integer NULL UNIQUE REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_importbatch",
+      "CREATE TABLE \"ledger_importbatch\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"filename\" varchar(255) NOT NULL, \"status\" varchar(12) NOT NULL, \"created_at\" datetime NOT NULL, \"account_id\" bigint NOT NULL REFERENCES \"ledger_account\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"profile_id\" bigint NULL REFERENCES \"ledger_importprofile\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_importprofile",
+      "CREATE TABLE \"ledger_importprofile\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(80) NOT NULL UNIQUE, \"delimiter\" varchar(1) NOT NULL, \"date_format\" varchar(30) NOT NULL, \"date_column\" varchar(80) NOT NULL, \"description_column\" varchar(80) NOT NULL, \"amount_column\" varchar(80) NOT NULL, \"category_column\" varchar(80) NOT NULL, \"subcategory_column\" varchar(80) NOT NULL)"
+    ],
+    [
+      "ledger_importrow",
+      "CREATE TABLE \"ledger_importrow\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"row_number\" integer unsigned NOT NULL CHECK (\"row_number\" >= 0), \"date\" date NOT NULL, \"description\" varchar(180) NOT NULL, \"amount\" decimal NOT NULL, \"kind\" varchar(10) NOT NULL, \"fingerprint\" varchar(64) NOT NULL, \"possible_duplicate\" bool NOT NULL, \"status\" varchar(10) NOT NULL, \"batch_id\" bigint NOT NULL REFERENCES \"ledger_importbatch\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"category_id\" bigint NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"transaction_id\" bigint NULL UNIQUE REFERENCES \"ledger_transaction\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"unique_batch_row\" UNIQUE (\"batch_id\", \"row_number\"))"
+    ],
+    [
+      "ledger_monthlyclose",
+      "CREATE TABLE \"ledger_monthlyclose\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"month\" date NOT NULL, \"basis\" varchar(10) NOT NULL, \"version\" integer unsigned NOT NULL CHECK (\"version\" >= 0), \"status_at_close\" varchar(10) NOT NULL, \"origin\" varchar(20) NOT NULL, \"source_digest\" varchar(64) NOT NULL, \"idempotency_key\" varchar(36) NOT NULL UNIQUE, \"request_digest\" varchar(64) NOT NULL, \"report\" text NOT NULL CHECK ((JSON_VALID(\"report\") OR \"report\" IS NULL)), \"accounts\" text NOT NULL CHECK ((JSON_VALID(\"accounts\") OR \"accounts\" IS NULL)), \"issues\" text NOT NULL CHECK ((JSON_VALID(\"issues\") OR \"issues\" IS NULL)), \"declarations\" text NOT NULL CHECK ((JSON_VALID(\"declarations\") OR \"declarations\" IS NULL)), \"correction_reason\" text NOT NULL, \"created_at\" datetime NOT NULL, CONSTRAINT \"unique_month_close_version\" UNIQUE (\"month\", \"basis\", \"version\"))"
+    ],
+    [
+      "ledger_monthlydashboardsnapshot",
+      "CREATE TABLE \"ledger_monthlydashboardsnapshot\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"month\" varchar(7) NOT NULL, \"payload\" text NOT NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"captured_at\" datetime NOT NULL, \"user_id\" integer NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"unique_dashboard_snapshot_user_month\" UNIQUE (\"user_id\", \"month\"))"
+    ],
+    [
+      "ledger_monthlyfinancialaggregate",
+      "CREATE TABLE \"ledger_monthlyfinancialaggregate\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"month\" date NOT NULL, \"basis\" varchar(10) NOT NULL, \"income\" decimal NOT NULL, \"gross_expense\" decimal NOT NULL, \"refunds_applied\" decimal NOT NULL, \"extra_income\" decimal NOT NULL, \"payload\" text NOT NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"dirty\" bool NOT NULL, \"calculated_at\" datetime NULL, \"dirty_version\" bigint unsigned NOT NULL CHECK (\"dirty_version\" >= 0), CONSTRAINT \"unique_financial_aggregate_month_basis\" UNIQUE (\"month\", \"basis\"))"
+    ],
+    [
+      "ledger_reconciliationsnapshot",
+      "CREATE TABLE \"ledger_reconciliationsnapshot\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"date\" date NOT NULL, \"statement_balance\" decimal NOT NULL, \"ledger_balance\" decimal NOT NULL, \"difference\" decimal NOT NULL, \"status\" varchar(16) NOT NULL, \"created_at\" datetime NOT NULL, \"account_id\" bigint NOT NULL REFERENCES \"ledger_account\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_recurringoccurrence",
+      "CREATE TABLE \"ledger_recurringoccurrence\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"due_date\" date NOT NULL, \"amount\" decimal NOT NULL, \"status\" varchar(10) NOT NULL, \"created_at\" datetime NOT NULL, \"rule_id\" bigint NOT NULL REFERENCES \"ledger_recurringrule\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"reserve_consumed_amount\" decimal NOT NULL, \"reserve_objective_id\" bigint NULL REFERENCES \"ledger_savingsobjective\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"unique_rule_due_date\" UNIQUE (\"rule_id\", \"due_date\"), CONSTRAINT \"recurring_occurrence_reserve_consumed_nonnegative\" CHECK (\"reserve_consumed_amount\" >= '0'), CONSTRAINT \"recurring_occurrence_reserve_consumed_lte_amount\" CHECK (\"reserve_consumed_amount\" <= (\"amount\")), CONSTRAINT \"recurring_occurrence_reserve_owner_required\" CHECK ((\"reserve_consumed_amount\" = '0' OR \"reserve_objective_id\" IS NOT NULL)))"
+    ],
+    [
+      "ledger_recurringrule",
+      "CREATE TABLE \"ledger_recurringrule\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(120) NOT NULL, \"kind\" varchar(10) NOT NULL, \"amount\" decimal NOT NULL, \"frequency\" varchar(10) NOT NULL, \"day_of_month\" smallint unsigned NOT NULL CHECK (\"day_of_month\" >= 0), \"start_date\" date NOT NULL, \"end_date\" date NULL, \"active\" bool NOT NULL, \"notes\" text NOT NULL, \"account_id\" bigint NOT NULL REFERENCES \"ledger_account\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"category_id\" bigint NOT NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_savingsgoal",
+      "CREATE TABLE \"ledger_savingsgoal\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"percentage\" decimal NOT NULL, \"minimum\" decimal NOT NULL, \"active\" bool NOT NULL, \"updated_at\" datetime NOT NULL)"
+    ],
+    [
+      "ledger_savingsobjective",
+      "CREATE TABLE \"ledger_savingsobjective\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(100) NOT NULL, \"target_amount\" decimal NOT NULL, \"target_date\" date NOT NULL, \"priority\" smallint unsigned NOT NULL CHECK (\"priority\" >= 0), \"assigned_amount\" decimal NOT NULL, \"archived\" bool NOT NULL, \"idempotency_key\" char(32) NOT NULL UNIQUE, \"revision\" integer unsigned NOT NULL CHECK (\"revision\" >= 0), \"create_digest\" varchar(64) NOT NULL, \"recurring_rule_id\" bigint NULL UNIQUE REFERENCES \"ledger_recurringrule\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"savings_objective_target_positive\" CHECK (\"target_amount\" > '0'), CONSTRAINT \"savings_objective_assigned_nonnegative\" CHECK (\"assigned_amount\" >= '0'), CONSTRAINT \"savings_objective_priority_range\" CHECK ((\"priority\" >= 1 AND \"priority\" <= 3)))"
+    ],
+    [
+      "ledger_subscriptionreview",
+      "CREATE TABLE \"ledger_subscriptionreview\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"normalized_description\" varchar(180) NOT NULL, \"status\" varchar(10) NOT NULL, \"evidence_signature\" varchar(64) NOT NULL, \"reviewed_monthly_amount\" decimal NULL, \"reviewed_months_seen\" smallint unsigned NULL CHECK (\"reviewed_months_seen\" >= 0), \"next_review_date\" date NULL, \"monthly_periodicity_confirmed\" bool NOT NULL, \"confirmed_annual_cost\" decimal NULL, \"reviewed_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"account_id\" bigint NOT NULL REFERENCES \"ledger_account\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"revision\" bigint unsigned NOT NULL CHECK (\"revision\" >= 0), CONSTRAINT \"unique_subscription_review_account_concept\" UNIQUE (\"account_id\", \"normalized_description\"))"
+    ],
+    [
+      "ledger_tag",
+      "CREATE TABLE \"ledger_tag\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(40) NOT NULL UNIQUE)"
+    ],
+    [
+      "ledger_transaction",
+      "CREATE TABLE \"ledger_transaction\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"kind\" varchar(16) NOT NULL, \"amount\" decimal NOT NULL, \"date\" date NOT NULL, \"description\" varchar(180) NOT NULL, \"notes\" text NOT NULL, \"source\" varchar(20) NOT NULL, \"transfer_group\" char(32) NULL, \"fingerprint\" varchar(64) NOT NULL, \"archived\" bool NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"account_id\" bigint NOT NULL REFERENCES \"ledger_account\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"category_id\" bigint NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"recurring_occurrence_id\" bigint NULL UNIQUE REFERENCES \"ledger_recurringoccurrence\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"allocation_revision\" integer unsigned NOT NULL CHECK (\"allocation_revision\" >= 0), \"refund_for_id\" bigint NULL REFERENCES \"ledger_transaction\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_transaction_tags",
+      "CREATE TABLE \"ledger_transaction_tags\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"transaction_id\" bigint NOT NULL REFERENCES \"ledger_transaction\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"tag_id\" bigint NOT NULL REFERENCES \"ledger_tag\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_transactionallocation",
+      "CREATE TABLE \"ledger_transactionallocation\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"amount\" decimal NOT NULL, \"position\" smallint unsigned NOT NULL CHECK (\"position\" >= 0), \"category_id\" bigint NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"transaction_id\" bigint NOT NULL REFERENCES \"ledger_transaction\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"tx_alloc_amount_positive\" CHECK (\"amount\" > '0'), CONSTRAINT \"tx_alloc_position_unique\" UNIQUE (\"transaction_id\", \"position\"))"
+    ]
+  ],
+  "indexes": [
+    [
+      "auth_group_permissions_group_id_b120cbf9",
+      "CREATE INDEX \"auth_group_permissions_group_id_b120cbf9\" ON \"auth_group_permissions\" (\"group_id\")"
+    ],
+    [
+      "auth_group_permissions_group_id_permission_id_0cd325b0_uniq",
+      "CREATE UNIQUE INDEX \"auth_group_permissions_group_id_permission_id_0cd325b0_uniq\" ON \"auth_group_permissions\" (\"group_id\", \"permission_id\")"
+    ],
+    [
+      "auth_group_permissions_permission_id_84c5c92e",
+      "CREATE INDEX \"auth_group_permissions_permission_id_84c5c92e\" ON \"auth_group_permissions\" (\"permission_id\")"
+    ],
+    [
+      "auth_permission_content_type_id_2f476e4b",
+      "CREATE INDEX \"auth_permission_content_type_id_2f476e4b\" ON \"auth_permission\" (\"content_type_id\")"
+    ],
+    [
+      "auth_permission_content_type_id_codename_01ab375a_uniq",
+      "CREATE UNIQUE INDEX \"auth_permission_content_type_id_codename_01ab375a_uniq\" ON \"auth_permission\" (\"content_type_id\", \"codename\")"
+    ],
+    [
+      "auth_user_groups_group_id_97559544",
+      "CREATE INDEX \"auth_user_groups_group_id_97559544\" ON \"auth_user_groups\" (\"group_id\")"
+    ],
+    [
+      "auth_user_groups_user_id_6a12ed8b",
+      "CREATE INDEX \"auth_user_groups_user_id_6a12ed8b\" ON \"auth_user_groups\" (\"user_id\")"
+    ],
+    [
+      "auth_user_groups_user_id_group_id_94350c0c_uniq",
+      "CREATE UNIQUE INDEX \"auth_user_groups_user_id_group_id_94350c0c_uniq\" ON \"auth_user_groups\" (\"user_id\", \"group_id\")"
+    ],
+    [
+      "auth_user_user_permissions_permission_id_1fbb5f2c",
+      "CREATE INDEX \"auth_user_user_permissions_permission_id_1fbb5f2c\" ON \"auth_user_user_permissions\" (\"permission_id\")"
+    ],
+    [
+      "auth_user_user_permissions_user_id_a95ead1b",
+      "CREATE INDEX \"auth_user_user_permissions_user_id_a95ead1b\" ON \"auth_user_user_permissions\" (\"user_id\")"
+    ],
+    [
+      "auth_user_user_permissions_user_id_permission_id_14a6b632_uniq",
+      "CREATE UNIQUE INDEX \"auth_user_user_permissions_user_id_permission_id_14a6b632_uniq\" ON \"auth_user_user_permissions\" (\"user_id\", \"permission_id\")"
+    ],
+    [
+      "django_admin_log_content_type_id_c4bce8eb",
+      "CREATE INDEX \"django_admin_log_content_type_id_c4bce8eb\" ON \"django_admin_log\" (\"content_type_id\")"
+    ],
+    [
+      "django_admin_log_user_id_c564eba6",
+      "CREATE INDEX \"django_admin_log_user_id_c564eba6\" ON \"django_admin_log\" (\"user_id\")"
+    ],
+    [
+      "django_content_type_app_label_model_76bd3d3b_uniq",
+      "CREATE UNIQUE INDEX \"django_content_type_app_label_model_76bd3d3b_uniq\" ON \"django_content_type\" (\"app_label\", \"model\")"
+    ],
+    [
+      "django_session_expire_date_a5c62663",
+      "CREATE INDEX \"django_session_expire_date_a5c62663\" ON \"django_session\" (\"expire_date\")"
+    ],
+    [
+      "ledger_attachment_transaction_id_e7f2e7f5",
+      "CREATE INDEX \"ledger_attachment_transaction_id_e7f2e7f5\" ON \"ledger_attachment\" (\"transaction_id\")"
+    ],
+    [
+      "ledger_bankaccount_connection_id_355cc991",
+      "CREATE INDEX \"ledger_bankaccount_connection_id_355cc991\" ON \"ledger_bankaccount\" (\"connection_id\")"
+    ],
+    [
+      "ledger_bankaccount_identification_hash_6de3b5dd",
+      "CREATE INDEX \"ledger_bankaccount_identification_hash_6de3b5dd\" ON \"ledger_bankaccount\" (\"identification_hash\")"
+    ],
+    [
+      "ledger_banksyncrun_connection_id_846c5d84",
+      "CREATE INDEX \"ledger_banksyncrun_connection_id_846c5d84\" ON \"ledger_banksyncrun\" (\"connection_id\")"
+    ],
+    [
+      "ledger_banktransaction_bank_account_id_2a2203a1",
+      "CREATE INDEX \"ledger_banktransaction_bank_account_id_2a2203a1\" ON \"ledger_banktransaction\" (\"bank_account_id\")"
+    ],
+    [
+      "ledger_banktransaction_category_id_61d686ee",
+      "CREATE INDEX \"ledger_banktransaction_category_id_61d686ee\" ON \"ledger_banktransaction\" (\"category_id\")"
+    ],
+    [
+      "ledger_banktransaction_fingerprint_878bd9ad",
+      "CREATE INDEX \"ledger_banktransaction_fingerprint_878bd9ad\" ON \"ledger_banktransaction\" (\"fingerprint\")"
+    ],
+    [
+      "ledger_budget_category_id_22f5c340",
+      "CREATE INDEX \"ledger_budget_category_id_22f5c340\" ON \"ledger_budget\" (\"category_id\")"
+    ],
+    [
+      "ledger_category_merged_into_id_cb4441eb",
+      "CREATE INDEX \"ledger_category_merged_into_id_cb4441eb\" ON \"ledger_category\" (\"merged_into_id\")"
+    ],
+    [
+      "ledger_category_parent_id_cdbd348b",
+      "CREATE INDEX \"ledger_category_parent_id_cdbd348b\" ON \"ledger_category\" (\"parent_id\")"
+    ],
+    [
+      "ledger_categorymergeoperation_destination_id_631629e0",
+      "CREATE INDEX \"ledger_categorymergeoperation_destination_id_631629e0\" ON \"ledger_categorymergeoperation\" (\"destination_id\")"
+    ],
+    [
+      "ledger_categorymergeoperation_user_id_19f47b11",
+      "CREATE INDEX \"ledger_categorymergeoperation_user_id_19f47b11\" ON \"ledger_categorymergeoperation\" (\"user_id\")"
+    ],
+    [
+      "ledger_categoryprediction_category_id_e7f2fd5a",
+      "CREATE INDEX \"ledger_categoryprediction_category_id_e7f2fd5a\" ON \"ledger_categoryprediction\" (\"category_id\")"
+    ],
+    [
+      "ledger_categoryrule_account_id_02321a70",
+      "CREATE INDEX \"ledger_categoryrule_account_id_02321a70\" ON \"ledger_categoryrule\" (\"account_id\")"
+    ],
+    [
+      "ledger_categoryrule_category_id_0bd9189d",
+      "CREATE INDEX \"ledger_categoryrule_category_id_0bd9189d\" ON \"ledger_categoryrule\" (\"category_id\")"
+    ],
+    [
+      "ledger_categoryruleapplication_rule_id_a712b494",
+      "CREATE INDEX \"ledger_categoryruleapplication_rule_id_a712b494\" ON \"ledger_categoryruleapplication\" (\"rule_id\")"
+    ],
+    [
+      "ledger_importbatch_account_id_10b53ed6",
+      "CREATE INDEX \"ledger_importbatch_account_id_10b53ed6\" ON \"ledger_importbatch\" (\"account_id\")"
+    ],
+    [
+      "ledger_importbatch_profile_id_8f302caa",
+      "CREATE INDEX \"ledger_importbatch_profile_id_8f302caa\" ON \"ledger_importbatch\" (\"profile_id\")"
+    ],
+    [
+      "ledger_importrow_batch_id_e64e1282",
+      "CREATE INDEX \"ledger_importrow_batch_id_e64e1282\" ON \"ledger_importrow\" (\"batch_id\")"
+    ],
+    [
+      "ledger_importrow_category_id_dea2627e",
+      "CREATE INDEX \"ledger_importrow_category_id_dea2627e\" ON \"ledger_importrow\" (\"category_id\")"
+    ],
+    [
+      "ledger_importrow_fingerprint_540cfc47",
+      "CREATE INDEX \"ledger_importrow_fingerprint_540cfc47\" ON \"ledger_importrow\" (\"fingerprint\")"
+    ],
+    [
+      "ledger_monthlydashboardsnapshot_user_id_21baf0d3",
+      "CREATE INDEX \"ledger_monthlydashboardsnapshot_user_id_21baf0d3\" ON \"ledger_monthlydashboardsnapshot\" (\"user_id\")"
+    ],
+    [
+      "ledger_reconciliationsnapshot_account_id_4efd05d3",
+      "CREATE INDEX \"ledger_reconciliationsnapshot_account_id_4efd05d3\" ON \"ledger_reconciliationsnapshot\" (\"account_id\")"
+    ],
+    [
+      "ledger_recurringoccurrence_reserve_objective_id_0fcfdca6",
+      "CREATE INDEX \"ledger_recurringoccurrence_reserve_objective_id_0fcfdca6\" ON \"ledger_recurringoccurrence\" (\"reserve_objective_id\")"
+    ],
+    [
+      "ledger_recurringoccurrence_rule_id_853df713",
+      "CREATE INDEX \"ledger_recurringoccurrence_rule_id_853df713\" ON \"ledger_recurringoccurrence\" (\"rule_id\")"
+    ],
+    [
+      "ledger_recurringrule_account_id_4276ff62",
+      "CREATE INDEX \"ledger_recurringrule_account_id_4276ff62\" ON \"ledger_recurringrule\" (\"account_id\")"
+    ],
+    [
+      "ledger_recurringrule_category_id_0b6f4443",
+      "CREATE INDEX \"ledger_recurringrule_category_id_0b6f4443\" ON \"ledger_recurringrule\" (\"category_id\")"
+    ],
+    [
+      "ledger_subscriptionreview_account_id_1cb65321",
+      "CREATE INDEX \"ledger_subscriptionreview_account_id_1cb65321\" ON \"ledger_subscriptionreview\" (\"account_id\")"
+    ],
+    [
+      "ledger_tran_archive_420e05_idx",
+      "CREATE INDEX \"ledger_tran_archive_420e05_idx\" ON \"ledger_transaction\" (\"archived\", \"date\", \"kind\")"
+    ],
+    [
+      "ledger_transaction_account_id_0ac80fbe",
+      "CREATE INDEX \"ledger_transaction_account_id_0ac80fbe\" ON \"ledger_transaction\" (\"account_id\")"
+    ],
+    [
+      "ledger_transaction_archived_6a9220ba",
+      "CREATE INDEX \"ledger_transaction_archived_6a9220ba\" ON \"ledger_transaction\" (\"archived\")"
+    ],
+    [
+      "ledger_transaction_category_id_abc09e79",
+      "CREATE INDEX \"ledger_transaction_category_id_abc09e79\" ON \"ledger_transaction\" (\"category_id\")"
+    ],
+    [
+      "ledger_transaction_date_87487cba",
+      "CREATE INDEX \"ledger_transaction_date_87487cba\" ON \"ledger_transaction\" (\"date\")"
+    ],
+    [
+      "ledger_transaction_fingerprint_2779f56f",
+      "CREATE INDEX \"ledger_transaction_fingerprint_2779f56f\" ON \"ledger_transaction\" (\"fingerprint\")"
+    ],
+    [
+      "ledger_transaction_refund_for_id_825d7549",
+      "CREATE INDEX \"ledger_transaction_refund_for_id_825d7549\" ON \"ledger_transaction\" (\"refund_for_id\")"
+    ],
+    [
+      "ledger_transaction_tags_tag_id_ddb0b52b",
+      "CREATE INDEX \"ledger_transaction_tags_tag_id_ddb0b52b\" ON \"ledger_transaction_tags\" (\"tag_id\")"
+    ],
+    [
+      "ledger_transaction_tags_transaction_id_1aab8deb",
+      "CREATE INDEX \"ledger_transaction_tags_transaction_id_1aab8deb\" ON \"ledger_transaction_tags\" (\"transaction_id\")"
+    ],
+    [
+      "ledger_transaction_tags_transaction_id_tag_id_1f2112ab_uniq",
+      "CREATE UNIQUE INDEX \"ledger_transaction_tags_transaction_id_tag_id_1f2112ab_uniq\" ON \"ledger_transaction_tags\" (\"transaction_id\", \"tag_id\")"
+    ],
+    [
+      "ledger_transaction_transfer_group_8d6b84d3",
+      "CREATE INDEX \"ledger_transaction_transfer_group_8d6b84d3\" ON \"ledger_transaction\" (\"transfer_group\")"
+    ],
+    [
+      "ledger_transactionallocation_category_id_f46b7618",
+      "CREATE INDEX \"ledger_transactionallocation_category_id_f46b7618\" ON \"ledger_transactionallocation\" (\"category_id\")"
+    ],
+    [
+      "ledger_transactionallocation_transaction_id_01cc71e1",
+      "CREATE INDEX \"ledger_transactionallocation_transaction_id_01cc71e1\" ON \"ledger_transactionallocation\" (\"transaction_id\")"
+    ],
+    [
+      "unique_active_bank_sync_connection",
+      "CREATE UNIQUE INDEX \"unique_active_bank_sync_connection\" ON \"ledger_banksyncrun\" (\"connection_id\") WHERE \"status\" IN ('queued', 'running')"
+    ]
+  ],
+  "ledger_tables": [
+    [
+      "ledger_account",
+      "CREATE TABLE \"ledger_account\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(80) NOT NULL UNIQUE, \"kind\" varchar(16) NOT NULL, \"opening_balance\" decimal NOT NULL, \"active\" bool NOT NULL, \"color\" varchar(7) NOT NULL, \"created_at\" datetime NOT NULL)"
+    ],
+    [
+      "ledger_attachment",
+      "CREATE TABLE \"ledger_attachment\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"file\" varchar(100) NOT NULL, \"original_name\" varchar(255) NOT NULL, \"content_type\" varchar(100) NOT NULL, \"uploaded_at\" datetime NOT NULL, \"transaction_id\" bigint NOT NULL REFERENCES \"ledger_transaction\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_automationsettings",
+      "CREATE TABLE \"ledger_automationsettings\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"llm_enabled\" bool NOT NULL, \"auto_apply_enabled\" bool NOT NULL, \"confidence_threshold\" decimal NOT NULL, \"updated_at\" datetime NOT NULL)"
+    ],
+    [
+      "ledger_bankaccount",
+      "CREATE TABLE \"ledger_bankaccount\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"remote_uid\" varchar(160) NOT NULL UNIQUE, \"display_name\" varchar(160) NOT NULL, \"currency\" varchar(3) NOT NULL, \"remote_balance\" decimal NULL, \"balance_updated_at\" datetime NULL, \"last_transaction_date\" date NULL, \"account_id\" bigint NOT NULL UNIQUE REFERENCES \"ledger_account\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"connection_id\" bigint NOT NULL REFERENCES \"ledger_bankconnection\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"balance_provenance_updated_at\" datetime NULL, \"remote_balance_currency\" varchar(3) NOT NULL, \"remote_balance_reference_date\" date NULL, \"remote_balance_type\" varchar(4) NOT NULL, \"identification_hash\" varchar(128) NOT NULL, \"verified_daily_closes\" text NOT NULL CHECK ((JSON_VALID(\"verified_daily_closes\") OR \"verified_daily_closes\" IS NULL)))"
+    ],
+    [
+      "ledger_bankconnection",
+      "CREATE TABLE \"ledger_bankconnection\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"bank_name\" varchar(120) NOT NULL, \"bank_country\" varchar(2) NOT NULL, \"session_id\" varchar(120) NOT NULL UNIQUE, \"status\" varchar(20) NOT NULL, \"authorized_until\" datetime NULL, \"last_synced_at\" datetime NULL, \"last_error\" varchar(240) NOT NULL, \"created_at\" datetime NOT NULL, \"sync_status\" varchar(12) NOT NULL, \"sync_started_at\" datetime NULL)"
+    ],
+    [
+      "ledger_banksyncrun",
+      "CREATE TABLE \"ledger_banksyncrun\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"status\" varchar(12) NOT NULL, \"imported_count\" integer unsigned NOT NULL CHECK (\"imported_count\" >= 0), \"pending_count\" integer unsigned NOT NULL CHECK (\"pending_count\" >= 0), \"error\" varchar(240) NOT NULL, \"started_at\" datetime NOT NULL, \"finished_at\" datetime NULL, \"connection_id\" bigint NULL REFERENCES \"ledger_bankconnection\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_banktransaction",
+      "CREATE TABLE \"ledger_banktransaction\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"remote_id\" varchar(240) NOT NULL, \"booking_date\" date NOT NULL, \"description\" varchar(240) NOT NULL, \"amount\" decimal NOT NULL, \"kind\" varchar(10) NOT NULL, \"currency\" varchar(3) NOT NULL, \"fingerprint\" varchar(64) NOT NULL, \"possible_duplicate\" bool NOT NULL, \"possible_transfer\" bool NOT NULL, \"status\" varchar(10) NOT NULL, \"raw_summary\" text NOT NULL CHECK ((JSON_VALID(\"raw_summary\") OR \"raw_summary\" IS NULL)), \"created_at\" datetime NOT NULL, \"bank_account_id\" bigint NOT NULL REFERENCES \"ledger_bankaccount\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"category_id\" bigint NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"transaction_id\" bigint NULL UNIQUE REFERENCES \"ledger_transaction\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"fee_transaction_id\" bigint NULL UNIQUE REFERENCES \"ledger_transaction\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"balance_after_amount\" decimal NULL, \"balance_after_currency\" varchar(3) NOT NULL, \"balance_after_conflicted\" bool NOT NULL, CONSTRAINT \"unique_bank_remote_transaction\" UNIQUE (\"bank_account_id\", \"remote_id\"))"
+    ],
+    [
+      "ledger_budget",
+      "CREATE TABLE \"ledger_budget\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"month\" date NOT NULL, \"limit\" decimal NOT NULL, \"category_id\" bigint NOT NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"unique_month_category_budget\" UNIQUE (\"month\", \"category_id\"))"
+    ],
+    [
+      "ledger_category",
+      "CREATE TABLE \"ledger_category\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(80) NOT NULL, \"kind\" varchar(10) NOT NULL, \"color\" varchar(7) NOT NULL, \"icon\" varchar(30) NOT NULL, \"active\" bool NOT NULL, \"exclude_from_analytics\" bool NOT NULL, \"sort_order\" integer NOT NULL, \"is_favorite\" bool NOT NULL, \"parent_id\" bigint NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"deactivated_at\" datetime NULL, \"merged_into_id\" bigint NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"unique_category_path\" UNIQUE (\"name\", \"kind\", \"parent_id\"))"
+    ],
+    [
+      "ledger_categorymergeoperation",
+      "CREATE TABLE \"ledger_categorymergeoperation\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"source_categories\" text NOT NULL CHECK ((JSON_VALID(\"source_categories\") OR \"source_categories\" IS NULL)), \"operation_type\" varchar(24) NOT NULL, \"created_at\" datetime NOT NULL, \"transaction_count\" integer unsigned NOT NULL CHECK (\"transaction_count\" >= 0), \"budget_count\" integer unsigned NOT NULL CHECK (\"budget_count\" >= 0), \"rule_count\" integer unsigned NOT NULL CHECK (\"rule_count\" >= 0), \"import_count\" integer unsigned NOT NULL CHECK (\"import_count\" >= 0), \"status\" varchar(12) NOT NULL, \"reversible\" bool NOT NULL, \"snapshot\" text NOT NULL CHECK ((JSON_VALID(\"snapshot\") OR \"snapshot\" IS NULL)), \"destination_id\" bigint NOT NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"user_id\" integer NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_categoryprediction",
+      "CREATE TABLE \"ledger_categoryprediction\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"model_name\" varchar(100) NOT NULL, \"confidence\" decimal NOT NULL, \"reason\" varchar(240) NOT NULL, \"status\" varchar(12) NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"bank_transaction_id\" bigint NOT NULL UNIQUE REFERENCES \"ledger_banktransaction\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"category_id\" bigint NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_categoryrule",
+      "CREATE TABLE \"ledger_categoryrule\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"description\" varchar(180) NOT NULL, \"normalized_description\" varchar(180) NOT NULL, \"kind\" varchar(10) NOT NULL, \"active\" bool NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"category_id\" bigint NOT NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"priority\" integer unsigned NOT NULL CHECK (\"priority\" >= 0), \"match_mode\" varchar(16) NOT NULL, \"account_id\" bigint NULL REFERENCES \"ledger_account\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"amount_min\" decimal NULL, \"amount_max\" decimal NULL, \"last_tested_at\" datetime NULL, \"last_test_result\" text NOT NULL CHECK ((JSON_VALID(\"last_test_result\") OR \"last_test_result\" IS NULL)), \"application_count\" integer unsigned NOT NULL CHECK (\"application_count\" >= 0), CONSTRAINT \"unique_category_rule_description_kind\" UNIQUE (\"normalized_description\", \"kind\"))"
+    ],
+    [
+      "ledger_categoryruleapplication",
+      "CREATE TABLE \"ledger_categoryruleapplication\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"applied_at\" datetime NOT NULL, \"filters_used\" text NOT NULL CHECK ((JSON_VALID(\"filters_used\") OR \"filters_used\" IS NULL)), \"affected_records\" text NOT NULL CHECK ((JSON_VALID(\"affected_records\") OR \"affected_records\" IS NULL)), \"previous_values\" text NOT NULL CHECK ((JSON_VALID(\"previous_values\") OR \"previous_values\" IS NULL)), \"new_values\" text NOT NULL CHECK ((JSON_VALID(\"new_values\") OR \"new_values\" IS NULL)), \"status\" varchar(12) NOT NULL, \"reversible\" bool NOT NULL, \"rule_id\" bigint NULL REFERENCES \"ledger_categoryrule\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_dashboardpreferences",
+      "CREATE TABLE \"ledger_dashboardpreferences\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"widget_order\" text NOT NULL CHECK ((JSON_VALID(\"widget_order\") OR \"widget_order\" IS NULL)), \"hidden_widgets\" text NOT NULL CHECK ((JSON_VALID(\"hidden_widgets\") OR \"hidden_widgets\" IS NULL)), \"density\" varchar(10) NOT NULL, \"content_mode\" varchar(10) NOT NULL, \"last_snapshot_month\" varchar(7) NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"user_id\" integer NULL UNIQUE REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_importbatch",
+      "CREATE TABLE \"ledger_importbatch\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"filename\" varchar(255) NOT NULL, \"status\" varchar(12) NOT NULL, \"created_at\" datetime NOT NULL, \"account_id\" bigint NOT NULL REFERENCES \"ledger_account\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"profile_id\" bigint NULL REFERENCES \"ledger_importprofile\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_importprofile",
+      "CREATE TABLE \"ledger_importprofile\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(80) NOT NULL UNIQUE, \"delimiter\" varchar(1) NOT NULL, \"date_format\" varchar(30) NOT NULL, \"date_column\" varchar(80) NOT NULL, \"description_column\" varchar(80) NOT NULL, \"amount_column\" varchar(80) NOT NULL, \"category_column\" varchar(80) NOT NULL, \"subcategory_column\" varchar(80) NOT NULL)"
+    ],
+    [
+      "ledger_importrow",
+      "CREATE TABLE \"ledger_importrow\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"row_number\" integer unsigned NOT NULL CHECK (\"row_number\" >= 0), \"date\" date NOT NULL, \"description\" varchar(180) NOT NULL, \"amount\" decimal NOT NULL, \"kind\" varchar(10) NOT NULL, \"fingerprint\" varchar(64) NOT NULL, \"possible_duplicate\" bool NOT NULL, \"status\" varchar(10) NOT NULL, \"batch_id\" bigint NOT NULL REFERENCES \"ledger_importbatch\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"category_id\" bigint NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"transaction_id\" bigint NULL UNIQUE REFERENCES \"ledger_transaction\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"unique_batch_row\" UNIQUE (\"batch_id\", \"row_number\"))"
+    ],
+    [
+      "ledger_monthlyclose",
+      "CREATE TABLE \"ledger_monthlyclose\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"month\" date NOT NULL, \"basis\" varchar(10) NOT NULL, \"version\" integer unsigned NOT NULL CHECK (\"version\" >= 0), \"status_at_close\" varchar(10) NOT NULL, \"origin\" varchar(20) NOT NULL, \"source_digest\" varchar(64) NOT NULL, \"idempotency_key\" varchar(36) NOT NULL UNIQUE, \"request_digest\" varchar(64) NOT NULL, \"report\" text NOT NULL CHECK ((JSON_VALID(\"report\") OR \"report\" IS NULL)), \"accounts\" text NOT NULL CHECK ((JSON_VALID(\"accounts\") OR \"accounts\" IS NULL)), \"issues\" text NOT NULL CHECK ((JSON_VALID(\"issues\") OR \"issues\" IS NULL)), \"declarations\" text NOT NULL CHECK ((JSON_VALID(\"declarations\") OR \"declarations\" IS NULL)), \"correction_reason\" text NOT NULL, \"created_at\" datetime NOT NULL, CONSTRAINT \"unique_month_close_version\" UNIQUE (\"month\", \"basis\", \"version\"))"
+    ],
+    [
+      "ledger_monthlydashboardsnapshot",
+      "CREATE TABLE \"ledger_monthlydashboardsnapshot\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"month\" varchar(7) NOT NULL, \"payload\" text NOT NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"captured_at\" datetime NOT NULL, \"user_id\" integer NULL REFERENCES \"auth_user\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"unique_dashboard_snapshot_user_month\" UNIQUE (\"user_id\", \"month\"))"
+    ],
+    [
+      "ledger_monthlyfinancialaggregate",
+      "CREATE TABLE \"ledger_monthlyfinancialaggregate\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"month\" date NOT NULL, \"basis\" varchar(10) NOT NULL, \"income\" decimal NOT NULL, \"gross_expense\" decimal NOT NULL, \"refunds_applied\" decimal NOT NULL, \"extra_income\" decimal NOT NULL, \"payload\" text NOT NULL CHECK ((JSON_VALID(\"payload\") OR \"payload\" IS NULL)), \"dirty\" bool NOT NULL, \"calculated_at\" datetime NULL, \"dirty_version\" bigint unsigned NOT NULL CHECK (\"dirty_version\" >= 0), CONSTRAINT \"unique_financial_aggregate_month_basis\" UNIQUE (\"month\", \"basis\"))"
+    ],
+    [
+      "ledger_reconciliationsnapshot",
+      "CREATE TABLE \"ledger_reconciliationsnapshot\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"date\" date NOT NULL, \"statement_balance\" decimal NOT NULL, \"ledger_balance\" decimal NOT NULL, \"difference\" decimal NOT NULL, \"status\" varchar(16) NOT NULL, \"created_at\" datetime NOT NULL, \"account_id\" bigint NOT NULL REFERENCES \"ledger_account\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_recurringoccurrence",
+      "CREATE TABLE \"ledger_recurringoccurrence\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"due_date\" date NOT NULL, \"amount\" decimal NOT NULL, \"status\" varchar(10) NOT NULL, \"created_at\" datetime NOT NULL, \"rule_id\" bigint NOT NULL REFERENCES \"ledger_recurringrule\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"reserve_consumed_amount\" decimal NOT NULL, \"reserve_objective_id\" bigint NULL REFERENCES \"ledger_savingsobjective\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"unique_rule_due_date\" UNIQUE (\"rule_id\", \"due_date\"), CONSTRAINT \"recurring_occurrence_reserve_consumed_nonnegative\" CHECK (\"reserve_consumed_amount\" >= '0'), CONSTRAINT \"recurring_occurrence_reserve_consumed_lte_amount\" CHECK (\"reserve_consumed_amount\" <= (\"amount\")), CONSTRAINT \"recurring_occurrence_reserve_owner_required\" CHECK ((\"reserve_consumed_amount\" = '0' OR \"reserve_objective_id\" IS NOT NULL)))"
+    ],
+    [
+      "ledger_recurringrule",
+      "CREATE TABLE \"ledger_recurringrule\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(120) NOT NULL, \"kind\" varchar(10) NOT NULL, \"amount\" decimal NOT NULL, \"frequency\" varchar(10) NOT NULL, \"day_of_month\" smallint unsigned NOT NULL CHECK (\"day_of_month\" >= 0), \"start_date\" date NOT NULL, \"end_date\" date NULL, \"active\" bool NOT NULL, \"notes\" text NOT NULL, \"account_id\" bigint NOT NULL REFERENCES \"ledger_account\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"category_id\" bigint NOT NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_savingsgoal",
+      "CREATE TABLE \"ledger_savingsgoal\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"percentage\" decimal NOT NULL, \"minimum\" decimal NOT NULL, \"active\" bool NOT NULL, \"updated_at\" datetime NOT NULL)"
+    ],
+    [
+      "ledger_savingsobjective",
+      "CREATE TABLE \"ledger_savingsobjective\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(100) NOT NULL, \"target_amount\" decimal NOT NULL, \"target_date\" date NOT NULL, \"priority\" smallint unsigned NOT NULL CHECK (\"priority\" >= 0), \"assigned_amount\" decimal NOT NULL, \"archived\" bool NOT NULL, \"idempotency_key\" char(32) NOT NULL UNIQUE, \"revision\" integer unsigned NOT NULL CHECK (\"revision\" >= 0), \"create_digest\" varchar(64) NOT NULL, \"recurring_rule_id\" bigint NULL UNIQUE REFERENCES \"ledger_recurringrule\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"savings_objective_target_positive\" CHECK (\"target_amount\" > '0'), CONSTRAINT \"savings_objective_assigned_nonnegative\" CHECK (\"assigned_amount\" >= '0'), CONSTRAINT \"savings_objective_priority_range\" CHECK ((\"priority\" >= 1 AND \"priority\" <= 3)))"
+    ],
+    [
+      "ledger_subscriptionreview",
+      "CREATE TABLE \"ledger_subscriptionreview\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"normalized_description\" varchar(180) NOT NULL, \"status\" varchar(10) NOT NULL, \"evidence_signature\" varchar(64) NOT NULL, \"reviewed_monthly_amount\" decimal NULL, \"reviewed_months_seen\" smallint unsigned NULL CHECK (\"reviewed_months_seen\" >= 0), \"next_review_date\" date NULL, \"monthly_periodicity_confirmed\" bool NOT NULL, \"confirmed_annual_cost\" decimal NULL, \"reviewed_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"account_id\" bigint NOT NULL REFERENCES \"ledger_account\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"revision\" bigint unsigned NOT NULL CHECK (\"revision\" >= 0), CONSTRAINT \"unique_subscription_review_account_concept\" UNIQUE (\"account_id\", \"normalized_description\"))"
+    ],
+    [
+      "ledger_tag",
+      "CREATE TABLE \"ledger_tag\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"name\" varchar(40) NOT NULL UNIQUE)"
+    ],
+    [
+      "ledger_transaction",
+      "CREATE TABLE \"ledger_transaction\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"kind\" varchar(16) NOT NULL, \"amount\" decimal NOT NULL, \"date\" date NOT NULL, \"description\" varchar(180) NOT NULL, \"notes\" text NOT NULL, \"source\" varchar(20) NOT NULL, \"transfer_group\" char(32) NULL, \"fingerprint\" varchar(64) NOT NULL, \"archived\" bool NOT NULL, \"created_at\" datetime NOT NULL, \"updated_at\" datetime NOT NULL, \"account_id\" bigint NOT NULL REFERENCES \"ledger_account\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"category_id\" bigint NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"recurring_occurrence_id\" bigint NULL UNIQUE REFERENCES \"ledger_recurringoccurrence\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"allocation_revision\" integer unsigned NOT NULL CHECK (\"allocation_revision\" >= 0), \"refund_for_id\" bigint NULL REFERENCES \"ledger_transaction\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_transaction_tags",
+      "CREATE TABLE \"ledger_transaction_tags\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"transaction_id\" bigint NOT NULL REFERENCES \"ledger_transaction\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"tag_id\" bigint NOT NULL REFERENCES \"ledger_tag\" (\"id\") DEFERRABLE INITIALLY DEFERRED)"
+    ],
+    [
+      "ledger_transactionallocation",
+      "CREATE TABLE \"ledger_transactionallocation\" (\"id\" integer NOT NULL PRIMARY KEY AUTOINCREMENT, \"amount\" decimal NOT NULL, \"position\" smallint unsigned NOT NULL CHECK (\"position\" >= 0), \"category_id\" bigint NULL REFERENCES \"ledger_category\" (\"id\") DEFERRABLE INITIALLY DEFERRED, \"transaction_id\" bigint NOT NULL REFERENCES \"ledger_transaction\" (\"id\") DEFERRABLE INITIALLY DEFERRED, CONSTRAINT \"tx_alloc_amount_positive\" CHECK (\"amount\" > '0'), CONSTRAINT \"tx_alloc_position_unique\" UNIQUE (\"transaction_id\", \"position\"))"
+    ]
+  ],
+  "counts": {
+    "auth_group": 0,
+    "auth_group_permissions": 0,
+    "auth_permission": 140,
+    "auth_user": 0,
+    "auth_user_groups": 0,
+    "auth_user_user_permissions": 0,
+    "django_admin_log": 0,
+    "django_content_type": 35,
+    "django_migrations": 44,
+    "django_session": 0,
+    "ledger_account": 0,
+    "ledger_attachment": 0,
+    "ledger_automationsettings": 0,
+    "ledger_bankaccount": 0,
+    "ledger_bankconnection": 0,
+    "ledger_banksyncrun": 0,
+    "ledger_banktransaction": 0,
+    "ledger_budget": 0,
+    "ledger_category": 0,
+    "ledger_categorymergeoperation": 0,
+    "ledger_categoryprediction": 0,
+    "ledger_categoryrule": 0,
+    "ledger_categoryruleapplication": 0,
+    "ledger_dashboardpreferences": 0,
+    "ledger_importbatch": 0,
+    "ledger_importprofile": 0,
+    "ledger_importrow": 0,
+    "ledger_monthlyclose": 0,
+    "ledger_monthlydashboardsnapshot": 0,
+    "ledger_monthlyfinancialaggregate": 0,
+    "ledger_reconciliationsnapshot": 0,
+    "ledger_recurringoccurrence": 0,
+    "ledger_recurringrule": 0,
+    "ledger_savingsgoal": 0,
+    "ledger_savingsobjective": 0,
+    "ledger_subscriptionreview": 0,
+    "ledger_tag": 0,
+    "ledger_transaction": 0,
+    "ledger_transaction_tags": 0,
+    "ledger_transactionallocation": 0
+  }
+}

@@ -1,0 +1,91 @@
+[workspace]
+resolver = "3"
+members = [
+    "admin",
+    "auth",
+    "backup",
+    "bank-sync",
+    "csv-import",
+    "excel",
+    "migrations",
+    "portable",
+    "reset",
+    "runtime",
+    "server",
+    "storage",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+cents-storage = { path = "storage" }
+backend-rust = { path = "." }
+backup-rust = { path = "backup" }
+base64 = "=0.22.1"
+chrono = { version = "=0.4.46", default-features = false }
+chrono-tz = "=0.10.4"
+flate2 = { version = "=1.1.11", default-features = false }
+hmac = "=0.12.1"
+ledger-sqlite-migrations = { path = "migrations" }
+percent-encoding = "=2.3.2"
+rand = "=0.9.5"
+reqwest = { version = "=0.12.28", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled-sqlcipher"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+sha1 = "=0.10.6"
+sha2 = "=0.10.9"
+subtle = "=2.6.1"
+tempfile = "=3.27.0"
+unicode-casefold = "=0.2.0"
+unicode-general-category = "=0.6.0"
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
+
+[package]
+authors = ["Alejandro Regidor Orellana"]
+license = "AGPL-3.0-only"
+name = "backend-rust"
+version.workspace = true
+edition.workspace = true
+default-run = "backend-rust"
+autobins = false
+
+[[bin]]
+name = "backend-rust"
+path = "src/main.rs"
+
+[[bin]]
+name = "audit_finances"
+path = "src/bin/audit_finances.rs"
+
+[dependencies]
+cents-storage.workspace = true
+backend-rust-auth = { path = "auth" }
+base64.workspace = true
+chrono = { workspace = true, features = ["default", "serde"] }
+chrono-tz.workspace = true
+flate2 = { workspace = true, features = ["default"] }
+hmac.workspace = true
+percent-encoding.workspace = true
+rusqlite = { workspace = true, features = ["backup", "functions", "i128_blob"] }
+serde.workspace = true
+serde_json = { workspace = true, features = ["arbitrary_precision"] }
+sha1.workspace = true
+sha2.workspace = true
+unicode-general-category.workspace = true
+
+[dev-dependencies]
+ledger-sqlite-migrations.workspace = true
+tempfile.workspace = true
+
+# Only the password routines need release speed to meet HTTP test deadlines.
+[profile.test.package.backend-rust-auth]
+opt-level = 3
+
+[profile.test.package.sha2]
+opt-level = 3
+
+[profile.test.package.sha1]
+opt-level = 3

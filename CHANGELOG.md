@@ -1,0 +1,31 @@
+# Changes
+
+## 0.1.0 · 2026-12-23
+
+First public release of Cents by Alejandro Regidor Orellana.
+
+- Add Cents to your phone’s home screen. Record expenses, check recent activity
+  and explore your spending over a [private HTTPS connection](deploy/README.md#from-your-phone).
+- Install one Linux container on AMD64 or ARM64. Choose the [server installer](deploy/README.md),
+  Docker Compose, a NAS template or the [offline package](docs/operations.md#offline-installation).
+- Set up the owner, time zone and optional first account on a phone or desktop.
+  English and Spanish installations include ten editable starter categories.
+- Track euro balances, paired transfers, refunds, splits, budgets, recurring
+  payments and savings. Trace reports back to transactions and reconcile accounts.
+- Import CSV statements with duplicate review or register your own
+  [Enable Banking application](docs/banking.md#optional-enable-banking).
+  Choose an enabled country and search for your bank. Cents requests the maximum
+  consent period for that bank on connection and renewal. Only EUR accounts are linked.
+- Enter decimal amounts with a comma or a point, including on mobile keyboards.
+- Sign in directly with a discoverable passkey. On a private device, you can
+  stay signed in for 30 days with either a password or a passkey.
+- Use automatic storage encryption. Create daily and
+  monthly backups and [test recovery](docs/operations.md#backup-and-recovery).
+- Give an [MCP client](integrations/mcp/README.md) read-only monthly totals
+  through a saved report or an expiring grant.
+
+**Upgrading from an earlier installation** requires a separate key volume.
+Stop writers, snapshot existing data and follow the [upgrade guide](docs/operations.md#updates).
+Do not delete the original snapshot until the encrypted copy passes recovery checks.
+
+See [release verification and known limits](docs/audit-0.1.0.md).

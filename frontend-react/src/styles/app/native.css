@@ -1,0 +1,36 @@
+/* Preserve number input validation, decimal steps and keyboard control. */
+@media (forced-colors: none) {
+  .app-frame input[type="number"] { appearance: textfield; }
+  .app-frame input[type="number"]::-webkit-inner-spin-button,
+  .app-frame input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
+}
+
+/* Single choice keeps the system picker, keyboard and high-contrast rendering. */
+@media (forced-colors: none) {
+  .app-frame select:not([multiple], [size]) {
+    appearance: none;
+    padding-inline-end: 2rem;
+    text-overflow: ellipsis;
+    --picker-stroke: transparent 33%, var(--ink-2) 41% 59%, transparent 67%;
+    --picker-up: linear-gradient(135deg, var(--picker-stroke));
+    --picker-down: linear-gradient(45deg, var(--picker-stroke));
+    background-image: var(--picker-up), var(--picker-down), var(--picker-down), var(--picker-up);
+    background-repeat: no-repeat;
+    background-size: 5px 5px;
+    background-position:
+      right 16px top calc(50% - 4px), right 12px top calc(50% - 4px),
+      right 16px top calc(50% + 4px), right 12px top calc(50% + 4px);
+  }
+}
+
+.sheet-nav button.active {
+  background: var(--accent-surface);
+  color: var(--accent-text);
+}
+
+@media (forced-colors: active) {
+  :is(.bottom-nav, .rail-nav) button.active {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

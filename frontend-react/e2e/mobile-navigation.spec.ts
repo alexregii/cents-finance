@@ -1,0 +1,275 @@
+import type {Page, TestInfo} from "playwright/test";
+import {expect, installPageErrorGuard, openApp, runAppSteps, test} from "./helpers";
+
+const visiblePrimaryLabels = [
+  {visible: "Resumen", accessible: "Resumen"},
+  {visible: "Movimientos", accessible: "Movimientos"},
+  {visible: "Revisión", accessible: "Revisión"},
+  {visible: "Estadísticas", accessible: "Estadísticas"},
+] as const;
+
+const scenarioTimeout = 30_000;
+
+test("la navegación móvil compartida conserva labels, temas y movimiento reducido", async ({browser}, testInfo) => {
+  const steps: Array<{title: string; run: (page: Page, info: TestInfo) => Promise<void>}> = [
+    {
+      title: "la navegación móvil conserva labels legibles, nombres completos y targets táctiles",
+      run: async (page, info) => {
+        const assertNoPageErrors = installPageErrorGuard(page);
+        const nav = page.locator(".bottom-nav");
+
+        for (const width of [320, 390, 448, 449]) {
+          await page.setViewportSize({width, height: 844});
+          await openApp(page);
+          await expect(nav).toBeVisible();
+          await expect(nav.getByRole("button")).toHaveCount(5);
+          await expect(nav.locator(".nav-label")).toHaveText(["Resumen", "Movimientos", "Revisión", "Estadísticas", "Más"]);
+          await expect(nav).toHaveCSS("height", "56px");
+          await page.screenshot({path: info.outputPath(`mobile-navigation-${width}.png`), animations: "disabled"});
+
+          const documentWidth = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth));
+          expect(documentWidth, `la vista de ${width}px no debe desbordarse`).toBeLessThanOrEqual(width);
+
+          for (const label of visiblePrimaryLabels) {
+            const button = nav.locator("button").filter({hasText: label.visible}).first();
+            await expect(button).toBeVisible();
+            const metrics = await button.evaluate((element) => {
+              const button = element.getBoundingClientRect();
+              const label = element.querySelector(".nav-label")!;
+              const labelRect = label.getBoundingClientRect();
+              const style = getComputedStyle(label);
+              return {
+                buttonWidth: button.width,
+                buttonHeight: button.height,
+                labelScrollWidth: label.scrollWidth,
+                labelClientWidth: label.clientWidth,
+                labelLeft: labelRect.left,
+                labelRight: labelRect.right,
+                buttonLeft: button.left,
+                buttonRight: button.right,
+                textOverflow: style.textOverflow,
+              };
+            });
+            expect.soft(metrics.buttonWidth, `${label.accessible} a ${width}px`).toBeGreaterThanOrEqual(44);
+            expect.soft(metrics.buttonHeight, `${label.accessible} a ${width}px`).toBeGreaterThanOrEqual(44);
+            expect.soft(metrics.labelScrollWidth, `${label.accessible} no debe truncarse a ${width}px`).toBeLessThanOrEqual(metrics.labelClientWidth);
+            expect.soft(metrics.textOverflow, `${label.accessible} no debe depender de elipsis`).toBe("clip");
+            expect.soft(metrics.labelLeft).toBeGreaterThanOrEqual(metrics.buttonLeft);
+            expect.soft(metrics.labelRight).toBeLessThanOrEqual(metrics.buttonRight);
+            expect.soft(await button.getAttribute("aria-label"), `${label.visible} debe publicar su nombre accesible completo`).toBe(label.accessible);
+          }
+
+          for (const button of await nav.getByRole("button").all()) {
+            const box = await button.boundingBox();
+            expect.soft(box?.width).toBeGreaterThanOrEqual(44);
+            expect.soft(box?.height).toBeGreaterThanOrEqual(44);
+          }
+        }
+
+        await page.setViewportSize({width: 1280, height: 900});
+        await openApp(page);
+        await page.screenshot({path: info.outputPath("desktop-1280.png"), animations: "disabled"});
+
+        assertNoPageErrors();
+      },
+    },
+    {
+      title: "la navegación respeta Mineral, Basalt y movimiento reducido",
+      run: async (page, info) => {
+        const assertNoPageErrors = installPageErrorGuard(page);
+        await page.setViewportSize({width: 390, height: 844});
+
+        for (const theme of ["mineral", "basalt"] as const) {
+          await openApp(page);
+          await page.evaluate((selectedTheme) => {
+            localStorage.setItem("app.preferences.v1", JSON.stringify({version: 1, theme: selectedTheme, privacyMode: false}));
+          }, theme);
+
+          for (const reducedMotion of [false, true]) {
+            await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
+            await page.reload();
+            await expect(page.locator(`.app-frame[data-theme="${theme}"]`)).toBeVisible();
+            await expect(page.getByText("Cargando la aplicación…")).toHaveCount(0);
+            expect(await page.evaluate(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(reducedMotion);
+
+            const nav = page.locator(".bottom-nav");
+            const more = nav.getByRole("button", {name: "Más", exact: true});
+            await more.click();
+            const sheet = page.getByRole("dialog", {name: "Más secciones"});
+            await expect(sheet).toBeVisible();
+            await page.screenshot({path: info.outputPath(`mobile-navigation-${theme}-${reducedMotion ? "reduced" : "normal"}.png`), animations: "disabled"});
+            await page.keyboard.press("Escape");
+            await expect(sheet).toBeHidden();
+            await expect(more).toBeFocused();
+          }
+        }
+
+        assertNoPageErrors();
+      },
+    },
+  ];
+
+  await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page, testInfo), {defaultTimeoutMs: scenarioTimeout});
+});
+
+test("las rutas secundarias tardan dos pulsaciones como máximo y la hoja anuncia la activa @chromium-only", async ({page}) => {
+  test.setTimeout(60_000);
+  const assertNoPageErrors = installPageErrorGuard(page);
+  await page.setViewportSize({width: 320, height: 844});
+  await openApp(page);
+
+  const nav = page.locator(".bottom-nav");
+  const more = nav.getByRole("button", {name: "Más", exact: true});
+  const secondarySections = [
+    ["Plan", "planning"],
+    ["Cuentas", "accounts"],
+    ["Ajustes", "settings"],
+  ] as const;
+
+  for (const [label, tab] of secondarySections) {
+    await more.click();
+    const sheet = page.getByRole("dialog", {name: "Más secciones"});
+    await expect(sheet).toBeVisible();
+    const section = sheet.getByRole("button", {name: label, exact: true});
+    await section.click();
+    await expect(page).toHaveURL((url) => url.searchParams.get("tab") === tab);
+
+    await more.click();
+    const currentSection = sheet.getByRole("button", {name: label, exact: true});
+    expect.soft(await currentSection.getAttribute("aria-current"), `${label} debe anunciar la ruta activa`).toBe("page");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(more).toBeFocused();
+
+    await nav.getByRole("button", {name: "Resumen", exact: true}).click();
+    await expect(page).toHaveURL((url) => !url.searchParams.has("tab"));
+    await expect(page.locator("#main-content .dashboard-cover")).toBeVisible();
+  }
+
+  const primarySections = [
+    ["Movimientos", "transactions"],
+    ["Revisión", "review"],
+    ["Estadísticas", "statistics"],
+  ] as const;
+  for (const [label, tab] of primarySections) {
+    await nav.getByRole("button", {name: label, exact: true}).click();
+    await expect(page).toHaveURL((url) => url.searchParams.get("tab") === tab);
+    await nav.getByRole("button", {name: "Resumen", exact: true}).click();
+    await expect(page).toHaveURL((url) => !url.searchParams.has("tab"));
+  }
+
+  assertNoPageErrors();
+});
+
+test("abrir y cerrar Más conserva el scroll tras recibir la evolución del saldo @webkit-only", async ({page}) => {
+  const assertNoPageErrors = installPageErrorGuard(page);
+  await page.setViewportSize({width: 390, height: 844});
+  let resume!: () => void;
+  const pending = new Promise<void>((resolve) => {resume = resolve;});
+  await page.route("**/api/dashboard/overview/", async (route) => {
+    await pending;
+    await route.continue();
+  });
+  const scrollBefore = 240;
+  try {
+    await openApp(page);
+    await expect(page.getByText("Cargando evolución…", {exact: true})).toBeVisible();
+    await page.evaluate((top) => window.scrollTo(0, top), scrollBefore);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+  } finally {
+    resume();
+  }
+  await expect(page.getByText("Cargando evolución…", {exact: true})).toHaveCount(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+
+  const more = page.locator(".bottom-nav").getByRole("button", {name: "Más", exact: true});
+  await more.click();
+  const sheet = page.getByRole("dialog", {name: "Más secciones"});
+  await expect(sheet).toBeVisible();
+  expect(await page.evaluate(() => document.body.style.top)).toBe(`-${scrollBefore}px`);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+  await expect(more).toBeFocused();
+  assertNoPageErrors();
+});
+
+test("Movimientos y Revisión conservan filtros, detalle y fila de lectura al cambiar de pestaña", {tag: "@app-critical"}, async ({page, browserName}) => {
+  const assertNoPageErrors = installPageErrorGuard(page);
+  await page.setViewportSize({width: 375, height: 535});
+  await page.emulateMedia({reducedMotion: browserName === "webkit" ? "no-preference" : "reduce"});
+  let insert = false;
+  await page.route("**/api/transactions/**", async (route) => {
+    if (!insert || new URL(route.request().url()).searchParams.get("q") !== "E2E") return route.continue();
+    const response = await route.fetch();
+    const payload = await response.json();
+    const earlier = {...payload.results[0], id: 987654, description: "Nueva operación E2E"};
+    await route.fulfill({response, json: {...payload, count: payload.count + 1, results: [earlier, ...payload.results]}});
+  });
+  await openApp(page, "/?tab=transactions&q=E2E");
+  const bar = page.locator(".bottom-nav");
+  const review = bar.getByRole("button", {name: "Revisión", exact: true});
+  await expect(review).toHaveAccessibleDescription("4 operaciones pendientes");
+  const row = page.locator("[data-ledger-item-id]").nth(4);
+  await row.locator(".ui-statement-ledger__summary").click();
+  const expanded = page.locator("[data-ledger-item-id].is-expanded");
+  await expect(expanded).toBeVisible();
+  const id = await expanded.getAttribute("data-ledger-item-id");
+  const top = () => expanded.evaluate((element) => element.getBoundingClientRect().top);
+  await expanded.evaluate((element) => window.scrollBy(0, element.getBoundingClientRect().top - 48));
+  const before = await top();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+
+  await review.click();
+  await expect(review.locator(".nav-count")).toHaveCount(0);
+  await expect(page.locator("[data-review-item]")).toHaveCount(4);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await page.locator(".review-identity").first().click();
+  await page.evaluate(() => window.scrollTo(0, 94));
+  const reviewTop = await page.evaluate(() => window.scrollY);
+  expect(reviewTop).toBeGreaterThan(0);
+
+  insert = true;
+  await bar.getByRole("button", {name: "Movimientos", exact: true}).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("q") === "E2E");
+  await expect(page.getByText("Nueva operación E2E", {exact: true})).toBeVisible();
+  await expect(expanded).toHaveAttribute("data-ledger-item-id", id!);
+  await expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(1);
+  await review.click();
+  await expect(page.locator('.review-identity[aria-expanded="true"]')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(reviewTop);
+  assertNoPageErrors();
+});
+
+test("los accesos móviles de la cabecera y las opciones conservan su función @chromium-only", async ({page}) => {
+  const assertNoPageErrors = installPageErrorGuard(page);
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page);
+  const add = page.getByRole("button", {name: "Añadir movimiento", exact: true});
+  await add.click();
+  const form = page.locator(".composer-panel form");
+  await expect(form).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(form).toBeHidden();
+  await page.getByRole("button", {name: "Más opciones de movimientos"}).click();
+  await add.click();
+  await expect(form).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(form).toBeHidden();
+
+  const nav = page.locator(".bottom-nav");
+  await nav.getByRole("button", {name: "Revisión", exact: true}).click();
+  await page.getByRole("button", {name: "Más opciones de revisión"}).click();
+  const options = page.getByRole("dialog", {name: "Revisión"});
+  await expect(options.getByRole("button", {name: "Sincronizar banco"})).toBeVisible();
+  await options.getByRole("group", {name: "Origen"}).getByRole("button", {name: "Banco", exact: true}).click();
+  await expect(options).toBeHidden();
+  await expect(page.locator('[data-review-item^="bank:"]').first()).toBeVisible();
+  await expect(page.locator('[data-review-item^="csv:"]')).toHaveCount(0);
+  await nav.getByRole("button", {name: "Más", exact: true}).click();
+  await expect(page.getByRole("dialog", {name: "Más secciones"})).toBeVisible();
+  await page.setViewportSize({width: 1024, height: 640});
+  await expect(page.locator("#more-sheet")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.body.style.position)).toBe("");
+  assertNoPageErrors();
+});

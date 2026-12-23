@@ -1,0 +1,24 @@
+@media (max-width: 40rem) {
+  /* Keep the search field in place when a long ledger becomes empty. */
+  .transactions-page .ui-ledger-archetype__results:has(.ui-ledger-state--empty) {
+    min-block-size: 50svh;
+  }
+
+  .transaction-allocation-editor__row { grid-template-columns: minmax(0, 1fr) minmax(6.5rem, 0.58fr) auto; gap: var(--space-3xs); }
+  .entry-form.transaction-transfer-form { grid-template-columns: minmax(0, 1fr) minmax(9.5rem, 1fr); }
+}
+
+@media (max-width: 30rem) {
+  .transaction-transfer-form > label:has(select) { grid-column: 1 / -1; }
+}
+
+@media (max-width: 23rem) {
+  .transactions-filter-form__dates { grid-template-columns: minmax(0, 1fr); }
+  .transaction-allocation-editor__row { grid-template-columns: minmax(0, 1fr) auto; }
+  .transaction-allocation-editor__row > :first-child { grid-column: 1 / -1; }
+}
+
+@media (max-width: 30rem) and (max-height: 37.5rem) {
+  .transaction-transfer-form { gap: 0.5rem; }
+  .transaction-transfer-form textarea { height: 3rem; }
+}

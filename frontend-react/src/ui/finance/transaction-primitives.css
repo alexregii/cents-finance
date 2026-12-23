@@ -1,0 +1,7 @@
+/* The review layouts refine the shared transaction fields and status styles. */
+@import "./choice-combobox.css";
+@import "./transaction-display.css";
+@import "./transaction-editor.css";
+@import "./review-archetype.css";
+@import "./review-transaction-card.css";
+@import "./review-inline.css";

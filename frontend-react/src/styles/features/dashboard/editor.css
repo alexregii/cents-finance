@@ -1,0 +1,38 @@
+.dashboard-editor-backdrop { position:fixed; inset:0; z-index:var(--z-sheet); display:grid; justify-items:center; align-content:start; overflow:auto; padding:clamp(1rem,10dvh,5rem) var(--space-md); background:var(--ui-overlay-dim); }
+.dashboard-editor { display:grid; gap:var(--space-md); width:min(42rem,100%); max-height:min(44rem,calc(100dvh - clamp(2rem,20dvh,10rem))); overflow:auto; padding:var(--space-lg); border:0; border-radius:var(--ui-radius-overlay); background:var(--ui-card-surface, var(--ui-overlay)); box-shadow:var(--ui-overlay-shadow); }
+.dashboard-editor-head { display:flex; align-items:center; justify-content:space-between; gap:var(--space-sm); }
+.dashboard-editor { scrollbar-gutter: stable; overscroll-behavior: contain; }
+.dashboard-editor h2 { margin:0; font-size:1.15rem; }
+.dashboard-view-controls { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.dashboard-view-controls .ui-segmented { flex: 1 1 auto; }
+.dashboard-view-controls .ui-segmented__item { flex: 1 1 auto; min-height: 44px; }
+
+.editor-footer,
+.editor-row { display:flex; align-items:center; gap:.8rem; }
+
+.editor-list { display:grid; gap:.25rem; }
+
+.editor-row { justify-content:space-between; min-height:48px; padding:.3rem .45rem; border-bottom:1px solid var(--ui-soft-line, var(--rule)); }
+
+.editor-row-actions { display:flex; align-items:center; gap:.2rem; }
+.editor-row strong { font-size: .92rem; font-weight: 580; }
+.editor-row small { margin-inline-start: var(--space-xs); color: var(--ink-2); font-weight: 460; }
+
+.critical-label { display:inline-flex; align-items:center; justify-content:center; min-height:var(--control-height); color:var(--ink-2); font-size:.72rem; }
+
+.editor-footer { justify-content:flex-end; }
+
+@media (max-width: 720px) {
+  .editor-row strong { flex:1; }
+  .editor-row-actions { gap:.15rem; }
+}
+
+@media (max-width: 40rem) {
+  .dashboard-editor { padding: var(--space-md); min-width: 0; }
+  .dashboard-view-controls .ui-segmented__item { padding-inline: var(--space-xs); font-size: .8rem; }
+  .dashboard-editor h2 { font-size: 1.04rem; }
+  .dashboard-editor .editor-row { gap: var(--space-xs); padding-inline: 0; }
+  .dashboard-editor .editor-row strong { overflow-wrap: anywhere; font-size: .875rem; }
+  .dashboard-editor .editor-row-actions { margin-inline-start: auto; gap: 0; }
+  .dashboard-editor .editor-footer { flex-wrap: wrap; }
+}
