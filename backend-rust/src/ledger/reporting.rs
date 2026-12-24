@@ -46,8 +46,8 @@ fn period_ids(report: &Report) -> &'static str {
             UNION SELECT id FROM ledger_transaction WHERE archived=0 AND kind='income'
                   AND refund_for_id IN (SELECT id FROM targets)",
         // CROSS JOIN keeps the small set of targets on the outside of both
-        // lookups. Even when ANALYZE sees only NULL refund links, a match
-        // on a given purchase is rare and should use the refund index.
+        // lookups. Prefer the sparse refund link over scanning all active
+        // rows per purchase, even when most of the ledger is archived.
         Report::Statistics | Report::Monthly => "WITH window AS MATERIALIZED (
                 SELECT id,kind,refund_for_id FROM ledger_transaction
                 WHERE archived=0 AND kind IN ('income','expense') AND date BETWEEN ?1 AND ?2
@@ -60,7 +60,7 @@ fn period_ids(report: &Report) -> &'static str {
             UNION SELECT r.id FROM targets t
                 CROSS JOIN ledger_transaction e ON e.id=t.id AND e.kind='expense'
                 CROSS JOIN ledger_transaction r ON unlikely(r.refund_for_id=t.id)
-                WHERE r.archived=0 AND r.kind='income'
+                WHERE likely(r.archived=0) AND r.kind='income'
                   AND ((e.archived=0 AND e.date BETWEEN ?1 AND ?2)
                        OR (r.date>=e.date AND r.date<?1))",
     }
@@ -504,6 +504,12 @@ mod tests {
             (
                 "UPDATE ledger_transaction SET refund_for_id=NULL WHERE id IN (2,3); ANALYZE",
                 &[3, 4],
+            ),
+            (
+                "UPDATE ledger_transaction SET archived=1 WHERE id>400;
+                 UPDATE ledger_transaction SET date='2025-03-03', kind='expense' WHERE id IN (5,6,7);
+                 ANALYZE",
+                &[3, 4, 5, 6, 7],
             ),
         ] {
             db.execute_batch(setup).unwrap();
