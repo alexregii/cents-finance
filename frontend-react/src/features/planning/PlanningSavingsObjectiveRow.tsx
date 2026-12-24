@@ -1,3 +1,4 @@
+import {draftChanged} from "./draftChanged";
 import {useAsyncAction} from "../../shared/hooks/useAsyncAction";
 import {AmountFact, InlineAmount} from "./PlanningAmounts";
 import {Pencil} from "lucide-react";
@@ -59,7 +60,7 @@ export function ObjectiveForm({draft, onChange, onSave, onCancel, saving, linked
     name, value: draft[name], disabled: saving, required: true,
     onChange: (event: ChangeEvent<HTMLInputElement>) => onChange({...draft, [name]: event.target.value}),
   });
-  return <form id={id} className="entry-form planning-objective-form" aria-busy={saving} onSubmit={(event) => {
+  return <form data-draft-managed="" id={id} className="entry-form planning-objective-form" aria-busy={saving} onSubmit={(event) => {
     event.preventDefault();
     const trigger = (event.nativeEvent as SubmitEvent).submitter;
     onSave({...draft, name: draft.name.trim()}, trigger instanceof HTMLButtonElement ? trigger : undefined);
@@ -138,7 +139,12 @@ export const SavingsObjectiveRow = memo(function SavingsObjectiveRow({objective,
   const run = (input: ObjectiveChange, trigger?: HTMLButtonElement) => save(async () => {
     try {
       await onUpdate(objective.id, input, trigger);
-      edit({confirmation: undefined, archiving: false, ...("name" in input && {details: undefined})});
+      edit({
+        confirmation: undefined,
+        archiving: false,
+        ...("assigned_amount" in input && {assigned: undefined}),
+        ...("name" in input && {details: undefined}),
+      });
     } catch (reason) {
       if (("assigned_amount" in input || input.archived === false) && reason instanceof ApiError
           && ["over_allocation_confirmation_required", "allocation_snapshot_changed"].includes(reason.code || "")) {
@@ -163,7 +169,9 @@ export const SavingsObjectiveRow = memo(function SavingsObjectiveRow({objective,
   const status = t(objective.archived ? "planning.obj.archived" : objective.achieved ? "planning.obj.achieved" : "planning.obj.inProgress");
   const id = `planning-objective-${objective.id}`;
 
-  return <li className="planning-objective-row" data-objective-id={objective.id}>
+  const allocationChanged = assigned !== objective.assigned_amount.toFixed(2);
+  const changed = !objective.archived && (allocationChanged || (details && draftChanged(details, objectiveDraft(objective))));
+  return <li className="planning-objective-row" data-objective-id={objective.id} data-unsaved-draft={changed ? "planning" : undefined}>
     <h3 className="planning-objective-heading" aria-labelledby={`${id}-name`}>
       <Button id={id} variant="secondary" className="planning-objective-manage" aria-label={t("planning.obj.manageAria", {name: objective.name})}
         aria-haspopup="dialog" aria-describedby={`${id}-target`}
@@ -204,8 +212,10 @@ export const SavingsObjectiveRow = memo(function SavingsObjectiveRow({objective,
           <p>{t("planning.obj.archivedNote")}</p>
           <Button data-initial-focus variant="secondary" {...busy} onClick={() => void run({expected_revision, archived: false})}>{t("planning.obj.reactivate")}</Button>
         </div> : <>
-          <form className="entry-form planning-objective-allocation" aria-busy={saving} onSubmit={(event) => {event.preventDefault(); void run({expected_revision, assigned_amount: assigned});}}>
+          <form data-draft-managed="" className="entry-form planning-objective-allocation" aria-busy={saving} onSubmit={(event) => {event.preventDefault(); void run({expected_revision, assigned_amount: assigned});}}>
             <FormField label={t("planning.obj.assignedAmount")}><DecimalInput data-initial-focus className="money-input" range="nonnegative" required value={assigned} disabled={saving} onChange={(event) => edit({assigned: event.target.value, confirmation: undefined})} /></FormField>
+            {allocationChanged && <Button variant="secondary" disabled={saving}
+              onClick={() => edit({assigned: undefined, confirmation: undefined})}>{t("common.reset")}</Button>}
             <Button variant="primary" type="submit" {...busy}>{t(saving ? "planning.sub.saving" : "planning.obj.saveAllocation")}</Button>
           </form>
           <div className="planning-objective-actions">

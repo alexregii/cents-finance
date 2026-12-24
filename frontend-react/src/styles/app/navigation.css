@@ -96,6 +96,44 @@
   border-radius: 2rem;
 }
 
+.bottom-nav [data-update-available]::after {
+  content: "";
+  position: absolute;
+  top: 0.25rem;
+  left: calc(50% + 0.65rem);
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--accent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--ui-card-surface);
+}
+
+@media (forced-colors: active) {
+  .bottom-nav [data-update-available]::after {
+    border: 2px solid ButtonText;
+  }
+}
+
+.pwa-update-hint {
+  display: block;
+  margin-top: 0.1875rem;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  font-weight: 450;
+}
+
+.sheet-nav .sheet-update:disabled,
+.rail-actions .rail-pwa-update-action:disabled {
+  padding-block: 0.5rem;
+  text-align: start;
+  color: var(--ink-2);
+  opacity: 1;
+}
+
+.sheet-update svg {
+  flex: none;
+}
+
 .bottom-nav .nav-icon {
   width: 1.4375rem;
   height: 1.4375rem;
@@ -238,7 +276,7 @@
   color: var(--ink-2);
 }
 
-.sheet-nav button:hover {
+.sheet-nav button:enabled:hover {
   border-color: var(--rule);
   background: var(--surface-strong);
 }

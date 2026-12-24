@@ -18,6 +18,19 @@ describe("PlanningSavingsGoal", () => {
   beforeEach(resetScenario);
   afterEach(resetScenario);
 
+  it("keeps a closed savings draft protected until reset", () => {
+    const {container} = render(<PlanningSavingsGoal goal={goal} refreshMargin={vi.fn()} setError={vi.fn()} setStatus={vi.fn()} />);
+    const open = screen.getByRole("button", {name: "Editar objetivo de ahorro"});
+    fireEvent.click(open);
+    fireEvent.change(screen.getByLabelText("Porcentaje"), {target: {value: "20"}});
+    fireEvent.click(screen.getByRole("button", {name: "Cerrar objetivo de ahorro"}));
+    expect(container.querySelector('[data-unsaved-draft="planning"]')).not.toBeNull();
+    fireEvent.click(open);
+    fireEvent.click(screen.getByRole("button", {name: "Restablecer"}));
+    expect(screen.getByLabelText("Porcentaje")).toHaveValue("15");
+    expect(container.querySelector("[data-unsaved-draft]")).toBeNull();
+  });
+
   it("distinguishes cleared savings fields from an explicit zero", async () => {
     render(<PlanningSavingsGoal goal={goal} refreshMargin={vi.fn()} setError={vi.fn()} setStatus={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", {name: "Editar objetivo de ahorro"}));

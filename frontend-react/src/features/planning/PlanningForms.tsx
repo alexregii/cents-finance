@@ -1,3 +1,4 @@
+import {draftChanged} from "./draftChanged";
 import {useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent} from "react";
 import {Loader2, Repeat2, Save, WalletCards, X} from "lucide-react";
 import {ApiError} from "../../shared/api/client";
@@ -28,24 +29,24 @@ type Props = {
   onSaved: (kind: ComposerKind, id: number, message: string) => Promise<void>;
 };
 
+type BudgetFields = {month: string; category: string; limit: string};
 type BudgetEditor = {
   openedMonth?: string;
   edit?: Budget;
-  draft?: {month: string; category: string; limit: string};
+  draft?: BudgetFields;
+  initial?: BudgetFields;
   notice?: {key?: string; message: string};
 };
 
 function ruleEditor(today: string, edit?: RecurringRule) {
-  return {
-    edit,
-    draft: {
-      name: edit?.name ?? "", kind: String(edit?.kind ?? "expense"), amount: String(edit?.amount ?? ""),
-      account: String(edit?.account.id ?? ""), category: String(edit?.category.id ?? ""),
-      frequency: edit?.frequency ?? "monthly", day_of_month: String(edit?.day_of_month ?? Number(today.slice(-2))),
-      start_date: edit?.start_date ?? today, end_date: edit?.end_date ?? "",
-      notes: edit?.notes ?? "",
-    },
+  const draft = {
+    name: edit?.name ?? "", kind: String(edit?.kind ?? "expense"), amount: String(edit?.amount ?? ""),
+    account: String(edit?.account.id ?? ""), category: String(edit?.category.id ?? ""),
+    frequency: edit?.frequency ?? "monthly", day_of_month: String(edit?.day_of_month ?? Number(today.slice(-2))),
+    start_date: edit?.start_date ?? today, end_date: edit?.end_date ?? "",
+    notes: edit?.notes ?? "",
   };
+  return {edit, draft, initial: draft};
 }
 
 type Feedback = Record<ComposerKind, {fields: Record<string, string[]>; message?: string}>;
@@ -84,8 +85,8 @@ export function PlanningForms({planning, selectedMonth, preparedBudget, request,
       const {month, edit} = request;
       if (edit && edit.id !== budget.edit?.id) {
         clearFeedback("budget");
-        setBudget({...budget, openedMonth: month, edit,
-          draft: {month: edit.month, category: String(edit.category.id), limit: String(edit.limit)}});
+        const draft = {month: edit.month, category: String(edit.category.id), limit: String(edit.limit)};
+        setBudget({...budget, openedMonth: month, edit, draft, initial: draft});
       } else if (!budget.openedMonth) setBudget({...budget, openedMonth: month});
     } else if (request?.edit && request.edit.id !== rule.edit?.id) {
       clearFeedback("recurring");
@@ -104,10 +105,11 @@ export function PlanningForms({planning, selectedMonth, preparedBudget, request,
     const message = keep ? t("planning.forms.draftKept")
       : existingBudget ? t("planning.forms.budgetExists", {name: categoryName})
       : t("planning.forms.budgetPrepared", {name: categoryName});
+    const draft = keep ?? {month, category: String(categoryId), limit: String(existingBudget?.limit ?? "")};
     setBudget({
       openedMonth: month, notice: {key, message},
       edit: keep ? budget.edit : existingBudget ?? undefined,
-      draft: keep ? budget.draft : {month, category: String(categoryId), limit: String(existingBudget?.limit ?? "")},
+      draft, initial: keep ? budget.initial : draft,
     });
     setIntent({request, focus: focusField("budget", "limit", true)});
   }
@@ -132,7 +134,7 @@ export function PlanningForms({planning, selectedMonth, preparedBudget, request,
   const close = (kind: ComposerKind, keepDraft = false) => {
     // Consume a suggestion until navigation removes its key from the URL.
     if (kind === "budget") setBudget((current) => ({
-      ...(keepDraft && {draft: current.draft, edit: current.edit}),
+      ...(keepDraft && {draft: current.draft, initial: current.initial, edit: current.edit}),
       notice: current.notice && {...current.notice, message: ""},
     }));
     else if (!keepDraft) setRule(undefined);
@@ -187,7 +189,7 @@ export function PlanningForms({planning, selectedMonth, preparedBudget, request,
   };
 
   const formProps = (kind: ComposerKind) => ({
-    className: "entry-form", "aria-busy": saving === kind, onSubmit: save(kind),
+    className: "entry-form", "data-draft-managed": "", "aria-busy": saving === kind, onSubmit: save(kind),
     ref: intent.focus?.kind === kind ? intent.focus.ref : undefined,
   });
 
@@ -201,7 +203,7 @@ export function PlanningForms({planning, selectedMonth, preparedBudget, request,
     onChange: ({currentTarget}: FieldChange) => {
       const next = currentTarget.value;
       if (kind === "budget") {
-        setBudget((current) => ({...current, draft: {...(current.draft ?? budgetForm), [name]: next}}));
+        setBudget((current) => ({...current, initial: current.initial ?? budgetForm, draft: {...(current.draft ?? budgetForm), [name]: next}}));
       } else {
         const patch = name === "kind" ? {kind: next, category: ""} : {[name]: next};
         setRule({...rule, draft: {...rule.draft, ...patch}});
@@ -217,11 +219,17 @@ export function PlanningForms({planning, selectedMonth, preparedBudget, request,
   const savedAccount = rule.edit?.account;
   const savedCategory = rule.edit?.category;
 
+  const changed = {
+    budget: draftChanged(budget.draft, budget.initial ?? budgetForm),
+    recurring: draftChanged(rule.draft, rule.initial),
+  };
   const actions = (kind: ComposerKind) => {
     const editing = kind === "budget" ? budget.edit : rule.edit;
     const Icon = kind === "budget" ? Save : Repeat2;
     return <>
-      {editing && <Button variant="secondary" fullWidth disabled={Boolean(saving)} onClick={() => leave(kind, false)}>{t("planning.forms.cancelEdit")}</Button>}
+      {(editing || changed[kind]) && <Button variant="secondary" fullWidth disabled={Boolean(saving)} onClick={() => leave(kind, false)}>
+        {t(editing ? "planning.forms.cancelEdit" : "common.cancel")}
+      </Button>}
       <Button variant="primary" fullWidth type="submit" aria-disabled={Boolean(saving) || undefined} aria-busy={saving === kind || undefined}>
         {saving === kind ? <Loader2 className="spin" aria-hidden="true" /> : <Icon aria-hidden="true" />}
         {saving === kind ? t("planning.sub.saving") : t(kind === "budget" ? "planning.forms.saveBudget" : "planning.forms.saveRecurring")}
@@ -234,7 +242,8 @@ export function PlanningForms({planning, selectedMonth, preparedBudget, request,
     recurring: t(rule.edit ? "planning.forms.editRecurring" : "planning.forms.newRecurring"),
   };
   return (
-    <section className="planning-composers" aria-label={t("planning.forms.sectionAria")} onKeyDown={(event) => {
+    <section className="planning-composers" data-unsaved-draft={changed.budget || changed.recurring ? "planning" : undefined}
+      aria-label={t("planning.forms.sectionAria")} onKeyDown={(event) => {
       if (active && event.key === "Escape" && !event.defaultPrevented && !isComposing(event.nativeEvent)) leave(active, true);
     }}>
       <div className="planning-composer-actions">

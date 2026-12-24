@@ -32,6 +32,10 @@ type Prefetched = {payload: unknown; expiresAt: number};
 const pending = new Map<string, Set<PendingRead>>();
 const prefetched = new Map<string, Prefetched>();
 const invalidatingWrites = new Set<Promise<unknown>>();
+let activeWrites = 0;
+export const WRITES_CHANGED_EVENT = "miscuentas:writes-changed";
+export const hasPendingWrites = () => activeWrites > 0;
+
 let data = new AbortController();
 let cache = new AbortController();
 let session = new AbortController();
@@ -326,7 +330,14 @@ export function request<T>(path: string, {invalidateOnFailure, ...init}: Request
   if (init.signal?.aborted) return Promise.reject(init.signal.reason);
   if (init.prefetch) return Promise.reject(new Error("La ruta no admite precarga GET."));
   const active = sessionLifetime();
-  const result = send<T>(path, init, method);
+  if (method === "HEAD" || method === "OPTIONS" || (method === "POST" && readOnlyPost(path.split("?", 1)[0], null))) {
+    return send<T>(path, init, method);
+  }
+  // An editor can disappear while its save is still in flight.
+  if (++activeWrites === 1) window.dispatchEvent(new Event(WRITES_CHANGED_EVENT));
+  const result = send<T>(path, init, method).finally(() => {
+    if (--activeWrites === 0) window.dispatchEvent(new Event(WRITES_CHANGED_EVENT));
+  });
   if (!invalidateOnFailure) return result;
   // A conflict or a lost response leaves even a just-prefetched financial read untrustworthy.
   const write: Promise<T> = result.catch((error) => {

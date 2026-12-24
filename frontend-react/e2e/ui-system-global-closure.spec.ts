@@ -1158,8 +1158,7 @@ for (const viewport of viewports) {
       await page.evaluate(() => (window as Window & {__triggerPwaUpdate?: () => void}).__triggerPwaUpdate?.());
       const updateStatus = page.getByRole("status").filter({hasText: "Hay una actualización disponible. Puedes aplicarla ahora."});
       await expect(updateStatus).toHaveText("Hay una actualización disponible. Puedes aplicarla ahora.");
-      const apply = page.getByRole("button", {name: "Actualizar ahora", exact: true});
-      await expect(apply).toBeEnabled();
+      const apply = page.getByRole("button", {name: "Actualizar aplicación", exact: true});
       await expect(page.locator(".app-update-banner")).toHaveCount(0);
       if (viewport.slug.startsWith("mobile")) {
         const contextLabel = page.locator(".app-header-context-label");
@@ -1170,6 +1169,13 @@ for (const viewport of viewports) {
       await expect(main).toBeFocused();
       await assertNoDocumentOverflow(page);
 
+      if (viewport.width < 1024) {
+        await expect(apply).toHaveCount(0);
+        const more = page.getByRole("button", {name: "Más", exact: true});
+        await expect(more).toHaveAccessibleDescription("Hay una actualización disponible. Puedes aplicarla ahora.");
+        await more.click();
+      }
+      await expect(apply).toBeEnabled();
       await apply.evaluate((button) => (button as HTMLButtonElement).focus({preventScroll: true}));
       await expect(apply).toBeFocused();
       await apply.press("Enter");
@@ -1217,11 +1223,19 @@ for (const viewport of viewports) {
       const headingTopBefore = (await heading.boundingBox())?.y;
 
       await page.evaluate(() => (window as Window & {__triggerPwaUpdate?: () => void}).__triggerPwaUpdate?.());
-      const updateStatus = page.getByRole("status").filter({hasText: "Termina o descarta los cambios del formulario antes de actualizar."});
-      await expect(updateStatus).toContainText("Hay una actualización disponible.");
+      const hint = "Guarda o descarta tus cambios antes de actualizar.";
+      const notice = "Hay una actualización disponible. " + hint;
+      await expect(page.getByRole("status").filter({hasText: hint})).toHaveText(notice);
       const updateAction = page.getByRole("button", {name: "Actualizar aplicación no disponible mientras haya cambios sin guardar"});
-      await expect(updateAction).toBeDisabled();
-      await expect(updateAction).toHaveAttribute("title", "Hay una actualización disponible. Termina o descarta los cambios del formulario antes de actualizar.");
+      if (viewport.width < 1024) {
+        // The modal editor covers navigation. Never open another sheet over it.
+        await expect(updateAction).toHaveCount(0);
+        await expect(page.locator(".bottom-nav [aria-haspopup]")).toHaveAccessibleDescription(notice);
+      } else {
+        await expect(updateAction).toBeDisabled();
+        await expect(updateAction).toHaveAttribute("title", notice);
+        await expect(updateAction.getByText(hint)).toBeVisible();
+      }
       expect(await page.evaluate(() => (window as Window & {__pwaUpdateMessages?: unknown[]}).__pwaUpdateMessages)).toEqual([]);
       expect(Math.abs((await heading.boundingBox())!.y - headingTopBefore!)).toBeLessThanOrEqual(2);
       expect(Math.abs((await page.evaluate(() => window.scrollY)) - scrollBefore)).toBeLessThanOrEqual(2);

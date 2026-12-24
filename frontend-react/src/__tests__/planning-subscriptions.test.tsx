@@ -24,6 +24,17 @@ const openReview = (name: string) => {
 };
 const closeReview = () => fireEvent.click(screen.getByRole("button", {name: "Cerrar revisión de suscripción"}));
 
+it("protects a hidden subscription draft and unblocks after restoring the initial values", () => {
+  const {container} = render(<PlanningAutomationPanel planning={plan([base])} load={vi.fn()} setError={vi.fn()} setStatus={vi.fn()} navigateToSettings={vi.fn()} />);
+  const sheet = openReview(base.key);
+  fireEvent.click(sheet.getByLabelText("Confirmo periodicidad mensual"));
+  closeReview();
+  expect(container.querySelector('[data-unsaved-draft="planning"]')).not.toBeNull();
+  fireEvent.click(openReview(base.key).getByRole("button", {name: "Restablecer"}));
+  expect(container.querySelector("[data-unsaved-draft]")).toBeNull();
+  expect(api.reviewSubscription).not.toHaveBeenCalled();
+});
+
 it("keeps overlapping suggestion keys independent and retains drafts across a failed review", async () => {
   let reject!: (reason: Error) => void;
   api.reviewSubscription.mockReturnValueOnce(new Promise((_, fail) => {reject = fail;}));

@@ -45,6 +45,7 @@ export function DesktopRail({navigation, pendingReviews, offlineMessage, pwaUpda
   const {hint, show, hide} = useRailHint();
   const toggleLabel = t(collapsed ? "nav.expandRail" : "nav.collapseRail");
   const updateButton = updateButtonProps(pwaUpdate);
+  const explainBlock = collapsed && updateButton.disabled;
   const renderSection = (section: SectionDefinition) => (
     <NavigationItem key={section.id} section={section} navigation={navigation} collapsed={collapsed} pendingReviews={pendingReviews} />
   );
@@ -81,9 +82,16 @@ export function DesktopRail({navigation, pendingReviews, offlineMessage, pwaUpda
           <span className="nav-label">{t("common.offline")}</span>
         </div>}
         {pwaUpdate.updateAvailable && <button className="rail-pwa-update-action" type="button" {...updateButton}
-          data-tooltip={collapsed ? updateButton["aria-label"] : undefined}>
+          disabled={updateButton.disabled && !collapsed}
+          data-tooltip={collapsed ? (explainBlock ? t(pwaUpdate.hint) : updateButton["aria-label"]) : undefined}
+          onClick={explainBlock ? (event) => {
+            event.stopPropagation();
+            show(event.currentTarget);
+          } : updateButton.onClick}>
           <RefreshCw aria-hidden="true" className={pwaUpdate.applying ? "spin" : undefined} />
-          <span className="nav-label">{t(pwaUpdate.applying ? "common.updatingApp" : "common.updateApp")}</span>
+          <span className="nav-label">{t(pwaUpdate.applying ? "common.updatingApp" : "common.updateApp")}
+            {pwaUpdate.hasDirtyForm && <small className="pwa-update-hint">{t(pwaUpdate.hint)}</small>}
+          </span>
         </button>}
         <button type="button" aria-label={t("common.logout")} data-tooltip={collapsed ? t("common.logout") : undefined} onClick={onLogout}>
           <LogOut aria-hidden="true" />

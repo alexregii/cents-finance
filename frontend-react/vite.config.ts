@@ -33,7 +33,7 @@ export default defineConfig(({mode}) => {
     name: "cents-version-shell",
     apply: "build",
     writeBundle({dir}, bundle) {
-      if (dir && bundle["index.html"]) return versionShell(dir);
+      if (dir && bundle["index.html"]) return versionShell(dir, bundle);
     },
   }],
   build: {

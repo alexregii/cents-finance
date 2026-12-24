@@ -1,3 +1,4 @@
+import {draftChanged} from "./draftChanged";
 import {newIdempotencyKey} from "../../shared/lib/idempotencyKey";
 import {useNamedAction} from "../../shared/hooks/useAsyncAction";
 import {AmountFact, InlineAmount, usePrivateAmounts} from "./PlanningAmounts";
@@ -134,7 +135,8 @@ export function PlanningSavingsObjectives({objectives, rules, routeKey = "", isA
     });
   };
 
-  return <section className="planning-savings-objectives">
+  const changed = draftChanged(draft, objectiveDraft());
+  return <section className="planning-savings-objectives" data-unsaved-draft={changed ? "planning" : undefined}>
     <SectionHeader title={t("planning.obj.title")} action={needsRefresh ?
       <Button variant="primary" aria-busy={saving} onClick={() => void save("goal", refreshSaved)}>{t("planning.obj.refreshGoals")}</Button> :
       <Button ref={createButton} id="planning-objective-create" variant="primary" aria-haspopup="dialog" onClick={(event) => {
@@ -169,6 +171,7 @@ export function PlanningSavingsObjectives({objectives, rules, routeKey = "", isA
         onClose={() => manage(null)}>
         <div ref={feedbackRef}>
           <ObjectiveForm draft={draft} onChange={setDraft} saving={saving} onSave={create} />
+          {changed && <Button variant="secondary" disabled={saving} onClick={() => setDraft(objectiveDraft())}>{t("common.reset")}</Button>}
         </div>
       </ActionSheet>}
       <PlanningAnnualReserveOptions rules={rules} objectives={objectives.items} pending={pending} onPrepare={(id, trigger) => create({recurring_rule_id: id}, trigger)} />

@@ -131,7 +131,7 @@ describe("app architecture", () => {
       cachedRoutes: {},
       newMovementToken: 0,
     } as unknown as AppNavigationState;
-    const pwaUpdate = {updateAvailable: false, applying: false, hasDirtyForm: false, applyUpdate: vi.fn()};
+    const pwaUpdate = {updateAvailable: false, applying: false, hasDirtyForm: false, hint: "app.pwaDirtyHint" as const, applyUpdate: vi.fn()};
     render(<>
       <DesktopRail
         navigation={navigation}
@@ -152,6 +152,7 @@ describe("app architecture", () => {
         openCommandPalette={vi.fn()}
       />
       <MoreSheet
+        pwaUpdate={pwaUpdate}
         more={{open: true, close, toggle: vi.fn(), sheetRef: {current: null}, triggerRef: {current: null}}}
         navigation={navigation}
         sectionAction={null}

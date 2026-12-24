@@ -8,6 +8,7 @@ import {BankReviewPanel, UnlinkedTransfers, useBankQueue, useTransferLink} from 
 import {CsvPager, CsvReviewPanel} from "./CsvReviewPanel";
 import {CsvReviewHeader} from "./CsvReviewHeader";
 import {useReviewData} from "./useReviewData";
+import {hasUnsavedEdits} from "./useReviewRows";
 import {Button, IconButton, TextButton} from "../../ui/controls/Button";
 import {ActionSheet} from "../../ui/layout/ActionSheet";
 import {ReviewTools, type ReviewSheet, type ReviewFilter} from "./ReviewTools";
@@ -146,7 +147,8 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
   const empty = loading || waitingForPage ? "" : warningsOnly ? t("review.emptyWarnings") :
     history ? t("review.emptyBatch") : filter === "csv" ? t("review.emptyCsv") : t("review.emptyAll");
   return <div className="review-page" data-review-bank-ready={Boolean(review.bank)} data-review-imports-ready={Boolean(imports)}
-    data-review-rows-ready={Boolean(rows)}>
+    data-review-rows-ready={Boolean(rows)}
+    data-unsaved-draft={hasUnsavedEdits(review.csvDrafts) || hasUnsavedEdits(review.bankDraftById) || undefined}>
     <ReviewTools {...{bank, csv, visibleQueues, history, sheet, show, select, filter, warningsOnly}}
       onWarnings={(enabled) => {setWarnings(enabled); setGroupsOpen(false);}}
       onFilter={filterBy} total={history ? csv.display.length : pendingRows.length} warnings={warningRows.length} />

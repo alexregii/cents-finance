@@ -1,6 +1,7 @@
 import {AnimatePresence, motion, useReducedMotion} from "motion/react";
 import type {ReactNode} from "react";
-import {Check, ChevronRight, Eye, EyeOff, LogOut, X} from "lucide-react";
+import {Check, ChevronRight, Eye, EyeOff, LogOut, RefreshCw, X} from "lucide-react";
+import {updateButtonProps, type PwaUpdate} from "./updateButton";
 import {motionEase} from "../../shared/lib/motion";
 import {IconButton} from "../../ui/controls/Button";
 import type {AppNavigationState} from "../contracts";
@@ -8,8 +9,9 @@ import type {MoreSheetState} from "../hooks/useMoreSheet";
 import {addMovementAction, secondarySections, sectionButtonProps} from "../sections";
 import {useI18n} from "../../shared/i18n/catalog";
 
-export function MoreSheet({more, navigation, sectionAction, privacyMode, togglePrivacyMode, onLogout}: {
+export function MoreSheet({more, pwaUpdate, navigation, sectionAction, privacyMode, togglePrivacyMode, onLogout}: {
   more: MoreSheetState;
+  pwaUpdate: PwaUpdate;
   navigation: AppNavigationState;
   sectionAction: ReactNode;
   privacyMode: boolean;
@@ -90,6 +92,12 @@ export function MoreSheet({more, navigation, sectionAction, privacyMode, toggleP
                 {privacyMode ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
                 <span>{privacyLabel}</span>
               </motion.button>
+              {pwaUpdate.updateAvailable && <motion.button className="sheet-update" type="button" {...updateButtonProps(pwaUpdate)} variants={variants}>
+                <RefreshCw aria-hidden="true" className={pwaUpdate.applying ? "spin" : undefined} />
+                <span>{t(pwaUpdate.applying ? "common.updatingApp" : "common.updateApp")}
+                  {pwaUpdate.hasDirtyForm && <small className="pwa-update-hint">{t(pwaUpdate.hint)}</small>}
+                </span>
+              </motion.button>}
               <motion.button className="sheet-logout" type="button" onClick={() => {close(); onLogout();}} variants={variants}>
                 <LogOut aria-hidden="true" />
                 <span>{t("common.logout")}</span>

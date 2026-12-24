@@ -18,6 +18,10 @@ type Edits = Record<number, Edit>;
 
 const unsaved = (edit: Edit) => !reviewDraftEquals(edit.draft, edit.baseline);
 
+export function hasUnsavedEdits(edits: Edits) {
+  return Object.values(edits).some(unsaved);
+}
+
 // Safe imports use the persisted values. Explicit bulk confirmation can only send categories.
 export function bulkConflict(request: Extract<ReviewSubmission, {bulk: unknown}>, edits: Edits) {
   const {bulk} = request;

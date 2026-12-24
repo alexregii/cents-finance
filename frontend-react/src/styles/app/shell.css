@@ -126,19 +126,11 @@
   border-radius: var(--ui-radius-control);
   background: var(--ui-card-surface);
   box-shadow: var(--ui-overlay-shadow);
-}
-
-.app-header-status:not(:has(.app-pwa-update-action)) {
   pointer-events: none;
 }
 
 .app-frame:has(.app-header-status:not(:empty)) {
   --app-status-gap: 3rem;
-}
-
-.ui-button.app-pwa-update-action {
-  padding-inline: 0.625rem;
-  font-size: 0.8125rem;
 }
 
 .app-offline-indicator {

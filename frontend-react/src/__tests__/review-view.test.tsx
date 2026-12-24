@@ -2514,6 +2514,7 @@ describe("ReviewView", () => {
     await waitFor(() => expect(apiMock.syncBank).toHaveBeenCalledWith(10));
     await waitFor(() => expect(apiMock.bankReview).toHaveBeenCalledTimes(2));
     expect(await within(dirtyCard).findByRole("button", {name: "Categoría: Ocio"})).toBeInTheDocument();
+    expect(dirtyCard.closest(".review-page")).toHaveAttribute("data-unsaved-draft");
     const cleanCard = screen.getByText("Otra compra bancaria").closest('[data-review-item="bank:42"]') as HTMLElement;
     expect(within(cleanCard).getByRole("button", {name: "Categoría: Ocio"})).toBeInTheDocument();
   });
@@ -2941,6 +2942,7 @@ describe("ReviewView", () => {
     expect(errRow).toBeInTheDocument();
     expect(within(errRow).getByRole("button", {name: "Categoría: Ocio"})).toBeInTheDocument();
     expect(importButton).toHaveFocus();
+    expect(errRow.closest(".review-page")).toHaveAttribute("data-unsaved-draft");
   });
 
   it("allows editing after a saved CSV category fails to refresh", async () => {
@@ -2955,11 +2957,14 @@ describe("ReviewView", () => {
     fireEvent.change(refreshBox, {target: {value: "Ocio"}});
     fireEvent.keyDown(refreshBox, {key: "Enter"});
     fireEvent.click(within(refreshErrRow).getByRole("button", {name: /^Más detalles/}));
+    const page = refreshErrRow.closest(".review-page");
+    expect(page).toHaveAttribute("data-unsaved-draft");
     fireEvent.click(within(refreshErrRow).getByRole("button", {name: "Guardar categoría"}));
     await waitFor(() => expect(apiMock.importRowAction).toHaveBeenCalledWith(71, {action: "category", input: {category: "3", new_category: "", new_subcategory: ""}}));
     expect(await screen.findByRole("alert")).toHaveTextContent("La acción CSV se completó. No se pudo actualizar la lista");
     expect(screen.getByText("Compra CSV")).toBeInTheDocument();
     expect(within(refreshErrRow).getByRole("button", {name: "Categoría: Ocio"})).toBeInTheDocument();
+    expect(page).not.toHaveAttribute("data-unsaved-draft");
   });
 
   it("does not repeat an import when the CSV refresh fails", async () => {

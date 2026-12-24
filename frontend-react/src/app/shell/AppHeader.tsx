@@ -3,7 +3,7 @@ import type {AppNavigation} from "../../shared/lib/navigation";
 import {addMovementAction} from "../sections";
 import {updateButtonProps, type PwaUpdate} from "./updateButton";
 import {CircleAlert, Search, WifiOff} from "lucide-react";
-import {Button, IconButton} from "../../ui/controls/Button";
+import {IconButton} from "../../ui/controls/Button";
 import {useI18n} from "../../shared/i18n/catalog";
 
 export function AppHeader({toolsRef, activeLabel, navigation, sectionAction, offlineMessage, appError,
@@ -46,9 +46,8 @@ export function AppHeader({toolsRef, activeLabel, navigation, sectionAction, off
           <WifiOff aria-hidden="true" />
           <span className="app-offline-indicator-label">{t("common.offline")}</span>
         </span> : null}
-        {pwaUpdate.updateAvailable ? <Button variant="secondary" className="app-pwa-update-action" {...updateButton}>{t(pwaUpdate.applying ? "common.updating" : "common.update")}</Button> : null}
       </div>
-      {pwaUpdate.updateAvailable ? <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{updateButton.title}</span> : null}
+      {pwaUpdate.updateAvailable ? <span id="pwa-update-status" className="sr-only" role="status" aria-live="polite" aria-atomic="true">{updateButton.title}</span> : null}
     </header>
   );
 }

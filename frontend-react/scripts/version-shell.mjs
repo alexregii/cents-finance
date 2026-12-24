@@ -2,15 +2,33 @@ import {createHash} from "node:crypto";
 import {readFile, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 
-// A worker update requires different script bytes. Keep the previous cache
-// available to open tabs until the new worker activates.
-export async function versionShell(directory) {
+// Include views loaded on demand, but never the separate UI Lab entry point.
+function applicationAssets(bundle) {
+  const paths = new Set();
+  function visit(path) {
+    const chunk = bundle[path];
+    if (!chunk || paths.has(path)) return;
+    if (chunk.type !== "chunk") return;
+    paths.add(path);
+    for (const css of chunk.viteMetadata?.importedCss ?? []) paths.add(css);
+    for (const child of [...chunk.imports, ...chunk.dynamicImports]) visit(child);
+  }
+  for (const chunk of Object.values(bundle)) {
+    if (chunk.type === "chunk" && chunk.isEntry && chunk.name === "main") visit(chunk.fileName);
+  }
+  return [...paths].filter(path => /^assets\/[\w.-]+\.(js|css)$/.test(path)).sort().map(path => "/" + path);
+}
+
+export async function versionShell(directory, bundle = {}) {
   const script = join(directory, "sw.js");
   const source = await readFile(script, "utf8");
   if (!source.includes("__CENTS_BUILD__")) throw new Error("Missing service worker version marker");
-  const hash = createHash("sha256").update(source);
+  const assets = applicationAssets(bundle);
+  if (Object.keys(bundle).length && !assets.length) throw new Error("Missing main app assets");
+  const scriptWithAssets = source.replace("/* __CENTS_ASSETS__ */", () => JSON.stringify(assets).slice(1, -1));
+  const hash = createHash("sha256").update(scriptWithAssets);
   for (const file of ["index.html", "manifest.webmanifest", "manifest.es.webmanifest"]) {
     hash.update(await readFile(join(directory, file)));
   }
-  await writeFile(script, source.replace("__CENTS_BUILD__", hash.digest("hex").slice(0, 20)));
+  await writeFile(script, scriptWithAssets.replace("__CENTS_BUILD__", hash.digest("hex").slice(0, 20)));
 }

@@ -1,3 +1,4 @@
+import {draftChanged} from "./draftChanged";
 import {DecimalInput} from "../../ui/controls/FormField";
 import {useNamedAction} from "../../shared/hooks/useAsyncAction";
 import {MoneyAmount} from "../../ui/finance/MoneyAmount";
@@ -64,13 +65,14 @@ type ReviewAction = "accept" | "dismiss" | "recurring" | "category";
 type ReviewDraft = {date: string; annualCost: string; monthlyConfirmed: boolean};
 
 type CandidateAction = {key: string; action: ReviewAction | "refresh"};
-function SubscriptionReviewSheet({candidate, today, draft, pendingAction, error, edit, onClose, onDecision}: {
+function SubscriptionReviewSheet({candidate, today, draft, pendingAction, error, edit, reset, onClose, onDecision}: {
   candidate: SubscriptionCandidate;
   today: string;
   draft: ReviewDraft;
   pendingAction: CandidateAction | null;
   error: string;
   edit: (patch: Partial<ReviewDraft>) => void;
+  reset?: () => void;
   onClose: () => void;
   onDecision: (action: ReviewAction) => void;
 }) {
@@ -124,6 +126,7 @@ function SubscriptionReviewSheet({candidate, today, draft, pendingAction, error,
         {t("planning.sub.confirmMonthly")}
       </label>
     </div>
+    {reset && <TextButton disabled={Boolean(pendingAction)} onClick={reset}>{t("common.reset")}</TextButton>}
     <div className="inline-actions planning-candidate-main-actions">
       {actionButton("dismiss", t("planning.sub.dismiss"))}
       {actionButton("accept", t("planning.sub.accept"))}
@@ -161,10 +164,17 @@ export function PlanningAutomationPanel({planning, load, setError, setStatus, na
   );
   const selected = pendingCandidates.find((candidate) => candidate.key === reviewingKey);
   const reviewedCandidates = planning.subscription_candidates.filter((candidate) => candidate.review_status !== "pending");
-  const reviewDraftFor = (candidate: SubscriptionCandidate) => drafts.get(candidate.key) ?? {
+  const initialReview = (candidate: SubscriptionCandidate): ReviewDraft => ({
     date: defaultReviewDate, monthlyConfirmed: candidate.monthly_periodicity_confirmed,
     annualCost: candidate.review_reason === "review_due" ? String(candidate.confirmed_annual_cost ?? "") : "",
-  };
+  });
+  const reviewDraftFor = (candidate: SubscriptionCandidate) => drafts.get(candidate.key) ?? initialReview(candidate);
+  const changed = (candidate: SubscriptionCandidate) => draftChanged(drafts.get(candidate.key), initialReview(candidate));
+  const clearDraft = (key: string) => setDrafts((current) => {
+    const next = new Map(current);
+    next.delete(key);
+    return next;
+  });
   const restoreFocusAfterCandidateExit = () => {
     const request = focusAfterRefreshRef.current;
     if (!request || pendingCandidates.some((candidate) => candidate.key === request.candidateKey)) return;
@@ -215,11 +225,7 @@ export function PlanningAutomationPanel({planning, load, setError, setStatus, na
             monthly_periodicity_confirmed: action === "accept" && draft.monthlyConfirmed,
             confirmed_annual_cost: action === "accept" && draft.annualCost.trim() ? draft.annualCost.trim() : null,
           });
-          setDrafts((current) => {
-            const next = new Map(current);
-            next.delete(candidate.key);
-            return next;
-          });
+          clearDraft(candidate.key);
           setStatus(t(action === "accept" ? "planning.sub.accepted" : "planning.sub.dismissed", {name: candidate.description}));
         }
         setReviewingKey((current) => current === candidate.key ? null : current);
@@ -236,7 +242,8 @@ export function PlanningAutomationPanel({planning, load, setError, setStatus, na
     });
   };
   return (
-    <Panel className={`planning-candidates-panel${planning.subscription_candidates.length ? "" : " is-empty"}`}>
+    <Panel data-unsaved-draft={planning.subscription_candidates.some((c) => c.review_status === "pending" && changed(c)) ? "planning" : undefined}
+      className={`planning-candidates-panel${planning.subscription_candidates.length ? "" : " is-empty"}`}>
       <div className="section-header">
         <div className="section-heading">
           <h2 id="planning-candidates-heading" tabIndex={-1}>{t("planning.sub.title")}</h2>
@@ -290,6 +297,7 @@ export function PlanningAutomationPanel({planning, load, setError, setStatus, na
       </div>
       {isActive && !needsRefresh && selected && <SubscriptionReviewSheet key={selected.key} candidate={selected} today={planning.period.as_of}
         draft={reviewDraftFor(selected)} pendingAction={pendingAction}
+        reset={changed(selected) ? () => clearDraft(selected.key) : undefined}
         error={reviewError?.key === selected.key ? reviewError.message : ""}
         onClose={() => setReviewingKey(null)} onDecision={(action) => reviewCandidate(selected, action)}
         edit={(patch) => setDrafts((current) => new Map(current).set(selected.key, {

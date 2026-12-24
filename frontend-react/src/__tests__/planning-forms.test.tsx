@@ -30,6 +30,28 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+it("protects only changed drafts, including after closing or switching editors", () => {
+  const {container} = render(<PlanningForms {...props} request={{kind: "recurring"}} />);
+  const pending = () => container.querySelector('[data-unsaved-draft="planning"]');
+  expect(pending()).toBeNull();
+  const name = screen.getByLabelText("Nombre");
+  fireEvent.change(name, {target: {value: "Internet"}});
+  expect(pending()).not.toBeNull();
+  fireEvent.change(name, {target: {value: ""}});
+  expect(pending()).toBeNull();
+  fireEvent.change(name, {target: {value: "Internet"}});
+  fireEvent.click(screen.getByRole("button", {name: "Nuevo presupuesto"}));
+  fireEvent.change(limit(), {target: {value: "50"}});
+  fireEvent.click(screen.getByRole("button", {name: "Cerrar presupuesto"}));
+  expect(pending()).not.toBeNull();
+  for (const label of ["Nuevo recurrente", "Nuevo presupuesto"]) {
+    fireEvent.click(screen.getByRole("button", {name: label}));
+    expect(pending()).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Cancelar"}));
+  }
+  expect(pending()).toBeNull();
+});
+
 it("keeps a manually selected month and limit when arriving from Statistics", () => {
   const view = render(<PlanningForms {...props} />);
   fireEvent.click(screen.getByRole("button", {name: "Nuevo presupuesto"}));

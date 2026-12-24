@@ -76,6 +76,10 @@ describe("PlanningSavingsObjectives", () => {
     const field = await screen.findByRole("textbox", {name: "Nombre de la meta"});
     expect(field).toHaveValue("Reserva");
     expect(field).toHaveFocus();
+    expect(view.container.querySelector('[data-unsaved-draft="planning"]')).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Restablecer"}));
+    expect(view.container.querySelector("[data-unsaved-draft]")).toBeNull();
+    expect(field).toHaveValue("");
     expect(apiMock.createSavingsObjective).not.toHaveBeenCalled();
   });
 
@@ -97,7 +101,23 @@ describe("PlanningSavingsObjectives", () => {
     expect(row.querySelector("form")).toBeNull();
     openObjective(row);
     expect(within(row).getByLabelText("Importe asignado")).toHaveValue("112.75");
+    expect(row).toHaveAttribute("data-unsaved-draft", "planning");
+    fireEvent.click(within(row).getByRole("button", {name: "Restablecer"}));
+    expect(row).not.toHaveAttribute("data-unsaved-draft");
     expect(apiMock.updateSavingsObjectiveAllocation).not.toHaveBeenCalled();
+  });
+
+  it("clears the update blocker when a saved amount has only changed format", async () => {
+    render(<PlanningSavingsObjectives {...props()} />);
+    const row = openObjective();
+    const amount = within(row).getByLabelText("Importe asignado");
+    expect(amount).toHaveValue("250.00");
+    fireEvent.change(amount, {target: {value: "250"}});
+    expect(row).toHaveAttribute("data-unsaved-draft", "planning");
+    fireEvent.click(within(row).getByRole("button", {name: "Guardar asignación"}));
+    await waitFor(() => expect(apiMock.updateSavingsObjectiveAllocation).toHaveBeenCalledOnce());
+    await waitFor(() => expect(row).not.toHaveAttribute("data-unsaved-draft"));
+    expect(amount).toHaveValue("250.00");
   });
 
   it("keeps the active assignment and draft when the next refresh reorders the goals", () => {

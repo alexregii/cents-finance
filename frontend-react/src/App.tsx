@@ -135,8 +135,8 @@ function AuthenticatedApp({onLogout, demoMode}: {onLogout: () => Promise<void>; 
       <SectionToolsHost value={host}>
         <AppContent bootstrapState={bootstrapState} runtime={runtime} />
       </SectionToolsHost>
-      <MobileNavigation navigation={navigation} pendingReviews={pendingReviews} more={more} />
-      <MoreSheet more={more} navigation={navigation} sectionAction={sectionAction} privacyMode={privacyMode} togglePrivacyMode={togglePrivacyMode} onLogout={logout} />
+      <MobileNavigation updateAvailable={pwaUpdate.updateAvailable} navigation={navigation} pendingReviews={pendingReviews} more={more} />
+      <MoreSheet more={more} pwaUpdate={pwaUpdate} navigation={navigation} sectionAction={sectionAction} privacyMode={privacyMode} togglePrivacyMode={togglePrivacyMode} onLogout={logout} />
       <CommandPalette
         demoMode={demoMode}
         open={commandPaletteOpen}
