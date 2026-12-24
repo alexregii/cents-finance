@@ -346,9 +346,10 @@ fn restore_reserve(tx: &Connection, occurrence: i64) -> ServiceResult<()> {
                 |r| r.get::<_, SqlCents>(0),
             )?
             .0;
-        let restored = assigned.checked_add(consumed).ok_or_else(|| {
-            ServiceError::Domain("El saldo de reserva excede el rango compatible.".into())
-        })?;
+        let restored =
+            crate::recurrence_schedule::return_reserve(assigned, consumed).ok_or_else(|| {
+                ServiceError::Domain("El saldo de reserva excede el rango compatible.".into())
+            })?;
         write_one(
             tx,
             "UPDATE ledger_savingsobjective SET assigned_amount=?1,revision=revision+1 WHERE id=?2",

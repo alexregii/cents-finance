@@ -292,6 +292,8 @@ mod tests {
     use rusqlite::Connection;
     use serde_json::json;
 
+    mod reserves;
+
     fn ledger() -> (tempfile::TempDir, Connection) {
         let dir = tempfile::tempdir().unwrap();
         let mut db = Connection::open(dir.path().join("review.sqlite3")).unwrap();

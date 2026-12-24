@@ -3,6 +3,7 @@ use crate::{
     json_body::digest,
     ledger::{
         AmountParseError, Cents, SqlCents, calendar::complete_date, parse_form_amount, write,
+        write_one,
     },
     recurrence_schedule::{materialize_rule_occurrence, read_date},
 };
@@ -253,7 +254,7 @@ fn create(transaction: &Transaction<'_>, fields: &Fields, today: NaiveDate) -> R
         }
     };
     let target = money_text(details.target);
-    transaction.execute(
+    write_one(transaction,
         "INSERT INTO ledger_savingsobjective
          (name,target_amount,target_date,priority,assigned_amount,recurring_rule_id,archived,idempotency_key,create_digest,revision)
          VALUES (?1,?2,?3,?4,0,?5,0,?6,?7,0)",
@@ -337,7 +338,7 @@ fn edit(transaction: &Transaction<'_>, id: i64, fields: &Fields) -> Result<i64> 
     if current.details.archived && !desired.archived {
         check_allocation(transaction, id, current.assigned, confirm, fields)?;
     }
-    transaction.execute(
+    write_one(transaction,
         "UPDATE ledger_savingsobjective
          SET name=?1,target_amount=?2,target_date=?3,priority=?4,recurring_rule_id=?5,archived=?6,revision=revision+1
          WHERE id=?7",
@@ -375,7 +376,8 @@ fn allocate(transaction: &Transaction<'_>, id: i64, fields: &Fields) -> Result<i
     if amount > current.assigned {
         check_allocation(transaction, id, amount, confirm, fields)?;
     }
-    transaction.execute(
+    write_one(
+        transaction,
         "UPDATE ledger_savingsobjective SET assigned_amount=?1,revision=revision+1 WHERE id=?2",
         params![money_text(amount), id],
     )?;

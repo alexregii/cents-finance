@@ -328,15 +328,15 @@ fn consume_annual_reserve(
     let mut consumed = 0;
     let mut objective_id = None;
     if let Some((id, assigned)) = objective {
-        let assigned = assigned.0;
-        consumed = assigned.min(amount);
+        let (remaining, spent) = super::spend_reserve(assigned.0, amount);
+        consumed = spent;
         if consumed > 0 {
             objective_id = Some(id);
             write_one(
                 connection,
                 "UPDATE ledger_savingsobjective SET assigned_amount = ?1, revision = revision + 1
                  WHERE id = ?2",
-                params![decimal_text(assigned - consumed), id],
+                params![decimal_text(remaining), id],
             )?;
         }
     }

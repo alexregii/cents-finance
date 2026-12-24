@@ -41,6 +41,28 @@ fn refund_period() {
 }
 
 #[kani::proof]
+fn reserve_round_trip() {
+    use crate::recurrence_schedule::{return_reserve, spend_reserve};
+    let (initial, bill, current) = (amount(), amount(), amount());
+    kani::assume(bill > 0);
+    let (remaining, receipt) = spend_reserve(initial, bill);
+    assert!(remaining >= 0 && receipt >= 0 && receipt <= bill);
+    assert!(remaining == 0 || receipt == bill);
+    assert_eq!(remaining + receipt, initial);
+    assert_eq!(return_reserve(remaining, receipt), Some(initial));
+    // The intervening assignment can be a deposit or a withdrawal.
+    let restored = return_reserve(current, receipt);
+    if current <= MAX_TRANSACTION_CENTS - receipt {
+        assert_eq!(restored, Some(initial + current - remaining));
+    } else {
+        assert_eq!(restored, None);
+    }
+    kani::cover!(0 < initial && initial < bill && current > 0 && restored.is_some());
+    kani::cover!(current < remaining && restored.is_some());
+    kani::cover!(current + receipt == MAX_TRANSACTION_CENTS + 1 && restored.is_none());
+}
+
+#[kani::proof]
 fn transfer_legs_cancel() {
     let n = amount();
     kani::assume(n > 0);

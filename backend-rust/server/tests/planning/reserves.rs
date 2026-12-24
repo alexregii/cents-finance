@@ -13,6 +13,46 @@ fn create_reserve(db: &mut Connection) -> planning::Result<(bool, Value)> {
 }
 
 #[test]
+fn ignored_savings_writes_cannot_succeed_or_consume_the_revision() {
+    let (_dir, mut db) = ledger();
+    annual_rule(&db, "2026-01-15", None);
+    db.execute_batch(
+        "CREATE TEMP TRIGGER stop_create BEFORE INSERT ON ledger_savingsobjective
+        BEGIN SELECT RAISE(IGNORE); END;",
+    )
+    .unwrap();
+    assert!(matches!(
+        create_reserve(&mut db),
+        Err(planning::Problem::Storage(_))
+    ));
+    db.execute_batch("DROP TRIGGER stop_create;").unwrap();
+    create_reserve(&mut db).unwrap();
+    db.execute_batch(
+        "CREATE TEMP TRIGGER stop_update BEFORE UPDATE ON ledger_savingsobjective
+        BEGIN SELECT RAISE(IGNORE); END;",
+    )
+    .unwrap();
+    for (change, input) in [
+        (
+            Change::Assign(1),
+            json!({"expected_revision":0,"assigned_amount":"12.34"}),
+        ),
+        (Change::Edit(1), json!({"expected_revision":0,"priority":1})),
+    ] {
+        assert!(matches!(
+            planning::savings_objectives::save(&mut db, change, &input, today()),
+            Err(planning::Problem::Storage(_))
+        ));
+    }
+    db.execute_batch("DROP TRIGGER stop_update;").unwrap();
+    let assign = json!({"expected_revision":0,"assigned_amount":"12.34"});
+    let (_, response) =
+        planning::savings_objectives::save(&mut db, Change::Assign(1), &assign, today()).unwrap();
+    assert_eq!(response["objective"]["assigned_amount"], 12.34);
+    assert_eq!(response["objective"]["revision"], 1);
+}
+
+#[test]
 fn annual_reserve_advances_past_resolved_dates_without_reopening_them() {
     for status in ["confirmed", "skipped"] {
         let (_dir, mut db) = ledger();

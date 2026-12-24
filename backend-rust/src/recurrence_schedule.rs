@@ -451,6 +451,19 @@ impl AnnualSchedule {
     }
 }
 
+/// Only the amount actually taken is owed back when reopening the payment.
+pub(crate) fn spend_reserve(assigned: Cents, bill: Cents) -> (Cents, Cents) {
+    let consumed = assigned.min(bill);
+    (assigned - consumed, consumed)
+}
+
+/// The user may have reallocated the money between payment and reopening.
+pub(crate) fn return_reserve(current: Cents, consumed: Cents) -> Option<Cents> {
+    current
+        .checked_add(consumed)
+        .filter(|value| (0..=crate::ledger::MAX_TRANSACTION_CENTS).contains(value))
+}
+
 /// Updates annual target metadata while preserving assigned funds and payment history.
 pub fn sync_annual_reserve(
     connection: &Connection,
