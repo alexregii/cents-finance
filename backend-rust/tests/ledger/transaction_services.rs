@@ -112,6 +112,50 @@ const TRANSFER: TransferInput<'static> = TransferInput {
 };
 
 #[test]
+fn transfer_matrix_preserves_actual_balances_and_rejects_bad_legs_atomically() {
+    use backend_rust::ledger::{MAX_TRANSACTION_CENTS, balances::account_balances};
+
+    let mut db = db();
+    db.execute("UPDATE ledger_account SET opening_balance=100", [])
+        .unwrap();
+    let max = i64::try_from(MAX_TRANSACTION_CENTS).unwrap();
+    let before = database_state(&db);
+    let balances = account_balances(&db, None).unwrap();
+    for source_account in [1, 2, 99] {
+        for target_account in [1, 2, 99] {
+            for amount_cents in [i64::MIN, -1, 0, 1, 280, max - 1, max, max + 1, i64::MAX] {
+                let mut tx = db.transaction().unwrap();
+                let input = TransferInput {
+                    source_account,
+                    target_account,
+                    amount_cents,
+                    ..TRANSFER
+                };
+                let result = create_transfer(&mut tx, input);
+                if source_account == target_account
+                    || source_account == 99
+                    || target_account == 99
+                    || !(1..=max).contains(&amount_cents)
+                {
+                    assert!(result.is_err(), "{result:?}");
+                    assert_eq!(database_state(&tx), before);
+                } else {
+                    let (out, incoming, _) = result.unwrap();
+                    let actual = account_balances(&tx, None).unwrap();
+                    assert_eq!(actual[&source_account], 10_000 - i128::from(amount_cents));
+                    assert_eq!(actual[&target_account], 10_000 + i128::from(amount_cents));
+                    assert_eq!(actual.values().sum::<i128>(), 20_000);
+                    let leg = if source_account == 1 { out } else { incoming };
+                    assert_eq!(archive_transaction(&mut tx, leg).unwrap().len(), 2);
+                }
+                assert_eq!(account_balances(&tx, None).unwrap(), balances);
+                tx.rollback().unwrap();
+            }
+        }
+    }
+}
+
+#[test]
 fn create_transfer_is_symmetric_uuid_v4_and_keeps_booking_dates() {
     let mut db = db();
     let (out, incoming, group) = create_transfer(

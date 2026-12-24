@@ -1,0 +1,189 @@
+use backend_rust::ledger::{
+    AllocationPart, CategoryAmount, Cents, LinkedRefund, MAX_TRANSACTION_CENTS, Movement,
+    allocate_refunds,
+};
+
+fn movement(id: i64, kind: &str, amount: Cents) -> Movement {
+    Movement {
+        id,
+        kind: kind.into(),
+        amount,
+        date: "2026-03-01".into(),
+        created_at: None,
+        account_id: 1,
+        archived: false,
+        transfer_group: None,
+        category_id: Some(id),
+        allocations: vec![],
+    }
+}
+
+fn split(row: &mut Movement, parts: &[Cents]) {
+    row.category_id = None;
+    row.allocations = parts
+        .iter()
+        .enumerate()
+        .map(|(i, &amount)| AllocationPart {
+            id: i as i64 + 1,
+            category_id: Some(10 + i as i64),
+            amount,
+            position: i as u16,
+        })
+        .rev()
+        .collect();
+}
+
+#[test]
+fn same_day_refunds_assign_the_same_excess_in_every_input_order() {
+    let mut expense = movement(9, "expense", 1000);
+    split(&mut expense, &[500, 500]);
+    // The short historical clock used to compare as text against two instants
+    // ordered the other way round in UTC, creating a cycle.
+    for (clocks, expected) in [
+        (
+            [Some("10:00:00Z"), Some("11:00"), Some("12:00:00+03:00")],
+            [3, 1, 2],
+        ),
+        (
+            [Some("10:00:00Z"), Some("11:00:00Z"), Some("12:00:00+03:00")],
+            [3, 1, 2],
+        ),
+        (
+            [
+                Some("10:00:00Z"),
+                Some("09:00:00-01:00"),
+                Some("10:00:00.000001"),
+            ],
+            [1, 2, 3],
+        ),
+        ([Some("unknown"), None, Some("11:00")], [2, 3, 1]),
+    ] {
+        for order in [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            let links = order.map(|i| {
+                let mut refund = movement(i as i64 + 1, "income", 500);
+                refund.created_at = clocks[i].map(|time| format!("2026-03-01 {time}"));
+                LinkedRefund {
+                    refund,
+                    expense: expense.clone(),
+                }
+            });
+            let rows = allocate_refunds(&links).unwrap();
+            let ids: Vec<_> = rows.iter().map(|row| row.refund.id).collect();
+            assert_eq!(ids, expected, "{clocks:?}, {order:?}");
+            assert_eq!(rows[2].extra_by_category, [(Some(expected[2]), 500)]);
+        }
+    }
+}
+
+// Characterize the largest-remainder result without sorting or dividing.
+// Moving one cent from i to j must never improve the two rounding errors.
+// When it would break even, the earlier part gets the cent.
+fn check_parts(parts: [Cents; 3], target: Cents, actual: &[CategoryAmount]) -> [Cents; 3] {
+    let total = parts.iter().sum::<Cents>();
+    let mut paid = [0; 3];
+    for &(category, cents) in actual {
+        let i = usize::try_from(category.unwrap() - 10).unwrap();
+        assert_eq!(paid[i], 0);
+        assert!(cents > 0 && cents <= parts[i]);
+        paid[i] = cents;
+    }
+    assert_eq!(paid.iter().sum::<Cents>(), target);
+    let error = |i: usize| paid[i] * total - target * parts[i];
+    for i in 0..3 {
+        for j in i + 1..3 {
+            let gap = error(i) - error(j);
+            assert!(
+                gap <= total && gap > -total || total == 0,
+                "{parts:?} -> {paid:?} for {target}"
+            );
+        }
+    }
+    std::array::from_fn(|i| parts[i] - paid[i])
+}
+
+fn check_refunds(parts: [Cents; 3], first: Cents, second: Cents) {
+    let mut expense = movement(9, "expense", parts.iter().sum());
+    split(&mut expense, &parts);
+    let links = [(2, second), (1, first)].map(|(id, amount)| LinkedRefund {
+        expense: expense.clone(),
+        refund: movement(id, "income", amount),
+    });
+    let rows = allocate_refunds(&links).unwrap();
+    let mut remaining = parts;
+    assert_eq!(rows.len(), 2);
+    for (row, amount) in rows.iter().zip([first, second]) {
+        assert_eq!(row.applied, amount.min(remaining.iter().sum()));
+        assert_eq!(row.applied + row.extra, amount);
+        assert_eq!(
+            row.extra_by_category.iter().map(|(_, m)| m).sum::<Cents>(),
+            row.extra
+        );
+        remaining = check_parts(remaining, row.applied, &row.category_applied);
+    }
+    assert_eq!(
+        remaining.iter().sum::<Cents>(),
+        (expense.amount - first - second).max(0)
+    );
+}
+
+fn two_refund_grid(limit: Cents) -> usize {
+    let mut count = 0;
+    for a in 1..=limit {
+        for b in 1..=limit {
+            for c in 1..=limit {
+                let max = a + b + c + 1;
+                for x in 1..=max {
+                    for y in 1..=max {
+                        check_refunds([a, b, c], x, y);
+                        count += 1;
+                    }
+                }
+            }
+        }
+    }
+    count
+}
+
+#[test]
+fn refunds_conserve_cents_and_respect_position_at_rounding_ties() {
+    assert_eq!(two_refund_grid(6), 30_456);
+    let max = MAX_TRANSACTION_CENTS;
+    for parts in [[1, max - 2, 1], [max / 3; 3], [max / 2, 1, max / 2]] {
+        for x in [1, 2, max / 2, max - 1, max] {
+            check_refunds(parts, x, max);
+        }
+    }
+}
+
+#[test]
+#[ignore = "extended ledger verification"]
+fn extended_refund_grid() {
+    assert_eq!(two_refund_grid(12), 787_968);
+}
+
+#[test]
+fn overpayment_uses_the_refunds_own_split_even_before_the_purchase() {
+    let mut refund = movement(1, "income", 7);
+    split(&mut refund, &[1, 3, 3]);
+    for applied in 0..=7 {
+        let mut expense = movement(9, "expense", applied.max(1));
+        if applied == 0 {
+            expense.date = "2026-03-02".into();
+        }
+        let rows = allocate_refunds(&[LinkedRefund {
+            refund: refund.clone(),
+            expense,
+        }])
+        .unwrap();
+        assert_eq!(rows[0].applied, applied);
+        assert_eq!(rows[0].extra, 7 - applied);
+        check_parts([1, 3, 3], 7 - applied, &rows[0].extra_by_category);
+    }
+}

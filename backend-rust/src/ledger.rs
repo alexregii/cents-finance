@@ -879,17 +879,21 @@ fn refund_order(left: &LinkedRefund, right: &LinkedRefund) -> Ordering {
 }
 
 fn compare_created_at(left: &Option<String>, right: &Option<String>) -> Ordering {
-    match (
-        left.as_deref().and_then(movement_timestamp),
-        right.as_deref().and_then(movement_timestamp),
-    ) {
-        (Some(left), Some(right)) => left.cmp(&right),
-        _ => left.cmp(right),
+    // Keep missing values first. Sort parseable times by instant, then
+    // unparseable text lexically. A pairwise fallback can form cycles.
+    let (Some(a), Some(b)) = (left, right) else {
+        return left.cmp(right);
+    };
+    match (movement_timestamp(a), movement_timestamp(b)) {
+        (Some(a), Some(b)) => a.cmp(&b),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => a.cmp(b),
     }
 }
 
-/// Refund ordering is exact to the microsecond. A malformed historical value
-/// retains the lexical ordering of the stored strings.
+/// Compare valid timestamps to the microsecond. Only unparseable historical
+/// values retain lexical ordering among themselves.
 fn movement_timestamp(raw: &str) -> Option<chrono::NaiveDateTime> {
     let date = calendar::complete_date(raw.get(..10)?)?;
     if !matches!(raw.as_bytes().get(10), Some(b'T' | b' ')) {

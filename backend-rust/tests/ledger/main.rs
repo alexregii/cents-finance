@@ -5,6 +5,7 @@ mod dashboard_metrics;
 mod financial_read_models;
 mod ledger_parity;
 mod native;
+mod refund_invariants;
 mod seed_defaults;
 mod statistics;
 mod transaction_allocations;
