@@ -2,7 +2,7 @@
 use super::{Error, Review, ReviewDuplicates, Source, storage};
 use backend_rust::ledger::{
     Cents, cents_from_sqlite_text, format_cents, money_json as amount_json, read_snapshot,
-    signed_amount,
+    signed_amount, write_one,
 };
 use backend_rust::legacy_duplicates::{Pending, movement_description};
 use backend_rust::transaction_fingerprint::{normalized_description, transaction_fingerprint};
@@ -421,12 +421,11 @@ fn row_action(
     if action == "skip" {
         let message = match row.status.as_str() {
             "pending" => {
-                let changed = tx.execute(
-                    "UPDATE ledger_banktransaction SET status='skipped' WHERE id=?1 AND status='pending'", [id],
+                write_one(
+                    &tx,
+                    "UPDATE ledger_banktransaction SET status='skipped' WHERE id=?1 AND status='pending'",
+                    [id],
                 )?;
-                if changed != 1 {
-                    return Err(Error::Invalid("El movimiento ya no está pendiente.".into()));
-                }
                 tx.commit()?;
                 "Movimiento omitido."
             }
@@ -583,12 +582,24 @@ fn row_action(
         &row.kind,
     );
     let movement_id = if let Some(tid) = row.transaction_id {
-        let changed=tx.execute("UPDATE ledger_transaction SET kind=?1,amount=?2,account_id=?3,date=?4,description=?5,category_id=?6,refund_for_id=?7,fingerprint=?8,archived=0,updated_at=strftime('%Y-%m-%d %H:%M:%f','now') WHERE id=?9 AND archived=1 AND source='enable_banking'",params![row.kind,format_cents(amount),row.account_id,row.booking_date,description,effective_category,effective_refund,fingerprint,tid])?;
-        if changed != 1 {
-            return Err(Error::Conflict(
-                "El movimiento reabierto ya no está disponible para esta fila bancaria.".into(),
-            ));
-        }
+        write_one(
+            &tx,
+            "UPDATE ledger_transaction SET kind=?1,amount=?2,account_id=?3,date=?4,description=?5,
+             category_id=?6,refund_for_id=?7,fingerprint=?8,archived=0,
+             updated_at=strftime('%Y-%m-%d %H:%M:%f','now')
+             WHERE id=?9 AND archived=1 AND source='enable_banking'",
+            params![
+                row.kind,
+                format_cents(amount),
+                row.account_id,
+                row.booking_date,
+                description,
+                effective_category,
+                effective_refund,
+                fingerprint,
+                tid
+            ],
+        )?;
         tid
     } else {
         tx.prepare(
@@ -606,12 +617,12 @@ fn row_action(
         .map_err(storage)?;
     backend_rust::financial_read_models::invalidate_aggregates(&tx, movement_id)
         .map_err(storage)?;
-    let changed=tx.execute("UPDATE ledger_banktransaction SET transaction_id=?1,category_id=?2,status='imported',possible_transfer=0 WHERE id=?3 AND status='pending'",params![movement_id,effective_category,id])?;
-    if changed != 1 {
-        return Err(Error::Conflict(
-            "El movimiento ya no está pendiente.".into(),
-        ));
-    }
+    write_one(
+        &tx,
+        "UPDATE ledger_banktransaction SET transaction_id=?1,category_id=?2,status='imported',
+         possible_transfer=0 WHERE id=?3 AND status='pending'",
+        params![movement_id, effective_category, id],
+    )?;
     update_category_prediction(&tx, &row, effective_category)?;
     tx.commit()?;
     Ok((vec![id], "Movimiento importado.".into(), String::new()))
@@ -641,7 +652,8 @@ fn update_category_prediction(
             "rejected"
         };
         if current_status != status {
-            tx.execute(
+            write_one(
+                tx,
                 "UPDATE ledger_categoryprediction SET status=?1,updated_at=strftime('%Y-%m-%d %H:%M:%f','now') WHERE bank_transaction_id=?2",
                 params![status, row.id],
             )?;

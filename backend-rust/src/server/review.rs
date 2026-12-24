@@ -694,7 +694,15 @@ mod tests {
         .unwrap();
         assert!(matches!(link(&mut db, true), Err(Error::Storage(_))));
         assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 0);
-        db.execute_batch("DROP TRIGGER skip_fee;").unwrap();
+        db.execute_batch(
+            "DROP TRIGGER skip_fee;
+            CREATE TEMP TRIGGER skip_link BEFORE UPDATE OF status ON ledger_banktransaction
+            WHEN OLD.id=2 BEGIN SELECT RAISE(IGNORE); END;",
+        )
+        .unwrap();
+        assert!(matches!(link(&mut db, true), Err(Error::Storage(_))));
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 0);
+        db.execute_batch("DROP TRIGGER skip_link;").unwrap();
         for _ in 0..2 {
             assert_eq!(link(&mut db, true).unwrap()["removed"], json!([1, 2]));
             assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 3);
@@ -1138,6 +1146,104 @@ mod tests {
                 "SELECT COUNT(*) FROM ledger_importrow WHERE status='pending' AND transaction_id IS NULL"
             ),
             2
+        );
+    }
+
+    #[test]
+    fn ignored_bank_writes_stop_bulk_processing() {
+        for action in ["skip", "force"] {
+            let (_dir, mut db) = bank_ledger();
+            db.execute_batch(
+                "CREATE TEMP TRIGGER stop_write BEFORE UPDATE OF status ON ledger_banktransaction
+                              BEGIN SELECT RAISE(IGNORE); END;",
+            )
+            .unwrap();
+            let input = json!({"action":action,"rows":[1,2]});
+            assert!(
+                matches!(
+                    bank::bulk_action(&mut db, input.as_object().unwrap()),
+                    Err(Error::Storage(_))
+                ),
+                "{action}"
+            );
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 0);
+            assert_eq!(
+                count(
+                    &db,
+                    "SELECT COUNT(*) FROM ledger_banktransaction WHERE status='pending'"
+                ),
+                2
+            );
+            db.execute_batch("DROP TRIGGER stop_write").unwrap();
+            bank::bulk_action(&mut db, input.as_object().unwrap()).unwrap();
+            assert_eq!(
+                count(
+                    &db,
+                    "SELECT COUNT(*) FROM ledger_banktransaction WHERE status='pending'"
+                ),
+                0
+            );
+        }
+    }
+
+    #[test]
+    fn bank_retry_keeps_the_row_committed_before_a_storage_failure() {
+        let (_dir, mut db) = bank_ledger();
+        db.execute_batch(
+            "CREATE TEMP TRIGGER stop_second BEFORE UPDATE OF status ON ledger_banktransaction
+                          WHEN EXISTS(SELECT 1 FROM ledger_banktransaction WHERE status='imported')
+                          BEGIN SELECT RAISE(IGNORE); END;",
+        )
+        .unwrap();
+        let input = json!({"action":"force","rows":[1,2]});
+        let apply = |db: &mut Connection| bank::bulk_action(db, input.as_object().unwrap());
+        assert!(matches!(apply(&mut db), Err(Error::Storage(_))));
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 1);
+        db.execute_batch("DROP TRIGGER stop_second").unwrap();
+        apply(&mut db).unwrap();
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 2);
+        assert_eq!(
+            count(
+                &db,
+                "SELECT COUNT(DISTINCT transaction_id) FROM ledger_banktransaction WHERE status='imported'"
+            ),
+            2
+        );
+    }
+
+    #[test]
+    fn ignored_csv_restore_rolls_back_earlier_rows_of_the_batch() {
+        let (_dir, mut db) = csv_ledger();
+        csv::row_action(&mut db, 1, "force", &Default::default()).unwrap();
+        backend_rust::transaction_services::reopen_imported_transaction(&mut db, 1).unwrap();
+        db.execute_batch(
+            "CREATE TEMP TRIGGER stop_restore BEFORE UPDATE OF archived ON ledger_transaction
+                          BEGIN SELECT RAISE(IGNORE); END;",
+        )
+        .unwrap();
+        // The reopened transaction is row 3 in source order.
+        let input = json!({"action":"force","rows":[1,2,3]});
+        assert!(matches!(
+            csv::bulk_action(&mut db, 1, input.as_object().unwrap()),
+            Err(Error::Storage(_))
+        ));
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 1);
+        assert_eq!(
+            count(
+                &db,
+                "SELECT COUNT(*) FROM ledger_transaction WHERE archived=1"
+            ),
+            1
+        );
+        db.execute_batch("DROP TRIGGER stop_restore").unwrap();
+        let reply = csv::bulk_action(&mut db, 1, input.as_object().unwrap()).unwrap();
+        assert_eq!(reply["removed"], json!([3, 2, 1]));
+        assert_eq!(
+            count(
+                &db,
+                "SELECT COUNT(*) FROM ledger_transaction WHERE archived=0"
+            ),
+            3
         );
     }
 

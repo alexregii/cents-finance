@@ -3,7 +3,7 @@ use super::{BankRow, Error, load_bank_row, parse_optional_id, storage};
 use backend_rust::ledger::calendar::complete_date;
 use backend_rust::ledger::{
     Cents, Movement, bank_transfer_fee, cents_from_sqlite_text, format_cents,
-    is_valid_transfer_pair, money_json as amount_json,
+    is_valid_transfer_pair, money_json as amount_json, write_one,
 };
 use backend_rust::legacy_duplicates::movement_description;
 use backend_rust::transaction_fingerprint::transaction_fingerprint;
@@ -654,7 +654,15 @@ fn link_bank_transfer_row(
     transaction_id: i64,
     fee_id: Option<i64>,
 ) -> Result<(), Error> {
-    let changed = tx.execute(
+    if !reviewable_transfer_row(row) {
+        return Err(Error::Transfer {
+            status: 409,
+            code: "transfer_unavailable",
+            message: "Este apunte ya no está disponible para vincularlo.",
+        });
+    }
+    write_one(
+        tx,
         "UPDATE ledger_banktransaction
              SET transaction_id=?1,fee_transaction_id=?2,status='imported',possible_transfer=0
              WHERE id=?3 AND transaction_id IS ?4 AND fee_transaction_id IS ?5
@@ -667,13 +675,6 @@ fn link_bank_transfer_row(
             row.fee_transaction_id
         ],
     )?;
-    if changed != 1 {
-        return Err(Error::Transfer {
-            status: 409,
-            code: "transfer_unavailable",
-            message: "Este apunte ya no está disponible para vincularlo.",
-        });
-    }
     Ok(())
 }
 

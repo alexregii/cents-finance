@@ -833,17 +833,12 @@ fn confirm_one(
             ));
         }
         let restored_category = if has_allocations { None } else { category };
-        let changed = tx.execute(
+        write_one(tx,
             "UPDATE ledger_transaction SET archived=0,account_id=?1,kind=?2,amount=?3,date=?4,
              description=?5,category_id=?6,fingerprint=?7,updated_at=strftime('%Y-%m-%d %H:%M:%f','now')
-             WHERE id=?8",
+             WHERE id=?8 AND source='csv' AND archived=1",
             params![row.account_id,row.kind,row.amount,row.date,row.description,restored_category,fingerprint,existing],
         )?;
-        if changed != 1 {
-            return Err(Error::Invalid(
-                "El movimiento importado ya no existe.".into(),
-            ));
-        }
         existing
     } else {
         tx.prepare(
