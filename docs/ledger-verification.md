@@ -43,6 +43,29 @@ pair cannot be linked and must not hide an unrelated valid suggestion.
 A partial link checks the existing account and any recorded fee before
 completing both entries. Retrying an accepted link must keep one fee.
 
+## Saving, editing and recovering an entry
+
+[Retry tests](../backend-rust/tests/ledger/write_receipts.rs) run four writers
+against the same file. One editor must produce a single expense or a single
+transfer pair, including after a lost response. Two editors may deliberately
+record identical purchases. The tests also interrupt receipt creation during a
+file upload. The entry and its file must both roll back. All six possible
+orders of two clients reading and then editing an entry must preserve every
+accepted change. The four overlapping orders reject the second edit.
+
+[Recurring payment tests](../backend-rust/tests/ledger/recurring_edits.rs)
+compare the forecast after an edit with the forecast for the same final
+history recorded directly. Six due dates, 15 payment dates and six changes
+give 540 monthly comparisons. Another 360 cases cover the annual reserve
+lock. Separate tests check the seven-day boundary, a failed write and retry,
+a historical payment after a change of account, and legacy links to pending
+or skipped occurrences. The latter are reported without changing the schedule.
+
+Run the encrypted [attachment checks](../backend-rust/backup/tests/media.rs)
+with `cargo test --locked -p backup-rust --test media` in `backend-rust`.
+They use a disposable key and files. A missing, empty, damaged or wrongly
+labelled attachment must prevent publication and leave earlier backups intact.
+
 ## Import, reserve and forecast checks
 
 Run the integration cases on their own with the following commands.
@@ -162,8 +185,11 @@ run the same [ledger](../backend-rust/src/ledger/proofs.rs) and
 | `reserve_round_trip` | Valid reserve and payment amounts and any intervening valid balance. Consuming and restoring conserve funds. An out-of-range restoration fails. |
 | `liquidity_prefix` | One step from any signed opening, earlier low at or below it and two signed daily flows. Checks unknown values, both additions, ties and the first negative date. |
 | `reconciliation_difference` | For every valid signed statement and any signed 128-bit ledger balance, the stored difference must fit the limit and reconstruct the statement exactly. |
+| `retry_after_interruption` | Checks every combination of prior commit, matching request and current snapshot. A matching retry acknowledges a prior commit even when that commit changed the revision. |
+| `concurrent_edits` | With two distinct revision tokens, the second writer can update only from the current revision. |
+| `confirmed_payment_edit` | Every pair of signed amounts and every signed 64-bit day offset. Checks account, direction, the inclusive seven-day window and the reserve lock. |
 
-CI also checks that all nine harnesses ran and all twenty cover goals were
+CI also checks that all 12 harnesses ran and all 30 cover goals were
 reached. Kani alone can return success when a cover goal is unreachable.
 Keep loop unwinding checks enabled. A proof applies to the inputs and functions in its harness. SQLite
 transactions, imports, report queries and the UI need their own tests. The

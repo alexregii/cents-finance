@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Retry an interrupted manual save without duplicating an expense, attachment
+  or transfer. A conflicting edit keeps the draft open for review.
+- Reopen a recurring bill if an edited payment no longer matches it. Preserve
+  the existing annual reserve lock and flag older mismatches in the audit.
+- Check linked attachments before publishing a backup and during recovery.
+- Move the mobile update action into More. Open tabs keep their drafts when
+  another tab updates. Desktop users can still update from the sidebar.
 - Keep separate bank purchases distinct when retrying a sync and verify
   that a transaction was saved before marking an import complete.
 - Restore only the amount used from an annual reserve when reopening a

@@ -21,9 +21,35 @@ stops its siblings so the restart policy can recover the whole service.
    balances on both accounts while remaining neutral in cash-flow reports.
    Reconciliation records a difference without manufacturing a balancing entry.
 
+## Manual writes
+
+The browser opens each editor with a new UUID. It sends this
+`idempotency_key` for authenticated `POST /api/transactions/`,
+`POST /api/transfers/` and `PATCH /api/transactions/{id}/`. For a patch,
+read `edit_revision` with `Prefer: include="actions"` on the transaction
+list and send it as `expected_revision`. Keep both values from the original
+editor until the request succeeds or the draft is discarded.
+
+[The receipt](../backend-rust/src/ledger/write_receipt.rs) and ledger changes
+commit together in SQLite. A receipt records a request fingerprint, the entry
+IDs and whether a bill reopened. The fingerprint includes the owner, operation,
+target, fields and attachment. Repeating the same request returns the current
+active rows without repeating the write. A receipt can acknowledge an edit
+even if its own commit made the original revision stale. Receipts stay in
+the ledger through restarts and full backups. A financial reset clears them.
+
+A conflicting request returns HTTP 409. `write_stale` includes the current
+entry for comparison. `write_archived` means the entry is no longer available,
+`write_reused` means the same key was used with different data and
+`write_upgrade` requires a current client. The draft stays in the open editor
+in memory. Check the ledger before starting over after a lost response.
+
 ## Boundaries
 
-The web app caches static files for startup. Recording and reviewing transactions
+The web app caches the current shell and its static views. During an update
+with open tabs it retains one previous build for lazy-loaded assets. Only
+the tab that requests activation may reload automatically. A pending save or
+unsaved draft blocks the action. Recording and reviewing transactions
 requires the server. Never store financial API responses in the service worker.
 The component lab, developer tools and historical Python implementation are
 outside the application image. Legacy table names and migration snapshots remain

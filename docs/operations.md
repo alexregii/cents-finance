@@ -151,6 +151,15 @@ copies. A ZIP excludes the signing secret and bank configuration files. The data
 itself can contain provider access records, personal data and active sessions. Full volume snapshots include the wizard-generated private key under `/app/state/banking`.
 Protect these separately. Never expose the volume or its backups over HTTP.
 
+When building a backup, Cents reads each attachment referenced by the
+database snapshot from the finished ZIP, including files on archived
+transactions. A missing, unreadable or damaged encrypted attachment stops
+publication before older copies are rotated. Keep the last complete backup.
+Check the media mount, file permissions and key. Recover missing files from
+a known good snapshot in isolation before retrying. The restore check also
+reads referenced files. For legacy plaintext files this checks readability
+and length. It cannot prove the contents match a lost original.
+
 Before changing versions create an offline snapshot. Use a private, empty
 destination on encrypted storage. The archive contains credentials and balances.
 
@@ -232,6 +241,20 @@ the image by digest. For a build from a checkout, repeat
 Check `docker compose ps` and the ledger. For rollback, pair the old image with the
 pre-upgrade snapshot in a fresh volume. Never downgrade a migrated database
 in place. Avoid `docker compose down -v` on any installation you want to keep.
+
+Finish pending edits before upgrading. An older client can read data but
+receives `write_upgrade` if it tries to save without the required key or
+revision. Copy any unsaved text before reloading. On a phone use **More →
+Update app**. On a desktop use the sidebar. Closing all app tabs also lets
+a waiting update activate. Open editors keep drafts in memory only.
+
+The payment checks apply to future edits. An earlier payment keeps its
+original account and direction if only the date is corrected within the
+seven-day window. To review earlier payments and links to skipped or
+pending occurrences, check `recurring_links_to_review` in the output of
+`audit_finances --database /app/state/data/db.sqlite3 --all-history`.
+A rule may have changed since payment. This count is advisory and does
+not change payments or monthly closes.
 
 The container queues older monthly statistics for recalculation on startup.
 Live reports use the corrected refund history immediately. The worker rebuilds
