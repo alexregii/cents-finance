@@ -181,6 +181,49 @@ fn two_identical_purchases_keep_their_own_ids_across_every_page_cut_and_replay()
 }
 
 #[test]
+fn indistinguishable_rows_without_references_replay_as_pending_occurrences() {
+    let mut db = database();
+    let mut coffee = movement("", "2.80", "0");
+    coffee["credit_debit_indicator"] = json!("DBIT");
+    let fields = coffee.as_object_mut().unwrap();
+    for key in [
+        "balance_after_transaction",
+        "entry_reference",
+        "reference_number",
+    ] {
+        fields.remove(key);
+    }
+    // Two purchases and a page overlap look identical. Preserve the observed
+    // occurrences for review and never add another pair on replay.
+    let first = Ok(json!({"transactions":[coffee], "continuation_key":"next"}));
+    let result = run(&mut db, vec![first.clone(), Err(BankApiError::transport())]);
+    assert_eq!(result.status, "failed");
+    let split = vec![first, page(std::slice::from_ref(&coffee))];
+    let together = vec![page(&[coffee.clone(), coffee])];
+    let mut previous = None;
+    for pages in [split.clone(), together, split] {
+        let report = run(&mut db, pages);
+        assert_eq!((report.status, report.pending_count), ("completed", 2));
+        let ids = scalar::<String>(
+            &db,
+            "SELECT group_concat(id || ':' || remote_id ORDER BY id) FROM ledger_banktransaction
+             WHERE status='pending' AND transaction_id IS NULL AND remote_id LIKE 'fallback:%'",
+        );
+        if let Some(expected) = previous.replace(ids.clone()) {
+            assert_eq!(ids, expected);
+            assert_eq!(report.imported_count, 0);
+        }
+        assert_eq!(
+            scalar::<i64>(
+                &db,
+                "SELECT COUNT(DISTINCT remote_id) FROM ledger_banktransaction"
+            ),
+            2
+        );
+    }
+}
+
+#[test]
 fn manual_retry_after_client_setup_failure_uses_the_claim_and_commits_the_madrid_date() {
     use bank_sync::connections::lifecycle::{BankConnection, SyncMode, SyncOutcome};
     let mut db = database();

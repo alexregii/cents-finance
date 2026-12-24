@@ -59,7 +59,10 @@ cargo test --locked -p backend-rust --test ledger -- balances:: monthly_close::
   €2.80 purchases different references. The 78 page sequences containing
   both references span one to three pages. Interrupting each sequence after
   each possible page gives 216 recoveries. A retry in reverse order must
-  keep both identities and the same closing balance. Separately, a
+  keep both identities and the same closing balance. Without a bank
+  reference or a balance after the purchase, two identical charges could
+  also be a repeated page. Both stay pending for manual review. Replaying
+  the same two rows must preserve their IDs. Separately, a
   [daily close test](../backend-rust/bank-sync/src/sync/closes.rs) compares
   9,330 ordered sets of one to five entries against every possible path
   between three small balances.

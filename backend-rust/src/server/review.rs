@@ -846,6 +846,36 @@ mod tests {
     }
 
     #[test]
+    fn indistinguishable_bank_rows_wait_for_a_manual_decision_even_on_retry() {
+        let (_dir, mut db) = bank_ledger();
+        db.execute_batch(
+            "INSERT INTO ledger_category(id,name,kind,color,icon,active,exclude_from_analytics,sort_order,is_favorite)
+             VALUES (1,'Comida','expense','#ccc','food',1,0,1,0);
+             UPDATE ledger_banktransaction SET bank_account_id=1, remote_id='fallback:'||id,
+                 amount=2.80, kind='expense', description='Café', booking_date='2026-03-01',
+                 category_id=1, fingerprint='same', possible_transfer=0;"
+        ).unwrap();
+        let input = json!({"action":"import_safe","rows":[1,2]});
+        for _ in 0..2 {
+            let result = bank::bulk_action(&mut db, input.as_object().unwrap()).unwrap();
+            assert_eq!(result["removed"], json!([]));
+            assert_eq!(result["failed"], json!([1, 2]));
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 0);
+        }
+        for _ in 0..2 {
+            bank::apply(&mut db, 1, "force", &Default::default()).unwrap();
+            bank::apply(&mut db, 2, "skip", &Default::default()).unwrap();
+        }
+        assert_eq!(
+            count(
+                &db,
+                "SELECT COUNT(*) FROM ledger_transaction WHERE amount=2.80"
+            ),
+            1
+        );
+    }
+
+    #[test]
     fn empty_digests_are_matched_by_content_before_single_and_safe_confirmation() {
         let (_dir, mut db) = csv_ledger();
         let data = json!({"category":1});
