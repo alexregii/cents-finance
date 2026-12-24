@@ -2,8 +2,8 @@
 use super::{BankRow, Error, load_bank_row, parse_optional_id, storage};
 use backend_rust::ledger::calendar::complete_date;
 use backend_rust::ledger::{
-    Cents, MAX_TRANSACTION_CENTS, Movement, bank_transfer_fee, cents_from_sqlite_text,
-    format_cents, is_valid_transfer_pair, money_json as amount_json,
+    Cents, Movement, bank_transfer_fee, cents_from_sqlite_text, format_cents,
+    is_valid_transfer_pair, money_json as amount_json,
 };
 use backend_rust::legacy_duplicates::movement_description;
 use backend_rust::transaction_fingerprint::transaction_fingerprint;
@@ -55,6 +55,9 @@ pub fn transfer_candidates(connection: &Connection, id: i64) -> Result<Vec<Value
         .collect::<Result<Vec<_>, _>>()?;
     let mut candidates = Vec::new();
     for (other_id, _bank, account_id, account_name, booking, description, amount, _kind) in rows {
+        if complete_date(&booking).is_none() {
+            continue;
+        }
         let other_amount = cents_from_sqlite_text(&amount)?;
         let (debit, credit) = if row.kind == "expense" {
             (origin_amount, other_amount)
@@ -426,7 +429,7 @@ pub(super) fn transfer_action(
     ))
 }
 
-fn invalid_entry() -> Error {
+pub(super) fn invalid_entry() -> Error {
     Error::Transfer {
         status: 400,
         code: "transfer_entry_invalid",
@@ -442,9 +445,7 @@ fn validate_entry(row: &BankRow, amount: Cents) -> Result<(), Error> {
             message: "Solo puedes vincular traspasos en euros.",
         });
     }
-    if !matches!(row.kind.as_str(), "expense" | "income")
-        || !(1..=MAX_TRANSACTION_CENTS).contains(&amount)
-    {
+    if !row.valid_booking(amount) {
         return Err(invalid_entry());
     }
     Ok(())
@@ -636,8 +637,13 @@ fn create_transfer_fee(tx: &Connection, row: &BankRow, fee: Cents) -> Result<Opt
         fee,
         "expense",
     );
-    tx.execute("INSERT INTO ledger_transaction(kind,amount,account_id,date,description,category_id,refund_for_id,notes,source,transfer_group,recurring_occurrence_id,fingerprint,archived,created_at,updated_at,allocation_revision) VALUES('expense',?1,?2,?3,?4,NULL,NULL,'','enable_banking',NULL,NULL,?5,0,strftime('%Y-%m-%d %H:%M:%f','now'),strftime('%Y-%m-%d %H:%M:%f','now'),0)",params![format_cents(fee),row.account_id,row.booking_date,description,fp])?;
-    let fee_id = tx.last_insert_rowid();
+    let fee_id = tx.prepare(
+        "INSERT INTO ledger_transaction (kind,amount,account_id,date,description,category_id,refund_for_id,notes,
+            source,transfer_group,recurring_occurrence_id,fingerprint,archived,created_at,updated_at,allocation_revision)
+         VALUES ('expense',?1,?2,?3,?4,NULL,NULL,'','enable_banking',NULL,NULL,?5,0,
+               strftime('%Y-%m-%d %H:%M:%f','now'),strftime('%Y-%m-%d %H:%M:%f','now'),0)",
+    )?
+    .insert(params![format_cents(fee), row.account_id, row.booking_date, description, fp])?;
     backend_rust::financial_read_models::invalidate_aggregates(tx, fee_id).map_err(storage)?;
     Ok(Some(fee_id))
 }

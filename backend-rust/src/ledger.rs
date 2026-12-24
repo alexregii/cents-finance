@@ -119,7 +119,7 @@ fn nested_write<T, E: From<rusqlite::Error>>(
 }
 
 /// A skipped one-row write is an error too (for example RAISE(IGNORE)).
-pub(crate) fn write_one(
+pub fn write_one(
     db: &rusqlite::Connection,
     sql: &str,
     params: impl rusqlite::Params,

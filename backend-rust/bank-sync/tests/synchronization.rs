@@ -82,6 +82,105 @@ fn page(items: &[Value]) -> Result<Value, BankApiError> {
 }
 
 #[test]
+fn two_identical_purchases_keep_their_own_ids_across_every_page_cut_and_replay() {
+    let mut coffees = [
+        movement("A", "2.80", "97.20"),
+        movement("B", "2.80", "94.40"),
+    ];
+    for coffee in &mut coffees {
+        coffee["credit_debit_indicator"] = json!("DBIT");
+    }
+    let rows = |db: &Connection| {
+        db.prepare(
+            "SELECT json_extract(raw_summary,'$.provider_payload.entry_reference'),id,remote_id
+             FROM ledger_banktransaction ORDER BY 1",
+        )
+        .unwrap()
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap()
+    };
+    // One, two or three pages. A page may contain A, B, AB or BA.
+    let mut cases = 0;
+    for length in 1..=3 {
+        for mut code in 0..4usize.pow(length) {
+            let mut pages = Vec::new();
+            let mut seen = std::collections::BTreeSet::new();
+            for i in 0..length {
+                let page = ["A", "B", "AB", "BA"][code % 4];
+                code /= 4;
+                let items: Vec<_> = page
+                    .bytes()
+                    .map(|b| {
+                        seen.insert(b);
+                        &coffees[usize::from(b - b'A')]
+                    })
+                    .collect();
+                let mut payload = json!({"transactions":items});
+                if i + 1 < length {
+                    payload["continuation_key"] = json!(i.to_string());
+                }
+                pages.push(Ok(payload));
+            }
+            if seen.len() < 2 {
+                continue;
+            }
+            for cut in 1..=pages.len() {
+                cases += 1;
+                let mut db = database();
+                let mut prefix = pages[..cut].to_vec();
+                if cut < pages.len() {
+                    prefix.push(Err(BankApiError::transport()));
+                } else {
+                    db.execute_batch(
+                        "CREATE TEMP TRIGGER stop_checkpoint BEFORE UPDATE OF last_transaction_date
+                        ON ledger_bankaccount BEGIN SELECT RAISE(IGNORE); END;",
+                    )
+                    .unwrap();
+                }
+                assert_eq!(run(&mut db, prefix).status, "failed");
+                assert!(scalar::<bool>(
+                    &db,
+                    "SELECT last_transaction_date IS NULL AND verified_daily_closes='{}' FROM ledger_bankaccount"
+                ));
+                db.execute_batch("DROP TRIGGER IF EXISTS stop_checkpoint")
+                    .unwrap();
+                let partial = rows(&db);
+                assert_eq!(run(&mut db, pages.clone()).status, "completed");
+                let all = rows(&db);
+                assert_eq!(
+                    all.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
+                    ["A", "B"]
+                );
+                assert_ne!(all[0].2, all[1].2);
+                assert!(partial.iter().all(|row| all.contains(row)));
+                let replay = run(
+                    &mut db,
+                    vec![page(&[coffees[1].clone(), coffees[0].clone()])],
+                );
+                assert_eq!(
+                    (replay.status, replay.imported_count, replay.pending_count),
+                    ("completed", 0, 2)
+                );
+                assert_eq!(rows(&db), all);
+                assert_eq!(scalar::<i64>(&db,"SELECT COUNT(*) FROM ledger_banktransaction WHERE status='pending'
+                    AND transaction_id IS NULL AND bank_account_id=1 AND kind='expense' AND amount=2.80 AND currency='EUR'"),2);
+                assert!(scalar::<bool>(&db,"SELECT last_transaction_date='2024-06-11'
+                    AND json_extract(verified_daily_closes,'$.\"2024-06-10\"')='94.40' FROM ledger_bankaccount"));
+            }
+        }
+    }
+    assert_eq!(cases, 216);
+}
+
+#[test]
 fn manual_retry_after_client_setup_failure_uses_the_claim_and_commits_the_madrid_date() {
     use bank_sync::connections::lifecycle::{BankConnection, SyncMode, SyncOutcome};
     let mut db = database();

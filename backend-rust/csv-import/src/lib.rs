@@ -169,8 +169,12 @@ pub fn parse_csv_upload(
         return Err(fail("La cuenta seleccionada ya no existe."));
     }
     let filename = filename.chars().take(255).collect::<String>();
-    tx.execute("INSERT INTO ledger_importbatch (filename, account_id, profile_id, status, created_at) VALUES (?1, ?2, ?3, 'review', CURRENT_TIMESTAMP)", params![filename, account_id, profile.id])?;
-    let batch_id = tx.last_insert_rowid();
+    let batch_id = tx
+        .prepare(
+            "INSERT INTO ledger_importbatch (filename, account_id, profile_id, status, created_at)
+             VALUES (?1, ?2, ?3, 'review', CURRENT_TIMESTAMP)",
+        )?
+        .insert(params![filename, account_id, profile.id])?;
     let mut imported = Vec::new();
     let mut seen = HashSet::new();
     let legacy = legacy_duplicates::by_account(&tx, account_id, |s| {
@@ -243,7 +247,14 @@ pub fn parse_csv_upload(
             [&fingerprint], |r| r.get(0))?;
         let duplicate =
             existing || !seen.insert(fingerprint.clone()) || legacy.contains_key(&fingerprint);
-        tx.execute("INSERT INTO ledger_importrow (row_number, date, description, amount, kind, fingerprint, possible_duplicate, status, batch_id, category_id, transaction_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9, NULL)", params![row_number as i64, date, description, abs_text, kind, fingerprint, duplicate, batch_id, category_id])?;
+        tx.prepare(
+            "INSERT INTO ledger_importrow (row_number, date, description, amount, kind, fingerprint,
+                possible_duplicate, status, batch_id, category_id, transaction_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9, NULL)",
+        )?
+        .insert(params![
+            row_number as i64, date, description, abs_text, kind, fingerprint, duplicate, batch_id, category_id,
+        ])?;
         imported.push(ImportedRow {
             row_number,
             date,
@@ -414,8 +425,13 @@ fn category_id(
         })?,
         None => "#8E8E93".to_owned(),
     };
-    tx.execute("INSERT INTO ledger_category (name,kind,parent_id,color,icon,active,exclude_from_analytics,sort_order,is_favorite,merged_into_id,deactivated_at) VALUES (?1,?2,?3,?4,'',1,0,0,0,NULL,NULL)",params![name,kind,parent,color])?;
-    Ok(Some(tx.last_insert_rowid()))
+    let id = tx.prepare(
+        "INSERT INTO ledger_category (name,kind,parent_id,color,icon,active,exclude_from_analytics,
+            sort_order,is_favorite,merged_into_id,deactivated_at)
+         VALUES (?1,?2,?3,?4,'',1,0,0,0,NULL,NULL)",
+    )?
+    .insert(params![name, kind, parent, color])?;
+    Ok(Some(id))
 }
 
 fn parse_date(value: &str, format: &str) -> Result<String, ImportError> {

@@ -14,6 +14,13 @@ pub(super) mod bank;
 pub(super) mod csv;
 pub(super) mod rules;
 
+// A manual duplicate override can only waive the duplicate check. Staged
+// rows may outlive the importer that originally validated them.
+fn valid_booking(kind: &str, amount: backend_rust::ledger::Cents) -> bool {
+    matches!(kind, "income" | "expense")
+        && (1..=backend_rust::ledger::MAX_TRANSACTION_CENTS).contains(&amount)
+}
+
 #[derive(Debug)]
 pub(super) enum Error {
     Transfer {
@@ -677,7 +684,15 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(link(&mut db, true), Err(Error::Storage(_))));
-        db.execute_batch("DROP TRIGGER fail_create;").unwrap();
+        db.execute_batch(
+            "DROP TRIGGER fail_create;
+            CREATE TEMP TRIGGER skip_fee BEFORE INSERT ON ledger_transaction
+            WHEN NEW.amount=0.10 BEGIN SELECT RAISE(IGNORE); END;",
+        )
+        .unwrap();
+        assert!(matches!(link(&mut db, true), Err(Error::Storage(_))));
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 0);
+        db.execute_batch("DROP TRIGGER skip_fee;").unwrap();
         for _ in 0..2 {
             assert_eq!(link(&mut db, true).unwrap()["removed"], json!([1, 2]));
             assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 3);
@@ -955,6 +970,173 @@ mod tests {
             );
             assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 0);
         }
+    }
+
+    #[test]
+    fn forcing_a_duplicate_never_waives_the_booking_contract() {
+        let (_dir, mut bank_db) = bank_ledger();
+        let (_dir2, mut csv_db) = csv_ledger();
+        for value in ["0", "-0.01", "1000000000000"] {
+            bank_db
+                .execute(
+                    "UPDATE ledger_banktransaction SET amount=?1 WHERE id=1",
+                    [value],
+                )
+                .unwrap();
+            csv_db
+                .execute("UPDATE ledger_importrow SET amount=?1 WHERE id=1", [value])
+                .unwrap();
+            assert!(bank::apply(&mut bank_db, 1, "force", &Default::default()).is_err());
+            assert!(csv::row_action(&mut csv_db, 1, "force", &Default::default()).is_err());
+        }
+        bank_db
+            .execute_batch(
+                "UPDATE ledger_banktransaction SET amount=2.80,currency='USD' WHERE id=1",
+            )
+            .unwrap();
+        assert!(bank::apply(&mut bank_db, 1, "force", &Default::default()).is_err());
+        bank_db.execute_batch("UPDATE ledger_banktransaction SET currency='EUR',booking_date='2026-02-29' WHERE id=1").unwrap();
+        assert!(bank::apply(&mut bank_db, 1, "force", &Default::default()).is_err());
+        for db in [&bank_db, &csv_db] {
+            assert_eq!(count(db, "SELECT COUNT(*) FROM ledger_transaction"), 0);
+        }
+    }
+
+    #[test]
+    fn ignored_booking_insert_cannot_claim_an_unrelated_movement() {
+        for bank_source in [false, true] {
+            let (_dir, mut db) = if bank_source {
+                bank_ledger()
+            } else {
+                csv_ledger()
+            };
+            db.execute_batch(
+                "INSERT INTO ledger_transaction
+                 (kind,amount,date,description,notes,source,fingerprint,archived,created_at,updated_at,account_id,allocation_revision)
+                 VALUES('expense',77,'2026-03-01','Other','','manual','',0,'2026-03-01','2026-03-01',2,0);
+                 CREATE TEMP TRIGGER stop_insert BEFORE INSERT ON ledger_transaction
+                 BEGIN SELECT RAISE(IGNORE); END;",
+            ).unwrap();
+            let confirm = |db: &mut Connection| {
+                if bank_source {
+                    bank::apply(db, 1, "force", &Default::default())
+                } else {
+                    csv::row_action(db, 1, "force", &Default::default())
+                }
+            };
+            assert!(
+                matches!(confirm(&mut db), Err(Error::Storage(_))),
+                "bank={bank_source}"
+            );
+            db.execute_batch("DROP TRIGGER stop_insert;").unwrap();
+            confirm(&mut db).unwrap();
+            confirm(&mut db).unwrap();
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 2);
+            assert_eq!(
+                count(
+                    &db,
+                    "SELECT COUNT(*) FROM ledger_transaction WHERE account_id=1"
+                ),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn skipped_csv_confirmation_rolls_back_the_batch_before_replay() {
+        let (_dir, mut db) = csv_ledger();
+        for statement in [
+            "UPDATE OF status ON ledger_importrow WHEN OLD.id=2",
+            "UPDATE OF status ON ledger_importbatch",
+        ] {
+            db.execute_batch(&format!(
+                "CREATE TEMP TRIGGER skip_save BEFORE {statement}
+                BEGIN SELECT RAISE(IGNORE); END;"
+            ))
+            .unwrap();
+            assert!(matches!(
+                csv::confirm_safe_batch(&mut db, 1),
+                Err(Error::Storage(_))
+            ));
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 0);
+            assert_eq!(
+                count(
+                    &db,
+                    "SELECT COUNT(*) FROM ledger_importrow WHERE status='pending'"
+                ),
+                4
+            );
+            db.execute_batch("DROP TRIGGER skip_save;").unwrap();
+        }
+        for expected in [3, 0] {
+            assert_eq!(
+                csv::confirm_safe_batch(&mut db, 1).unwrap()["imported"],
+                expected
+            );
+        }
+        assert_eq!(
+            count(
+                &db,
+                "SELECT COUNT(DISTINCT transaction_id) FROM ledger_importrow WHERE batch_id=1"
+            ),
+            3
+        );
+    }
+
+    #[test]
+    fn csv_reupload_requires_review_and_unwritten_rows_cannot_disappear() {
+        let (_dir, mut db) = ledger();
+        db.execute_batch("INSERT INTO ledger_importprofile
+            (name, delimiter, date_format, date_column, description_column, amount_column, category_column, subcategory_column)
+            VALUES ('CSV', ';', '%Y-%m-%d', 'date', 'description', 'amount', 'category', 'subcategory');").unwrap();
+        let profile = csv_import::load_profile(&db, 1).unwrap();
+        let upload = |db: &mut Connection| {
+            csv_import::parse_csv_upload(db,1,&profile,"cafes.csv",
+            "date;description;amount;category\n2026-03-01;Café;-2,80;Bar\n2026-03-01;Café;-2,80;Bar\n".as_bytes())
+        };
+        for table in ["ledger_importbatch", "ledger_category", "ledger_importrow"] {
+            db.execute_batch(&format!(
+                "CREATE TEMP TRIGGER skip_insert BEFORE INSERT ON {table}
+                BEGIN SELECT RAISE(IGNORE); END;"
+            ))
+            .unwrap();
+            assert!(
+                matches!(upload(&mut db), Err(csv_import::ImportError::Database(_))),
+                "{table}"
+            );
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_importbatch"), 0);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_category"), 0);
+            db.execute_batch("DROP TRIGGER skip_insert;").unwrap();
+        }
+        let first = upload(&mut db).unwrap();
+        let second = upload(&mut db).unwrap();
+        for batch in [&first, &second] {
+            assert_eq!(
+                csv::confirm_safe_batch(&mut db, batch.id).unwrap()["imported"],
+                0
+            );
+        }
+        for id in [2, 1, 1, 2] {
+            csv::row_action(&mut db, id, "force", &Default::default()).unwrap();
+        }
+        assert_eq!(
+            csv::confirm_safe_batch(&mut db, second.id).unwrap()["imported"],
+            0
+        );
+        assert_eq!(
+            count(
+                &db,
+                "SELECT COUNT(*) FROM ledger_transaction WHERE kind='expense' AND amount=2.80"
+            ),
+            2
+        );
+        assert_eq!(
+            count(
+                &db,
+                "SELECT COUNT(*) FROM ledger_importrow WHERE status='pending' AND transaction_id IS NULL"
+            ),
+            2
+        );
     }
 
     #[test]

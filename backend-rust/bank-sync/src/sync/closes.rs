@@ -119,6 +119,57 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn close_agrees_with_enumerating_every_short_balance_path() {
+        // Independent of the graph algorithm: group possible histories by the
+        // multiset of receipts they would produce, even with repeated edges.
+        let digits = |mut code: usize, n: u32, base| {
+            (0..n)
+                .map(|_| {
+                    let i = code % base;
+                    code /= base;
+                    i
+                })
+                .collect::<Vec<_>>()
+        };
+        let edges = [(-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0)];
+        for n in 1..=5 {
+            let mut paths = HashMap::new();
+            for code in 0..3usize.pow(n + 1) {
+                let path = digits(code, n + 1, 3);
+                let mut receipts: Vec<_> = path
+                    .windows(2)
+                    .map(|w| (w[0] as i128 - 1, w[1] as i128 - 1))
+                    .collect();
+                if receipts.iter().any(|(a, b)| a == b) {
+                    continue;
+                }
+                let end = receipts.last().unwrap().1;
+                receipts.sort_unstable();
+                paths
+                    .entry(receipts)
+                    .and_modify(|result| *result = None)
+                    .or_insert(Some(end));
+            }
+            for code in 0..6usize.pow(n) {
+                let mut ordered: Vec<_> = digits(code, n, 6).iter().map(|&i| edges[i]).collect();
+                let entries: Vec<_> = ordered
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(from, to))| BalanceEntry {
+                        day: NaiveDate::MIN,
+                        reference: i.to_string(),
+                        signed_cents: to - from,
+                        after_cents: Some(to),
+                    })
+                    .collect();
+                let close = unique_daily_close(&entries.iter().collect::<Vec<_>>());
+                ordered.sort_unstable();
+                assert_eq!(close, paths.get(&ordered).copied().flatten(), "{ordered:?}");
+            }
+        }
+    }
+
+    #[test]
     fn only_a_single_complete_balance_path_proves_a_daily_close() {
         let day = NaiveDate::from_ymd_opt(2024, 6, 10).unwrap();
         let close = |edges: &[(i128, i128)]| {

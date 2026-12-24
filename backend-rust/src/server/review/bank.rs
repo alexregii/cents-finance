@@ -497,6 +497,9 @@ fn row_action(
         ));
     }
     let amount = cents_from_sqlite_text(&row.amount)?;
+    if row.currency != "EUR" || !row.valid_booking(amount) {
+        return Err(transfers::invalid_entry());
+    }
     let description = movement_description(&row.description);
     let persisted_refund = existing
         .as_ref()
@@ -588,8 +591,16 @@ fn row_action(
         }
         tid
     } else {
-        tx.execute("INSERT INTO ledger_transaction (kind,amount,account_id,date,description,category_id,refund_for_id,notes,source,transfer_group,recurring_occurrence_id,fingerprint,archived,created_at,updated_at,allocation_revision) VALUES (?1,?2,?3,?4,?5,?6,?7,'','enable_banking',NULL,NULL,?8,0,strftime('%Y-%m-%d %H:%M:%f','now'),strftime('%Y-%m-%d %H:%M:%f','now'),0)",params![row.kind,format_cents(amount),row.account_id,row.booking_date,description,effective_category,effective_refund,fingerprint])?;
-        tx.last_insert_rowid()
+        tx.prepare(
+            "INSERT INTO ledger_transaction (kind,amount,account_id,date,description,category_id,refund_for_id,notes,
+                source,transfer_group,recurring_occurrence_id,fingerprint,archived,created_at,updated_at,allocation_revision)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,'','enable_banking',NULL,NULL,?8,0,
+                   strftime('%Y-%m-%d %H:%M:%f','now'),strftime('%Y-%m-%d %H:%M:%f','now'),0)",
+        )?
+        .insert(params![
+            row.kind, format_cents(amount), row.account_id, row.booking_date, description,
+            effective_category, effective_refund, fingerprint,
+        ])?
     };
     backend_rust::recurrence_schedule::match_recurring_occurrence(&tx, movement_id)
         .map_err(storage)?;
@@ -834,6 +845,11 @@ fn has_reopened_allocations(
 }
 
 impl BankRow {
+    fn valid_booking(&self, amount: Cents) -> bool {
+        super::valid_booking(&self.kind, amount)
+            && backend_rust::ledger::calendar::complete_date(&self.booking_date).is_some()
+    }
+
     fn canonical(&self, amount: Cents) -> String {
         transaction_fingerprint(
             self.account_id,

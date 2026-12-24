@@ -1,7 +1,9 @@
 //! Import profiles, CSV batch projections and review decisions.
 use super::super::datetime_madrid as localize_datetime;
 use super::{Error, Review, ReviewDuplicates, Source, storage};
-use backend_rust::ledger::{Cents, accounts, cents_from_sqlite_text, money_json, read_snapshot};
+use backend_rust::ledger::{
+    Cents, accounts, cents_from_sqlite_text, money_json, read_snapshot, write_one,
+};
 use backend_rust::legacy_duplicates::Pending;
 use backend_rust::transaction_fingerprint::transaction_fingerprint;
 use csv_import::{ImportError, get_or_create_import_category, load_profile, parse_csv_upload};
@@ -64,7 +66,8 @@ pub fn create_profile(
         values.push(value);
     }
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    tx.execute(
+    write_one(
+        &tx,
         "INSERT INTO ledger_importprofile(name, delimiter, date_format, date_column,
             description_column, amount_column, category_column, subcategory_column)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -357,7 +360,7 @@ pub fn delete_batch(connection: &mut Connection, id: i64) -> Result<Value, Error
         ));
     }
     tx.execute("DELETE FROM ledger_importrow WHERE batch_id=?1", [id])?;
-    tx.execute("DELETE FROM ledger_importbatch WHERE id=?1", [id])?;
+    write_one(&tx, "DELETE FROM ledger_importbatch WHERE id=?1", [id])?;
     tx.commit()?;
     Ok(json!({"ok":true,"message":format!("Lote CSV {filename} eliminado.")}))
 }
@@ -482,7 +485,8 @@ pub fn row_action(
         );
     }
     if action == "skip" {
-        tx.execute(
+        write_one(
+            &tx,
             "UPDATE ledger_importrow SET status='skipped' WHERE id=?1 AND status='pending'",
             [row_id],
         )?;
@@ -578,8 +582,9 @@ pub fn bulk_action(
                 row.select_category(&savepoint, Some(category))?;
             }
             if action == "skip" {
-                savepoint.execute(
-                    "UPDATE ledger_importrow SET status='skipped' WHERE id=?1",
+                write_one(
+                    &savepoint,
+                    "UPDATE ledger_importrow SET status='skipped' WHERE id=?1 AND status='pending'",
                     [id],
                 )?;
             } else {
@@ -668,8 +673,9 @@ impl Row {
     }
 
     fn set_category(&mut self, db: &Connection, category: Option<i64>) -> Result<(), Error> {
-        db.execute(
-            "UPDATE ledger_importrow SET category_id=?1 WHERE id=?2",
+        write_one(
+            db,
+            "UPDATE ledger_importrow SET category_id=?1 WHERE id=?2 AND status='pending'",
             params![category, self.id],
         )?;
         self.category_id = category;
@@ -759,6 +765,12 @@ fn confirm_one(
         ));
     }
     let row_cents = cents_from_sqlite_text(&row.amount)?;
+    if !super::valid_booking(&row.kind, row_cents) {
+        return Err(Error::Invalid(format!(
+            "La fila {} tiene un importe fuera del rango permitido.",
+            row.row_number
+        )));
+    }
     let fingerprint = row.canonical(row_cents);
     if !force && row.duplicate(tx, duplicates, &fingerprint)? {
         return Err(Error::Invalid(
@@ -834,21 +846,20 @@ fn confirm_one(
         }
         existing
     } else {
-        tx.execute(
+        tx.prepare(
             "INSERT INTO ledger_transaction
              (kind,amount,account_id,date,description,category_id,refund_for_id,notes,source,transfer_group,
               recurring_occurrence_id,fingerprint,archived,created_at,updated_at,allocation_revision)
              VALUES (?1,?2,?3,?4,?5,?6,NULL,'','csv',NULL,NULL,?7,0,
               strftime('%Y-%m-%d %H:%M:%f','now'),strftime('%Y-%m-%d %H:%M:%f','now'),0)",
-            params![row.kind,row.amount,row.account_id,row.date,row.description,category,fingerprint],
-        )?;
-        tx.last_insert_rowid()
+        )?.insert(params![row.kind,row.amount,row.account_id,row.date,row.description,category,fingerprint])?
     };
     backend_rust::recurrence_schedule::match_recurring_occurrence(tx, transaction_id)?;
-    tx.execute(
+    write_one(
+        tx,
         "UPDATE ledger_importrow SET status='imported',transaction_id=?1,
          possible_duplicate=CASE WHEN ?2 THEN 0 ELSE possible_duplicate END,
-         category_id=CASE WHEN ?3 THEN NULL ELSE category_id END WHERE id=?4",
+         category_id=CASE WHEN ?3 THEN NULL ELSE category_id END WHERE id=?4 AND status='pending'",
         params![transaction_id, force, has_allocations, id],
     )?;
     backend_rust::financial_read_models::invalidate_aggregates(tx, transaction_id)?;
@@ -856,7 +867,19 @@ fn confirm_one(
 }
 
 fn complete_batch_if_done(tx: &rusqlite::Transaction<'_>, batch_id: i64) -> rusqlite::Result<()> {
-    tx.execute("UPDATE ledger_importbatch SET status='completed' WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM ledger_importrow WHERE batch_id=?1 AND status='pending')",[batch_id])?;
+    let done: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM ledger_importbatch WHERE id=?1 AND status<>'completed'
+           AND NOT EXISTS(SELECT 1 FROM ledger_importrow WHERE batch_id=?1 AND status='pending'))",
+        [batch_id],
+        |r| r.get(0),
+    )?;
+    if done {
+        write_one(
+            tx,
+            "UPDATE ledger_importbatch SET status='completed' WHERE id=?1",
+            [batch_id],
+        )?;
+    }
     Ok(())
 }
 
