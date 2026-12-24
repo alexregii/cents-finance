@@ -253,7 +253,7 @@ fn check_coverage(
     let overdue: bool = connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM ledger_recurringoccurrence o
          JOIN ledger_recurringrule r ON r.id=o.rule_id
-         WHERE r.account_id=?1 AND o.status='pending' AND o.due_date<?2)",
+         WHERE r.account_id=?1 AND r.active=1 AND o.status='pending' AND o.due_date<?2)",
         params![id, today.to_string()],
         |row| row.get(0),
     )?;
@@ -292,13 +292,19 @@ fn balance_source(
         "SELECT date, CAST(statement_balance AS TEXT), CAST(ledger_balance AS TEXT),
                 CAST(difference AS TEXT), status, created_at
          FROM ledger_reconciliationsnapshot WHERE account_id=?1
-         ORDER BY date DESC, created_at DESC, id",
+         ORDER BY date DESC, created_at DESC, id DESC",
     )?;
     let mut rows = statement.query([id])?;
     let (mut statement_cut, mut difference) = (None, None);
+    let mut previous_day = None;
     while let Some(row) = rows.next()? {
-        let status: String = row.get(4)?;
         let day = date(row, 0)?;
+        // A correction replaces the previous observation of the same statement.
+        // Keep history for audit, but never combine two revisions of one day.
+        if previous_day.replace(day) == Some(day) {
+            continue;
+        }
+        let status: String = row.get(4)?;
         if status == "difference" && difference.is_none() {
             difference = Some((day, row.get::<_, SqlCents>(1)?.0));
         }
@@ -406,6 +412,10 @@ fn bank_source(
                     && row.get::<_, String>(3)? == "CLBD"
                     && row.get::<_, String>(4)? == "EUR"
                     && day < start
+                    && day
+                        <= observed
+                            .with_timezone(&crate::ledger::calendar::zone())
+                            .date_naive()
                     && sync >= observed
                     && timestamp(row, 7)? == Some(observed)
                 {
@@ -477,7 +487,8 @@ fn incomplete_transfers(
     let mut incomplete = BTreeSet::new();
     for pair in pairs.into_values() {
         let valid = matches!(&pair[..], [left, right]
-            if is_valid_transfer_pair(left, right) || is_valid_transfer_pair(right, left));
+            if (is_valid_transfer_pair(left, right) || is_valid_transfer_pair(right, left))
+                && pair.iter().all(|leg| crate::ledger::calendar::complete_date(&leg.date).is_some()));
         if !valid {
             incomplete.extend(
                 pair.iter()

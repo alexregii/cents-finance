@@ -79,6 +79,20 @@ impl BalanceSeries {
         }
     }
 
+    fn close(&mut self, date: NaiveDate, flows: &DailyFlows) -> Result<()> {
+        if let Some(balance) = self.running.as_mut() {
+            *balance = flows.closing_balance(*balance)?;
+            if self.minimum.is_some_and(|minimum| *balance < minimum) {
+                self.minimum = Some(*balance);
+                self.minimum_date = Some(date);
+            }
+            if *balance < 0 {
+                self.deficit.get_or_insert(date);
+            }
+        }
+        Ok(())
+    }
+
     fn day(&mut self, date: NaiveDate, events: &[Event]) -> Result<Value> {
         let mut flows = DailyFlows::default();
         for event in events {
@@ -91,16 +105,7 @@ impl BalanceSeries {
             flow.record(&event.kind, event.amount, event.signed()?, transfer)?;
         }
         let opening = self.running;
-        if let Some(balance) = self.running.as_mut() {
-            *balance = flows.closing_balance(*balance)?;
-            if self.minimum.is_some_and(|minimum| *balance < minimum) {
-                self.minimum = Some(*balance);
-                self.minimum_date = Some(date);
-            }
-            if *balance < 0 {
-                self.deficit.get_or_insert(date);
-            }
-        }
+        self.close(date, &flows)?;
         let confirmed = flows.confirmed;
         let forecast = flows.projected;
         Ok(json!({
@@ -124,6 +129,55 @@ struct AggregateDay {
     date: NaiveDate,
     events: Vec<Event>,
     accounts: Vec<Value>,
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn liquidity_prefix() {
+        // Earlier dates are labels. Only the order of the updates matters.
+        let earlier = NaiveDate::MIN;
+        let today = NaiveDate::MAX;
+        let mut flows = DailyFlows::default();
+        flows.confirmed.net = kani::any();
+        flows.projected.net = kani::any();
+
+        let mut unknown = BalanceSeries::new(earlier, None);
+        assert!(unknown.close(today, &flows).is_ok());
+        assert!(unknown.running.is_none() && unknown.minimum.is_none());
+        assert!(unknown.minimum_date.is_none() && unknown.deficit.is_none());
+
+        let opening: Cents = kani::any();
+        let low: Cents = kani::any();
+        kani::assume(low <= opening);
+        let mut series = BalanceSeries::new(earlier, Some(low));
+        series.running = Some(opening);
+        let result = series.close(today, &flows);
+        let expected = flows
+            .confirmed
+            .net
+            .checked_add(flows.projected.net)
+            .and_then(|net| opening.checked_add(net));
+        kani::cover!(expected.is_none());
+        assert_eq!(result.is_ok(), expected.is_some());
+        let Some(end) = expected else {
+            assert!(series.running == Some(opening) && series.minimum == Some(low));
+            return;
+        };
+        assert!(series.running == Some(end));
+        assert!(series.minimum == Some(low.min(end)));
+        assert!(series.minimum_date == Some(if low <= end { earlier } else { today }));
+        let first = if low < 0 {
+            Some(earlier)
+        } else {
+            (end < 0).then_some(today)
+        };
+        assert!(series.deficit == first);
+        kani::cover!(low == end && low < 0 && opening > 0);
+        kani::cover!(low == 0 && end == -1);
+    }
 }
 
 pub(super) fn forecast_payload(

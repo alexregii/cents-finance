@@ -3,6 +3,7 @@ use chrono::NaiveDate;
 use rusqlite::{Connection, params};
 
 mod calendar;
+mod liquidity;
 mod recurring;
 mod reserves;
 mod savings_goal;
