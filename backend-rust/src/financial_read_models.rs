@@ -199,8 +199,20 @@ fn month_of(date: &str) -> rusqlite::Result<&str> {
         .ok_or(rusqlite::Error::InvalidQuery)
 }
 
+// A clean monthly row written before complete refund history was used
+// can depend on the batch in which it was rebuilt. Never reuse such a row.
+const CALCULATION_VERSION: i64 = 2;
+
+pub fn invalidate_legacy_aggregates(db: &Connection) -> rusqlite::Result<usize> {
+    db.execute(
+        "UPDATE ledger_monthlyfinancialaggregate SET dirty=1, dirty_version=dirty_version+1
+         WHERE dirty=0 AND COALESCE(json_extract(payload,'$.calculation_version'), 1) < ?1",
+        [CALCULATION_VERSION],
+    )
+}
+
 fn empty_payload() -> Value {
-    json!({"days":{}})
+    json!({"calculation_version": CALCULATION_VERSION, "days":{}})
 }
 fn day_mut<'a>(payload: &'a mut Value, day: &str) -> &'a mut Value {
     payload["days"].as_object_mut().unwrap().entry(day.to_owned()).or_insert_with(|| json!({"income":"0.00","gross_expense":"0.00","refunds_applied":"0.00","extra_income":"0.00","categories":{},"merchants":{},"uncategorized_expenses":{}}))
@@ -237,11 +249,14 @@ pub fn recompute_monthly_financial_aggregates(
             )
         }
     };
-    parse_date(&start)?;
-    parse_date(&end)?;
+    let start = parse_date(&start)?;
+    let end = parse_date(&end)?;
     if start > end {
         return Ok((0, 0));
     }
+    // A clean row represents a whole month, even if the caller specified days.
+    let start = first(start).to_string();
+    let end = month_end(end).to_string();
     let months = months_between(&start, &end)?;
     let (entries, refunds) = reporting::period(&snapshot, &start, &end, Report::Monthly)?;
     let mut movements = Vec::new();
@@ -255,7 +270,8 @@ pub fn recompute_monthly_financial_aggregates(
         {
             return Err(FinancialReadModelError::Overflow);
         }
-        if start <= movement.date
+        if !movement.archived
+            && start <= movement.date
             && movement.date <= end
             && matches!(movement.kind.as_str(), "income" | "expense")
         {
@@ -545,11 +561,15 @@ pub fn read_model_payload(
     {
         return Ok(None);
     }
-    Ok(Some(
-        rows.into_iter()
-            .map(|(m, p, e)| Ok((m, serde_json::from_str(&p)?, model_amount(&e)?)))
-            .collect::<Result<_, FinancialReadModelError>>()?,
-    ))
+    let mut verified = Vec::with_capacity(rows.len());
+    for (m, p, e) in rows {
+        let payload: Value = serde_json::from_str(&p)?;
+        if payload["calculation_version"] != CALCULATION_VERSION {
+            return Ok(None);
+        }
+        verified.push((m, payload, model_amount(&e)?));
+    }
+    Ok(Some(verified))
 }
 
 /// Builds the statistics response from clean monthly rows, or returns `None` when coverage is incomplete/dirty.
@@ -574,13 +594,13 @@ pub fn read_model_analysis(
     let mut families: BTreeMap<String, Value> = BTreeMap::new();
     let mut uncategorized: BTreeMap<String, Value> = BTreeMap::new();
     let mut extra_income = 0;
-    for (_month, payload, row_extra) in rows {
-        extra_income = checked_add(extra_income, row_extra)?;
+    for (_month, payload, _) in rows {
         for (date, day) in payload["days"].as_object().into_iter().flatten() {
             parse_date(date)?;
             if date.as_str() < start || date.as_str() > end {
                 continue;
             }
+            extra_income = checked_add(extra_income, decimal_field(day, "extra_income")?)?;
             let amounts = by_date.entry(date.clone()).or_insert([0; 3]);
             for (index, field) in ["income", "gross_expense", "refunds_applied"]
                 .iter()

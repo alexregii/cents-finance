@@ -24,6 +24,22 @@ fn two_refunds() {
     kani::cover!(first == MAX_TRANSACTION_CENTS && second == MAX_TRANSACTION_CENTS);
 }
 
+// Treat the entire eligible history before a date as a prefix. Summing this
+// step over a period cancels all intermediate excesses, including at month cuts.
+#[kani::proof]
+fn refund_period() {
+    let (price, returned) = (amount(), amount());
+    let prior: Cents = kani::any();
+    kani::assume((0..=Cents::MAX - returned).contains(&prior));
+    let remaining = (price - prior).max(0);
+    let (applied, extra) = refund_amounts(remaining, returned).unwrap();
+    let total = prior + returned;
+    assert_eq!(remaining - applied, (price - total).max(0));
+    assert_eq!(extra, (total - price).max(0) - (prior - price).max(0));
+    kani::cover!(0 < prior && prior < price && total > price);
+    kani::cover!(prior > MAX_TRANSACTION_CENTS && returned > 0);
+}
+
 #[kani::proof]
 fn transfer_legs_cancel() {
     let n = amount();

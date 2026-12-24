@@ -61,6 +61,7 @@ case "${APP_SECURE_COOKIES:-${DJANGO_SECURE_COOKIES:-$secure}}" in
 esac
 export DJANGO_SECURE_COOKIES="$secure" DJANGO_CSRF_COOKIE_SECURE="$secure"
 ledger-sqlite-migrations "$DATABASE_PATH"
+backend-rust rebuild_financial_read_model --invalidate-legacy
 # Only the disposable demo needs the full fixture catalog. A personal
 # ledger gets its own starter set once, in the owner creation transaction.
 if [[ ${DEMO_MODE:-false} == true ]]; then

@@ -239,3 +239,55 @@ fn aggregate_field_overflow_does_not_change_existing_clean_rows() {
         ]
     );
 }
+
+#[test]
+fn legacy_totals_are_not_served_and_only_stale_rows_are_queued_at_startup() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ledger.sqlite3");
+    let mut db = native::copy_to_file(&native::report_categories(), &path);
+    native::movement(&db, 1, "expense", "10.00", "2025-01-02", Some(2), "Shoes");
+    native::refund(&db, 2, "6.00", "2025-02-02", Some(3), 1);
+    native::refund(&db, 3, "6.00", "2025-03-02", Some(3), 1);
+    let (from, to) = ("2025-03-01", "2025-03-31");
+    financial_read_models::recompute_monthly_financial_aggregates(
+        &mut db,
+        Some(from),
+        Some(to),
+        None,
+    )
+    .unwrap();
+    // Simulate an older, clean row persisted with March-only refund history.
+    db.execute(
+        r#"UPDATE ledger_monthlyfinancialaggregate SET payload='{"days":{}}',
+                 extra_income=0, income=0, dirty_version=15 WHERE basis='all'"#,
+        [],
+    )
+    .unwrap();
+    let read = |basis| financial_read_models::read_model_analysis(&db, from, to, basis).unwrap();
+    assert!(read("all").is_none());
+    assert_eq!(read("analytics").unwrap()["summary"]["income"], "2.00");
+    for _ in 0..2 {
+        let run = std::process::Command::new(env!("CARGO_BIN_EXE_backend-rust"))
+            .args(["rebuild_financial_read_model", "--invalidate-legacy"])
+            .env("DATABASE_PATH", &path)
+            .env_remove("CENTS_KEY_FILE")
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert_eq!(
+            native::aggregate_state(&db),
+            [
+                (from.into(), "all".into(), true, 16),
+                (from.into(), "analytics".into(), false, 0)
+            ]
+        );
+    }
+    let rebuilt =
+        financial_read_models::rebuild_dirty_financial_aggregates(&mut db, 1, None, None).unwrap();
+    assert_eq!(rebuilt["rebuilt"], 1);
+    let fresh = financial_read_models::read_model_analysis(&db, from, to, "all")
+        .unwrap()
+        .unwrap();
+    assert_eq!(fresh["summary"]["income"], "2.00");
+    assert_eq!(fresh["extra_income"], "2.00");
+}

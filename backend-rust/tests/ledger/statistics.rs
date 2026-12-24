@@ -597,7 +597,7 @@ fn live_and_persisted_reports_keep_their_orphan_category_contracts() {
 }
 
 #[test]
-fn report_splits_keep_refunds_in_scope_and_the_workbook_includes_earlier_siblings() {
+fn report_splits_and_the_workbook_both_consume_earlier_siblings() {
     use backend_rust::financial_read_models::{
         read_model_analysis, recompute_monthly_financial_aggregates,
     };
@@ -614,15 +614,26 @@ fn report_splits_keep_refunds_in_scope_and_the_workbook_includes_earlier_sibling
     )
     .unwrap();
     let (from, to) = ("2025-03-01", "2025-03-31");
-    // A report for March alone does not consume February's earlier refund.
+    // February consumed 20.00. March gets just the excess of 7.01 + 6.03 over 10.03.
     assert_eq!(
         statistics_period_summary(&db, from, to, "all").unwrap()["income"],
-        0.0
+        3.01
     );
     recompute_monthly_financial_aggregates(&mut db, Some(from), Some(to), None).unwrap();
     assert_eq!(
         read_model_analysis(&db, from, to, "all").unwrap().unwrap()["summary"]["income"],
-        "0.00"
+        "3.01"
+    );
+    // Filtering the excess by category must not reset the original purchase limit.
+    assert_eq!(
+        statistics_period_summary(&db, from, to, "analytics").unwrap()["income"],
+        1.50
+    );
+    assert_eq!(
+        read_model_analysis(&db, from, to, "analytics")
+            .unwrap()
+            .unwrap()["summary"]["income"],
+        "1.50"
     );
     // Full coverage consumes 20.00 and 7.01 before applying 3.02 to the third refund.
     let from = "2025-02-01";
@@ -701,17 +712,23 @@ fn report_refund_target_outside_the_window_is_not_itself_a_candidate() {
 }
 
 #[test]
-fn monthly_refund_targets_do_not_consume_a_purchase_outside_both_endpoints() {
+fn earlier_refund_consumes_a_purchase_only_when_it_is_refunded_again() {
     use backend_rust::financial_read_models::{
         read_model_analysis, recompute_monthly_financial_aggregates,
     };
     let mut db = refund_of_refund("2025-02-21");
-    native::refund(&db, 94, "5.00", "2025-03-07", Some(3), 91);
     let (from, to) = ("2025-03-01", "2025-03-31");
-    recompute_monthly_financial_aggregates(&mut db, Some(from), Some(to), None).unwrap();
-    let stored = read_model_analysis(&db, from, to, "all").unwrap().unwrap();
-    assert_eq!(stored["summary"]["income"], "1.00");
-    assert_eq!(stored["extra_income"], "1.00");
+    // A link to an earlier refund alone does not pull in the original purchase.
+    let check = |db: &mut Connection, expected: &str| {
+        recompute_monthly_financial_aggregates(db, Some(from), Some(to), None).unwrap();
+        let stored = read_model_analysis(db, from, to, "all").unwrap().unwrap();
+        assert_eq!(stored["summary"]["income"], expected);
+        assert_eq!(stored["extra_income"], expected);
+    };
+    check(&mut db, "1.00");
+    // Row 92 already repaid purchase 91, making all of 94 extra income.
+    native::refund(&db, 94, "5.00", "2025-03-07", Some(3), 91);
+    check(&mut db, "6.00");
 }
 
 #[test]
@@ -748,5 +765,112 @@ fn report_invalid_money_is_a_ledger_error_and_never_partially_persisted() {
             )
             .unwrap();
         assert_eq!(count, 0);
+    }
+}
+
+#[test]
+fn an_earlier_refund_consumes_the_purchase_even_outside_the_report() {
+    use backend_rust::dashboard_metrics::dashboard_metrics;
+    use backend_rust::financial_read_models::{
+        read_model_analysis, recompute_monthly_financial_aggregates,
+    };
+    use backend_rust::transaction_queries::transaction_list_get;
+
+    let mut db = native::report_categories();
+    native::movement(&db, 1, "expense", "10.00", "2025-01-02", Some(2), "Shoes");
+    native::refund(&db, 2, "6.00", "2025-02-02", Some(3), 1);
+    native::refund(&db, 3, "6.00", "2025-03-02", Some(3), 1);
+    let (from, to) = ("2025-03-01", "2025-03-31");
+    let dashboard = dashboard_metrics(&db, Some("2025-03"), to).unwrap();
+    let direct = statistics_period_summary(&db, from, to, "all").unwrap();
+    let list = transaction_list_get(
+        &db,
+        "statistics_attribution=report&date_from=2025-03-01&date_to=2025-03-31&analytics=all",
+    );
+    let family = transaction_list_get(
+        &db,
+        "statistics_attribution=income&kind=income&category_family=3&date_from=2025-03-01&date_to=2025-03-31&analytics=all",
+    );
+    let rebuild = |db: &mut Connection, start| {
+        recompute_monthly_financial_aggregates(db, Some(start), Some(to), None).unwrap();
+        read_model_analysis(db, from, to, "all").unwrap().unwrap()
+    };
+    let single = rebuild(&mut db, from);
+    let whole = rebuild(&mut db, "2025-01-01");
+    let audit = backend_rust::audit_finances::audit(
+        &mut db,
+        backend_rust::audit_finances::AuditOptions {
+            all_history: true,
+            fail_on_drift: false,
+        },
+        chrono::NaiveDate::from_ymd_opt(2025, 3, 31).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(audit.drift_count(), 0);
+    assert_eq!(dashboard.income, 200);
+    assert_eq!(direct["income"], 2.0);
+    for details in [list, family] {
+        assert_eq!(details.body["summary"]["count"], 1);
+        assert_eq!(details.body["statistics_attribution"]["income"], 2.0);
+        assert_eq!(details.body["statistics_attribution"]["extra_income"], 2.0);
+    }
+    assert_eq!(single["summary"]["income"], "2.00");
+    assert_eq!(single, whole);
+}
+
+#[test]
+fn partial_month_rebuild_preserves_the_rest_of_the_month() {
+    use backend_rust::financial_read_models::{
+        read_model_analysis, recompute_monthly_financial_aggregates,
+    };
+    let mut db = native::report_categories();
+    native::movement(&db, 1, "income", "10.00", "2025-03-01", Some(3), "Pay");
+    native::movement(&db, 2, "income", "4.00", "2025-03-26", Some(3), "Bonus");
+    recompute_monthly_financial_aggregates(&mut db, Some("2025-03-02"), Some("2025-03-26"), None)
+        .unwrap();
+    let stored = read_model_analysis(&db, "2025-03-01", "2025-03-31", "all")
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored["summary"]["income"], "14.00");
+}
+
+#[test]
+fn partial_month_reads_only_include_extra_income_in_range() {
+    use backend_rust::financial_read_models::{
+        read_model_analysis, recompute_monthly_financial_aggregates,
+    };
+    let mut db = native::report_categories();
+    native::movement(&db, 1, "expense", "10.00", "2025-03-01", Some(2), "Shoes");
+    native::refund(&db, 2, "12.00", "2025-03-02", Some(3), 1);
+    recompute_monthly_financial_aggregates(&mut db, None, None, None).unwrap();
+    let stored = read_model_analysis(&db, "2025-03-03", "2025-03-31", "all")
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored["summary"]["income"], "0.00");
+    assert_eq!(stored["extra_income"], "0.00");
+}
+
+#[test]
+fn legacy_refunds_share_the_archived_purchase_limit_without_restoring_the_expense() {
+    use backend_rust::financial_read_models::{
+        read_model_analysis, recompute_monthly_financial_aggregates,
+    };
+    let mut db = native::report_categories();
+    native::movement(&db, 1, "expense", "10.00", "2025-01-02", Some(2), "Shoes");
+    native::refund(&db, 2, "6.00", "2025-02-02", Some(3), 1);
+    native::refund(&db, 3, "6.00", "2025-03-02", Some(3), 1);
+    db.execute("UPDATE ledger_transaction SET archived=1 WHERE id=1", [])
+        .unwrap();
+    for from in ["2025-01-01", "2025-03-01"] {
+        let to = "2025-03-31";
+        let live = statistics_period_summary(&db, from, to, "all").unwrap();
+        assert_eq!(live["income"], 2.0);
+        assert_eq!(live["net_expense"], 0.0);
+        assert_eq!(live["refunds_applied"], 0.0);
+        recompute_monthly_financial_aggregates(&mut db, Some(from), Some(to), None).unwrap();
+        let cached = read_model_analysis(&db, from, to, "all").unwrap().unwrap();
+        assert_eq!(cached["summary"]["income"], "2.00");
+        assert_eq!(cached["summary"]["net_expense"], "0.00");
+        assert_eq!(cached["summary"]["refunds_applied"], "0.00");
     }
 }

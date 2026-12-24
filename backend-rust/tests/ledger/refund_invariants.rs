@@ -205,6 +205,121 @@ fn extended_refund_grid() {
 }
 
 #[test]
+#[ignore = "extended ledger verification"]
+fn extended_refund_windows() {
+    let mut cases = 0;
+    for price in [1, 401, 1000, 1473, 9000] {
+        for archived_purchase in [false, true] {
+            for archived_refund in [None, Some(1), Some(4), Some(5)] {
+                cases += check_windows(price, archived_purchase, archived_refund);
+            }
+        }
+    }
+    assert_eq!(cases, 2200);
+}
+
+fn check_windows(price: Cents, archived_purchase: bool, archived_refund: Option<i64>) -> usize {
+    use crate::native;
+    use backend_rust::financial_read_models::{
+        read_model_analysis, recompute_monthly_financial_aggregates,
+    };
+    use backend_rust::ledger::{format_cents, money_json};
+    use backend_rust::statistics::statistics_period_summary;
+    use backend_rust::transaction_queries::transaction_list_get;
+
+    let dates = [
+        "2024-01-01",
+        "2024-01-30",
+        "2024-01-31",
+        "2024-02-01",
+        "2024-02-29",
+        "2024-03-01",
+        "2024-03-02",
+        "2024-03-31",
+        "2024-04-01",
+        "2024-04-30",
+    ];
+    let purchase = 2;
+    let mut db = native::report_categories();
+    native::movement(
+        &db,
+        10,
+        "expense",
+        &format_cents(price),
+        dates[purchase],
+        Some(2),
+        "Shoes",
+    );
+    // Include old ledgers where active refunds still reference an archived purchase.
+    db.execute(
+        "UPDATE ledger_transaction SET archived=?1 WHERE id=10",
+        [archived_purchase],
+    )
+    .unwrap();
+    let mut excess = [0; 10];
+    let mut returned = 0;
+    for (id, day, value) in [
+        (1, 1, 50),
+        (2, 3, 200),
+        (3, 4, 50),
+        (4, 5, 788),
+        (5, 5, 120),
+        (6, 7, 10),
+        (7, 8, 355),
+    ] {
+        native::refund(&db, id, &format_cents(value), dates[day], Some(3), 10);
+        if Some(id) == archived_refund {
+            db.execute("UPDATE ledger_transaction SET archived=1 WHERE id=?1", [id])
+                .unwrap();
+        } else if day < purchase {
+            excess[day] += value;
+        } else {
+            // Independent oracle from cumulative refunds, without the ledger allocator.
+            excess[day] += (returned + value - price).max(0) - (returned - price).max(0);
+            returned += value;
+        }
+    }
+    // Build months out of order so they cannot inherit anything from the previous batch.
+    for day in [8, 3, 2, 5] {
+        let date = Some(dates[day]);
+        recompute_monthly_financial_aggregates(&mut db, date, date, None).unwrap();
+    }
+    let mut cases = 0;
+    for (start, from) in dates.iter().enumerate() {
+        for (end, to) in dates.iter().enumerate().skip(start) {
+            let income: Cents = excess[start..=end].iter().sum();
+            let bought = !archived_purchase && (start..=end).contains(&purchase);
+            let gross = if bought { price } else { 0 };
+            let applied = returned.min(gross);
+            let live = statistics_period_summary(&db, from, to, "all").unwrap();
+            let cached = read_model_analysis(&db, from, to, "all").unwrap().unwrap();
+            let query = format!(
+                "statistics_attribution=report&date_from={from}&date_to={to}&analytics=all"
+            );
+            let page = transaction_list_get(&db, &query);
+            let detail = &page.body["statistics_attribution"];
+            let case = format!("{price} {archived_purchase} {archived_refund:?} {from}..{to}");
+            for (field, amount) in [
+                ("income", income),
+                ("net_expense", gross - applied),
+                ("refunds_applied", applied),
+            ] {
+                assert_eq!(live[field], money_json(amount), "{case} {field}");
+                assert_eq!(detail[field], live[field], "{case} {field}");
+                assert_eq!(
+                    cached["summary"][field],
+                    format_cents(amount),
+                    "{case} {field}"
+                );
+            }
+            assert_eq!(cached["extra_income"], format_cents(income), "{case}");
+            cases += 1;
+        }
+    }
+    cases
+}
+
+#[test]
 fn overpayment_uses_the_refunds_own_split_even_before_the_purchase() {
     let mut refund = movement(1, "income", 7);
     split(&mut refund, &[1, 3, 3]);

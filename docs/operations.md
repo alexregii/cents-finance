@@ -233,6 +233,18 @@ Check `docker compose ps` and the ledger. For rollback, pair the old image with 
 pre-upgrade snapshot in a fresh volume. Never downgrade a migrated database
 in place. Avoid `docker compose down -v` on any installation you want to keep.
 
+The container queues older monthly statistics for recalculation on startup.
+Live reports use the corrected refund history immediately. The worker rebuilds
+whole months in batches. A saved monthly close keeps its original figures and
+can appear out of date if its new preview differs. Review the difference before
+creating a corrected version.
+
+If you bypass the container entrypoint, run
+`backend-rust rebuild_financial_read_model --invalidate-legacy` after migrations
+using the same database and key settings as the app. It is safe to repeat.
+With internal workers disabled, run `/app/worker.sh financial-read-model --once`
+for each batch of up to 24 pending months until none remain.
+
 ## Offline installation
 
 On a connected computer, download `compose.yml`, `SHA256SUMS` and the archive

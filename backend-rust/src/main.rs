@@ -12,7 +12,7 @@ const SCHEMA: &str = include_str!("schema.json");
 mod seed_defaults;
 mod seed_fixtures;
 
-const USAGE: &str = "Uso: backend-rust <comando> [opciones]\nComandos:\n  verify_restore_database [--layout-only | --checkpoint]\n  seed_defaults\n  seed_demo\n  seed_e2e [--mobile-review]\n  reset_e2e_database DATABASE SEED\n  seed_performance_data --dataset S|M|L\n  rebuild_financial_read_model [--dirty] [--limit N] [--start YYYY-MM-DD] [--end YYYY-MM-DD]";
+const USAGE: &str = "Uso: backend-rust <comando> [opciones]\nComandos:\n  verify_restore_database [--layout-only | --checkpoint]\n  seed_defaults\n  seed_demo\n  seed_e2e [--mobile-review]\n  reset_e2e_database DATABASE SEED\n  seed_performance_data --dataset S|M|L\n  rebuild_financial_read_model [--dirty] [--limit N] [--start YYYY-MM-DD] [--end YYYY-MM-DD]\n  rebuild_financial_read_model --invalidate-legacy";
 
 #[derive(Deserialize)]
 struct ModelSchema {
@@ -140,11 +140,15 @@ fn rebuild_financial_read_model(
     let mut dirty = false;
     let mut limit = 24_i64;
     let mut args = args.peekable();
+    let invalidate = args.next_if(|arg| arg == "--invalidate-legacy").is_some();
+    if invalidate && args.peek().is_some() {
+        return Err(USAGE.into());
+    }
     while let Some(argument) = args.next() {
         let argument = argument.to_string_lossy();
         if matches!(argument.as_ref(), "--help" | "-h") {
             println!(
-                "Uso: backend-rust rebuild_financial_read_model [--start START] [--end END] [--dirty] [--limit LIMIT]"
+                "Uso: backend-rust rebuild_financial_read_model [--start START] [--end END] [--dirty] [--limit LIMIT]\n     backend-rust rebuild_financial_read_model --invalidate-legacy"
             );
             return Ok(());
         } else if argument == "--dirty" {
@@ -202,6 +206,11 @@ fn rebuild_financial_read_model(
     connection
         .busy_timeout(Duration::from_secs(20))
         .map_err(|error| error.to_string())?;
+    if invalidate {
+        backend_rust::financial_read_models::invalidate_legacy_aggregates(&connection)
+            .map_err(|error| error.to_string())?;
+        return Ok(());
+    }
     backend_rust::ledger::calendar::use_ledger_zone(&connection).map_err(|e| e.to_string())?;
     if dirty {
         let result = backend_rust::financial_read_models::rebuild_dirty_financial_aggregates(

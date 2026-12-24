@@ -27,16 +27,8 @@ pub(crate) enum Report {
     Monthly,
 }
 
-// The dashboard needs all sibling refunds even when a purchase predates its range.
-// Statistics includes the refunds in the window and those of purchases in the window.
-// Materialized months only count links to a purchase that is still in the ledger.
-pub(crate) fn period(
-    db: &Connection,
-    start: &str,
-    end: &str,
-    report: Report,
-) -> Result<(BTreeMap<i64, Entry>, Vec<LinkedRefund>)> {
-    let ids = match report {
+fn period_ids(report: &Report) -> &'static str {
+    match report {
         Report::Dashboard => "WITH window AS (
                 SELECT id,kind,refund_for_id FROM ledger_transaction
                 WHERE archived=0 AND kind IN ('income','expense') AND date BETWEEN ?1 AND ?2
@@ -53,23 +45,37 @@ pub(crate) fn period(
             UNION SELECT id FROM targets
             UNION SELECT id FROM ledger_transaction WHERE archived=0 AND kind='income'
                   AND refund_for_id IN (SELECT id FROM targets)",
-        Report::Statistics => "WITH window AS (
+        // CROSS JOIN keeps the small set of targets on the outside of both
+        // lookups. Even when ANALYZE sees only NULL refund links, a match
+        // on a given purchase is rare and should use the refund index.
+        Report::Statistics | Report::Monthly => "WITH window AS MATERIALIZED (
                 SELECT id,kind,refund_for_id FROM ledger_transaction
                 WHERE archived=0 AND kind IN ('income','expense') AND date BETWEEN ?1 AND ?2
+            ), targets AS (
+                SELECT id FROM window WHERE kind='expense'
+                UNION SELECT refund_for_id FROM window WHERE kind='income' AND refund_for_id IS NOT NULL
             )
             SELECT id FROM window
-            UNION SELECT refund_for_id FROM window WHERE kind='income' AND refund_for_id IS NOT NULL
-            UNION SELECT id FROM ledger_transaction WHERE archived=0 AND kind='income'
-                  AND refund_for_id IN (SELECT id FROM window WHERE kind='expense')",
-        Report::Monthly => "WITH links AS (
-                SELECT r.id AS refund, e.id AS expense
-                FROM ledger_transaction r JOIN ledger_transaction e ON e.id=r.refund_for_id
-                WHERE r.archived=0 AND e.archived=0 AND r.kind='income'
-                  AND (e.date BETWEEN ?1 AND ?2 OR r.date BETWEEN ?1 AND ?2)
-            )
-            SELECT id FROM ledger_transaction WHERE archived=0 AND kind IN ('income','expense') AND date BETWEEN ?1 AND ?2
-            UNION SELECT refund FROM links UNION SELECT expense FROM links",
-    };
+            UNION SELECT id FROM targets
+            UNION SELECT r.id FROM targets t
+                CROSS JOIN ledger_transaction e ON e.id=t.id AND e.kind='expense'
+                CROSS JOIN ledger_transaction r ON unlikely(r.refund_for_id=t.id)
+                WHERE r.archived=0 AND r.kind='income'
+                  AND ((e.archived=0 AND e.date BETWEEN ?1 AND ?2)
+                       OR (r.date>=e.date AND r.date<?1))",
+    }
+}
+
+// A purchase needs every linked refund, even later ones. An in-window
+// refund also needs earlier returns against the same purchase to calculate
+// the excess correctly. Never count that earlier activity in this window.
+pub(crate) fn period(
+    db: &Connection,
+    start: &str,
+    end: &str,
+    report: Report,
+) -> Result<(BTreeMap<i64, Entry>, Vec<LinkedRefund>)> {
+    let ids = period_ids(&report);
     let fields = match report {
         Report::Dashboard => "'', t.recurring_occurrence_id",
         Report::Statistics => {
@@ -107,12 +113,12 @@ pub(crate) fn period(
         };
         let include = match report {
             Report::Dashboard => true,
-            Report::Monthly => in_window(row) || in_window(target),
-            Report::Statistics => {
+            Report::Statistics | Report::Monthly => {
                 in_window(row)
-                    || (!target.movement.archived
-                        && target.movement.kind == "expense"
-                        && in_window(target))
+                    || (target.movement.kind == "expense"
+                        && ((!target.movement.archived && in_window(target))
+                            || (row.movement.date.as_str() < start
+                                && row.movement.date >= target.movement.date)))
             }
         };
         if include {
@@ -467,5 +473,50 @@ impl Family {
             "net_expense":money(self.net_expense), "percentage":percent(self.percentage_tenths),
             "subcategories":children
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Report, period_ids};
+    use rusqlite::{Connection, StatementStatus};
+
+    #[test]
+    fn small_period_avoids_scanning_unrelated_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Connection::open(dir.path().join("period.sqlite3")).unwrap();
+        ledger_sqlite_migrations::migrate(&mut db).unwrap();
+        db.execute_batch(
+            "INSERT INTO ledger_account(id,name,kind,opening_balance,active,color,created_at)
+             VALUES (1,'Uno','checking',0,1,'#eee','2024-01-01');
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<8192)
+             INSERT INTO ledger_transaction(id,kind,amount,date,description,notes,source,fingerprint,
+                  archived,created_at,updated_at,account_id,allocation_revision,refund_for_id)
+             SELECT i, CASE WHEN i IN (1,4) THEN 'expense' ELSE 'income' END, 1,
+                  CASE i WHEN 1 THEN '2025-01-01' WHEN 2 THEN '2025-02-01'
+                         WHEN 3 THEN '2025-03-01' WHEN 4 THEN '2025-03-02' ELSE '2024-01-01' END,
+                  '','','manual','',0,'2024-01-01','2024-01-01',1,0,
+                  CASE WHEN i IN (2,3) THEN 1 END FROM n;",
+        ).unwrap();
+        for (setup, expected) in [
+            ("", &[1, 2, 3, 4][..]),
+            ("ANALYZE", &[1, 2, 3, 4]),
+            (
+                "UPDATE ledger_transaction SET refund_for_id=NULL WHERE id IN (2,3); ANALYZE",
+                &[3, 4],
+            ),
+        ] {
+            db.execute_batch(setup).unwrap();
+            let mut query = db.prepare(period_ids(&Report::Statistics)).unwrap();
+            let mut matches = query
+                .query_map(["2025-03-01", "2025-03-31"], |r| r.get::<_, i64>(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            matches.sort_unstable();
+            assert_eq!(matches, expected);
+            let steps = query.get_status(StatementStatus::VmStep);
+            assert!(steps < 8192, "{setup}: {steps} SQLite steps");
+        }
     }
 }

@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+- Count only the amount above the purchase price as income when refunds span
+  several months. Statistics, linked transactions and monthly close previews
+  now agree when you open the last month on its own.
+- Rebuild complete months when recalculating a date range. Existing saved
+  closes and transaction amounts are preserved.
+
 ## 0.1.0 · 2026-12-23
 
 First public release of Cents by Alejandro Regidor Orellana.

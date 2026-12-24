@@ -660,13 +660,20 @@ fn report_projection(
     f: &Filters,
 ) -> Result<ReportProjection, TransactionQueryError> {
     let mut ids = HashSet::new();
+    let mut refund_targets = HashSet::new();
     let mut expense_ids = HashSet::new();
     let mut gross = 0_i128;
     let mut income = 0_i128;
     let in_range = |m: &Movement| !m.archived && m.date >= f.from && m.date <= f.to;
     for t in all.values().filter(|t| in_range(&t.movement)) {
         let m = &t.movement;
-        if m.kind != "expense" && (m.kind != "income" || t.refund_for.is_some()) {
+        if m.kind == "income"
+            && let Some(id) = t.refund_for
+        {
+            refund_targets.insert(id);
+            continue;
+        }
+        if !matches!(m.kind.as_str(), "expense" | "income") {
             continue;
         }
         let amount = m
@@ -687,7 +694,9 @@ fn report_projection(
         }
     }
     let refs = linked_refunds(all, |t, id| {
-        expense_ids.contains(&id) || in_range(&t.movement)
+        expense_ids.contains(&id)
+            || in_range(&t.movement)
+            || (t.movement.date < f.from && refund_targets.contains(&id))
     });
     let mut applied_total = 0_i128;
     let mut extra_total = 0_i128;

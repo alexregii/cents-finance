@@ -10,6 +10,11 @@ on:
       - backend-rust/src/ledger.rs
       - backend-rust/src/ledger/**
       - backend-rust/src/audit_finances.rs
+      - backend-rust/src/financial_read_models.rs
+      - backend-rust/src/statistics.rs
+      - backend-rust/src/statistics/**
+      - backend-rust/src/transaction_queries.rs
+      - backend-rust/src/transaction_queries/**
       - backend-rust/src/transaction_services.rs
       - backend-rust/src/server/review.rs
       - backend-rust/src/server/review/**
@@ -47,7 +52,7 @@ jobs:
           CARGO_NET_OFFLINE: 'true'
           CARGO_PROFILE_TEST_DEBUG: '0'
         run: |
-          cargo test --locked -p backend-rust --test ledger -- --include-ignored
+          cargo test --locked -p backend-rust --lib --test ledger -- --include-ignored
           cargo test --locked -p backend-rust-server --bin backend-rust-server server::review::tests::
       - name: Install Kani and its matching Rust toolchain
         run: |
@@ -76,7 +81,7 @@ jobs:
             /^Checking harness ledger::proofs::/ { proofs++ }
             /cover properties satisfied/ { reached += $2; goals += $4 }
             END {
-              if (proofs < 5 || reached < 9 || reached != goals) {
+              if (proofs < 6 || reached < 11 || reached != goals) {
                 print "::error::Missing ledger proofs or unreachable cover goals"
                 exit 1
               }

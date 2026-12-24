@@ -1622,6 +1622,39 @@ fn seed_valid_months(db: &Connection) {
 fn moving_a_refund_rebuilds_both_purchases_and_later_excess_income() {
     with_ledger(|server, db| {
         seed_valid_months(db);
+        let check_income = |month: &str, expected: i64| {
+            let report = get(
+                server,
+                "/api/statistics/?period=custom&date_from=2025-11-01&date_to=2026-03-31&basis=all",
+                200,
+            );
+            let point = report["monthly_series"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["month"] == month)
+                .unwrap();
+            assert_eq!(point["income"], expected as f64);
+            let detail = get(server, point["detail_url"].as_str().unwrap(), 200);
+            assert_eq!(detail["summary"]["income"], point["income"]);
+            assert_eq!(detail["daily_series"][0]["income"], point["income"]);
+            let close = get(
+                server,
+                &format!("/api/monthly-closes/?month={month}&basis=all"),
+                200,
+            );
+            let snapshot = &close["preview"]["report"];
+            assert_eq!(snapshot["summary"]["income"], format!("{expected}.00"));
+            let path = snapshot["source_movements_url"]
+                .as_str()
+                .unwrap()
+                .replace("/?tab=transactions&", "/api/transactions/?");
+            let page = get(server, &path, 200);
+            assert_eq!(page["statistics_attribution"]["income"], point["income"]);
+        };
+        // The January refund of 20 initially consumes part of a 50 purchase.
+        check_income("2026-02", 10);
+        check_income("2026-03", 0);
         let token = server
             .exchange("GET", "/api/imports/", None, &[], None, None)
             .cookie("csrftoken");
@@ -1646,9 +1679,31 @@ fn moving_a_refund_rebuilds_both_purchases_and_later_excess_income() {
             .unwrap()
         };
         let moved = reassign(json!(2));
-        db.execute_batch("UPDATE ledger_monthlyfinancialaggregate SET dirty=0,dirty_version=4")
+        // Move it to the 24 purchase. February's 40 now fits, March's 12 exceeds it by 8.
+        check_income("2026-02", 0);
+        check_income("2026-03", 8);
+        let mut worker = Connection::open(db.path().unwrap()).unwrap();
+        for _ in 0..5 {
+            let result = backend_rust::financial_read_models::rebuild_dirty_financial_aggregates(
+                &mut worker,
+                1,
+                None,
+                None,
+            )
             .unwrap();
+            assert_eq!(result["rebuilt"], 2);
+        }
+        let march = backend_rust::financial_read_models::read_model_analysis(
+            db,
+            "2026-03-01",
+            "2026-03-31",
+            "all",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(march["summary"]["income"], "8.00");
         let cleared = reassign(Value::Null);
+        check_income("2026-03", 0);
         assert_eq!(
             moved,
             ["2025-11", "2025-12", "2026-01", "2026-02", "2026-03"]
