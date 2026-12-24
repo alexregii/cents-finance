@@ -1,4 +1,5 @@
 export const es = {
+  "api.backup_attachment": "No se creó la copia por un adjunto ausente o ilegible. Tus copias previas siguen intactas.",
   "api.invalid_credentials": "Usuario o contraseña incorrectos. Revísalos e inténtalo de nuevo.",
   "api.invalid_username": "Usa de 1 a 150 letras, números o @ . + - _ sin espacios.",
   "api.password_policy": "Usa de 8 a 1024 caracteres con mayúscula, minúscula, número y símbolo. Evita contraseñas comunes o parecidas a tu usuario.",

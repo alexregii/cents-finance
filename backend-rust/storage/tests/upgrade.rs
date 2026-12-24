@@ -158,3 +158,41 @@ fn invalid_archives_are_rejected_before_touching_plaintext() {
         }
     }
 }
+
+#[test]
+fn encrypted_restore_requires_every_attachment_but_a_legacy_upgrade_can_resume() {
+    let dir = fixture();
+    let root = dir.path();
+    let file = root.join("media/a.pdf");
+    Connection::open(root.join("db.sqlite3"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE ledger_attachment(file TEXT);
+         INSERT INTO ledger_attachment VALUES ('a.pdf');",
+        )
+        .unwrap();
+    fs::write(&file, b"original").unwrap();
+    assert!(run(root, &[]).status.success());
+    let marker = root.join(".cents-encrypted");
+    let started = root.join(".cents-upgrade");
+    let encrypted = fs::read(&file).unwrap();
+    fs::rename(&marker, &started).unwrap();
+    fs::write(&file, b"original").unwrap();
+    assert!(run(root, &[]).status.success());
+    assert!(fs::read(&file).unwrap().starts_with(b"CENTS\x01"));
+    fs::remove_file(&marker).unwrap();
+    fs::remove_file(&file).unwrap();
+    for content in [None, Some(b"original".as_slice()), Some(&encrypted[1..])] {
+        if let Some(content) = content {
+            fs::write(&file, content).unwrap();
+        }
+        let result = run(root, &[]);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("incomplete restore"));
+        assert!(!marker.exists() && !started.exists());
+        assert_eq!(fs::read(&file).ok().as_deref(), content);
+    }
+    fs::write(&file, encrypted).unwrap();
+    assert!(run(root, &[]).status.success());
+    assert!(marker.is_file());
+}

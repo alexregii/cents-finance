@@ -74,6 +74,11 @@ fn create_manual_backup(RouteInput { database, .. }: RouteInput<'_>) -> HttpResp
     let now = Utc::now().with_timezone(&backend_rust::ledger::calendar::zone());
     match create_backup(&config, "manual", now) {
         Ok(_) => recovery_status_without_request(&config.database_path),
+        Err(error @ backup_rust::BackupError::Attachment) => reply_with_headers(
+            500,
+            json!({"ok":false,"code":"backup_attachment","error":error.to_string()}),
+            &[("Cache-Control", "no-store")],
+        ),
         Err(_) if operation_lock_status(&base).ok().flatten().is_some() => reply_with_headers(
             503,
             json!({"ok":false,"error":"La aplicación está en mantenimiento; inténtalo de nuevo."}),
@@ -451,6 +456,8 @@ fn inspect_archive(
     {
         return Err("La copia no corresponde a una instalación compatible de Cents.".into());
     }
+    backup_rust::verify_archive_media(&connection, &mut archive)
+        .map_err(|_| "Restauración incompleta. Falta un adjunto o no se puede leer.".to_owned())?;
     let impact = json!({"files":names.len(),"media_files":names.iter().filter(|name| name.starts_with("media/")).count(),"size":size});
     Ok((archive, impact))
 }
@@ -683,10 +690,17 @@ fn publish_restore_request(
             "La solicitud debe señalar una copia previsualizada válida.".into(),
         ));
     }
-    // A token may refer to a preview created by the previous ZIP reader.
-    let file = File::open(&canonical_archive)
-        .map_err(|_| (400, "La copia previsualizada ya no está disponible.".into()))?;
-    open_backup_zip(file).map_err(|message| (400, message.to_owned()))?;
+    // A preview token can predate the attachment checks. Revalidate it
+    // before acquiring a maintenance lock or requesting a restart.
+    let unavailable = |_| {
+        (
+            400,
+            "La copia previsualizada ya no está disponible.".to_owned(),
+        )
+    };
+    let mut file = File::open(&canonical_archive).map_err(unavailable)?;
+    let size = file.metadata().map_err(unavailable)?.len();
+    inspect_archive(&mut file, size).map_err(|message| (400, message))?;
     let lock = recovery.join("operation.lock");
     create_private_dir(&lock).map_err(|error| {
         if error.kind() == std::io::ErrorKind::AlreadyExists {
@@ -973,6 +987,39 @@ mod tests {
         assert_eq!(output, b"tes");
         assert!(copy_declared_size(b"t".as_slice(), &mut io::sink(), 2).is_err());
         assert!(copy_declared_size(b"t".as_slice(), &mut io::sink(), 1).is_ok());
+    }
+
+    #[test]
+    fn incomplete_preview_cannot_request_a_restore_or_start_maintenance() {
+        let recovery = tempfile::tempdir().unwrap();
+        let staged = recovery.path().join("staged");
+        fs::create_dir(&staged).unwrap();
+        let path = staged.join("preview.zip");
+        let database = recovery.path().join("snapshot");
+        rusqlite::Connection::open(&database)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE django_migrations(id);
+             CREATE TABLE ledger_account(id);
+             CREATE TABLE ledger_transaction(id);
+             CREATE TABLE ledger_attachment(file);
+             INSERT INTO ledger_attachment VALUES('missing.pdf');",
+            )
+            .unwrap();
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        zip.start_file(
+            "db.sqlite3",
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored),
+        )
+        .unwrap();
+        zip.write_all(&fs::read(&database).unwrap()).unwrap();
+        drop(zip.finish().unwrap());
+        let (code, message) = publish_restore_request(recovery.path(), &staged, &path).unwrap_err();
+        assert_eq!(code, 400);
+        assert!(message.contains("adjunto"));
+        assert!(!recovery.path().join("operation.lock").exists());
+        assert!(!recovery.path().join("restore-request.json").exists());
     }
 
     #[test]

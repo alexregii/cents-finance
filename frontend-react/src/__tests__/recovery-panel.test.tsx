@@ -1,3 +1,4 @@
+import {ApiError} from "../shared/api/client";
 import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import type {RecoveryPayload, ScheduledBackupStatus} from "../features/settings/api";
@@ -145,6 +146,17 @@ describe("RecoveryPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo crear la copia de seguridad. Inténtalo otra vez.");
     expect(create).toBeEnabled();
     expect(create).toHaveFocus();
+  });
+
+  it("distinguishes a missing attachment without hiding the previous backup", async () => {
+    apiMock.recovery.mockResolvedValueOnce(populatedRecovery);
+    apiMock.createBackup.mockRejectedValueOnce(new ApiError("failed", 500, undefined, "backup_attachment"));
+    renderPanel();
+    const create = await screen.findByRole("button", {name: "Crear copia ahora"});
+    fireEvent.click(create);
+    expect(await screen.findByRole("alert")).toHaveTextContent("adjunto ausente o ilegible");
+    expect(screen.getByText(/manual-fixture.zip/)).toBeInTheDocument();
+    expect(create).toBeEnabled();
   });
 
   it("respects focus moved away while retrying the recovery query", async () => {

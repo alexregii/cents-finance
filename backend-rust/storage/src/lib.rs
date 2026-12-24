@@ -135,3 +135,80 @@ pub fn read(kind: &[u8], path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
     }
     decode(kind, fs::read(path)?)
 }
+
+/// Walk the database snapshot, including archived transactions. Filenames on
+/// disk alone cannot establish that a backup contains all referenced files.
+pub fn verify_attachments(
+    db: &Connection,
+    mut check: impl FnMut(&str) -> io::Result<()>,
+) -> io::Result<()> {
+    // Pre-install snapshots and tools may back up a database with no ledger yet.
+    if !db
+        .table_exists(None, "ledger_attachment")
+        .map_err(io::Error::other)?
+    {
+        return if db
+            .table_exists(None, "ledger_transaction")
+            .map_err(io::Error::other)?
+        {
+            Err(invalid())
+        } else {
+            Ok(())
+        };
+    }
+    let mut statement = db
+        .prepare("SELECT DISTINCT file FROM ledger_attachment")
+        .map_err(io::Error::other)?;
+    let names = statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(io::Error::other)?;
+    for item in names {
+        let name = item.map_err(io::Error::other)?;
+        if name.contains(['\\', '\0'])
+            || name.split('/').any(|s| matches!(s, "" | "." | ".."))
+            || !Path::new(&name)
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
+        {
+            return Err(invalid());
+        }
+        check(&name)?;
+    }
+    Ok(())
+}
+
+/// Consume through EOF to verify the ZIP CRC as well as the declared length.
+/// In an encrypted installation, authenticate the actual payload with its key.
+pub fn check_attachment(reader: impl io::Read, size: u64) -> io::Result<()> {
+    use io::Read;
+    if size == 0 || size > MAX_SEALED_FILE {
+        return Err(invalid());
+    }
+    let mut bytes = Vec::new();
+    reader.take(size + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != size || decode(MEDIA, bytes)?.is_empty() {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+pub fn verify_media(db: &Connection, media: &Path) -> io::Result<()> {
+    verify_attachments(db, |relative| {
+        let mut path = media.to_path_buf();
+        if !path.symlink_metadata()?.is_dir() {
+            return Err(invalid());
+        }
+        for part in relative.split('/') {
+            path.push(part);
+            if path.symlink_metadata()?.is_symlink() {
+                return Err(invalid());
+            }
+        }
+        if !path.symlink_metadata()?.is_file() {
+            return Err(invalid());
+        }
+        let input = fs::File::open(path)?;
+        let size = input.metadata()?.len();
+        check_attachment(input, size)
+    })
+}

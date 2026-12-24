@@ -1,6 +1,7 @@
 import type {MessageKey} from "./es";
 
 export const en: Record<MessageKey, string> = {
+  "api.backup_attachment": "Backup wasn't saved due to a missing or unreadable attachment. Older backups are intact.",
   "api.invalid_credentials": "Incorrect username or password. Check them and try again.",
   "api.invalid_username": "Use 1 to 150 letters, numbers, or @ . + - _ with no spaces.",
   "api.password_policy": "Use 8 to 1024 characters with an uppercase letter, a lowercase letter, a number and a symbol. Avoid common passwords or ones similar to your username.",

@@ -1,3 +1,4 @@
+import {ApiError} from "../../shared/api/client";
 import {useAsyncAction} from "../../shared/hooks/useAsyncAction";
 import {useCallback, useEffect, useRef, useState, type MouseEvent} from "react";
 import {AnimatePresence, motion, useReducedMotion} from "motion/react";
@@ -94,14 +95,14 @@ export function RecoveryPanel() {
   const [{report, error: loadFailed = false}, publish] = useState<Snapshot>({});
   const [checking, runCheck] = useAsyncAction();
   const [creatingBackup, runBackup] = useAsyncAction();
-  const [backupFailed, setBackupFailed] = useState(false);
+  const [failure, setFailure] = useState<"settings.recovery.createError" | "api.backup_attachment">();
   const statusRef = useRef<HTMLDivElement>(null);
 
   const loading = checking || (!report && !loadFailed);
   const retrying = checking && loadFailed;
   const loadState = loading ? "loading" : loadFailed ? "error" : "ready";
   const loadError = loadFailed ? tr("settings.recovery.errorQuery") : "";
-  const backupError = backupFailed ? tr("settings.recovery.createError") : "";
+  const backupError = failure ? tr(failure) : "";
 
   const refresh = useCallback((trigger?: HTMLButtonElement) => runCheck(async () => {
     try {
@@ -115,11 +116,11 @@ export function RecoveryPanel() {
   useEffect(() => {void refresh();}, [refresh]);
 
   const createBackup = () => runBackup(async () => {
-    setBackupFailed(false);
+    setFailure(undefined);
     try {
       publish({report: await api.createBackup()});
-    } catch {
-      setBackupFailed(true);
+    } catch (error) {
+      setFailure(error instanceof ApiError && error.code === "backup_attachment" ? "api.backup_attachment" : "settings.recovery.createError");
     }
   });
 

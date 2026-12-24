@@ -1,6 +1,5 @@
 use chrono::{DateTime, Datelike, Utc};
 use chrono_tz::Tz;
-#[cfg(test)]
 use rusqlite::Connection;
 use rusqlite::{
     OpenFlags,
@@ -9,7 +8,7 @@ use rusqlite::{
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, BufRead, Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
 use std::thread;
 use std::time::Duration;
@@ -25,17 +24,23 @@ pub const MEDIA_ROOT_ENTRY: &str = "media";
 pub const DEFAULT_TIME_ZONE: &str = "Europe/Madrid";
 
 #[derive(Debug)]
-pub struct BackupError(String);
+pub enum BackupError {
+    Attachment,
+    Message(String),
+}
 
 impl BackupError {
     pub fn new(message: impl Into<String>) -> Self {
-        Self(message.into())
+        Self::Message(message.into())
     }
 }
 
 impl Display for BackupError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
+        match self {
+            Self::Attachment => formatter.write_str("No se creó la copia por un adjunto ausente o ilegible. Tus copias previas siguen intactas."),
+            Self::Message(message) => formatter.write_str(message),
+        }
     }
 }
 
@@ -43,25 +48,25 @@ impl Error for BackupError {}
 
 impl From<io::Error> for BackupError {
     fn from(error: io::Error) -> Self {
-        Self(error.to_string())
+        Self::Message(error.to_string())
     }
 }
 
 impl From<rusqlite::Error> for BackupError {
     fn from(error: rusqlite::Error) -> Self {
-        Self(error.to_string())
+        Self::Message(error.to_string())
     }
 }
 
 impl From<zip::result::ZipError> for BackupError {
     fn from(error: zip::result::ZipError) -> Self {
-        Self(error.to_string())
+        Self::Message(error.to_string())
     }
 }
 
 impl From<serde_json::Error> for BackupError {
     fn from(error: serde_json::Error) -> Self {
-        Self(error.to_string())
+        Self::Message(error.to_string())
     }
 }
 
@@ -227,10 +232,37 @@ pub fn create_archive(
         archive.finish()?.flush()?;
     }
     temporary.as_file().sync_all()?;
+    {
+        // Check the completed ZIP, not the current contents of MEDIA_ROOT.
+        // Match it against the same snapshot used for the database entry.
+        let snapshot =
+            cents_storage::open_with_flags(&snapshot_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let mut archive = zip::ZipArchive::new(temporary.as_file_mut())?;
+        verify_archive_media(&snapshot, &mut archive)?;
+    }
     temporary
         .persist(output)
         .map_err(|error| BackupError::from(error.error))?;
+    #[cfg(unix)]
+    File::open(parent)?.sync_all()?;
     Ok(())
+}
+
+pub fn verify_archive_media<R: Read + Seek>(
+    snapshot: &Connection,
+    archive: &mut zip::ZipArchive<R>,
+) -> Result<()> {
+    cents_storage::verify_attachments(snapshot, |relative| {
+        let file = archive
+            .by_name(&format!("{MEDIA_ROOT_ENTRY}/{relative}"))
+            .map_err(io::Error::other)?;
+        if !file.is_file() {
+            return Err(io::Error::other("expected attachment file"));
+        }
+        let size = file.size();
+        cents_storage::check_attachment(file, size)
+    })
+    .map_err(|_| BackupError::Attachment)
 }
 
 fn create_sqlite_snapshot(database_path: &Path, snapshot_path: &Path) -> Result<()> {
@@ -260,6 +292,12 @@ fn run_backup_to_completion(backup: &Backup<'_, '_>) -> rusqlite::Result<()> {
     }
 }
 
+// Source errors point to an unreadable attachment. Preserve output errors
+// (e.g. a full backup volume) as ordinary archive failures.
+fn media_read<T>(result: io::Result<T>) -> Result<T> {
+    result.map_err(|_| BackupError::Attachment)
+}
+
 fn append_media(
     archive: &mut ZipWriter<&mut File>,
     media_root: &Path,
@@ -273,14 +311,14 @@ fn append_media(
     let metadata = match fs::symlink_metadata(media_root) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error.into()),
+        Err(_) => return Err(BackupError::Attachment),
     };
     if metadata.file_type().is_symlink() {
         return Err(BackupError::new(
             "MEDIA_ROOT no puede ser un enlace simbólico al crear una copia.",
         ));
     }
-    let root = fs::canonicalize(media_root)?;
+    let root = media_read(fs::canonicalize(media_root))?;
     if !metadata.is_dir() {
         return Ok(());
     }
@@ -294,10 +332,10 @@ fn append_media_directory(
     directory: &Path,
     options: FileOptions<'static, 'static, ()>,
 ) -> Result<()> {
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
+    for entry in media_read(fs::read_dir(directory))? {
+        let entry = media_read(entry)?;
         let path = entry.path();
-        let file_type = entry.file_type()?;
+        let file_type = media_read(entry.file_type())?;
         if file_type.is_symlink() {
             return Err(BackupError::new(
                 "MEDIA_ROOT contiene un enlace simbólico; no se puede crear una copia completa.",
@@ -306,7 +344,7 @@ fn append_media_directory(
         if file_type.is_dir() {
             append_media_directory(archive, root_path, resolved_root, &path, options)?;
         } else if file_type.is_file() {
-            let resolved_path = fs::canonicalize(&path)?;
+            let resolved_path = media_read(fs::canonicalize(&path))?;
             if !resolved_path.starts_with(resolved_root) || resolved_path == resolved_root {
                 return Err(BackupError::new(
                     "MEDIA_ROOT contiene un archivo fuera de su directorio.",
@@ -317,8 +355,16 @@ fn append_media_directory(
                 .map_err(|_| BackupError::new("La ruta de medios no está dentro de MEDIA_ROOT."))?;
             let relative = archive_relative_path(relative)?;
             archive.start_file(format!("{MEDIA_ROOT_ENTRY}/{relative}"), options)?;
-            let mut source = File::open(&path)?;
-            io::copy(&mut source, archive)?;
+            let mut source = io::BufReader::new(media_read(File::open(&path))?);
+            loop {
+                let bytes = media_read(source.fill_buf())?;
+                let count = bytes.len();
+                if count == 0 {
+                    break;
+                }
+                archive.write_all(bytes)?;
+                source.consume(count);
+            }
         }
     }
     Ok(())

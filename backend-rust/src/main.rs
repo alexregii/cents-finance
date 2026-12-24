@@ -125,7 +125,7 @@ fn run(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<(), String>
         }
         Mode::LayoutOnly => println!("Rutas de restauración soportadas."),
         Mode::Check => {
-            let count = validate_financial_sqlite_schema(&database)?;
+            let count = validate_financial_sqlite_schema(&database, &media)?;
             println!("Esquema financiero SQLite verificado ({count} modelos).");
         }
     }
@@ -304,7 +304,7 @@ fn resolve(path: &Path) -> PathBuf {
     normalized
 }
 
-fn validate_financial_sqlite_schema(database: &Path) -> Result<usize, String> {
+fn validate_financial_sqlite_schema(database: &Path, media: &Path) -> Result<usize, String> {
     if !database.is_file() {
         return Err("El archivo de base de datos no existe.".into());
     }
@@ -379,6 +379,8 @@ fn validate_financial_sqlite_schema(database: &Path) -> Result<usize, String> {
             )
             .map_err(sqlite_error)?;
     }
+    cents_storage::verify_media(&connection, media)
+        .map_err(|_| "Restauración incompleta. Falta un adjunto o no se puede leer.")?;
     Ok(models.len())
 }
 
@@ -552,7 +554,8 @@ mod tests {
         let base = temp_dir();
         let missing_table = base.join("missing-table.sqlite3");
         create_schema(&missing_table, Some(("django_admin_log", None)));
-        let error = validate_financial_sqlite_schema(&missing_table).unwrap_err();
+        let error =
+            validate_financial_sqlite_schema(&missing_table, &base.join("media")).unwrap_err();
         assert_eq!(
             error,
             "El esquema restaurado no contiene todas las tablas de esta versión."
@@ -563,7 +566,8 @@ mod tests {
             &missing_column,
             Some(("ledger_transaction", Some("amount"))),
         );
-        let error = validate_financial_sqlite_schema(&missing_column).unwrap_err();
+        let error =
+            validate_financial_sqlite_schema(&missing_column, &base.join("media")).unwrap_err();
         assert_eq!(
             error,
             "El esquema restaurado no contiene todas las columnas de esta versión."
@@ -578,8 +582,20 @@ mod tests {
         create_schema(&path, None);
         let models: Vec<ModelSchema> = serde_json::from_str(SCHEMA).unwrap();
         assert_eq!(
-            validate_financial_sqlite_schema(&path).unwrap(),
+            validate_financial_sqlite_schema(&path, &base.join("media")).unwrap(),
             models.len()
+        );
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute(
+                "INSERT INTO ledger_attachment(file) VALUES ('missing.pdf')",
+                [],
+            )
+            .unwrap();
+        assert!(
+            validate_financial_sqlite_schema(&path, &base.join("media"))
+                .unwrap_err()
+                .contains("adjunto")
         );
         let _ = fs::remove_dir_all(base);
     }

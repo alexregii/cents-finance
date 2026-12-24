@@ -61,6 +61,13 @@ fn run() -> Result<()> {
         storage::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         return Ok(());
     }
+    // A restored encrypted ZIP has no marker. Validate the extracted files
+    // before treating this as an installation or sealing anything in place.
+    if state == LedgerState::Encrypted && !started.try_exists()? {
+        let snapshot = storage::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        storage::verify_media(&snapshot, &config("MEDIA_ROOT")?)
+            .map_err(|_| "incomplete restore: missing or unreadable attachment")?;
+    }
     // No writers are running. Check every source and destination first so a
     // bad archive cannot leave an otherwise healthy legacy ledger converted.
     visit_files(&base, check_file)?;
