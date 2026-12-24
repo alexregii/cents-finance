@@ -85,9 +85,13 @@ fn same_day_refunds_assign_the_same_excess_in_every_input_order() {
 // Characterize the largest-remainder result without sorting or dividing.
 // Moving one cent from i to j must never improve the two rounding errors.
 // When it would break even, the earlier part gets the cent.
-fn check_parts(parts: [Cents; 3], target: Cents, actual: &[CategoryAmount]) -> [Cents; 3] {
+fn check_parts<const N: usize>(
+    parts: [Cents; N],
+    target: Cents,
+    actual: &[CategoryAmount],
+) -> [Cents; N] {
     let total = parts.iter().sum::<Cents>();
-    let mut paid = [0; 3];
+    let mut paid = [0; N];
     for &(category, cents) in actual {
         let i = usize::try_from(category.unwrap() - 10).unwrap();
         assert_eq!(paid[i], 0);
@@ -96,8 +100,8 @@ fn check_parts(parts: [Cents; 3], target: Cents, actual: &[CategoryAmount]) -> [
     }
     assert_eq!(paid.iter().sum::<Cents>(), target);
     let error = |i: usize| paid[i] * total - target * parts[i];
-    for i in 0..3 {
-        for j in i + 1..3 {
+    for i in 0..N {
+        for j in i + 1..N {
             let gap = error(i) - error(j);
             assert!(
                 gap <= total && gap > -total || total == 0,
@@ -108,7 +112,7 @@ fn check_parts(parts: [Cents; 3], target: Cents, actual: &[CategoryAmount]) -> [
     std::array::from_fn(|i| parts[i] - paid[i])
 }
 
-fn check_refunds(parts: [Cents; 3], first: Cents, second: Cents) {
+fn check_refunds<const N: usize>(parts: [Cents; N], first: Cents, second: Cents) {
     let mut expense = movement(9, "expense", parts.iter().sum());
     split(&mut expense, &parts);
     let links = [(2, second), (1, first)].map(|(id, amount)| LinkedRefund {
@@ -160,6 +164,38 @@ fn refunds_conserve_cents_and_respect_position_at_rounding_ties() {
             check_refunds(parts, x, max);
         }
     }
+}
+
+#[test]
+fn refunds_at_the_split_limit_can_exhaust_any_number_of_categories() {
+    use backend_rust::transaction_allocations::MAX_ALLOCATIONS;
+    let equal = [1; MAX_ALLOCATIONS];
+    let varied = std::array::from_fn(|i| (i % 5 + 1) as Cents);
+    for parts in [equal, varied] {
+        let total = parts.iter().sum::<Cents>();
+        for first in 1..=total {
+            for second in 1..=total + 1 {
+                check_refunds(parts, first, second);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_rounding_tie_prefers_position_then_row_id_over_input_order() {
+    let mut expense = movement(9, "expense", 3);
+    split(&mut expense, &[1, 1, 1]);
+    // The input order is 3, 2, 1. Rows 2 and 3 share the first position.
+    for row in &mut expense.allocations {
+        row.position = u16::from(row.id == 1);
+    }
+    let links = [2, 1].map(|id| LinkedRefund {
+        expense: expense.clone(),
+        refund: movement(id, "income", 1),
+    });
+    let rows = allocate_refunds(&links).unwrap();
+    assert_eq!(rows[0].category_applied, [(Some(11), 1)]);
+    assert_eq!(rows[1].category_applied, [(Some(12), 1)]);
 }
 
 #[test]
