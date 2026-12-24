@@ -717,6 +717,7 @@ pub fn is_valid_transfer_pair(outgoing: &Movement, incoming: &Movement) -> bool 
             && incoming.transfer_group.as_ref() == Some(group)
             && outgoing.kind == "transfer_out"
             && incoming.kind == "transfer_in"
+            && (1..=MAX_TRANSACTION_CENTS).contains(&outgoing.amount)
             && outgoing.amount == incoming.amount
             && outgoing.account_id != incoming.account_id
             && outgoing.archived == incoming.archived

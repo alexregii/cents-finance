@@ -155,6 +155,34 @@ fn transfer_matrix_preserves_actual_balances_and_rejects_bad_legs_atomically() {
     }
 }
 
+fn malformed_groups(db: &mut Connection) -> usize {
+    use backend_rust::audit_finances::{AuditOptions, audit};
+    let date = chrono::NaiveDate::from_ymd_opt(2026, 4, 1).unwrap();
+    audit(db, AuditOptions::default(), date)
+        .unwrap()
+        .malformed_transfer_groups
+}
+
+#[test]
+fn stored_transfer_amounts_obey_the_same_limits_as_new_transfers() {
+    use backend_rust::ledger::{MAX_TRANSACTION_CENTS, format_cents, is_valid_transfer_pair};
+    use backend_rust::transaction_services::load_movement;
+    let mut db = db();
+    let (a, b, _) = create_transfer(&mut db, TRANSFER).unwrap();
+    for amount in [0, -1, MAX_TRANSACTION_CENTS + 1, 1, MAX_TRANSACTION_CENTS] {
+        db.execute(
+            "UPDATE ledger_transaction SET amount=?1",
+            [format_cents(amount)],
+        )
+        .unwrap();
+        let out = load_movement(&db, a).unwrap();
+        let incoming = load_movement(&db, b).unwrap();
+        let valid = (1..=MAX_TRANSACTION_CENTS).contains(&amount);
+        assert_eq!(is_valid_transfer_pair(&out, &incoming), valid, "{amount}");
+        assert_eq!(malformed_groups(&mut db), usize::from(!valid), "{amount}");
+    }
+}
+
 #[test]
 fn create_transfer_is_symmetric_uuid_v4_and_keeps_booking_dates() {
     let mut db = db();
@@ -224,6 +252,7 @@ fn create_transfer_is_symmetric_uuid_v4_and_keeps_booking_dates() {
         "d78af4aae24cde647338e4ad53e9ca177632c207de7b0176a869d699459f07e0"
     );
     assert_versions(&db, 1, 1);
+    assert_eq!(malformed_groups(&mut db), 0);
 }
 
 #[test]

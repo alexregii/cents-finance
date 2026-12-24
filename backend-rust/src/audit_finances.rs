@@ -1,8 +1,8 @@
 //! Read-only financial reconciliation with an independent ledger oracle.
 
 use crate::ledger::{
-    AllocationPart, Cents, LinkedRefund, Movement, PeriodTotals, allocate_refunds,
-    cents_from_sqlite_text, period_totals,
+    AllocationPart, Cents, LinkedRefund, MAX_TRANSACTION_CENTS, Movement, PeriodTotals,
+    allocate_refunds, cents_from_sqlite_text, period_totals,
 };
 use chrono::{Datelike, Months, NaiveDate, Utc};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
@@ -575,7 +575,7 @@ fn checked_add(left: Cents, right: Cents) -> Result<Cents, AuditError> {
 struct TransferGroup {
     kinds: Vec<String>,
     amounts: Vec<Cents>,
-    dates: Vec<String>,
+    invalid_date: bool,
     accounts: Vec<i64>,
     archived: Vec<bool>,
 }
@@ -632,24 +632,23 @@ fn transfer_counts(connection: &Connection) -> Result<(usize, usize), AuditError
         let entry = groups.entry(normalize_transfer_group(group)).or_default();
         entry.kinds.push(kind);
         entry.amounts.push(amount);
-        entry.dates.push(date);
+        // The two banks can book different days, even in different months.
+        entry.invalid_date |= crate::ledger::calendar::complete_date(&date).is_none();
         entry.accounts.push(account);
         entry.archived.push(archived);
     }
     let malformed = groups
-        .values()
-        .filter(|group| {
-            group.kinds.len() != 2
+        .iter()
+        .filter(|(key, group)| {
+            key.is_empty()
+                || group.invalid_date
+                || group.kinds.len() != 2
                 || !group.kinds.iter().any(|kind| kind == "transfer_in")
                 || !group.kinds.iter().any(|kind| kind == "transfer_out")
-                || group
-                    .amounts
-                    .first()
-                    .is_none_or(|first| group.amounts.iter().any(|x| x != first))
-                || group
-                    .dates
-                    .first()
-                    .is_none_or(|first| group.dates.iter().any(|x| x != first))
+                || group.amounts.first().is_none_or(|first| {
+                    !(1..=MAX_TRANSACTION_CENTS).contains(first)
+                        || group.amounts.iter().any(|x| x != first)
+                })
                 || group
                     .accounts
                     .first()
@@ -891,6 +890,26 @@ mod tests {
         } else {
             PeriodSummary::default()
         })
+    }
+
+    #[test]
+    fn empty_groups_and_invalid_dates_are_not_valid_transfer_pairs() {
+        let db = Connection::open_in_memory().unwrap();
+        seed(&db);
+        // Keep the existing malformed pair and ungrouped leg as controls.
+        assert_eq!(super::transfer_counts(&db).unwrap(), (1, 1));
+        db.execute(
+            "UPDATE ledger_transaction SET date='2025-02-29' WHERE id IN (3,4)",
+            [],
+        )
+        .unwrap();
+        assert_eq!(super::transfer_counts(&db).unwrap(), (2, 1));
+        db.execute(
+            "UPDATE ledger_transaction SET date='2025-02-28',transfer_group='' WHERE id IN (3,4)",
+            [],
+        )
+        .unwrap();
+        assert_eq!(super::transfer_counts(&db).unwrap(), (2, 1));
     }
 
     #[test]
