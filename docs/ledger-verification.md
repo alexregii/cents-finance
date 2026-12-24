@@ -64,8 +64,11 @@ cargo test --locked -p backend-rust --test ledger -- balances:: monthly_close::
   9,330 ordered sets of one to five entries against every possible path
   between three small balances.
 - [Review](../backend-rust/src/server/review.rs) exercises CSV reuploads,
-  explicit duplicate approvals, skipped writes and lost replies. A duplicate
-  override still requires a valid booking. Two rows with equal amounts
+  explicit duplicate approvals, skipped writes and lost replies. An
+  unexpected storage failure rolls back the CSV batch. Bank review stops
+  at the failed row and keeps previously committed rows. Both allow retries.
+  Overriding a duplicate warning still requires a valid booking.
+  Two rows with equal amounts
   alone do not establish that they are the same purchase.
 - [Annual reserves](../backend-rust/src/server/review/tests/reserves.rs)
   track how much a payment actually used. With €30 saved for a €90 bill,
@@ -83,8 +86,11 @@ cargo test --locked -p backend-rust --test ledger -- balances:: monthly_close::
 [Statement checks](../backend-rust/tests/ledger/balances.rs) keep the original
 balance, signed difference and date even after a backdated entry. Liquidity
 uses the latest observation for each statement date, with the highest ID
-breaking a timestamp tie. A bank cut must have been observed on or after
-its reference date in the ledger time zone.
+breaking a timestamp tie. A discrepancy caused by a later edit blocks the
+forecast until a verified balance resolves it. An opening balance must
+cover a completed day. For bank balances, the reference date must precede
+the observation date in the ledger time zone. A balance seen at noon
+cannot establish that day's closing balance, even in a later forecast.
 
 [Monthly close tests](../backend-rust/tests/ledger/monthly_close.rs) use
 two SQLite connections. Two writers racing to save the same preview can

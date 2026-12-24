@@ -8,9 +8,10 @@
   payment. If the restored balance would exceed the limit, leave the
   payment and the reserve untouched.
 - Use the latest correction for each statement date in liquidity forecasts.
+  Flag a discrepancy if a backdated entry changes a reconciled balance.
+  Only use bank closing balances from days already complete at observation.
   Overdue bills from paused rules no longer block a forecast. An invalid
-  transfer date or a bank balance dated after observation cannot establish
-  a reliable projection.
+  transfer date prevents an unreliable projection.
 - Check the saved monthly report and its retry key before confirming a close.
 - Count only the amount above the purchase price as income when refunds span
   several months. Statistics, linked transactions and monthly close previews

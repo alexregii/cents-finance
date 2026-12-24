@@ -8,6 +8,10 @@ fn date(day: usize) -> String {
 }
 
 fn forecast(db: &mut Connection, from: usize, to: usize) -> Value {
+    forecast_at(db, from, to, "2026-07-20T10:00:00Z")
+}
+
+fn forecast_at(db: &mut Connection, from: usize, to: usize, now: &str) -> Value {
     let fields = [
         ("account", "2".to_owned()),
         ("account", "1".to_owned()),
@@ -17,8 +21,7 @@ fn forecast(db: &mut Connection, from: usize, to: usize) -> Value {
     .into_iter()
     .map(|(key, value)| (key.to_owned(), Some(value)));
     let changes = db.total_changes();
-    let result =
-        planning::liquidity::forecast(db, fields, "2026-07-20T10:00:00Z".parse().unwrap()).unwrap();
+    let result = planning::liquidity::forecast(db, fields, now.parse().unwrap()).unwrap();
     assert_eq!(db.total_changes(), changes);
     result
 }
@@ -71,6 +74,37 @@ fn latest_statement_on_each_date_supersedes_earlier_attempts_even_with_tied_time
         json!(["reconciliation_difference_after_balance_cut"])
     );
     assert_eq!(disputed["accounts"][1]["starting_balance"], 900.0);
+}
+
+#[test]
+fn a_backdated_change_invalidates_the_statement_until_verified_again() {
+    let (_dir, mut db) = ledger();
+    db.execute("UPDATE ledger_account SET active=1", [])
+        .unwrap();
+    let check = |db: &mut Connection, day: &str, amount: &str| {
+        create_reconciliation(db, 1, day, amount, "2026-07-20", "2026-07-20 09:00:00").unwrap();
+    };
+    for day in ["2026-07-17", "2026-07-19"] {
+        check(&mut db, day, "100");
+    }
+    db.execute_batch("INSERT INTO ledger_transaction
+        (kind,amount,date,description,notes,source,fingerprint,archived,created_at,updated_at,account_id,allocation_revision)
+        VALUES ('expense',5,'2026-07-18','Backdated','','manual','',0,'2026-07-20','2026-07-20',1,0);").unwrap();
+    let stale = forecast(&mut db, 20, 22);
+    assert_unknown(&stale);
+    assert_eq!(
+        stale["accounts"][0]["unknown_reasons"],
+        json!(["reconciliation_difference_after_balance_cut"])
+    );
+    check(&mut db, "2026-07-19", "95");
+    assert_eq!(forecast(&mut db, 20, 22)["starting_balance"], 995.0);
+    check(&mut db, "2026-07-20", "95");
+    let future = forecast(&mut db, 22, 23);
+    assert_eq!(
+        future["accounts"][0]["provenance"]["cut_date"],
+        "2026-07-19"
+    );
+    assert_eq!(future["starting_balance"], 995.0);
 }
 
 #[test]
@@ -268,6 +302,7 @@ fn booked_balance_needs_a_consistent_observation_and_complete_coverage() {
              balance_after_currency,balance_after_conflicted)
          VALUES ('out','2026-07-20','Cafe',2.8,'expense','EUR','out',0,0,'pending','{}','2026-07-20',1,'',0)",
         "UPDATE ledger_bankaccount SET remote_balance_reference_date='2026-07-21'",
+        "UPDATE ledger_bankaccount SET remote_balance_reference_date='2026-07-20'",
     ] {
         db.execute_batch("SAVEPOINT bank_case").unwrap();
         db.execute(change,[]).unwrap();
@@ -278,6 +313,20 @@ fn booked_balance_needs_a_consistent_observation_and_complete_coverage() {
         assert_eq!(value["accounts"][1]["starting_balance"],900.0);
         db.execute_batch("ROLLBACK TO bank_case; RELEASE bank_case").unwrap();
     }
+    // A balance seen at 10:59 local cannot become a full-day close overnight.
+    let tomorrow = "2026-07-21T07:00:00Z";
+    assert_eq!(
+        forecast_at(&mut db, 21, 22, tomorrow)["starting_balance"],
+        997.1
+    );
+    db.execute_batch(
+        "SAVEPOINT next_day;
+                      UPDATE ledger_bankaccount SET remote_balance_reference_date='2026-07-20'",
+    )
+    .unwrap();
+    assert_unknown(&forecast_at(&mut db, 21, 22, tomorrow));
+    db.execute_batch("ROLLBACK TO next_day; RELEASE next_day")
+        .unwrap();
     create_reconciliation(
         &mut db,
         1,

@@ -121,7 +121,8 @@ fn load_forecast(
     let mut observed_transfer_groups = BTreeSet::new();
     for (id, name, opening) in selected {
         let mut reasons = Vec::new();
-        let (link_id, anchor) = balance_source(connection, id, opening, start, now, &mut reasons)?;
+        let (link_id, anchor) =
+            balance_source(connection, id, opening, start, today, now, &mut reasons)?;
         let cut = anchor.as_ref().map(|anchor| anchor.date);
         let (balance, provenance) = anchor.map_or_else(
             || (0, json!({"kind": "unknown", "cut_date": null, "balance_type": "", "currency": "EUR"})),
@@ -284,10 +285,11 @@ fn balance_source(
     id: i64,
     opening: Cents,
     start: NaiveDate,
+    today: NaiveDate,
     now: DateTime<Utc>,
     reasons: &mut Vec<&'static str>,
 ) -> rusqlite::Result<(Option<i64>, Option<Anchor>)> {
-    let (link_id, bank) = bank_source(connection, id, start, now, reasons)?;
+    let (link_id, bank) = bank_source(connection, id, today, now, reasons)?;
     let mut statement = connection.prepare(
         "SELECT date, CAST(statement_balance AS TEXT), CAST(ledger_balance AS TEXT),
                 CAST(difference AS TEXT), status, created_at
@@ -304,31 +306,31 @@ fn balance_source(
         if previous_day.replace(day) == Some(day) {
             continue;
         }
-        let status: String = row.get(4)?;
-        if status == "difference" && difference.is_none() {
-            difference = Some((day, row.get::<_, SqlCents>(1)?.0));
-        }
-        if status == "reconciled"
-            && statement_cut.is_none()
-            && day < start
+        let amount = row.get::<_, SqlCents>(1)?.0;
+        if row.get::<_, String>(4)? == "reconciled"
+            && row.get::<_, SqlCents>(2)?.0 == amount
             && row.get::<_, SqlCents>(3)?.0 == 0
         {
             let ledger = reconciliation_ledger_balance(connection, id, &day.to_string())
                 .map_err(|error| Error::ToSqlConversionFailure(Box::new(error)))?;
-            if ledger == row.get::<_, SqlCents>(2)?.0 {
+            if ledger == amount {
+                // Coverage and pending bills start today, even for a future window.
+                if day >= today {
+                    continue;
+                }
                 let observed_at = timestamp(row, 5)?.ok_or(Error::InvalidQuery)?;
                 statement_cut = Some(make_anchor(
                     day,
-                    row.get::<_, SqlCents>(1)?.0,
+                    amount,
                     "reconciled_statement",
                     observed_at,
                     "statement",
                 ));
+                break;
             }
         }
-        if statement_cut.is_some() && difference.is_some() {
-            break;
-        }
+        // A backdated edit can turn a once-matching statement into a discrepancy.
+        difference.get_or_insert((day, amount));
     }
     let mut anchor = match (bank, statement_cut) {
         (Some(bank), Some(statement))
@@ -367,7 +369,7 @@ fn balance_source(
 fn bank_source(
     connection: &Connection,
     id: i64,
-    start: NaiveDate,
+    today: NaiveDate,
     now: DateTime<Utc>,
     reasons: &mut Vec<&'static str>,
 ) -> rusqlite::Result<(Option<i64>, Option<Anchor>)> {
@@ -411,9 +413,9 @@ fn bank_source(
                     && currency == "EUR"
                     && row.get::<_, String>(3)? == "CLBD"
                     && row.get::<_, String>(4)? == "EUR"
-                    && day < start
+                    && day < today
                     && day
-                        <= observed
+                        < observed
                             .with_timezone(&crate::ledger::calendar::zone())
                             .date_naive()
                     && sync >= observed
