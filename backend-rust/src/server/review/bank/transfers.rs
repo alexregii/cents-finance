@@ -243,6 +243,14 @@ pub(super) fn transfer_action(
     let mut tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let origin = load_bank_row(&tx, id)?
         .ok_or_else(|| Error::Missing("Movimiento bancario no encontrado.".into()))?;
+    // A retry must identify the other leg, even after both rows were imported.
+    if other_id == Some(id) {
+        return Err(Error::Transfer {
+            status: 400,
+            code: "transfer_same_entry",
+            message: "Selecciona un apunte bancario distinto.",
+        });
+    }
     let origin_group = linked_transfer_group(&tx, &origin)?;
     if !reviewable_transfer_row(&origin) {
         if origin.status == "imported"
@@ -307,13 +315,6 @@ pub(super) fn transfer_action(
         code: "transfer_select",
         message: "Selecciona otro apunte bancario o un traspaso existente.",
     })?;
-    if other_id == id {
-        return Err(Error::Transfer {
-            status: 400,
-            code: "transfer_same_entry",
-            message: "Selecciona un apunte bancario distinto.",
-        });
-    }
     let other = load_bank_row(&tx, other_id)?.ok_or(Error::Transfer {
         status: 409,
         code: "transfer_other_unavailable",

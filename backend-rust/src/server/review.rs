@@ -598,6 +598,38 @@ mod tests {
     }
 
     #[test]
+    fn bank_transfer_never_treats_the_same_row_as_a_retry() {
+        let (_dir, mut db) = bank_ledger();
+        for imported in [false, true] {
+            if imported {
+                let input =
+                    json!({"candidate_type":"bank_row","candidate_id":2,"confirm_fee":true});
+                bank::apply(&mut db, 1, "transfer", input.as_object().unwrap()).unwrap();
+            }
+            for id in [1, 2] {
+                let input =
+                    json!({"candidate_type":"bank_row","candidate_id":id,"confirm_fee":true});
+                let result = bank::apply(&mut db, id, "transfer", input.as_object().unwrap());
+                assert!(
+                    matches!(
+                        result,
+                        Err(Error::Transfer {
+                            status: 400,
+                            code: "transfer_same_entry",
+                            ..
+                        })
+                    ),
+                    "self match on imported={imported} id={id} gave {result:?}"
+                );
+            }
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM ledger_transaction"),
+                if imported { 3 } else { 0 }
+            );
+        }
+    }
+
+    #[test]
     fn bank_transfer_and_fee_are_atomic_and_repeating_the_link_is_idempotent() {
         let (_dir, mut db) = bank_ledger();
         db.execute_batch(
