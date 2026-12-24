@@ -52,6 +52,9 @@ edition.workspace = true
 default-run = "backend-rust"
 autobins = false
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
 [[bin]]
 name = "backend-rust"
 path = "src/main.rs"

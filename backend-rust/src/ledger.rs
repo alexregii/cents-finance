@@ -967,6 +967,12 @@ fn clock_utc(date: chrono::NaiveDate, time: &str) -> Option<chrono::NaiveDateTim
     .checked_sub_signed(chrono::TimeDelta::minutes(offset))
 }
 
+fn refund_amounts(remaining: Cents, returned: Cents) -> Result<(Cents, Cents), LedgerError> {
+    let applied = returned.min(remaining.max(0));
+    let extra = returned.checked_sub(applied).ok_or(LedgerError::Overflow)?;
+    Ok((applied, extra))
+}
+
 pub fn allocate_refunds(refunds: &[LinkedRefund]) -> Result<Vec<RefundAllocation>, LedgerError> {
     let mut ordered = refunds.to_vec();
     ordered.sort_by(refund_order);
@@ -999,12 +1005,8 @@ pub fn allocate_refunds(refunds: &[LinkedRefund]) -> Result<Vec<RefundAllocation
             let remaining = remaining_by_expense
                 .entry(expense.id)
                 .or_insert(expense.amount);
-            let applied = refund.amount.min((*remaining).max(0));
+            let (applied, extra) = refund_amounts(*remaining, refund.amount)?;
             *remaining = remaining
-                .checked_sub(applied)
-                .ok_or(LedgerError::Overflow)?;
-            let extra = refund
-                .amount
                 .checked_sub(applied)
                 .ok_or(LedgerError::Overflow)?;
             let category_applied = if applied > 0 {
@@ -1036,7 +1038,7 @@ pub fn allocate_refunds(refunds: &[LinkedRefund]) -> Result<Vec<RefundAllocation
         let remaining_total = remaining_parts.iter().try_fold(0_i128, |total, part| {
             total.checked_add(part.1).ok_or(LedgerError::Overflow)
         })?;
-        let applied = refund.amount.min(remaining_total.max(0));
+        let (applied, extra) = refund_amounts(remaining_total, refund.amount)?;
         let category_applied = proportional_parts(applied, remaining_parts)?;
         let mut applied_by_category = HashMap::new();
         for (category, amount) in &category_applied {
@@ -1046,10 +1048,6 @@ pub fn allocate_refunds(refunds: &[LinkedRefund]) -> Result<Vec<RefundAllocation
             let applied = applied_by_category.get(&part.0).copied().unwrap_or(0);
             part.1 = part.1.checked_sub(applied).ok_or(LedgerError::Overflow)?;
         }
-        let extra = refund
-            .amount
-            .checked_sub(applied)
-            .ok_or(LedgerError::Overflow)?;
         let (extra_by_category, follows) =
             extra_parts_for_refund(&refund, extra, refund.category_id)?;
         allocations.push(RefundAllocation {
@@ -1065,6 +1063,9 @@ pub fn allocate_refunds(refunds: &[LinkedRefund]) -> Result<Vec<RefundAllocation
     }
     Ok(allocations)
 }
+
+#[cfg(kani)]
+mod proofs;
 
 #[cfg(test)]
 mod tests {
