@@ -21,10 +21,10 @@ jobs:
         working-directory: backend-rust
       - run: cargo test --locked --workspace
         working-directory: backend-rust
-      - name: Check 787,968 refund combinations and 2,200 report windows
+      - name: Check refunds, report windows and corrections to recurring payments
         working-directory: backend-rust
         timeout-minutes: 3
-        run: cargo test --locked -p backend-rust --test ledger refund_invariants::extended_ -- --ignored
+        run: cargo test --locked -p backend-rust --test ledger extended_ -- --ignored
   frontend:
     runs-on: ubuntu-24.04
     defaults:

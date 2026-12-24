@@ -35,6 +35,7 @@ pub struct AuditReport {
     pub malformed_transfer_groups: usize,
     pub legacy_ungrouped_transfers: usize,
     pub active_refund_links: usize,
+    pub recurring_links_to_review: i64,
 }
 
 impl AuditReport {
@@ -77,6 +78,13 @@ impl AuditReport {
             "legacy_ungrouped_transfers:{}",
             self.legacy_ungrouped_transfers
         )?;
+        if self.all_history {
+            writeln!(
+                output,
+                "recurring_links_to_review:{}",
+                self.recurring_links_to_review
+            )?;
+        }
         writeln!(output, "active_refund_links:{}", self.active_refund_links)
     }
 }
@@ -270,6 +278,22 @@ fn audit_snapshot(
         .count();
 
     let months = months_to_check(&rows, options.all_history, today)?;
+    // Historical rules may have been reassigned. Flag a mismatch for review
+    // without treating the new rule as evidence of a past posting error.
+    let recurring_links_to_review = if options.all_history {
+        connection.query_row(
+            "SELECT count(*) FROM ledger_recurringoccurrence o
+             LEFT JOIN ledger_recurringrule r ON r.id=o.rule_id
+             LEFT JOIN ledger_transaction t ON t.recurring_occurrence_id=o.id
+             WHERE (o.status!='confirmed' AND t.archived=0)
+                OR o.status='confirmed' AND (r.id IS NULL OR t.id IS NULL OR t.archived!=0
+                 OR t.transfer_group IS NOT NULL OR t.account_id!=r.account_id OR t.kind!=r.kind
+                 OR t.amount!=o.amount OR COALESCE(abs(julianday(t.date)-julianday(o.due_date)),8)>7)",
+            [], |r| r.get(0)
+        ).map_err(|_| AuditError::database())?
+    } else {
+        0
+    };
     let mut report = AuditReport {
         all_history: options.all_history,
         months_checked: months.len(),
@@ -277,6 +301,7 @@ fn audit_snapshot(
         malformed_transfer_groups,
         legacy_ungrouped_transfers,
         active_refund_links,
+        recurring_links_to_review,
         ..AuditReport::default()
     };
     for (start, end) in months {
@@ -817,7 +842,9 @@ mod tests {
         connection
             .execute_batch(
                 "CREATE TABLE ledger_account(id INTEGER PRIMARY KEY,name TEXT,opening_balance NUMERIC,active INTEGER);
-                 CREATE TABLE ledger_transaction(id INTEGER PRIMARY KEY,account_id INTEGER,kind TEXT,amount NUMERIC,date TEXT,created_at TEXT,archived INTEGER,transfer_group TEXT,refund_for_id INTEGER);
+                 CREATE TABLE ledger_transaction(id INTEGER PRIMARY KEY,account_id INTEGER,kind TEXT,amount NUMERIC,date TEXT,created_at TEXT,archived INTEGER,transfer_group TEXT,refund_for_id INTEGER,recurring_occurrence_id INTEGER);
+                 CREATE TABLE ledger_recurringrule(id INTEGER PRIMARY KEY,account_id INTEGER,kind TEXT);
+                 CREATE TABLE ledger_recurringoccurrence(id INTEGER PRIMARY KEY,rule_id INTEGER,status TEXT,amount NUMERIC,due_date TEXT);
                  INSERT INTO ledger_account VALUES(1,'synthetic-a',0,1),(2,'synthetic-b',0,0);",
             )
             .unwrap();
@@ -1086,7 +1113,7 @@ mod tests {
         seed(&connection);
         connection
             .execute(
-                "INSERT INTO ledger_transaction VALUES(8,1,'unexpected','1.001','2025-02-04','2025-01-01',0,NULL,NULL)",
+                "INSERT INTO ledger_transaction VALUES(8,1,'unexpected','1.001','2025-02-04','2025-01-01',0,NULL,NULL,NULL)",
                 [],
             )
             .unwrap();

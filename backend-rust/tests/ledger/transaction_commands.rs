@@ -283,12 +283,14 @@ fn refunds_after_archive(mut writer: Connection, media: &Path) -> Vec<Value> {
                 Ok(&json!({"refund_for": expense})),
                 None,
                 media,
+                None,
             ),
             None => create_transaction_json(
                 connection,
                 &json!({"kind":"income","amount":"5.00","account":1,"date":"2026-03-11",
                             "description":"Refund","refund_for":expense}),
                 media,
+                None,
             ),
         })
         .unwrap();
@@ -309,6 +311,7 @@ fn refunds_after_archive(mut writer: Connection, media: &Path) -> Vec<Value> {
         &json!({"kind":"income","amount":"5.00","account":1,"date":"2026-03-11",
                 "description":"Valid refund","refund_for":4}),
         media,
+        None,
     )
     .unwrap();
     assert_eq!(valid.status, 201);
@@ -362,7 +365,7 @@ fn upload_after_rollback(db: &mut Connection, media: &Path) -> u16 {
             .collect::<Result<Vec<_>, _>>()
             .unwrap()
     };
-    let result = create_transaction(db, &payload, Some(&file), media);
+    let result = create_transaction(db, &payload, Some(&file), media, None);
     assert_eq!(result, Err(backend_rust::json_body::ErrorPage::Internal));
     let counts = |db: &Connection| {
         db.query_row(
@@ -386,7 +389,7 @@ fn upload_after_rollback(db: &mut Connection, media: &Path) -> u16 {
     db.execute_batch("DROP TRIGGER reject_allocations;")
         .unwrap();
     payload["description"] = json!("multipart saved");
-    let saved = create_transaction(db, &payload, Some(&file), media).unwrap();
+    let saved = create_transaction(db, &payload, Some(&file), media, None).unwrap();
     assert_eq!(counts(db), (1, 1, 2));
     let receipts = receipts();
     assert_eq!(receipts.len(), 1);

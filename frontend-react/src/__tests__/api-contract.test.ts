@@ -170,6 +170,7 @@ describe("API client contract", () => {
       .mockResolvedValueOnce(jsonResponse({ok: true, transaction: {id: 2}}));
     vi.stubGlobal("fetch", fetchMock);
     const input: Parameters<typeof transactionsApi.createTransaction>[0] = {
+      idempotency_key: "00000000-0000-4000-8000-000000000001",
       kind: "expense",
       account: "4",
       category: "8",
@@ -195,6 +196,7 @@ describe("API client contract", () => {
     fetchMock = vi.fn().mockResolvedValue(jsonResponse({ok: true, transactions: []}));
     vi.stubGlobal("fetch", fetchMock);
     const transfer: Parameters<typeof transactionsApi.createTransfer>[0] = {
+      idempotency_key: "00000000-0000-4000-8000-000000000001",
       source_account: "3",
       target_account: "7",
       amount: "800.00",
@@ -231,6 +233,7 @@ describe("API client contract", () => {
     vi.stubGlobal("fetch", fetchMock);
     setCsrfToken("memory-token");
     await transactionsApi.createTransfer({
+      idempotency_key: "00000000-0000-4000-8000-000000000001",
       source_account: "1",
       target_account: "2",
       amount: "125.50",

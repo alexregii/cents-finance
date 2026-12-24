@@ -5,6 +5,7 @@ pub use matching::{
     OccurrenceAction, apply_occurrence_action, generate_recurring_occurrences,
     match_recurring_occurrence,
 };
+pub(crate) use matching::{PaymentEdit, edited_payment};
 
 use crate::ledger::{
     Cents, SqlCents,

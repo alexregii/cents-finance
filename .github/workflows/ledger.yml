@@ -21,6 +21,10 @@ on:
       - backend-rust/server/tests/planning/**
       - backend-rust/src/statistics.rs
       - backend-rust/src/statistics/**
+      - backend-rust/src/json_body.rs
+      - backend-rust/src/transaction_api.rs
+      - backend-rust/src/transaction_commands.rs
+      - backend-rust/src/transfers.rs
       - backend-rust/src/transaction_queries.rs
       - backend-rust/src/transaction_queries/**
       - backend-rust/src/transaction_services.rs
@@ -91,7 +95,7 @@ jobs:
             /^Checking harness .*::proofs::/ { proofs++ }
             /cover properties satisfied/ { reached += $2; goals += $4 }
             END {
-              if (proofs < 9 || reached < 20 || reached != goals) {
+              if (proofs < 12 || reached < 30 || reached != goals) {
                 print "::error::Missing ledger proofs or unreachable cover goals"
                 exit 1
               }

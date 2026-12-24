@@ -323,7 +323,10 @@ describe("statistical transaction drill-down", () => {
     expect(submit).toHaveFocus();
     fireEvent.click(submit);
     await screen.findByText("Traspaso registrado.");
+    const key = apiMock.createTransfer.mock.calls[0][0].idempotency_key;
+    expect(key).toMatch(/^[a-f0-9-]{36}$/);
     expect(apiMock.createTransfer).toHaveBeenLastCalledWith({
+      idempotency_key: key,
       source_account: "1", target_account: "2", amount: "42.35", date: "2026-03-10", description: "Traspaso", notes: "Prueba",
     });
     expect(screen.getByRole("button", {name: "Más opciones de movimientos"})).toHaveFocus();
@@ -867,9 +870,38 @@ describe("statistical transaction drill-down", () => {
     expect(screen.queryByRole("combobox", {name: "Categoría de Sobre-reembolso"})).toBeNull();
   });
 
+  it.each([true, false])("preserves the original revision, local draft and privacy on stale saves (%s)", async (privateAmounts) => {
+    resetScenario();
+    const row = {...movement, amount: 12, edit_revision: "opened"};
+    const current = {...row, amount: 15, edit_revision: "latest"};
+    apiMock.transactions.mockResolvedValueOnce({...listPayload, results: [row]})
+      .mockResolvedValue({...listPayload, results: [current]});
+    apiMock.updateTransaction.mockRejectedValue(new ApiError("Modificado.", 409, undefined, "write_stale", {current}));
+    render(<TransactionsView options={options} bootstrap={{...bootstrap, accounts: [row.account]}}
+      onChanged={vi.fn()} privateAmounts={privateAmounts} />);
+    fireEvent.click(await screen.findByRole("button", {name: "Acciones para Sobre-reembolso"}));
+    fireEvent.click(screen.getByRole("button", {name: "Editar Sobre-reembolso"}));
+    const form = within(await screen.findByRole("dialog", {name: "Editar movimiento"}));
+    const notes = form.getByLabelText("Notas");
+    fireEvent.change(notes, {target: {value: "Local note"}});
+    const save = form.getByRole("button", {name: "Guardar cambios"});
+    fireEvent.click(save);
+    const alert = await form.findByRole("alert");
+    expect(alert).toHaveTextContent("Versión guardada");
+    expect(alert).toHaveTextContent("Importe");
+    if (privateAmounts) expect(alert).not.toHaveTextContent("15,00");
+    else expect(alert).toHaveTextContent("15,00");
+    expect(notes).toHaveValue("Local note");
+    fireEvent.click(save);
+    await waitFor(() => expect(apiMock.updateTransaction).toHaveBeenCalledTimes(2));
+    const [first, second] = apiMock.updateTransaction.mock.calls;
+    expect(first[1]).toMatchObject({expected_revision: "opened", notes: "Local note"});
+    expect(second[1]).toEqual(first[1]);
+  });
+
   it.each(["json", "ticket", "clear"])("only replaces legacy comma-containing tags when edited (%s)", async (mode) => {
     resetScenario();
-    const row = {...movement, tags: ["Casa, campo"]};
+    const row = {...movement, edit_revision: "original", tags: ["Casa, campo"]};
     apiMock.transactions.mockResolvedValue({...listPayload, results: [row]});
     render(<TransactionsView options={options} bootstrap={{...bootstrap, accounts: [row.account]}} onChanged={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", {name: "Acciones para Sobre-reembolso"}));
@@ -883,6 +915,9 @@ describe("statistical transaction drill-down", () => {
     fireEvent.click(within(form).getByRole("button", {name: "Guardar cambios"}));
     await waitFor(() => expect(apiMock.updateTransaction).toHaveBeenCalledOnce());
     const patch = apiMock.updateTransaction.mock.calls[0][1];
+    const field = (name: string) => mode === "ticket" ? patch.get(name) : patch[name];
+    expect(field("idempotency_key")).toMatch(/^[a-f0-9-]{36}$/);
+    expect(field("expected_revision")).toBe("original");
     if (mode === "ticket") expect(patch.has("tag_names")).toBe(false);
     else expect(patch.tag_names).toBe(mode === "clear" ? "" : undefined);
   });

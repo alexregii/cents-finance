@@ -14,6 +14,7 @@ use std::time::Duration;
 
 const USAGE: &str = "Uso: reset-finance --confirm [--backup-destination RUTA]";
 const DELETE_STATEMENTS: &[&str] = &[
+    "DROP TABLE IF EXISTS cents_write_receipt",
     "DELETE FROM ledger_attachment",
     "DELETE FROM ledger_importrow",
     "DELETE FROM ledger_importbatch",

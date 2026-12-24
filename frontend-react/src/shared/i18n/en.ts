@@ -1,6 +1,10 @@
 import type {MessageKey} from "./es";
 
 export const en: Record<MessageKey, string> = {
+  "api.write_stale": "This entry was edited elsewhere. Your draft is still here. Close and reopen to edit.",
+  "api.write_archived": "This transaction is no longer available. Your draft stays visible so you can review it.",
+  "api.write_reused": "Your earlier attempt already saved other data. Check Transactions before trying again.",
+  "api.write_upgrade": "This tab is running an older version. Reload it to save safely.",
   "api.backup_attachment": "Backup wasn't saved due to a missing or unreadable attachment. Older backups are intact.",
   "api.invalid_credentials": "Incorrect username or password. Check them and try again.",
   "api.invalid_username": "Use 1 to 150 letters, numbers, or @ . + - _ with no spaces.",
@@ -1033,6 +1037,10 @@ export const en: Record<MessageKey, string> = {
   "tx.addIncomeOrExpense": "Add income or expense",
   "tx.saveChanges": "Save changes",
   "tx.saveMovement": "Save transaction",
+  "tx.writeUncertain": "Couldn't confirm the save due to a network error. Retry without changing the details.",
+  "tx.occurrenceReopened": "Saved. The recurring bill is pending again because the edited payment no longer matches.",
+  "tx.savedVersion": "Saved version",
+  "tx.savedChanges": "Changed fields",
   "tx.updated": "Transaction updated.",
   "tx.created": "Transaction created.",
   "tx.transfers": "New transfer",

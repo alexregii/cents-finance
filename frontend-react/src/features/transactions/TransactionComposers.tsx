@@ -1,3 +1,4 @@
+import {ApiError} from "../../shared/api/client";
 import {toLedgerItem} from "../../shared/adapters/transactionLedgerItem";
 import {ActionSheet} from "../../ui/layout/ActionSheet";
 import {MovementIllustration} from "../../ui/finance/MovementIllustration";
@@ -14,9 +15,9 @@ type Editor = "manual" | "transfer" | "allocation";
 
 export type Composers = {
   status?: string;
-  manual?: {editing?: Transaction};
-  transfer?: symbol;
-  allocation?: {movement: Transaction; key: number};
+  manual?: {editing?: Transaction; key: string};
+  transfer?: string;
+  allocation?: {movement: Transaction; key: string};
 };
 
 export function TransactionComposers({
@@ -32,6 +33,19 @@ export function TransactionComposers({
   const {manual, allocation, transfer} = composers;
   const {accounts} = bootstrap;
   const editing = manual?.editing;
+  // Refresh the list behind a conflicted editor. Its original data, revision
+  // and key stay together until the user closes it or a save is acknowledged.
+  const confirm = async <T extends {ok: true},>(request: Promise<T>) => {
+    try {
+      const result = await request;
+      if (!result?.ok) throw new Error(t("tx.writeUncertain"));
+      return result;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) void refresh().catch(() => undefined);
+      if (error instanceof TypeError) throw new Error(t("tx.writeUncertain"));
+      throw error;
+    }
+  };
   const saved = async (editor: Editor, message: string) => {
     try {
       await refresh();
@@ -62,7 +76,10 @@ export function TransactionComposers({
           movement={allocation.movement}
           categories={categories}
           onSave={async (allocations, expectedRevision) => {
-            await api.updateTransaction(allocation.movement.id, {allocations, expected_allocation_revision: expectedRevision});
+            await confirm(api.updateTransaction(allocation.movement.id, {
+              idempotency_key: allocation.key, expected_revision: allocation.movement.edit_revision,
+              allocations, expected_allocation_revision: expectedRevision,
+            }));
             await saved("allocation", t("tx.allocUpdated"));
           }}
           onCancel={() => close("allocation")}
@@ -72,7 +89,7 @@ export function TransactionComposers({
       {manual ? <ActionSheet className="composer-panel transaction-composer-open" title={t(editing ? "tx.editMovement" : "tx.manualMovement")}
         icon={editing && <MovementIllustration kind={toLedgerItem(editing).illustration} />} onClose={() => close("manual")}>
         <TransactionForm
-          key={editing?.id ?? "manual-create"}
+          key={manual.key}
           onCancel={() => close("manual")}
           title={t(editing ? "tx.editMovement" : "tx.addIncomeOrExpense")}
           submitLabel={t(editing ? "tx.saveChanges" : "tx.saveMovement")}
@@ -81,14 +98,17 @@ export function TransactionComposers({
           refundCandidates={options.refund_candidates}
           initial={initial}
           onSubmit={async (input) => {
+            const data = {...input, idempotency_key: manual.key};
             if (editing) {
               // An existing tag can itself contain a comma.
-              const {tag_names, ...fields} = input;
-              const patch = tag_names === initial.tag_names ? fields : input;
-              await api.updateTransaction(editing.id, input.attachment ? transactionFormData(patch) : patch);
-            } else if (input.attachment) await api.createTransactionWithAttachment(transactionFormData(input));
-            else await api.createTransaction(input);
-            await saved("manual", t(editing ? "tx.updated" : "tx.created"));
+              const {tag_names, ...fields} = data;
+              const patch = {...(tag_names === initial.tag_names ? fields : data), expected_revision: editing.edit_revision};
+              const result = await confirm(api.updateTransaction(editing.id, input.attachment ? transactionFormData(patch) : patch));
+              await saved("manual", t(result.occurrence_reopened ? "tx.occurrenceReopened" : "tx.updated"));
+            } else {
+              await confirm(input.attachment ? api.createTransactionWithAttachment(transactionFormData(data)) : api.createTransaction(data));
+              await saved("manual", t("tx.created"));
+            }
           }}
         />
       </ActionSheet> : null}
@@ -96,7 +116,7 @@ export function TransactionComposers({
       {transfer ? <ActionSheet className="composer-panel transaction-composer-open" title={t("tx.transfers")}
         icon={<MovementIllustration kind="shift" />} onClose={() => close("transfer")}>
         <TransferForm accounts={accounts} onCancel={() => close("transfer")} onSubmit={async (input) => {
-          await api.createTransfer(input);
+          await confirm(api.createTransfer({...input, idempotency_key: transfer}));
           await saved("transfer", t("tx.transferSaved"));
         }} />
       </ActionSheet> : null}

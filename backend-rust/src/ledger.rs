@@ -7,6 +7,7 @@ pub mod category_summary;
 pub mod reporting;
 pub(crate) mod transaction_summary;
 pub(crate) mod transactions;
+pub(crate) mod write_receipt;
 
 use crate::django_form::decimal_digit_value;
 pub use crate::django_form::django_form_integer;

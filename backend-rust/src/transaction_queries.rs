@@ -337,6 +337,10 @@ fn list_json(
                 let single = t.movement.transfer_group.is_none()
                     && matches!(t.movement.kind.as_str(), "expense" | "income");
                 let editable = single && !related.bank_fees.contains(&t.movement.id);
+                if editable {
+                    item["edit_revision"] =
+                        json!(crate::ledger::write_receipt::edit_revision(t, &item));
+                }
                 item["actions"] = json!({
                     "edit": editable && t.source == "manual",
                     "reopen": allowed.reopen,

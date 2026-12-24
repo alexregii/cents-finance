@@ -297,7 +297,8 @@ fn failed_attachment_and_commit_keep_existing_receipts_and_no_uncommitted_files(
             "INSERT INTO failed_link(id) VALUES (-1)",
         ] {
             writer.execute_batch(&format!("CREATE TRIGGER reject_receipt AFTER INSERT ON ledger_attachment BEGIN {action}; END;")).unwrap();
-            let result = create_transaction(&mut writer, &payload, Some(&upload), media.path());
+            let result =
+                create_transaction(&mut writer, &payload, Some(&upload), media.path(), None);
             assert_eq!(result, Err(backend_rust::json_body::ErrorPage::Internal));
             assert!(writer.is_autocommit());
             for table in [
@@ -317,7 +318,8 @@ fn failed_attachment_and_commit_keep_existing_receipts_and_no_uncommitted_files(
             assert_eq!(fs::read_dir(&tickets).unwrap().count(), 1, "{action}");
             writer.execute_batch("DROP TRIGGER reject_receipt").unwrap();
         }
-        let saved = create_transaction(&mut writer, &payload, Some(&upload), media.path()).unwrap();
+        let saved =
+            create_transaction(&mut writer, &payload, Some(&upload), media.path(), None).unwrap();
         assert_eq!(saved.status, 201);
         let path: String = writer
             .query_row("SELECT file FROM ledger_attachment", [], |row| row.get(0))

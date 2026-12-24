@@ -42,13 +42,15 @@ def container(image, *args):
 
 def check(base, mode, credentials):
     client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    def request(path, data=None, token=None, expected=(200,)):
+    def request(path, data=None, token=None, expected=(200,), method=None):
         headers = {"Origin": base, "Content-Type": "application/json"}
         if token:
             headers["X-CSRFToken"] = token
+        if path == "/api/transactions/" and data is None:
+            headers["Prefer"] = 'include="actions"'
         body = json.dumps(data).encode() if data is not None else None
         try:
-            response = client.open(urllib.request.Request(base + path, body, headers), timeout=20)
+            response = client.open(urllib.request.Request(base + path, body, headers, method=method), timeout=20)
         except urllib.error.HTTPError as error:
             response = error
         with response:
@@ -85,7 +87,8 @@ def check(base, mode, credentials):
     action = "setup" if mode == "first" else "login"
     request(f"/api/auth/{action}/", credentials, expected=(403,))
     token = session["csrf_token"]
-    session = json.loads(request(f"/api/auth/{action}/", credentials, token, (200, 201))[1])
+    fields = dict(credentials, account_name="Daily", opening_balance="100") if mode == "first" else credentials
+    session = json.loads(request(f"/api/auth/{action}/", fields, token, (200, 201))[1])
     assert session["authenticated"]
     request("/api/auth/setup/", credentials, session["csrf_token"], (403, 404, 409))
     accounts = request("/api/accounts/")[1]
@@ -95,6 +98,28 @@ def check(base, mode, credentials):
     if mode == "demo":
         assert json.loads(request("/api/recovery/")[1])["demo_mode"]
         request("/api/recovery/", {}, session["csrf_token"], (403,))
+    if mode in ("first", "restart"):
+        # Exercise the authenticated adapters, including a retry after the container restarts.
+        account = json.loads(accounts)["accounts"][0]["id"]
+        token = session["csrf_token"]
+        path = "/api/transactions/"
+        coffee = dict(account=account, date="2026-03-20", kind="expense", amount="2.80", description="Coffee")
+        assert json.loads(request(path, coffee, token, (409,))[1])["code"] == "write_upgrade"
+        coffee["idempotency_key"] = "14221f77-5aea-44f9-8aa3-000000000001"
+        request(path, coffee, token, (201,))
+        request(path, coffee, token, (201,))
+        row, = json.loads(request(path)[1])["results"]
+        assert Decimal(str(json.loads(request("/api/accounts/")[1])["accounts"][0]["balance"])) == Decimal("97.20")
+        if mode == "first":
+            target = f"{path}{row['id']}/"
+            edit = dict(notes="Saved", expected_revision=row["edit_revision"], idempotency_key=secrets.token_hex(16))
+            request(target, edit, token, method="PATCH")
+            request(target, edit, token, method="PATCH")
+            stale = dict(edit, notes="Old draft", idempotency_key=secrets.token_hex(16))
+            result = json.loads(request(target, stale, token, (409,), method="PATCH")[1])
+            assert result["code"] == "write_stale" and result["current"]["notes"] == "Saved"
+        else:
+            assert row["notes"] == "Saved"
     if mode == "first":
         assert not json.loads(request("/api/recovery/")[1])["restore"]["available"]
         backup = request("/api/recovery/", {}, session["csrf_token"], (200, 201))

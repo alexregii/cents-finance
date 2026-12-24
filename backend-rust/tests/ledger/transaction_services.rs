@@ -60,6 +60,7 @@ fn transfers_post_adapter_matches_django_success_envelope_and_persists_both_legs
     let response = post_transfer(
         &mut db,
         br#"{"source_account":1,"target_account":"2","amount":"25.50","date":"2026-03-10","description":"  Rent transfer  ","notes":"monthly"}"#,
+        None,
     );
     assert_eq!(response.status, 201);
     assert_eq!(response.body["ok"], true);
@@ -87,6 +88,7 @@ fn transfers_post_adapter_rejects_bad_payload_without_writes() {
     let response = post_transfer(
         &mut db,
         br#"{"source_account":1,"target_account":1,"amount":"1.001","date":"2026-03-10","description":"Same account"}"#,
+        None,
     );
     assert_eq!(response.status, 400);
     assert_eq!(response.body["ok"], false);

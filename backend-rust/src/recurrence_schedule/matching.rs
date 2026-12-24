@@ -8,7 +8,38 @@ use crate::ledger::{
 use chrono::{Days, NaiveDate};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
-const RECURRING_TOLERANCE: Days = Days::new(7);
+const TOLERANCE_DAYS: u64 = 7;
+const RECURRING_TOLERANCE: Days = Days::new(TOLERANCE_DAYS);
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PaymentEdit {
+    Keep,
+    Reopen,
+    Locked,
+}
+
+/// Called only when a payment's financial fields change. Retain the original
+/// occurrence, never silently match a different bill during an edit.
+pub(crate) fn edited_payment(
+    reserve_locked: bool,
+    same_account: bool,
+    same_kind: bool,
+    bill: Cents,
+    paid: Cents,
+    days_from_due: i64,
+) -> PaymentEdit {
+    if reserve_locked {
+        PaymentEdit::Locked
+    } else if same_account
+        && same_kind
+        && bill == paid
+        && days_from_due.unsigned_abs() <= TOLERANCE_DAYS
+    {
+        PaymentEdit::Keep
+    } else {
+        PaymentEdit::Reopen
+    }
+}
 
 fn recurring_window(start: NaiveDate, end: NaiveDate) -> rusqlite::Result<(NaiveDate, NaiveDate)> {
     let start = start

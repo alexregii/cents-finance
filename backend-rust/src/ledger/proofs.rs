@@ -172,3 +172,64 @@ fn split_three() {
     kani::cover!(target == 1 && a == b && b == c);
     kani::cover!(total == 0);
 }
+
+/// A key identifies one serialized save. SQLite commit/rollback and equality
+/// of the persisted fingerprints are exercised separately on real databases.
+#[kani::proof]
+fn retry_after_interruption() {
+    use write_receipt::{Decision, decide};
+    let committed: bool = kani::any();
+    let same_request: bool = kani::any();
+    let current: bool = kani::any();
+    let retry = decide(committed.then_some(same_request), current);
+    let writes = u8::from(committed) + u8::from(retry == Decision::Save);
+    assert!(writes <= 1);
+    assert_eq!(retry == Decision::Replay, committed && same_request);
+    assert_eq!(retry == Decision::Conflict, committed && !same_request);
+    assert_eq!(retry == Decision::Stale, !committed && !current);
+    if current && same_request {
+        assert_eq!(writes, 1);
+    }
+    kani::cover!(committed && !current && retry == Decision::Replay);
+    kani::cover!(!committed && retry == Decision::Save);
+    kani::cover!(retry == Decision::Conflict);
+}
+
+#[kani::proof]
+fn concurrent_edits() {
+    use write_receipt::{Decision, decide};
+    // Equality of snapshots, independent of how long the editor was open.
+    let original: u64 = kani::any();
+    let changed: u64 = kani::any();
+    let observed: u64 = kani::any();
+    kani::assume(original != changed);
+    kani::assume(observed == original || observed == changed);
+    let second = decide(None, observed == changed);
+    assert_eq!(second == Decision::Stale, observed == original);
+    assert_eq!(second == Decision::Save, observed == changed);
+    kani::cover!(second == Decision::Stale);
+    kani::cover!(second == Decision::Save);
+}
+
+#[kani::proof]
+fn confirmed_payment_edit() {
+    use crate::recurrence_schedule::{PaymentEdit, edited_payment};
+    let locked: bool = kani::any();
+    let same_account: bool = kani::any();
+    let same_kind: bool = kani::any();
+    let bill: Cents = kani::any();
+    let paid: Cents = kani::any();
+    let offset: i64 = kani::any();
+    let next = edited_payment(locked, same_account, same_kind, bill, paid, offset);
+    let valid = same_account && same_kind && bill == paid && (-7..=7).contains(&offset);
+    assert_eq!(next == PaymentEdit::Locked, locked);
+    assert_eq!(next == PaymentEdit::Keep, valid && !locked);
+    assert_eq!(next == PaymentEdit::Reopen, !valid && !locked);
+    kani::cover!(offset == -7 && next == PaymentEdit::Keep);
+    kani::cover!(offset == 7 && next == PaymentEdit::Keep);
+    kani::cover!(
+        offset == 8 && same_account && same_kind && bill == paid && next == PaymentEdit::Reopen
+    );
+    kani::cover!(offset == i64::MIN && next == PaymentEdit::Reopen);
+    kani::cover!(valid && next == PaymentEdit::Locked);
+}

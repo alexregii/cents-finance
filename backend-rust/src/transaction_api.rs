@@ -6,18 +6,27 @@ use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
-fn saved(status: u16, result: Result<Value, Error>) -> ApiResult {
+fn saved(status: u16, result: Result<commands::Saved, Error>) -> ApiResult {
     match result {
-        Ok(transaction) => Ok(JsonResponse::new(
-            status,
-            json!({"ok":true,"transaction":transaction}),
-        )),
+        Ok(saved) => {
+            let mut body = json!({"ok":true,"transaction":saved.transaction});
+            if saved.reopened {
+                body["occurrence_reopened"] = json!(true);
+            }
+            Ok(JsonResponse::new(status, body))
+        }
         Err(error) => failure(error),
     }
 }
 
 fn failure(error: Error) -> ApiResult {
     Ok(match error {
+        Error::Guard(conflict) => conflict.response(),
+        Error::StaleEdit(current) => {
+            let mut response = crate::ledger::write_receipt::Conflict::Stale.response();
+            response.body["current"] = *current;
+            response
+        }
         Error::Invalid(message) => JsonResponse::failure(400, message),
         Error::Fields(fields) => JsonResponse::fields(fields),
         Error::Stale => JsonResponse::new(
@@ -76,9 +85,10 @@ pub fn create_transaction(
     payload: &Value,
     attachment: Option<&UploadedAttachment>,
     media_root: &Path,
+    owner: Option<i64>,
 ) -> ApiResult {
-    let result =
-        object(payload).and_then(|fields| commands::create(db, fields, attachment, media_root));
+    let result = object(payload)
+        .and_then(|fields| commands::save(db, None, Ok(fields), attachment, media_root, owner));
     saved(201, result)
 }
 
@@ -86,9 +96,10 @@ pub fn create_transaction_json(
     db: &mut Connection,
     payload: &Value,
     media_root: &Path,
+    owner: Option<i64>,
 ) -> ApiResult {
-    let result =
-        json_fields(payload).and_then(|fields| commands::create(db, fields, None, media_root));
+    let result = json_fields(payload)
+        .and_then(|fields| commands::save(db, None, Ok(fields), None, media_root, owner));
     saved(201, result)
 }
 
@@ -98,10 +109,14 @@ pub fn edit_transaction(
     payload: Result<&Value, String>,
     attachment: Option<&UploadedAttachment>,
     media_root: &Path,
+    owner: Option<i64>,
 ) -> ApiResult {
     // An unavailable or locked movement takes precedence over an invalid PATCH body.
     let fields = payload.map_err(Error::Invalid).and_then(json_fields);
-    saved(200, commands::edit(db, id, fields, attachment, media_root))
+    saved(
+        200,
+        commands::save(db, Some(id), fields, attachment, media_root, owner),
+    )
 }
 
 pub fn bulk_change_category(db: &mut Connection, payload: &Value) -> ApiResult {

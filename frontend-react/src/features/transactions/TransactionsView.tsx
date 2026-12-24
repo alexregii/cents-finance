@@ -1,3 +1,4 @@
+import {newIdempotencyKey} from "../../shared/lib/idempotencyKey";
 import {Activity, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useTransition, type FocusEvent} from "react";
 import {parseRoute} from "../../shared/lib/navigation";
 import {useLatestTask} from "../../shared/hooks/useLatestRead";
@@ -65,7 +66,9 @@ export function TransactionsView({
   };
 
   useEffect(() => {
-    if (openComposerToken) setComposers((current) => ({...current, manual: {}}));
+    if (!openComposerToken) return;
+    const key = newIdempotencyKey();
+    setComposers((current) => current.manual ? current : {...current, manual: {key}});
   }, [openComposerToken]);
   const previous = useRef(composers);
   useLayoutEffect(() => {
@@ -132,9 +135,12 @@ export function TransactionsView({
         updating={updating}
         loadError={loadError}
         onRetry={() => void loadPage()}
-        onTransfer={() => setComposers({transfer: Symbol()})}
-        onManual={(editing) => setComposers((current) => ({...current, manual: {editing}}))}
-        onAllocate={(movement) => setComposers((current) => ({allocation: {movement, key: (current.allocation?.key ?? 0) + 1}}))}
+        onTransfer={() => setComposers({transfer: newIdempotencyKey()})}
+        onManual={(editing) => {
+          const key = newIdempotencyKey();
+          setComposers((current) => ({...current, manual: {editing, key}}));
+        }}
+        onAllocate={(movement) => setComposers({allocation: {movement, key: newIdempotencyKey()}})}
         onNewRule={onNewRule}
         onOpenSavedView={onOpenSavedView}
       />

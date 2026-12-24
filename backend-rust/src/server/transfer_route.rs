@@ -8,10 +8,17 @@ pub(super) const ROUTES: &[Route] = &[api("/api/transfers/", &[("POST", WRITE, d
 
 fn dispatch(
     RouteInput {
-        connection, body, ..
+        connection,
+        body,
+        context,
+        ..
     }: RouteInput<'_>,
 ) -> HttpResponse {
-    let response = post_transfer(connection, body);
+    let response = post_transfer(
+        connection,
+        body,
+        context.authenticated_user.as_ref().map(|user| user.user_id),
+    );
     if response.status == 500 {
         return super::http::internal_error();
     }

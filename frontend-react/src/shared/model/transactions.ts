@@ -15,6 +15,7 @@ export interface Transaction {
   category: Category | null;
   allocations?: Array<{category: Category | null; amount: number; position: number}>;
   allocation_revision?: number;
+  edit_revision?: string;
   can_allocate?: boolean;
   /** Requested by the interactive ledger only. The server validates every write again. */
   actions?: Readonly<{edit: boolean; reopen: boolean; archive: boolean; allocate: boolean; categorize: boolean}>;

@@ -4,9 +4,10 @@ use crate::django_form::{INVALID_CHOICE, REQUIRED, push_error, validate_descript
 use crate::financial_read_models::{invalidate_after_edit, invalidate_aggregates};
 use crate::json_body::strict_id;
 use crate::ledger::transactions::StoredTransaction;
+use crate::ledger::write_receipt::{self, Conflict, Intent, Operation};
 use crate::ledger::{Cents, balances::parse_django_date, django_form_date, django_money_field};
 use crate::ledger::{format_cents as decimal_text, write_one};
-use crate::recurrence_schedule::match_recurring_occurrence;
+use crate::recurrence_schedule::{PaymentEdit, edited_payment, match_recurring_occurrence};
 use crate::transaction_allocations::{self as allocations, TransactionAllocationError};
 pub use crate::transaction_fingerprint::transaction_fingerprint;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -18,6 +19,8 @@ use crate::attachments::UploadedAttachment;
 
 #[derive(Debug)]
 pub(crate) enum Error {
+    Guard(Conflict),
+    StaleEdit(Box<Value>),
     Invalid(String),
     Fields(Map<String, Value>),
     Missing,
@@ -65,27 +68,13 @@ struct TransactionFields {
     tag_names: BTreeSet<String>,
 }
 
-pub(crate) fn create(
-    db: &mut Connection,
-    fields: &Map<String, Value>,
-    attachment: Option<&UploadedAttachment>,
-    media_root: &Path,
-) -> Result<Value, Error> {
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    create_or_update(tx, fields, None, attachment, media_root)
+pub(crate) struct Saved {
+    pub transaction: Value,
+    pub reopened: bool,
 }
 
-pub(crate) fn edit(
-    db: &mut Connection,
-    id: i64,
-    fields: Result<&Map<String, Value>, Error>,
-    attachment: Option<&UploadedAttachment>,
-    media_root: &Path,
-) -> Result<Value, Error> {
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let existing = StoredTransaction::find(&tx, id)?
-        .filter(|row| !row.movement.archived)
-        .ok_or(Error::Missing)?;
+fn check_editable(tx: &Transaction<'_>, existing: &StoredTransaction) -> Result<(), Error> {
+    let id = existing.movement.id;
     if existing.movement.transfer_group.is_some() {
         return Err(Error::invalid(
             "Los traspasos enlazados no se editan; archívalos y crea uno nuevo.",
@@ -101,7 +90,7 @@ pub(crate) fn edit(
             "La comisión forma parte de un traspaso enlazado; reabre el origen bancario para modificarla.",
         ));
     }
-    create_or_update(tx, fields?, Some(existing), attachment, media_root)
+    Ok(())
 }
 
 pub(crate) fn recategorize(db: &mut Connection, payload: &Value) -> Result<Vec<i64>, Error> {
@@ -205,13 +194,56 @@ pub(crate) fn recategorize(db: &mut Connection, payload: &Value) -> Result<Vec<i
     })
 }
 
-fn create_or_update(
-    tx: Transaction<'_>,
-    payload: &Map<String, Value>,
-    existing: Option<StoredTransaction>,
+pub(crate) fn save(
+    db: &mut Connection,
+    target: Option<i64>,
+    fields: Result<&Map<String, Value>, Error>,
     attachment: Option<&UploadedAttachment>,
     media_root: &Path,
-) -> Result<Value, Error> {
+    owner: Option<i64>,
+) -> Result<Saved, Error> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let snapshot = if let Some(id) = target {
+        let Some((stored, row)) = crate::ledger::transaction_summary::transaction_snapshot(&tx, id)
+            .map_err(|_| Error::Storage)?
+        else {
+            if owner.is_some()
+                || fields
+                    .as_ref()
+                    .is_ok_and(|f| f.contains_key("expected_revision"))
+            {
+                return Err(Error::Guard(Conflict::Archived));
+            }
+            return Err(Error::Missing);
+        };
+        check_editable(&tx, &stored)?;
+        Some((stored, row))
+    } else {
+        None
+    };
+    let payload = fields?;
+    let revision;
+    let operation = if let Some((stored, row)) = &snapshot {
+        revision = write_receipt::edit_revision(stored, row);
+        Operation::Edit(stored.movement.id, &revision)
+    } else {
+        Operation::Create
+    };
+    let intent = match write_receipt::begin(&tx, owner, operation, payload, attachment)? {
+        Intent::Save(receipt) => receipt,
+        Intent::Reject(Conflict::Stale) => {
+            let (_, row) = snapshot.ok_or(Error::Storage)?;
+            return Err(Error::StaleEdit(Box::new(row)));
+        }
+        Intent::Reject(conflict) => return Err(Error::Guard(conflict)),
+        Intent::Replay(mut rows, reopened) => {
+            return Ok(Saved {
+                transaction: rows.pop().ok_or(Error::Readback)?,
+                reopened,
+            });
+        }
+    };
+    let existing = snapshot.map(|(stored, _)| stored);
     let mut input = parse_fields(&tx, payload, existing.as_ref())?;
     let parts = parse_allocations(payload)
         .map_err(Error::Invalid)?
@@ -231,7 +263,7 @@ fn create_or_update(
             _ => None,
         };
     }
-    let id = input.persist(&tx, existing.as_ref(), parts.is_some())?;
+    let (id, reopened) = input.persist(&tx, existing.as_ref(), parts.is_some())?;
     if let Some(before) = &existing {
         invalidate_after_edit(&tx, id, &before.movement.date, before.refund_for)?;
     }
@@ -270,6 +302,12 @@ fn create_or_update(
             "INSERT INTO ledger_attachment (file, original_name, content_type, uploaded_at, transaction_id)
              VALUES (?1, ?2, ?3, strftime('%Y-%m-%d %H:%M:%f', 'now'), ?4)",
             params![file.relative(), upload.file_name(), upload.content_type, id],
+        )?;
+        tx.query_row(
+            "SELECT 1 FROM ledger_attachment WHERE id=last_insert_rowid() AND file=?1
+             AND original_name=?2 AND content_type=?3 AND transaction_id=?4",
+            params![file.relative(), upload.file_name(), upload.content_type, id],
+            |_| Ok(()),
         )?;
     }
     let mut expected_revision = None;
@@ -311,11 +349,22 @@ fn create_or_update(
     {
         return Err(Error::Readback);
     }
+    if let Some(old) = &existing
+        && stored.occurrence_id != old.occurrence_id.filter(|_| !reopened)
+    {
+        return Err(Error::Readback);
+    }
+    if let Some(intent) = intent {
+        intent.record(&tx, id, None, reopened)?;
+    }
     tx.commit()?;
     if let Some(file) = file {
         file.commit();
     }
-    Ok(receipt)
+    Ok(Saved {
+        transaction: receipt,
+        reopened,
+    })
 }
 
 impl TransactionFields {
@@ -337,7 +386,7 @@ impl TransactionFields {
         tx: &Transaction<'_>,
         existing: Option<&StoredTransaction>,
         includes_parts: bool,
-    ) -> Result<i64, Error> {
+    ) -> Result<(i64, bool), Error> {
         let fingerprint = transaction_fingerprint(
             self.account_id,
             &self.date,
@@ -359,7 +408,7 @@ impl TransactionFields {
             existing.map(|row| row.movement.id)
         ];
         if let Some(old) = existing {
-            self.check_edit(tx, old, includes_parts)?;
+            let reopened = self.prepare_edit(tx, old, includes_parts)?;
             let changed = tx.execute(
                 "UPDATE ledger_transaction SET kind=?1,amount=?2,account_id=?3,date=?4,description=?5,
                  category_id=?6,refund_for_id=?7,notes=?8,fingerprint=?9,
@@ -369,7 +418,7 @@ impl TransactionFields {
             if changed != 1 {
                 return Err(Error::Changed);
             }
-            return Ok(old.movement.id);
+            return Ok((old.movement.id, reopened));
         }
         let inserted = tx.execute(
             "INSERT INTO ledger_transaction
@@ -382,15 +431,15 @@ impl TransactionFields {
         if inserted != 1 {
             return Err(Error::Storage);
         }
-        Ok(tx.last_insert_rowid())
+        Ok((tx.last_insert_rowid(), false))
     }
 
-    fn check_edit(
+    fn prepare_edit(
         &self,
         tx: &Transaction<'_>,
         old: &StoredTransaction,
         includes_parts: bool,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         let previous = &old.movement;
         let resized = self.kind != previous.kind || self.amount != previous.amount;
         if !includes_parts
@@ -405,13 +454,64 @@ impl TransactionFields {
                 "Incluye allocations para mantener la suma de las partidas al cambiar importe o categoría.",
             ));
         }
-        if let Some(occurrence) = old.occurrence_id
-            && (resized || self.date != previous.date || self.account_id != previous.account_id)
-            && annual_reserve_locked(tx, occurrence)?
-        {
-            return Err(Error::Reserved);
+        let Some(occurrence) = old.occurrence_id else {
+            return Ok(false);
+        };
+        if !resized && self.date == previous.date && self.account_id == previous.account_id {
+            return Ok(false);
         }
-        Ok(())
+        // The occurrence owns the amount and due date even after the rule has
+        // been rescheduled. Pausing a rule does not undo a historical payment.
+        let (locked, account, kind, bill, due, confirmed) = tx.query_row(
+            "SELECT o.reserve_objective_id IS NOT NULL OR o.reserve_consumed_amount != 0 OR
+                    (r.kind = 'expense' AND r.frequency = 'yearly') OR
+                    EXISTS(SELECT 1 FROM ledger_savingsobjective s WHERE s.recurring_rule_id = r.id),
+                    r.account_id = ?2, r.kind = ?3, CAST(o.amount AS TEXT), o.due_date, o.status='confirmed'
+             FROM ledger_recurringoccurrence o JOIN ledger_recurringrule r ON r.id=o.rule_id
+             WHERE o.id=?1",
+            params![occurrence, self.account_id, self.kind],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_,crate::ledger::SqlCents>(3)?.0,
+                     r.get::<_,String>(4)?, r.get::<_,bool>(5)?))
+        ).optional()?.ok_or(Error::Changed)?;
+        // Don't turn an unconfirmed legacy link into a payment. Report it for
+        // review without changing the schedule or bypassing a reserve lock.
+        if !confirmed {
+            return if locked {
+                Err(Error::Reserved)
+            } else {
+                Ok(false)
+            };
+        }
+        // Rules can be reassigned. The occurrence stores neither the original
+        // account nor the direction, so only check fields the user changed.
+        let account = self.account_id == previous.account_id || account;
+        let kind = self.kind == previous.kind || kind;
+        let date = |day: &str| crate::ledger::calendar::complete_date(day).ok_or(Error::Changed);
+        let offset = (date(&self.date)? - date(&due)?).num_days();
+        match edited_payment(locked, account, kind, bill, self.amount, offset) {
+            PaymentEdit::Locked => Err(Error::Reserved),
+            PaymentEdit::Keep => Ok(false),
+            PaymentEdit::Reopen => {
+                write_one(
+                    tx,
+                    "UPDATE ledger_transaction SET recurring_occurrence_id=NULL
+                               WHERE id=?1 AND recurring_occurrence_id=?2",
+                    params![previous.id, occurrence],
+                )?;
+                write_one(
+                    tx,
+                    "UPDATE ledger_recurringoccurrence SET status='pending'
+                               WHERE id=?1 AND status='confirmed'",
+                    [occurrence],
+                )?;
+                tx.query_row(
+                    "SELECT 1 FROM ledger_recurringoccurrence WHERE id=?1 AND status='pending'",
+                    [occurrence],
+                    |_| Ok(()),
+                )?;
+                Ok(true)
+            }
+        }
     }
 }
 
@@ -690,17 +790,4 @@ fn category_kind(
         |row| row.get(0),
     )
     .optional()
-}
-
-fn annual_reserve_locked(connection: &Connection, occurrence_id: i64) -> rusqlite::Result<bool> {
-    connection.query_row(
-        "SELECT EXISTS(
-            SELECT 1 FROM ledger_recurringoccurrence o JOIN ledger_recurringrule r ON r.id = o.rule_id
-            WHERE o.id = ?1 AND o.status = 'confirmed' AND (
-                o.reserve_objective_id IS NOT NULL OR o.reserve_consumed_amount != 0 OR
-                (r.kind = 'expense' AND r.frequency = 'yearly') OR
-                EXISTS(SELECT 1 FROM ledger_savingsobjective s WHERE s.recurring_rule_id = r.id)
-            )
-        )", [occurrence_id], |row| row.get(0)
-    )
 }

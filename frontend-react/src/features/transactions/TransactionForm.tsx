@@ -1,5 +1,5 @@
 import {useContext, useId, useState} from "react";
-import {areAmountsPrivate, euro} from "../../format";
+import {areAmountsPrivate, displayEuro, euro} from "../../format";
 import {MoneyAmountPrivacy} from "../../ui/finance/MoneyAmount";
 import {TextButton} from "../../ui/controls/Button";
 import {Select} from "../../ui/controls/FormField";
@@ -9,8 +9,9 @@ import {errorMessage} from "../../shared/lib/errors";
 import type {Account} from "../../shared/model/accounts";
 import type {Category} from "../../shared/model/categories";
 import type {RefundCandidate} from "../../shared/model/bootstrap";
+import type {Transaction} from "../../shared/model/transactions";
 import type {TransactionInput} from "./types";
-import {validateTransactionDraft} from "./transactionModel";
+import {transactionToInput, validateTransactionDraft} from "./transactionModel";
 import {changeTransactionEditorKind, prepareEditorAccounts, prepareEditorCategories, prepareRefundCandidates} from "../../shared/model/transactionEditorOptions";
 import {TransactionEditor, type TransactionEditorErrors, type TransactionEditorInput} from "../../ui/finance/TransactionEditor";
 import {allocationDraftsFrom, allocationPayload, allocationSumError, TransactionAllocationEditor, type AllocationDraft} from "./TransactionAllocationEditor";
@@ -32,7 +33,7 @@ export function TransactionForm({title, submitLabel, accounts, categories, refun
   const [input, setInput] = useState(initial);
   const [attachment, setAttachment] = useState<File | null>(null);
   const [saving, save] = useAsyncAction();
-  const [feedback, setFeedback] = useState<{message?: string; fields?: TransactionEditorErrors}>({});
+  const [feedback, setFeedback] = useState<{message?: string; fields?: TransactionEditorErrors; current?: Transaction}>({});
   // Legacy movements keep a single implicit category until the user edits the split.
   const [parts, setParts] = useState<AllocationDraft[] | null>(() => initial.allocations?.length ? allocationDraftsFrom(initial) : null);
   const [touched, setTouched] = useState(false);
@@ -78,10 +79,26 @@ export function TransactionForm({title, submitLabel, accounts, categories, refun
         setFeedback({
           message: errorMessage(error, t("tx.saveError")),
           fields: error instanceof ApiError ? error.errors : undefined,
+          current: error instanceof ApiError && error.code === "write_stale"
+            ? (error.payload as {current?: Transaction})?.current : undefined,
         });
       }
     });
   };
+
+  let submitError = feedback.message;
+  if (feedback.current) {
+    const current = transactionToInput(feedback.current);
+    const labels = [
+      ["kind", "tx.type"], ["amount", "tx.allocAmount"], ["account", "planning.forms.account"],
+      ["date", "tx.date"], ["description", "tx.concept"], ["category", "tx.categoryLabel"],
+      ["notes", "tx.notes"], ["refund_for", "stats.refunds"], ["expected_allocation_revision", "tx.allocLabel"],
+    ] as const;
+    const changed = labels.filter(([key]) => initial[key] !== current[key]).map(([,label]) => t(label));
+    submitError = [feedback.message, t("tx.savedVersion"), current.description,
+      displayEuro(feedback.current.amount, privateAmounts), changed.length ? t("tx.savedChanges") : "", changed.join(", ")]
+      .filter(Boolean).join(" · ");
+  }
 
   return <TransactionEditor
     title={title}
@@ -93,7 +110,7 @@ export function TransactionForm({title, submitLabel, accounts, categories, refun
     categoriesByKind={editorCategories}
     refundCandidates={prepareRefundCandidates(refundCandidates)}
     errors={feedback.fields}
-    submitError={feedback.message}
+    submitError={submitError}
     saving={saving}
     attachment={attachment}
     showAttachment

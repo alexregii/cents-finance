@@ -106,6 +106,7 @@ fn handle_collection(
     }: RouteInput<'_>,
 ) -> HttpResponse {
     let media_root = media_root(database);
+    let owner = context.authenticated_user.as_ref().map(|user| user.user_id);
     let result = match multipart::content_type(request) {
         Some(content_type) => match multipart::parse(body, content_type, None) {
             Ok((payload, attachment)) => create_transaction(
@@ -113,11 +114,12 @@ fn handle_collection(
                 &Value::Object(payload),
                 attachment.as_ref(),
                 &media_root,
+                owner,
             ),
             Err(error) => Ok(JsonResponse::failure(400, error)),
         },
         _ => match parse_json(body) {
-            Ok(payload) => create_transaction_json(connection, &payload, &media_root),
+            Ok(payload) => create_transaction_json(connection, &payload, &media_root, owner),
             Err(error) => Ok(JsonResponse::failure(400, error)),
         },
     };
@@ -159,6 +161,7 @@ fn handle_detail(
         payload.as_ref().map_err(Clone::clone),
         attachment.as_ref(),
         &media_root(database),
+        context.authenticated_user.as_ref().map(|user| user.user_id),
     );
     with_csrf_cookie(api_response(result), context)
 }

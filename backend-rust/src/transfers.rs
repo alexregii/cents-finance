@@ -4,7 +4,9 @@ use crate::{
     json_body::{JsonResponse, body_json, optional_id},
     ledger::{
         django_form_date, django_positive_money_field,
-        transaction_summary::transaction_json_for_ids, write,
+        transaction_summary::transaction_json_for_ids,
+        write,
+        write_receipt::{self, Conflict, Intent, Operation},
     },
     transaction_services::{ServiceError, TransferInput, create_transfer},
 };
@@ -14,6 +16,7 @@ use serde_json::{Map, Value, json};
 pub type TransferResponse = JsonResponse;
 
 enum Problem {
+    Guard(Conflict),
     Invalid(String),
     Fields(Map<String, Value>),
     Storage,
@@ -47,7 +50,7 @@ fn active_account(
     Ok(None)
 }
 
-fn submit(db: &mut Connection, body: &[u8]) -> Result<Vec<Value>, Problem> {
+fn submit(db: &mut Connection, body: &[u8], owner: Option<i64>) -> Result<Vec<Value>, Problem> {
     let fields = body_json(body).map_err(Problem::Invalid)?;
     let source = optional_id(&fields["source_account"]).map_err(|e| Problem::Invalid(e.into()))?;
     let target = optional_id(&fields["target_account"]).map_err(|e| Problem::Invalid(e.into()))?;
@@ -56,6 +59,17 @@ fn submit(db: &mut Connection, body: &[u8]) -> Result<Vec<Value>, Problem> {
         return Err(Problem::Storage);
     }
     write(db, |tx| {
+        let intent = match write_receipt::begin(
+            tx,
+            owner,
+            Operation::Transfer,
+            fields.as_object().ok_or(Problem::Storage)?,
+            None,
+        )? {
+            Intent::Save(receipt) => receipt,
+            Intent::Replay(rows, _) => return Ok(rows),
+            Intent::Reject(conflict) => return Err(Problem::Guard(conflict)),
+        };
         let mut errors = Map::new();
         let source = active_account(tx, source, "source_account", &mut errors)?;
         let target = active_account(tx, target, "target_account", &mut errors)?;
@@ -119,13 +133,21 @@ fn submit(db: &mut Connection, body: &[u8]) -> Result<Vec<Value>, Problem> {
         if rows.len() != 2 {
             return Err(Problem::Storage);
         }
+        if let Some(receipt) = intent {
+            receipt.record(tx, incoming, Some(outgoing), false)?;
+        }
         Ok(rows)
     })
 }
 
 /// The HTTP adapter authenticates first and preserves the historical HTML 500.
-pub fn post_transfer(connection: &mut Connection, body: &[u8]) -> TransferResponse {
-    match submit(connection, body) {
+pub fn post_transfer(
+    connection: &mut Connection,
+    body: &[u8],
+    owner: Option<i64>,
+) -> TransferResponse {
+    match submit(connection, body, owner) {
+        Err(Problem::Guard(conflict)) => conflict.response(),
         Ok(rows) => JsonResponse::new(201, json!({"ok":true,"transactions":rows})),
         Err(Problem::Invalid(message)) => JsonResponse::failure(400, message),
         Err(Problem::Fields(errors)) => JsonResponse::fields(errors),
@@ -146,7 +168,7 @@ mod tests {
     #[test]
     fn malformed_payload_uses_django_error_envelope() {
         let mut connection = Connection::open_in_memory().unwrap();
-        let response = post_transfer(&mut connection, b"[]");
+        let response = post_transfer(&mut connection, b"[]", None);
         assert_eq!(response.status, 400);
         assert_eq!(
             response.body,

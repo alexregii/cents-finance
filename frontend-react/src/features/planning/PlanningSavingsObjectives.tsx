@@ -1,3 +1,4 @@
+import {newIdempotencyKey} from "../../shared/lib/idempotencyKey";
 import {useNamedAction} from "../../shared/hooks/useAsyncAction";
 import {AmountFact, InlineAmount, usePrivateAmounts} from "./PlanningAmounts";
 import {Plus} from "lucide-react";
@@ -25,15 +26,6 @@ type Props = {
   setError: (message: string) => void;
   setStatus: (message: string) => void;
   feedbackRef?: Ref<HTMLDivElement>;
-};
-
-const newIdempotencyKey = () => {
-  if (typeof globalThis.crypto.randomUUID === "function") return globalThis.crypto.randomUUID();
-  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 
 export function PlanningSavingsObjectives({objectives, rules, routeKey = "", isActive = true, clearCreateLink, refreshPlan, setError, setStatus, feedbackRef}: Props) {
