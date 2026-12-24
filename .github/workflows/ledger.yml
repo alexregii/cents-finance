@@ -11,6 +11,14 @@ on:
       - backend-rust/src/ledger/**
       - backend-rust/src/audit_finances.rs
       - backend-rust/src/financial_read_models.rs
+      - backend-rust/src/monthly_close.rs
+      - backend-rust/src/planning.rs
+      - backend-rust/src/planning/**
+      - backend-rust/src/recurrence_schedule.rs
+      - backend-rust/src/recurrence_schedule/**
+      - backend-rust/bank-sync/**
+      - backend-rust/csv-import/**
+      - backend-rust/server/tests/planning/**
       - backend-rust/src/statistics.rs
       - backend-rust/src/statistics/**
       - backend-rust/src/transaction_queries.rs
@@ -44,7 +52,7 @@ jobs:
           persist-credentials: false
       - name: Fetch locked dependencies
         run: cargo fetch --locked
-      - name: Exercise the ledger and bank review before opening a PR
+      - name: Exercise the ledger, imports and planning before opening a PR
         # The full CI workflow covers pull requests and the default branch.
         if: github.event_name == 'push' && github.ref_name != github.event.repository.default_branch
         timeout-minutes: 7
@@ -54,6 +62,8 @@ jobs:
         run: |
           cargo test --locked -p backend-rust --lib --test ledger -- --include-ignored
           cargo test --locked -p backend-rust-server --bin backend-rust-server server::review::tests::
+          cargo test --locked -p backend-rust-server --test planning
+          cargo test --locked -p bank-sync -p csv-import
       - name: Install Kani and its matching Rust toolchain
         run: |
           cd "$RUNNER_TEMP"
@@ -75,13 +85,13 @@ jobs:
           export PATH="$KANI_HOME/bin:$KANI_HOME/toolchain/bin:$PATH"
           export LD_LIBRARY_PATH="$KANI_HOME/toolchain/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           log="$RUNNER_TEMP/kani.log"
-          kani-driver kani --lib --package backend-rust --harness ledger::proofs:: --output-format terse | tee "$log"
+          kani-driver kani --lib --package backend-rust --harness proofs:: --output-format terse | tee "$log"
           # Kani succeeds even if assumptions prevent reaching a cover goal.
           awk '
-            /^Checking harness ledger::proofs::/ { proofs++ }
+            /^Checking harness .*::proofs::/ { proofs++ }
             /cover properties satisfied/ { reached += $2; goals += $4 }
             END {
-              if (proofs < 6 || reached < 11 || reached != goals) {
+              if (proofs < 9 || reached < 20 || reached != goals) {
                 print "::error::Missing ledger proofs or unreachable cover goals"
                 exit 1
               }

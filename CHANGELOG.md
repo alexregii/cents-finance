@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Keep separate bank purchases distinct when retrying a sync and verify
+  that a transaction was saved before marking an import complete.
+- Restore only the amount used from an annual reserve when reopening a
+  payment. If the restored balance would exceed the limit, leave the
+  payment and the reserve untouched.
+- Use the latest correction for each statement date in liquidity forecasts.
+  Overdue bills from paused rules no longer block a forecast. An invalid
+  transfer date or a bank balance dated after observation cannot establish
+  a reliable projection.
+- Check the saved monthly report and its retry key before confirming a close.
 - Count only the amount above the purchase price as income when refunds span
   several months. Statistics, linked transactions and monthly close previews
   now agree when you open the last month on its own.

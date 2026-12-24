@@ -43,6 +43,56 @@ pair cannot be linked and must not hide an unrelated valid suggestion.
 A partial link checks the existing account and any recorded fee before
 completing both entries. Retrying an accepted link must keep one fee.
 
+## Import, reserve and forecast checks
+
+Run the integration cases on their own with the following commands.
+
+```sh
+cd backend-rust
+cargo test --locked -p bank-sync -p csv-import
+cargo test --locked -p backend-rust-server --bin backend-rust-server server::review::tests::
+cargo test --locked -p backend-rust-server --test planning
+cargo test --locked -p backend-rust --test ledger -- balances:: monthly_close::
+```
+
+- [Bank sync](../backend-rust/bank-sync/tests/synchronization.rs) gives two
+  €2.80 purchases different references. The 78 page sequences containing
+  both references span one to three pages. Interrupting each sequence after
+  each possible page gives 216 recoveries. A retry in reverse order must
+  keep both identities and the same closing balance. Separately, a
+  [daily close test](../backend-rust/bank-sync/src/sync/closes.rs) compares
+  9,330 ordered sets of one to five entries against every possible path
+  between three small balances.
+- [Review](../backend-rust/src/server/review.rs) exercises CSV reuploads,
+  explicit duplicate approvals, skipped writes and lost replies. A duplicate
+  override still requires a valid booking. Two rows with equal amounts
+  alone do not establish that they are the same purchase.
+- [Annual reserves](../backend-rust/src/server/review/tests/reserves.rs)
+  track how much a payment actually used. With €30 saved for a €90 bill,
+  reopening restores €30 once. Any intervening deposit stays in the reserve.
+  If the sum would exceed the storage limit, the entire reversal must fail.
+- [Liquidity](../backend-rust/server/tests/planning/liquidity.rs) recomputes
+  each opening and closing balance from the dated entries. Four opening
+  amounts, 16 pairs of transfer dates and ten intervals give 640 forecasts.
+  Each checks both accounts and the total. The starting balance can be the
+  minimum. A tie keeps its first date. One unknown account makes the total
+  unknown while the other account keeps its own projection.
+
+## Reconciliation and monthly close
+
+[Statement checks](../backend-rust/tests/ledger/balances.rs) keep the original
+balance, signed difference and date even after a backdated entry. Liquidity
+uses the latest observation for each statement date, with the highest ID
+breaking a timestamp tie. A bank cut must have been observed on or after
+its reference date in the ledger time zone.
+
+[Monthly close tests](../backend-rust/tests/ledger/monthly_close.rs) use
+two SQLite connections. Two writers racing to save the same preview can
+create only one version. A retry with the same key and payload returns the
+current history. A changed ledger requires a new preview. Each accepted
+correction adds a version while preserving the previous report. A simulated
+skipped or altered write must roll back, leaving its key available to retry.
+
 ## Refunds across reporting periods
 
 For a €10 purchase in January with €6 returned in February and another €6
@@ -77,18 +127,19 @@ later returns.
 ## Model checking Rust
 
 [Ledger proofs](../.github/workflows/ledger.yml) runs on changes to the ledger,
-its tests, report calculations, financial audits, transfer services, bank
-review or build inputs listed in the workflow. It also checks the merge
+its tests, reports, planning, financial audits, import and transfer services
+or build inputs listed in the workflow. It also checks the merge
 result on pull requests.
 The job is path-filtered, so keep it optional in branch protection. Branch
-pushes outside the default branch also run the ledger and bank review tests.
+pushes outside the default branch also run ledger, planning and import tests.
 The full CI workflow covers those tests on pull requests and the default branch.
 The job uses the pinned [Kani release](https://github.com/model-checking/kani/releases/tag/kani-0.69.0)
 and has a 15-minute timeout. With [Kani 0.69.0 installed](https://model-checking.github.io/kani/install-guide.html),
-run the same [harnesses](../backend-rust/src/ledger/proofs.rs) locally.
+run the same [ledger](../backend-rust/src/ledger/proofs.rs) and
+[liquidity](../backend-rust/src/planning/liquidity/series.rs) checks locally.
 
 ```sh
-(cd backend-rust && cargo kani --lib --package backend-rust --harness ledger::proofs:: --output-format terse)
+(cd backend-rust && cargo kani --lib --package backend-rust --harness proofs:: --output-format terse)
 ```
 
 | Harness | Scope |
@@ -99,8 +150,11 @@ run the same [harnesses](../backend-rust/src/ledger/proofs.rs) locally.
 | `transfer_legs_cancel` | Every positive principal up to the transaction limit has opposite signed legs. |
 | `bank_fees` | Arbitrary signed debits and credits. The credit must be positive, the fee nonnegative and their sum equal to the debit within the transaction limit. |
 | `stored_transfers` | Fixed group and directions, arbitrary signed account IDs and amounts, and both archive flags. Checks the conditions for accepting and rejecting a stored pair. |
+| `reserve_round_trip` | Valid reserve and payment amounts and any intervening valid balance. Consuming and restoring conserve funds. An out-of-range restoration fails. |
+| `liquidity_prefix` | One step from any signed opening, earlier low at or below it and two signed daily flows. Checks unknown values, both additions, ties and the first negative date. |
+| `reconciliation_difference` | For every valid signed statement and any signed 128-bit ledger balance, the stored difference must fit the limit and reconstruct the statement exactly. |
 
-CI also checks that all six harnesses ran and all eleven cover goals were
+CI also checks that all nine harnesses ran and all twenty cover goals were
 reached. Kani alone can return success when a cover goal is unreachable.
 Keep loop unwinding checks enabled. A proof applies to the inputs and functions in its harness. SQLite
 transactions, imports, report queries and the UI need their own tests. The
