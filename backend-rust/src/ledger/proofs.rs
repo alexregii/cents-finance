@@ -36,6 +36,22 @@ fn transfer_legs_cancel() {
     kani::cover!(n == MAX_TRANSACTION_CENTS);
 }
 
+#[kani::proof]
+fn bank_fees() {
+    let (debit, credit) = (kani::any(), kani::any());
+    match bank_transfer_fee(debit, credit) {
+        Some(fee) => {
+            assert!(fee >= 0 && credit > 0 && debit <= MAX_TRANSACTION_CENTS);
+            assert_eq!(credit + fee, debit);
+            kani::cover!(fee == 1 && debit == MAX_TRANSACTION_CENTS);
+        }
+        None => {
+            assert!(credit <= 0 || debit < credit || debit > MAX_TRANSACTION_CENTS);
+            kani::cover!(debit == MAX_TRANSACTION_CENTS + 1 && credit == MAX_TRANSACTION_CENTS);
+        }
+    }
+}
+
 fn leg(kind: &str, account_id: i64, amount: Cents) -> Movement {
     Movement {
         id: account_id,

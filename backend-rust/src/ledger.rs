@@ -711,6 +711,12 @@ pub struct Movement {
     pub allocations: Vec<AllocationPart>,
 }
 
+/// A confirmed fee can split a bank debit into two postings. The gross debit
+/// must itself fit the transaction limit, including for historical bank rows.
+pub fn bank_transfer_fee(debit: Cents, credit: Cents) -> Option<Cents> {
+    (credit > 0 && credit <= debit && debit <= MAX_TRANSACTION_CENTS).then(|| debit - credit)
+}
+
 pub fn is_valid_transfer_pair(outgoing: &Movement, incoming: &Movement) -> bool {
     outgoing.transfer_group.as_ref().is_some_and(|group| {
         !group.is_empty()

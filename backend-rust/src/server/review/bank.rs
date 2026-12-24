@@ -306,16 +306,10 @@ fn bank_row_json(
             split,
             &row.kind,
             &row.warnings(duplicate),
-            transfers::can_link(&row),
+            transfers::can_link(&row, amount),
         );
     }
     Ok(reopened.apply(row.transaction_id, payload))
-}
-
-fn money_json(value: &str) -> Result<Value, Error> {
-    cents_from_sqlite_text(value)
-        .map(amount_json)
-        .map_err(Error::from)
 }
 
 /// Existence precedes decoding the request, even if its JSON is malformed.

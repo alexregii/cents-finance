@@ -62,7 +62,7 @@ jobs:
             /^Checking harness ledger::proofs::/ { proofs++ }
             /cover properties satisfied/ { reached += $2; goals += $4 }
             END {
-              if (proofs < 4 || reached < 7 || reached != goals) {
+              if (proofs < 5 || reached < 9 || reached != goals) {
                 print "::error::Missing ledger proofs or unreachable cover goals"
                 exit 1
               }

@@ -36,6 +36,11 @@ and archiving a pair, and unchanged rows and totals after rejection. A transfer
 can overdraw an account in a ledger. Its two legs must cancel, even when the
 banks book them on different days. A confirmed bank fee is a separate expense.
 
+[Bank review tests](../backend-rust/src/server/review.rs) cover stale candidates,
+partial links and fee confirmation. Both bank entries must be in EUR. The
+gross debit must fit the limit before a fee is taken out. A malformed stored
+pair cannot be linked and must not hide an unrelated valid suggestion.
+
 ## Model checking Rust
 
 [Ledger proofs](../.github/workflows/ledger.yml) runs when its workflow, the
@@ -53,9 +58,10 @@ run the same [harnesses](../backend-rust/src/ledger/proofs.rs) locally.
 | `two_refunds` | Each of three inputs ranges independently from zero through 99,999,999,999,999 cents. Applied amounts and excess conserve the two returns. |
 | `split_three` | Three ordered categories of 0–3 cents each and every target from zero through their sum, including depleted categories. This gives 352 combinations. |
 | `transfer_legs_cancel` | Every positive principal up to the transaction limit has opposite signed legs. |
+| `bank_fees` | Arbitrary signed debits and credits. The credit must be positive, the fee nonnegative and their sum equal to the debit within the transaction limit. |
 | `stored_transfers` | Fixed group and directions, arbitrary signed account IDs and amounts, and both archive flags. Checks the conditions for accepting and rejecting a stored pair. |
 
-CI also checks that all four harnesses ran and all seven cover goals were
+CI also checks that all five harnesses ran and all nine cover goals were
 reached. Kani alone can return success when a cover goal is unreachable.
 Keep loop unwinding checks enabled. A proof applies to the inputs and functions in its harness. SQLite
 transactions, imports, report queries and the UI need their own tests. The

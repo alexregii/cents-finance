@@ -350,6 +350,152 @@ mod tests {
     }
 
     #[test]
+    fn bank_transfer_limits_apply_before_splitting_off_the_fee() {
+        use backend_rust::ledger::{MAX_TRANSACTION_CENTS, format_cents};
+        let (_dir, mut db) = bank_ledger();
+        let max = MAX_TRANSACTION_CENTS;
+        for (debit, credit) in [(max + 1, max), (max + 2, 1), (100, 0), (100, -1)] {
+            db.execute(
+                "UPDATE ledger_banktransaction SET amount=CASE id WHEN 1 THEN ?1 ELSE ?2 END",
+                [format_cents(debit), format_cents(credit)],
+            )
+            .unwrap();
+            for (id, other) in [(1, 2), (2, 1)] {
+                let input =
+                    json!({"candidate_type":"bank_row","candidate_id":other,"confirm_fee":true});
+                assert!(
+                    matches!(
+                        bank::apply(&mut db, id, "transfer", input.as_object().unwrap()),
+                        Err(Error::Transfer {
+                            status: 400,
+                            code: "transfer_entry_invalid",
+                            ..
+                        })
+                    ),
+                    "linked {debit} to {credit} via row {id}"
+                );
+                assert!(bank::transfer_candidates(&db, id).unwrap().is_empty());
+                assert_eq!(count(&db, "SELECT count(*) FROM ledger_transaction"), 0);
+                assert_eq!(
+                    count(
+                        &db,
+                        "SELECT count(*) FROM ledger_banktransaction WHERE status='pending' AND transaction_id IS NULL AND fee_transaction_id IS NULL"
+                    ),
+                    2
+                );
+            }
+        }
+        // The largest permitted debit is valid, including a one-cent fee.
+        db.execute(
+            "UPDATE ledger_banktransaction SET amount=CASE id WHEN 1 THEN ?1 ELSE ?2 END",
+            [format_cents(max), format_cents(max - 1)],
+        )
+        .unwrap();
+        let input = json!({"candidate_type":"bank_row","candidate_id":1,"confirm_fee":true});
+        bank::apply(&mut db, 2, "transfer", input.as_object().unwrap()).unwrap();
+        assert_eq!(
+            count(
+                &db,
+                "SELECT count(*) FROM ledger_transaction WHERE kind='expense' AND amount=0.01"
+            ),
+            1
+        );
+    }
+
+    fn manual_transfer(db: &mut Connection) -> (i64, String) {
+        let (_, incoming, group) = backend_rust::transaction_services::create_transfer(
+            db,
+            backend_rust::transaction_services::TransferInput {
+                source_account: 1,
+                target_account: 2,
+                amount_cents: 303,
+                date: "2026-03-01",
+                target_date: Some("2026-03-02"),
+                description: "Test",
+                notes: "",
+                source: "manual",
+            },
+        )
+        .unwrap();
+        (incoming, group)
+    }
+
+    #[test]
+    fn malformed_stored_transfer_does_not_hide_a_valid_bank_candidate() {
+        let (_dir, mut db) = bank_ledger();
+        let (_, group) = manual_transfer(&mut db);
+        db.execute("UPDATE ledger_transaction SET amount=0", [])
+            .unwrap();
+        let matches = bank::transfer_candidates(&db, 1).unwrap();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0]["candidate_type"], "bank_row");
+        let input =
+            json!({"candidate_type":"transfer_group","candidate_id":group,"confirm_fee":true});
+        assert!(matches!(
+            bank::apply(&mut db, 1, "transfer", input.as_object().unwrap()),
+            Err(Error::Transfer {
+                status: 409,
+                code: "transfer_changed",
+                ..
+            })
+        ));
+        assert_eq!(count(&db, "SELECT count(*) FROM ledger_transaction"), 2);
+    }
+
+    #[test]
+    fn bank_transfer_rechecks_both_rows_when_one_leg_already_exists() {
+        let (_dir, mut db) = bank_ledger();
+        let (incoming, group) = manual_transfer(&mut db);
+        db.execute(
+            "UPDATE ledger_banktransaction SET transaction_id=?1 WHERE id=2",
+            [incoming],
+        )
+        .unwrap();
+        for (amount, currency, expected) in [
+            ("3.13", "USD", "transfer_currency"),
+            ("1000000000000.00", "EUR", "transfer_entry_invalid"),
+        ] {
+            db.execute(
+                "UPDATE ledger_banktransaction SET amount=?1,currency=?2 WHERE id=1",
+                [amount, currency],
+            )
+            .unwrap();
+            for (id, candidate) in [
+                (
+                    2,
+                    json!({"candidate_type":"bank_row","candidate_id":1,"confirm_fee":true}),
+                ),
+                (
+                    1,
+                    json!({"candidate_type":"transfer_group","candidate_id":group,"confirm_fee":true}),
+                ),
+            ] {
+                assert!(
+                    matches!(bank::apply(&mut db, id, "transfer", candidate.as_object().unwrap()), Err(Error::Transfer {status: 400, code, ..}) if code == expected),
+                    "linked {amount} {currency} via row {id}"
+                );
+            }
+            assert!(bank::transfer_candidates(&db, 1).unwrap().is_empty());
+            assert_eq!(count(&db, "SELECT count(*) FROM ledger_transaction"), 2);
+            assert_eq!(
+                count(
+                    &db,
+                    "SELECT count(*) FROM ledger_banktransaction WHERE id=1 AND status='pending' AND transaction_id IS NULL AND fee_transaction_id IS NULL"
+                ),
+                1
+            );
+        }
+        db.execute(
+            "UPDATE ledger_banktransaction SET amount=3.13,currency='EUR' WHERE id=1",
+            [],
+        )
+        .unwrap();
+        let valid = json!({"candidate_type":"bank_row","candidate_id":1,"confirm_fee":true});
+        bank::apply(&mut db, 2, "transfer", valid.as_object().unwrap()).unwrap();
+        assert_eq!(count(&db, "SELECT count(*) FROM ledger_transaction"), 3);
+    }
+
+    #[test]
     fn bank_transfer_and_fee_are_atomic_and_repeating_the_link_is_idempotent() {
         let (_dir, mut db) = bank_ledger();
         db.execute_batch(
