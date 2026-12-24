@@ -40,11 +40,17 @@ banks book them on different days. A confirmed bank fee is a separate expense.
 partial links and fee confirmation. Both bank entries must be in EUR. The
 gross debit must fit the limit before a fee is taken out. A malformed stored
 pair cannot be linked and must not hide an unrelated valid suggestion.
+A partial link checks the existing account and any recorded fee before
+completing both entries. Retrying an accepted link must keep one fee.
 
 ## Model checking Rust
 
-[Ledger proofs](../.github/workflows/ledger.yml) runs when its workflow, the
-backend manifest or lockfile, the ledger module or its proof file changes.
+[Ledger proofs](../.github/workflows/ledger.yml) runs on changes to the ledger,
+its tests, financial audits, transfer services, bank review or build inputs
+listed in the workflow. It also checks the merge result on pull requests.
+The job is path-filtered, so keep it optional in branch protection. Branch
+pushes outside the default branch also run the ledger and bank review tests.
+The full CI workflow covers those tests on pull requests and the default branch.
 The job uses the pinned [Kani release](https://github.com/model-checking/kani/releases/tag/kani-0.69.0)
 and has a 15-minute timeout. With [Kani 0.69.0 installed](https://model-checking.github.io/kani/install-guide.html),
 run the same [harnesses](../backend-rust/src/ledger/proofs.rs) locally.
