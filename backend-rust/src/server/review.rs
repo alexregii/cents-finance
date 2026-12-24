@@ -420,12 +420,10 @@ mod tests {
         (incoming, group)
     }
 
-    #[test]
-    fn malformed_stored_transfer_does_not_hide_a_valid_bank_candidate() {
+    fn assert_invalid_transfer_is_skipped(sql: &str) {
         let (_dir, mut db) = bank_ledger();
         let (_, group) = manual_transfer(&mut db);
-        db.execute("UPDATE ledger_transaction SET amount=0", [])
-            .unwrap();
+        db.execute(sql, []).unwrap();
         let matches = bank::transfer_candidates(&db, 1).unwrap();
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0]["candidate_type"], "bank_row");
@@ -440,6 +438,103 @@ mod tests {
             })
         ));
         assert_eq!(count(&db, "SELECT count(*) FROM ledger_transaction"), 2);
+    }
+
+    #[test]
+    fn malformed_stored_transfer_does_not_hide_a_valid_bank_candidate() {
+        assert_invalid_transfer_is_skipped("UPDATE ledger_transaction SET amount=0");
+        assert_invalid_transfer_is_skipped(
+            "UPDATE ledger_transaction SET date='2026-02-29' WHERE kind='transfer_in'",
+        );
+    }
+
+    #[test]
+    fn bank_transfer_checks_the_already_linked_account_before_writing() {
+        let (_dir, mut db) = bank_ledger();
+        let (incoming, _) = manual_transfer(&mut db);
+        // The bank row still points at the credit but belongs to the debit account.
+        db.execute(
+            "UPDATE ledger_banktransaction SET transaction_id=?1, bank_account_id=1 WHERE id=2",
+            [incoming],
+        )
+        .unwrap();
+        for (id, other) in [(1, 2), (2, 1)] {
+            let input =
+                json!({"candidate_type":"bank_row","candidate_id":other,"confirm_fee":true});
+            let result = bank::apply(&mut db, id, "transfer", input.as_object().unwrap());
+            assert!(
+                matches!(
+                    result,
+                    Err(Error::Transfer {
+                        status: 409,
+                        code: "transfer_wrong_entry",
+                        ..
+                    })
+                ),
+                "{result:?}"
+            );
+            assert_eq!(count(&db, "SELECT count(*) FROM ledger_transaction"), 2);
+            assert_eq!(
+                count(
+                    &db,
+                    "SELECT count(*) FROM ledger_banktransaction WHERE status='pending'"
+                ),
+                2
+            );
+        }
+    }
+
+    #[test]
+    fn bank_transfer_checks_the_prior_amount_and_preserves_a_confirmed_fee() {
+        let (_dir, mut db) = bank_ledger();
+        let (_, group) = manual_transfer(&mut db);
+        let debit =
+            json!({"candidate_type":"transfer_group","candidate_id":group,"confirm_fee":true});
+        bank::apply(&mut db, 1, "transfer", debit.as_object().unwrap()).unwrap();
+        let credit = json!({"candidate_type":"bank_row","candidate_id":1});
+        let link =
+            |db: &mut Connection| bank::apply(db, 2, "transfer", credit.as_object().unwrap());
+        db.execute(
+            "UPDATE ledger_banktransaction SET amount=3.14 WHERE id=1",
+            [],
+        )
+        .unwrap();
+        let result = link(&mut db);
+        assert!(
+            matches!(
+                result,
+                Err(Error::Transfer {
+                    status: 409,
+                    code: "transfer_fee_mismatch",
+                    ..
+                })
+            ),
+            "{result:?}"
+        );
+        assert_eq!(
+            count(
+                &db,
+                "SELECT count(*) FROM ledger_banktransaction WHERE status='pending' AND transaction_id IS NULL"
+            ),
+            1
+        );
+        db.execute(
+            "UPDATE ledger_banktransaction SET amount=3.13 WHERE id=1",
+            [],
+        )
+        .unwrap();
+        // Completing the credit doesn't require approving the same fee twice.
+        for _ in 0..2 {
+            link(&mut db).unwrap();
+            assert_eq!(count(&db, "SELECT count(*) FROM ledger_transaction"), 3);
+            assert_eq!(
+                count(
+                    &db,
+                    "SELECT count(*) FROM ledger_banktransaction WHERE status='imported'"
+                ),
+                2
+            );
+        }
     }
 
     #[test]
@@ -493,6 +588,13 @@ mod tests {
         let valid = json!({"candidate_type":"bank_row","candidate_id":1,"confirm_fee":true});
         bank::apply(&mut db, 2, "transfer", valid.as_object().unwrap()).unwrap();
         assert_eq!(count(&db, "SELECT count(*) FROM ledger_transaction"), 3);
+        assert_eq!(
+            count(
+                &db,
+                "SELECT count(*) FROM ledger_banktransaction WHERE status='imported' AND transaction_id IS NOT NULL"
+            ),
+            2
+        );
     }
 
     #[test]

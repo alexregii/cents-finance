@@ -1,5 +1,6 @@
 //! Linking a staged bank row to either a pending counterpart or an existing transfer.
 use super::{BankRow, Error, load_bank_row, parse_optional_id, storage};
+use backend_rust::ledger::calendar::complete_date;
 use backend_rust::ledger::{
     Cents, MAX_TRANSACTION_CENTS, Movement, bank_transfer_fee, cents_from_sqlite_text,
     format_cents, is_valid_transfer_pair, money_json as amount_json,
@@ -322,47 +323,37 @@ pub(super) fn transfer_action(
     let other_amount = cents_from_sqlite_text(&other.amount)?;
     validate_entry(&other, other_amount)?;
     let other_group = linked_transfer_group(&tx, &other)?;
-    match (origin.transaction_id, other.transaction_id) {
-        (Some(_), Some(_)) => {
-            if let Some(group) = origin_group
-                && other_group.as_ref() == Some(&group)
-            {
-                let pair = load_transfer_pair(&tx, &group)?;
-                if matches_transfer_leg(&origin, &pair) && matches_transfer_leg(&other, &pair) {
-                    return Ok((
-                        vec![id, other_id],
-                        "El traspaso ya estaba enlazado.".into(),
-                        String::new(),
-                    ));
-                }
-            }
+    if origin.transaction_id.is_some() || other.transaction_id.is_some() {
+        if origin.transaction_id.is_some()
+            && other.transaction_id.is_some()
+            && (origin_group.is_none() || origin_group != other_group)
+        {
             return Err(Error::Transfer {
                 status: 409,
                 code: "transfer_already_linked",
                 message: "Estos apuntes ya están vinculados a otros movimientos.",
             });
         }
-        (Some(_), None) | (None, Some(_)) => {
-            let (pending, group) = if origin.transaction_id.is_some() {
-                (&other, origin_group)
-            } else {
-                (&origin, other_group)
-            };
-            let group = group.ok_or(Error::Transfer {
-                status: 409,
-                code: "transfer_individual",
-                message: "Uno de los apuntes ya se importó como movimiento individual.",
-            })?;
-            let pair = load_transfer_pair(&tx, &group)?;
-            link_existing_transfer(&tx, pending, &pair, confirm_fee)?;
-            tx.commit()?;
-            return Ok((
-                vec![id, other_id],
-                "Las dos filas quedaron enlazadas al par existente.".into(),
-                String::new(),
-            ));
+        let group = origin_group.or(other_group).ok_or(Error::Transfer {
+            status: 409,
+            code: "transfer_individual",
+            message: "Uno de los apuntes ya se importó como movimiento individual.",
+        })?;
+        let pair = load_transfer_pair(&tx, &group)?;
+        // A stored link can be stale. Recheck both sides in this transaction
+        // and finish any pending rows before telling the client to remove them.
+        for row in [&origin, &other] {
+            if row.transaction_id.is_some() {
+                validate_transfer_origin(row, &pair)?;
+            }
+            link_existing_transfer(&tx, row, &pair, confirm_fee)?;
         }
-        (None, None) => {}
+        tx.commit()?;
+        return Ok((
+            vec![id, other_id],
+            "Las dos filas quedaron enlazadas al par existente.".into(),
+            String::new(),
+        ));
     }
     if !reviewable_transfer_row(&other) {
         return Err(Error::Transfer {
@@ -504,7 +495,10 @@ fn load_transfer_pair(connection: &Connection, group: &str) -> Result<(Movement,
     } else {
         (second, first)
     };
-    if !is_valid_transfer_pair(&outgoing, &incoming) {
+    if !is_valid_transfer_pair(&outgoing, &incoming)
+        || complete_date(&outgoing.date).is_none()
+        || complete_date(&incoming.date).is_none()
+    {
         return Err(invalid());
     }
     if outgoing.archived {
@@ -589,6 +583,28 @@ fn link_existing_transfer(
             message: "Este apunte ya está vinculado a otro movimiento.",
         });
     }
+    let imported = row.status == "imported" && row.transaction_id == Some(matched.id);
+    let mismatch = || Error::Transfer {
+        status: 409,
+        code: "transfer_fee_mismatch",
+        message: "La comisión vinculada no coincide con la vista previa.",
+    };
+    if let Some(fee_id) = row.fee_transaction_id {
+        let movement = load_movement(tx, fee_id).map_err(storage)?;
+        if fee == 0
+            || movement.amount != fee
+            || movement.archived
+            || movement.kind != "expense"
+            || movement.account_id != row.account_id
+        {
+            return Err(mismatch());
+        }
+    } else if imported && fee > 0 {
+        return Err(mismatch());
+    }
+    if imported {
+        return Ok(());
+    }
     if fee > 0 && !confirm_fee {
         return Err(Error::Transfer {
             status: 400,
@@ -596,18 +612,9 @@ fn link_existing_transfer(
             message: "Confirma que la diferencia entre el cargo y el abono es una comisión bancaria.",
         });
     }
-    let fee_id = if let Some(fee_id) = row.fee_transaction_id {
-        let movement = load_movement(tx, fee_id).map_err(storage)?;
-        if fee == 0 || movement.amount != fee {
-            return Err(Error::Transfer {
-                status: 409,
-                code: "transfer_fee_mismatch",
-                message: "La comisión vinculada no coincide con la vista previa.",
-            });
-        }
-        Some(fee_id)
-    } else {
-        create_transfer_fee(tx, row, fee)?
+    let fee_id = match row.fee_transaction_id {
+        Some(id) => Some(id),
+        None => create_transfer_fee(tx, row, fee)?,
     };
     link_bank_transfer_row(tx, row, matched.id, fee_id)
 }
