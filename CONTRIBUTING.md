@@ -57,6 +57,9 @@ and WebAuthn. Keep the deployed app and all development stacks on separate volum
 (cd frontend-react && npm run check:architecture && npm run test:css-parser && npm run test:ui-lab && npm test && CENTS_PRODUCT_BUILD=1 npm run build)
 ```
 
+For financial calculations, see [ledger verification](docs/ledger-verification.md)
+for the extended refund cases and the optional Kani checks.
+
 Run `sh scripts/check-installers.sh` for distribution changes. For the optional
 connector, follow its [setup and test instructions](integrations/mcp/README.md).
 On Linux after `npm ci --ignore-scripts` and fetching the Rust dependencies, regenerate license

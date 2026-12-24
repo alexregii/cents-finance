@@ -1,0 +1,62 @@
+# Checking financial calculations
+
+Use fictional records. The checks run locally without a Cents server, bank
+connection or access to a personal ledger.
+
+## Rust tests
+
+From the repository root, run the ledger suite including the extended grid.
+
+```sh
+(cd backend-rust && cargo test --locked -p backend-rust --test ledger -- --include-ignored)
+```
+
+[Refund tests](../backend-rust/tests/ledger/refund_invariants.rs) check two
+successive refunds on a purchase split across three distinct categories.
+The regular suite uses 1–6 cents per category. [CI](../.github/workflows/ci.yml)
+also runs 1–12 cents, with each refund ranging from 1 cent to the purchase
+price plus 1 cent. The larger grid covers 787,968 combinations including the
+smaller grid. Separate cases exercise the transaction limit, repeated
+positions and two 20-category purchases (equal and uneven amounts).
+
+- Applied cents plus excess must equal the refund. Each refund draws from the
+  remaining category amounts.
+- For a part worth `p` out of `S` and an applied refund `T`, the test measures
+  `error = paid * S - T * p`. When `S > 0` and part `i` precedes `j`,
+  `-S < error[i] - error[j] <= S`. This checks largest remainders and gives
+  the earlier part priority on a tie, independently of the production sort.
+- Refunds of one purchase sort by booking date, then creation time, then ID.
+  Missing creation times come first, followed by UTC instants and finally
+  unparseable legacy values in text order. Mixing text and time comparisons
+  within the same sort could give three refunds a circular ordering.
+
+[Transfer tests](../backend-rust/tests/ledger/transaction_services.rs) start
+two SQLite accounts at €100 each. They check account balances after creating
+and archiving a pair, and unchanged rows and totals after rejection. A transfer
+can overdraw an account in a ledger. Its two legs must cancel, even when the
+banks book them on different days. A confirmed bank fee is a separate expense.
+
+## Model checking Rust
+
+[Ledger proofs](../.github/workflows/ledger.yml) runs when its workflow, the
+backend manifest or lockfile, the ledger module or its proof file changes.
+The job uses the pinned [Kani release](https://github.com/model-checking/kani/releases/tag/kani-0.69.0)
+and has a 15-minute timeout. With [Kani 0.69.0 installed](https://model-checking.github.io/kani/install-guide.html),
+run the same [harnesses](../backend-rust/src/ledger/proofs.rs) locally.
+
+```sh
+(cd backend-rust && cargo kani --lib --package backend-rust --harness ledger::proofs:: --output-format terse)
+```
+
+| Harness | Scope |
+| --- | --- |
+| `two_refunds` | Each of three inputs ranges independently from zero through 99,999,999,999,999 cents. Applied amounts and excess conserve the two returns. |
+| `split_three` | Three ordered categories of 0–3 cents each and every target from zero through their sum, including depleted categories. This gives 352 combinations. |
+| `transfer_legs_cancel` | Every positive principal up to the transaction limit has opposite signed legs. |
+| `stored_transfers` | Fixed group and directions, arbitrary signed account IDs and amounts, and both archive flags. Checks the conditions for accepting and rejecting a stored pair. |
+
+CI also checks that all four harnesses ran and all seven cover goals were
+reached. Kani alone can return success when a cover goal is unreachable.
+Keep loop unwinding checks enabled. A proof applies to the inputs and functions in its harness. SQLite
+transactions, imports, report queries and the UI need their own tests. The
+application build has no Kani dependency.
