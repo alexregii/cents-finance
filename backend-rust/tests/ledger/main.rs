@@ -4,6 +4,7 @@ mod budgets;
 mod dashboard_metrics;
 mod financial_read_models;
 mod ledger_parity;
+mod monthly_close;
 mod native;
 mod refund_invariants;
 mod seed_defaults;

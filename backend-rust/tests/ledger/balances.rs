@@ -7,6 +7,47 @@ use backend_rust::ledger::balances::{
 use rusqlite::Connection;
 
 #[test]
+fn reconciliation_accepts_exact_signed_limits_and_keeps_failures_out_of_history() {
+    use backend_rust::ledger::{MAX_TRANSACTION_CENTS as limit, format_cents};
+    let mut db = native::with_expense_categories();
+    let save = |db: &mut Connection, value| {
+        create_reconciliation(
+            db,
+            1,
+            "2026-03-10",
+            &format_cents(value),
+            "2026-03-11",
+            "2026-03-11T00:00:00Z",
+        )
+    };
+    for sign in [-1, 1] {
+        let edge = sign * limit;
+        db.execute(
+            "UPDATE ledger_account SET opening_balance=?1",
+            [format_cents(edge)],
+        )
+        .unwrap();
+        let balanced = save(&mut db, edge).unwrap();
+        assert_eq!((balanced.ledger_balance, balanced.difference), (edge, 0));
+        let disputed = save(&mut db, 0).unwrap();
+        assert_eq!(disputed.difference, -edge);
+        assert!(matches!(save(&mut db, -sign), Err(BalanceError::Overflow)));
+        assert!(matches!(
+            save(&mut db, edge + sign),
+            Err(BalanceError::InvalidStatementBalance)
+        ));
+        let history = reconciliation_snapshots(&db, 1, 12).unwrap();
+        assert_eq!(history[0], disputed);
+        assert_eq!(history[1], balanced);
+    }
+    let history = reconciliation_snapshots(&db, 1, 12).unwrap();
+    assert_eq!(history.len(), 4);
+    assert_eq!(history[2].difference, limit);
+    assert_eq!(history[3].ledger_change, 2 * limit);
+    assert!(history[2].stale && history[3].stale);
+}
+
+#[test]
 fn reconciliation_serializes_with_the_movement_it_is_verifying() {
     reconcile_while_waiting(create_snapshot, 1);
 }

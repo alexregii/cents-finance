@@ -9,6 +9,26 @@ fn amount() -> Cents {
 }
 
 #[kani::proof]
+fn reconciliation_difference() {
+    let limit = MAX_TRANSACTION_CENTS;
+    let statement: Cents = kani::any();
+    kani::assume((-limit..=limit).contains(&statement));
+    let ledger: Cents = kani::any();
+    let difference = balances::statement_difference(statement, ledger);
+    let fits = (-limit..=limit).contains(&ledger)
+        && (statement - limit..=statement + limit).contains(&ledger);
+    assert_eq!(difference.is_some(), fits);
+    if let Some(delta) = difference {
+        assert_eq!(ledger + delta, statement);
+        assert_eq!(delta == 0, ledger == statement);
+        assert_eq!(delta < 0, statement < ledger);
+    }
+    kani::cover!(statement == -limit && ledger == -limit && fits);
+    kani::cover!(statement == limit && ledger == -1 && !fits);
+    kani::cover!(ledger == Cents::MIN && !fits);
+}
+
+#[kani::proof]
 fn two_refunds() {
     let (price, first, second) = (amount(), amount(), amount());
     let (a, x) = refund_amounts(price, first).unwrap();

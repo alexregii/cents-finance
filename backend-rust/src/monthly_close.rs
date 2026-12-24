@@ -733,37 +733,50 @@ pub fn create(connection: &mut Connection, payload: &Value) -> Result<(bool, Val
         .naive_utc()
         .format("%Y-%m-%d %H:%M:%S%.6f")
         .to_string();
-    transaction
-        .execute(
-            "INSERT INTO ledger_monthlyclose (month, basis, version, status_at_close, origin,
+    let fields = params![
+        month.to_string(),
+        basis,
+        version,
+        status,
+        source_digest,
+        idempotency_key,
+        request_digest,
+        preview["report"].to_string(),
+        preview["accounts"].to_string(),
+        preview["issues"].to_string(),
+        Value::Array(declarations).to_string(),
+        correction_reason,
+        now,
+    ];
+    crate::ledger::write_one(
+        &transaction,
+        "INSERT INTO ledger_monthlyclose (month, basis, version, status_at_close, origin,
             source_digest, idempotency_key, request_digest, report, accounts, issues,
             declarations, correction_reason, created_at)
          VALUES (?1,?2,?3,?4,'native',?5,?6,?7,?8,?9,?10,?11,?12,?13)",
-            params![
-                month.to_string(),
-                basis,
-                version,
-                status,
-                source_digest,
-                idempotency_key,
-                request_digest,
-                preview["report"].to_string(),
-                preview["accounts"].to_string(),
-                preview["issues"].to_string(),
-                Value::Array(declarations).to_string(),
-                correction_reason,
-                now,
-            ],
-        )
-        .map_err(|error| match error.sqlite_error() {
-            Some(e) if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE => {
-                CloseError::Conflict(
-                    "Otra solicitud cerró este mes; actualiza el historial y vuelve a revisar."
-                        .into(),
-                )
-            }
-            _ => error.into(),
-        })?;
+        fields,
+    )
+    .map_err(|error| match error.sqlite_error() {
+        Some(e) if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE => {
+            CloseError::Conflict(
+                "Otra solicitud cerró este mes; actualiza el historial y vuelve a revisar.".into(),
+            )
+        }
+        _ => error.into(),
+    })?;
+    // RETURNING precedes AFTER triggers. Check the stored evidence, including
+    // the retry identity, while the same writer still owns the transaction.
+    let intact: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM ledger_monthlyclose
+         WHERE month=?1 AND basis=?2 AND version=?3 AND status_at_close=?4 AND origin='native'
+           AND source_digest=?5 AND idempotency_key=?6 AND request_digest=?7 AND report=?8
+           AND accounts=?9 AND issues=?10 AND declarations=?11 AND correction_reason=?12 AND created_at=?13)",
+        fields,
+        |r| r.get(0),
+    )?;
+    if !intact {
+        return Err(CloseError::Internal);
+    }
     let result = state(&transaction, month, basis, preview)?;
     transaction.commit()?;
     Ok((true, result))
