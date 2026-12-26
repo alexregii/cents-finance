@@ -2433,7 +2433,8 @@ describe("ReviewView", () => {
     const categoryTrigger = within(errCard).getByRole("button", {name: "Elegir categoría"});
     expect(within(errCard).getByRole("button", {name: "Importar movimiento"})).toBeDisabled();
     expect(within(errCard).queryByText("Selecciona una categoría.")).not.toBeInTheDocument();
-    expect(errCard.querySelector("[data-review-blocking-summary]")).toBeNull();
+    expect(within(errCard).getByText("Elige una categoría para importar el movimiento.")).toHaveClass("sr-only");
+    expect(within(errCard).queryByRole("alert")).toBeNull();
     fireEvent.click(categoryTrigger);
     const categoryEditor = within(errCard).getByRole("combobox", {name: "Categoría"});
     expect(categoryEditor).toHaveFocus();

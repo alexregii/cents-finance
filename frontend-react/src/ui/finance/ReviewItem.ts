@@ -32,7 +32,6 @@ export type ReviewItem = Readonly<{
   transferFrom?: string;
   transferTo?: string;
   status: ReviewDisplayStatus;
-  showMissingCategory?: boolean;
   changes: readonly ReviewChange[];
   /** Prepared issues that prevent incorporation; attention issues stay separate in feature props. */
   issues: readonly ReviewIssue[];

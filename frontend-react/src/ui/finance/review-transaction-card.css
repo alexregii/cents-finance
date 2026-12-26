@@ -36,78 +36,6 @@
 
 .ui-review-transaction-card[data-review-history="reopened"] { background: color-mix(in srgb, var(--accent-surface) 32%, transparent); }
 
-.ui-review-transaction-card__top {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: var(--space-sm);
-}
-
-.ui-review-transaction-card__status {
-  display: flex;
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-
-.ui-review-transaction-card__history {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2xs);
-  min-width: 0;
-}
-
-.ui-review-transaction-card .ui-transaction-status {
-  min-height: 1.55rem;
-  padding: .2rem .5rem;
-  border-color: var(--ui-separator);
-  background: var(--ui-surface);
-  color: var(--ink-2);
-  font-size: .65rem;
-  font-weight: 780;
-  letter-spacing: .055em;
-  line-height: 1;
-  text-transform: uppercase;
-}
-
-.ui-review-transaction-card .ui-transaction-status--needs_attention { color: var(--warning); }
-
-.ui-review-transaction-card .ui-transaction-status--blocked {
-  border-color: color-mix(in srgb, var(--expense) 42%, var(--ui-separator));
-  background: color-mix(in srgb, var(--expense) 8%, var(--ui-surface));
-  color: var(--expense);
-}
-
-.ui-review-history {
-  color: var(--ink-2);
-  font-size: .72rem;
-  font-weight: 720;
-}
-
-.ui-review-source-label {
-  color: var(--muted);
-  font-size: .72rem;
-  font-weight: 650;
-}
-
-.ui-review-transaction-card .ui-transaction-identity__description {
-  font-size: 1.02rem;
-  font-weight: 780;
-}
-
-.ui-review-transaction-card .ui-transaction-identity__meta { margin-top: var(--space-2xs); }
-.ui-review-transaction-card__body > .ui-transaction-metadata { margin-top: calc(var(--space-3xs) * -1); }
-
-.ui-review-transaction-card__reopened {
-  margin: 0;
-  color: var(--warning);
-  font-size: .8rem;
-  font-weight: 700;
-}
-
 .ui-review-transaction-card__changes {
   display: grid;
   gap: var(--space-xs);
@@ -160,116 +88,12 @@
 .ui-review-transaction-card__change-value--current > span:last-child { color: var(--accent-text); font-weight: 700; }
 .ui-review-transaction-card__change-arrow { color: var(--muted); }
 
-.ui-review-transaction-card__issues {
-  padding: var(--space-sm) 0 var(--space-sm) var(--space-sm);
-  border-inline-start: 1px solid var(--warning);
-  color: var(--warning);
-  font-size: .82rem;
-}
-
-.ui-review-transaction-card__issues.is-blocking { border-color: var(--expense); color: var(--expense); }
-.ui-review-transaction-card__issues strong { font-weight: 780; }
-.ui-review-transaction-card__issues ul { margin: var(--space-2xs) 0 0; padding-left: 1rem; }
-
-.ui-review-transaction-card__decision {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-xs);
-  color: var(--ink-2);
-  font-size: .78rem;
-}
-
-.ui-review-transaction-card__decision > span {
-  color: var(--muted);
-  font-size: .7rem;
-  font-weight: 750;
-  letter-spacing: .05em;
-  text-transform: uppercase;
-}
-
-.ui-review-transaction-card__decision > strong { color: var(--ink); font-weight: 780; }
-
-.ui-review-transaction-card__actions {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-xs);
-  padding-bottom: var(--space-sm);
-}
-
-.ui-review-transaction-card__secondary-actions,
-.ui-review-transaction-card__primary-action {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-
-.ui-review-transaction-card__actions button { min-height: 2.5rem; }
-
-.ui-review-transaction-card__secondary-actions :is(.button, .ui-button) {
-  border-color: transparent;
-  color: var(--ink-2);
-  font-weight: 600;
-}
-
-.ui-review-transaction-card__primary-action .button.primary:not(:disabled),
-.ui-review-transaction-card__primary-action .ui-button--primary:not(:disabled) {
-  border-color: var(--accent-solid);
-  background: var(--accent-solid);
-  color: var(--accent-ink);
-}
-
 .ui-review-transaction-card[data-review-selected="true"] { border-color: var(--accent-border); background: color-mix(in srgb, var(--accent-surface) 42%, var(--ui-surface)); }
 .ui-review-transaction-card[data-review-selection-mode="true"] { cursor: pointer; }
 .ui-review-transaction-card[data-review-selection-mode="true"]:hover { border-color: var(--accent-border); }
 
-.ui-review-transaction-card__editor {
-  display: grid;
-  gap: var(--space-sm);
-  padding-top: var(--space-sm);
-  border-top: 1px solid var(--ui-separator);
-}
-
-.ui-review-transaction-card__editor > h4 {
-  margin: 0;
-  color: var(--ink-2);
-  font-size: .75rem;
-  text-transform: uppercase;
-  letter-spacing: .03em;
-}
-
-.ui-review-transaction-card__editor:focus { outline: 0; }
-
 @media (max-width: 30rem) {
   .ui-review-transaction-card__changes li { display: block; }
   .ui-review-transaction-card__changes li > strong { display: block; margin-bottom: var(--space-2xs); }
-  .ui-review-transaction-card__actions { grid-template-columns: auto minmax(0, 1fr); align-items: stretch; }
-  .ui-review-transaction-card__primary-action { width: 100%; flex-wrap: wrap; }
-  .ui-review-transaction-card__primary-action > :first-child { flex: 1 0 100%; }
-  .ui-review-transaction-card__primary-action > :not(:first-child) { flex: 1 1 7rem; }
-  .ui-review-transaction-card__actions button { min-width: 0; width: auto; }
-
-  .ui-review-transaction-card__primary-action .ui-button {
-    white-space: normal;
-    line-height: 1.15;
-    text-align: center;
-  }
-
   .ui-review-transaction-card { padding: .3125rem .4375rem; }
-}
-
-@media (max-width: 22rem) {
-  .ui-review-transaction-card__actions { grid-template-columns: minmax(0, 1fr); }
-  .ui-review-transaction-card__secondary-actions { width: 100%; }
-  .ui-review-transaction-card__primary-action > :not(:first-child) { flex: 1 1 8rem; }
-}
-
-@media (min-width: 43rem) {
-  .ui-review-transaction-card__editor .ui-transaction-editor > button.ui-transaction-editor__full {
-    grid-column: auto;
-    justify-self: start;
-    width: auto;
-    max-width: 100%;
-  }
 }

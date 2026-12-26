@@ -1,123 +1,68 @@
-import {cleanup, fireEvent, render, screen, within} from "@testing-library/react";
+import {fireEvent, render, screen, within} from "@testing-library/react";
 import {describe, expect, it, vi} from "vitest";
+import {ReviewChanges} from "../ui/finance/ReviewChanges";
 import {ReviewTransactionCard} from "../ui/finance/ReviewTransactionCard";
 import {reviewInlineDisplayValue} from "../ui/finance/reviewInlineFormatting";
-import type {ReviewDecision, ReviewDisplayStatus, ReviewHistory, ReviewItem, ReviewPreparation} from "../ui/finance/ReviewItem";
 
-const account = {id: "account-1", name: "Cuenta principal", color: "var(--entity-1)"};
-const category = {id: "category-1", name: "Restaurantes", color: "var(--entity-2)"};
+const cardProps = {
+  item: {id: "bank:41", status: "changed"},
+  preparationKey: "prepared", historyKey: "changed", decisionKey: "pending",
+  content: "Reembolso de restaurante",
+} as const;
 
-function item(overrides: Partial<ReviewItem> = {}): ReviewItem {
-  return {
-    id: "review-card-contract",
-    description: "Reembolso de restaurante",
-    date: "2026-09-09",
-    signedAmount: 42.5,
-    kind: "income",
-    account,
-    category,
-    sourceLabel: "Banco",
-    isRefund: true,
-    attachmentCount: 1,
-    status: "changed",
-    changes: [{field: "amount", previous: 40, current: 42.5}],
-    issues: [],
-    ...overrides,
-  };
-}
-
-describe("ReviewTransactionCard reusable contract", () => {
-  it("renders metadata/changes/issues, keeps status axes independent, avoids checkbox double-toggle, and redacts private amounts", () => {
-    render(
-      <ReviewTransactionCard
-        item={item()}
-        statusLabel="Preparado"
-        preparationKey="prepared"
-        historyKey="changed"
-        historyLabel="Modificado"
-        decisionKey="pending"
-        decisionLabel="Pendiente"
-        attentionIssues={[{code: "description-review", message: "Confirma el concepto."}]}
-        decisionActions={<button className="button primary" type="button">Incorporar</button>}
-      />,
-    );
-    let card = screen.getByRole("article");
+describe("ReviewTransactionCard", () => {
+  it("keeps state, history, preparation and decision independent in the compact layout", () => {
+    const {rerender} = render(<ReviewTransactionCard {...cardProps} editing
+      historyKey="reopened" preparationKey="blocked" />);
+    const card = screen.getByRole("article");
+    expect(card).toHaveAttribute("data-review-item", "bank:41");
+    expect(card).toHaveAttribute("data-review-layout", "compact");
     expect(card).toHaveAttribute("data-review-state", "changed");
-    expect(card).toHaveAttribute("data-review-preparation", "prepared");
+    expect(card).toHaveAttribute("data-review-preparation", "blocked");
+    expect(card).toHaveAttribute("data-review-history", "reopened");
+    expect(card).toHaveAttribute("data-review-reopened", "true");
+    expect(card).toHaveAttribute("data-review-editing", "true");
     expect(card).toHaveAttribute("data-review-decision", "pending");
-    expect(card).toHaveTextContent("Preparado");
-    expect(card).toHaveTextContent("Pendiente");
-    expect(card.querySelector(".ui-review-history")).toHaveTextContent("Modificado");
-    expect(card.querySelector(".ui-review-source-label")).toHaveTextContent("Banco");
-    expect(card.querySelector(".ui-review-history")).not.toHaveTextContent("Banco");
-    expect(card.querySelector(".ui-transaction-metadata")).toHaveTextContent("Reembolso");
-    expect(card).toHaveTextContent("1 adjunto");
-    expect(card).toHaveTextContent("Necesita atención");
-    expect(card).toHaveTextContent("Confirma el concepto.");
-    expect(within(card).getByRole("region", {name: "Cambio desde la última sincronización"})).toBeVisible();
-    expect(within(card).queryByRole("button", {name: "Ver cambios"})).toBeNull();
-    expect(within(card).getByLabelText(/Valor anterior:.*Valor actual:/)).toBeInTheDocument();
-    expect(card).toHaveTextContent("Importe");
-    expect(card).toHaveTextContent("Cuenta principal");
-    expect(card).toHaveTextContent("Restaurantes");
+    rerender(<ReviewTransactionCard {...cardProps} decisionKey="incorporated" />);
+    expect(card).not.toHaveAttribute("data-review-reopened");
+    expect(card).toHaveAttribute("data-review-preparation", "prepared");
+    expect(card).toHaveAttribute("data-review-decision", "incorporated");
+    expect(card).toHaveAttribute("data-review-editing", "false");
+  });
 
-    const axisCases: Array<{
-      status: ReviewDisplayStatus;
-      preparation: ReviewPreparation;
-      history: ReviewHistory;
-      decision: ReviewDecision;
-    }> = [
-      {status: "ready", preparation: "blocked", history: "unchanged", decision: "pending"},
-      {status: "blocked", preparation: "prepared", history: "new", decision: "incorporated"},
-      {status: "new", preparation: "needs_attention", history: "new", decision: "pending"},
-      {status: "changed", preparation: "blocked", history: "changed", decision: "pending"},
-      {status: "needs_attention", preparation: "prepared", history: "changed", decision: "pending"},
-    ];
-    for (const {status, preparation, history, decision} of axisCases) {
-      cleanup();
-      render(
-        <ReviewTransactionCard
-          item={item({id: `review-${status}-${preparation}`, status})}
-          preparationKey={preparation}
-          historyKey={history}
-          decisionKey={decision}
-        />,
-      );
-      card = screen.getByRole("article");
-      expect(card).toHaveAttribute("data-review-state", status);
-      expect(card).toHaveAttribute("data-review-preparation", preparation);
-      expect(card).toHaveAttribute("data-review-history", history);
-      expect(card).toHaveAttribute("data-review-decision", decision);
-    }
-
-    cleanup();
+  it("selects the whole row without double toggling the checkbox or intercepting controls", () => {
     const onSelect = vi.fn();
-    render(
-      <ReviewTransactionCard
-        item={item({id: "review-selectable"})}
-        preparationKey="prepared"
-        selectionMode
-        selected
-        onSelect={onSelect}
-        selectionControl={<label><input type="checkbox" aria-label="Seleccionar" /><span>Seleccionar</span></label>}
-      />,
-    );
-    card = screen.getByRole("article");
+    const content = <>
+      <strong>Compra</strong>
+      <label><input type="checkbox" onChange={onSelect} />Seleccionar</label>
+      <button><span>Detalles</span></button>
+    </>;
+    const {rerender} = render(<ReviewTransactionCard {...cardProps} onSelect={onSelect} content={content} />);
+    fireEvent.click(screen.getByText("Compra"));
+    expect(onSelect).not.toHaveBeenCalled();
+    rerender(<ReviewTransactionCard {...cardProps} selectionMode selected onSelect={onSelect} content={content} />);
+    const card = screen.getByRole("article");
     expect(card).toHaveAttribute("data-review-selected", "true");
     expect(card).toHaveAttribute("data-review-selection-mode", "true");
-    fireEvent.click(card);
-    expect(onSelect).toHaveBeenCalledTimes(1);
-    fireEvent.click(within(card).getByRole("checkbox"));
-    expect(onSelect).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText("Compra"));
+    expect(onSelect).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByText("Seleccionar"));
+    expect(screen.getByRole("checkbox")).toBeChecked();
+    expect(onSelect).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByText("Detalles"));
+    expect(onSelect).toHaveBeenCalledTimes(2);
+  });
 
-    cleanup();
-    const reviewItem = item({changes: [
+  it("shows field changes inside the card and redacts private amounts in accessible text", () => {
+    const changes = [
       {field: "amount", previous: 40, current: 42.5},
       {field: "date", previous: "2026-09-08", current: "2026-09-09"},
       {field: "date", previous: "", current: "2026-09-10"},
       {field: "kind", previous: "income", current: "expense"},
-    ]});
-    const {container, rerender} = render(<ReviewTransactionCard item={reviewItem} preparationKey="prepared" />);
+    ] as const;
+    const card = (privateAmounts: boolean) => <ReviewTransactionCard {...cardProps}
+      content={<ReviewChanges changes={changes} privateAmounts={privateAmounts} />} />;
+    const {container, rerender} = render(card(false));
     const history = screen.getByRole("region", {name: "Cambios desde la última sincronización"});
     expect(within(history).getAllByRole("listitem")).toHaveLength(4);
     expect(within(history).getByLabelText(/Importe\. Valor anterior: 40,00.*Valor actual: 42,50/)).toHaveTextContent(/40,00.*42,50/);
@@ -127,58 +72,17 @@ describe("ReviewTransactionCard reusable contract", () => {
     expect(history).not.toHaveTextContent(/income|expense/);
     expect(reviewInlineDisplayValue("date", "")).toBe("Sin fecha");
     expect(reviewInlineDisplayValue("kind", "income")).toBe("Ingreso");
-    rerender(<ReviewTransactionCard item={reviewItem} privateAmounts preparationKey="prepared" />);
+    rerender(card(true));
     expect(container).toHaveTextContent("••••••");
     expect(container).not.toHaveTextContent(/40,00|42,50/);
     expect(within(container).queryByLabelText(/40,00|42,50/)).toBeNull();
-  });
-
-  it("keeps attention separate from blocking and lets a chronological row render its own issues", () => {
-    const props = {
-      item: item({issues: [{code: "missing", message: "Falta la cuenta."}]}),
-      attentionIssues: [{code: "review", message: "Revisa la fecha."}],
-      preparationKey: "blocked",
-    } as const;
-    const {rerender} = render(<ReviewTransactionCard {...props} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Falta la cuenta.");
-    expect(screen.getByText("Revisa la fecha.").closest('[role="status"]')).toBeVisible();
-    rerender(<ReviewTransactionCard {...props} blockingIssueCount={0} />);
-    expect(screen.queryByRole("alert")).toBeNull();
-    rerender(<ReviewTransactionCard {...props} inlineContent="Cuenta" blockingIssueCount={2} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Hay 2 problemas que impiden la importación");
-    expect(screen.queryByText("Revisa la fecha.")).toBeNull();
-    rerender(<ReviewTransactionCard {...props} inlineContent="Cuenta" inlineDate="09/09" inlineIssues={<p role="alert">Campo pendiente</p>} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Campo pendiente");
-  });
-
-  it("moves focus into the editor and restores it only when the editor closes", () => {
-    const props = {item: item(), preparationKey: "prepared", onEdit: vi.fn(), editor: <input aria-label="Notas" />} as const;
-    const {rerender} = render(<ReviewTransactionCard {...props} />);
-    const trigger = screen.getByRole("button", {name: "Editar datos"});
-    expect(trigger).not.toHaveFocus();
-    rerender(<ReviewTransactionCard {...props} editing />);
-    expect(screen.getByLabelText("Notas")).toHaveFocus();
-    expect(trigger).toHaveAttribute("aria-controls", screen.getByRole("region", {name: /Editor de/}).id);
-    rerender(<ReviewTransactionCard {...props} />);
-    expect(trigger).toHaveFocus();
-    expect(trigger).not.toHaveAttribute("aria-controls");
-  });
-
-  it("skips inactive editor fields and falls back to the editor region for read-only details", () => {
-    const props = {item: item(), preparationKey: "prepared", onEdit: vi.fn()} as const;
-    const editor = <><input type="hidden" /><button disabled>Bloqueado</button><input aria-label="Notas" /></>;
-    const {rerender} = render(<ReviewTransactionCard {...props} editing editor={editor} />);
-    expect(screen.getByLabelText("Notas")).toHaveFocus();
-    rerender(<ReviewTransactionCard {...props} />);
-    rerender(<ReviewTransactionCard {...props} editing editor={<p>Solo lectura</p>} />);
-    expect(screen.getByRole("region", {name: /Editor de/})).toHaveFocus();
   });
 
   it("resolves reduced-motion exits on the next frame and cancels abandoned frames", () => {
     vi.useFakeTimers();
     vi.stubGlobal("matchMedia", () => ({matches: true}));
     try {
-      const props = {item: item(), preparationKey: "prepared", onExitComplete: vi.fn()} as const;
+      const props = {...cardProps, onExitComplete: vi.fn()} as const;
       const {rerender} = render(<ReviewTransactionCard {...props} exiting />);
       expect(props.onExitComplete).not.toHaveBeenCalled();
       rerender(<ReviewTransactionCard {...props} />);
@@ -199,7 +103,7 @@ describe("ReviewTransactionCard reusable contract", () => {
     vi.useFakeTimers();
     try {
       const first = vi.fn(), latest = vi.fn();
-      const props = {item: item(), preparationKey: "prepared", onExitComplete: latest} as const;
+      const props = {...cardProps, onExitComplete: latest} as const;
       const {rerender} = render(<ReviewTransactionCard {...props} exiting onExitComplete={first} />);
       const article = screen.getByRole("article");
       const transition = (target: Element, propertyName: string) =>

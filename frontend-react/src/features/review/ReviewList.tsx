@@ -5,7 +5,8 @@ import {movementIllustration} from "../../shared/adapters/movementIllustration";
 import {MovementIllustration} from "../../ui/finance/MovementIllustration";
 import {TextButton} from "../../ui/controls/Button";
 import {MoneyAmount} from "../../ui/finance/MoneyAmount";
-import {ReviewChanges, ReviewTransactionCard} from "../../ui/finance/ReviewTransactionCard";
+import {ReviewChanges} from "../../ui/finance/ReviewChanges";
+import {ReviewTransactionCard} from "../../ui/finance/ReviewTransactionCard";
 import type {PreparedReview, ReviewDraft} from "./adapters/reviewAdapterTypes";
 import {ReviewCategory} from "./PreparedReviewFields";
 import {ReviewActions, type TransferLink} from "./ReviewActions";
@@ -136,10 +137,10 @@ function PreparedReviewCard({prepared, queue, transfer, onNewRule}: {prepared: P
   const identity = <ReviewIdentity prepared={prepared} privateAmounts={privateAmounts} />;
   const incorporated = prepared.decision !== "pending";
   return <ReviewTransactionCard
-    item={item} privateAmounts={privateAmounts} selectionMode={selectionMode} selected={canSelect && selected}
+    item={item} selectionMode={selectionMode} selected={canSelect && selected}
     onSelect={canSelect && !disabled ? () => queue.select(id, !selected) : undefined}
     preparationKey={prepared.preparation} historyKey={prepared.history} decisionKey={prepared.decision}
-    reopened={prepared.history === "reopened"} editing={open} exiting={exiting} onExitComplete={() => queue.completeExit(id)}
+    editing={open} exiting={exiting} onExitComplete={() => queue.completeExit(id)}
     content={<>
       <div className="review-card-main">
         {selectionMode ? <div className="review-identity">{identity}</div> :
