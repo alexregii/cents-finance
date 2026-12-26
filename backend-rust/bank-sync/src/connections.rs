@@ -4,9 +4,10 @@ pub mod authorization;
 pub mod lifecycle;
 
 use crate::{BankApiError, EnableBankingClient};
-use ConnectionError::Invalid;
+use ConnectionError::{Invalid, Rejected};
+use authorization::{AccountCounts, Reason};
 use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -15,6 +16,7 @@ use unicode_casefold::UnicodeCaseFold;
 #[derive(Debug)]
 pub enum ConnectionError {
     Invalid(&'static str),
+    Rejected(Reason, &'static str),
     Sqlite(rusqlite::Error),
 }
 
@@ -69,32 +71,82 @@ struct RemoteAccount<'a> {
     name: String,
 }
 
-fn authorized_accounts<'a>(session: &'a Value, bank: &str) -> Vec<RemoteAccount<'a>> {
-    session["accounts"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|remote| remote["currency"] == "EUR")
-        .filter_map(|remote| {
-            let uid = nonempty(&remote["uid"])?;
-            let name = nonempty(&remote["name"])
-                .or_else(|| nonempty(&remote["details"]))
-                .map(str::to_owned)
-                .unwrap_or_else(|| {
-                    let suffix = uid
-                        .char_indices()
-                        .rev()
-                        .nth(3)
-                        .map_or(0, |(start, _)| start);
-                    format!("{bank} {}", &uid[suffix..])
-                });
-            Some(RemoteAccount {
-                uid,
-                hash: identification(remote),
-                name,
-            })
-        })
-        .collect()
+// Report only recognized non-EUR currencies. Unknown codes and placeholders are inconclusive.
+fn known_foreign_currency(value: &str) -> bool {
+    const CODES: &str = "
+        AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN
+        BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB FJD
+        FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HRK HTG HUF IDR ILS INR IQD IRR ISK JMD JOD
+        JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT
+        MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG
+        QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SLL SOS SRD SSP STN SVC SYP SZL THB
+        TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VED VES VND VUV WST XAF XCD XCG XOF
+        XPF YER ZAR ZMW ZWG ZWL";
+    value.len() == 3 && CODES.split_ascii_whitespace().any(|code| code == value)
+}
+
+fn authorized_accounts<'a>(
+    session: &'a Value,
+    bank: &str,
+) -> Result<(Vec<RemoteAccount<'a>>, AccountCounts), Reason> {
+    let rows = session["accounts"].as_array().ok_or(Reason::Failed)?;
+    let mut accounts = Vec::new();
+    let mut uids = HashSet::new();
+    let mut skipped_currency = 0;
+    let mut missing_uid = 0;
+    for remote in rows {
+        let uid = text(&remote["uid"]).trim();
+        if !uid.is_empty() && !uids.insert(uid) {
+            return Err(Reason::Duplicate);
+        }
+        let currency = text(&remote["currency"]);
+        if currency != "EUR" {
+            if known_foreign_currency(currency) {
+                skipped_currency += 1;
+            }
+            continue;
+        }
+        if uid.is_empty() {
+            missing_uid += 1;
+            continue;
+        }
+        let name = nonempty(&remote["name"])
+            .or_else(|| nonempty(&remote["details"]))
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                let suffix = uid
+                    .char_indices()
+                    .rev()
+                    .nth(3)
+                    .map_or(0, |(start, _)| start);
+                format!("{bank} {}", &uid[suffix..])
+            });
+        accounts.push(RemoteAccount {
+            uid,
+            hash: identification(remote),
+            name,
+        });
+    }
+    if accounts.is_empty() {
+        return Err(if rows.is_empty() {
+            Reason::Empty
+        } else if skipped_currency == rows.len() {
+            Reason::Currency
+        } else if missing_uid == rows.len() {
+            Reason::Unidentified
+        } else {
+            Reason::Failed
+        });
+    }
+    let linked = accounts.len();
+    Ok((
+        accounts,
+        AccountCounts {
+            linked,
+            skipped_currency,
+            skipped_other: rows.len() - linked - skipped_currency,
+        },
+    ))
 }
 
 fn allowed_until(session: &Value, zone: chrono_tz::Tz) -> Option<String> {
@@ -128,26 +180,56 @@ pub fn create_connection(
     name: &str,
     country: &str,
 ) -> Result<i64, ConnectionError> {
+    create_with_counts(db, session, name, country).map(|(id, _)| id)
+}
+
+fn create_with_counts(
+    db: &mut Connection,
+    session: &Value,
+    name: &str,
+    country: &str,
+) -> Result<(i64, AccountCounts), ConnectionError> {
     let session_id = text(&session["session_id"]).trim();
     if session_id.is_empty() || !session["accounts"].is_array() {
         return Err(Invalid("El banco no devolvió una autorización válida."));
     }
     check_institution(session, name, country)?;
-    let accounts = authorized_accounts(session, name);
-    if accounts.is_empty() {
-        return Err(Invalid(
-            "El banco no devolvió ninguna cuenta en EUR compatible. No se ha creado la conexión.",
-        ));
-    }
-    let uids: HashSet<_> = accounts.iter().map(|remote| remote.uid).collect();
-    if uids.len() != accounts.len() {
-        return Err(Invalid(
-            "El banco devolvió cuentas repetidas; no se ha creado la conexión.",
-        ));
-    }
+    let (accounts, counts) = authorized_accounts(session, name).map_err(|reason| {
+        let message = if reason == Reason::Duplicate {
+            "El banco devolvió cuentas repetidas; no se ha creado la conexión."
+        } else {
+            "El banco no devolvió ninguna cuenta en EUR compatible. No se ha creado la conexión."
+        };
+        Rejected(reason, message)
+    })?;
 
     let now = sqlite_timestamp(Utc::now());
     crate::retry_write(db, |tx| {
+        if session_assigned(tx, session_id)? {
+            return Err(Rejected(Reason::Duplicate, DUPLICATE_SESSION));
+        }
+        // A fresh consent can rotate UIDs. Never create a second link for an existing identity.
+        let hashes: HashSet<_> = accounts
+            .iter()
+            .map(|account| account.hash.as_str())
+            .filter(|hash| !hash.is_empty())
+            .collect();
+        ensure_unique_uids(tx, accounts.iter().map(|account| (account.uid, None)))?;
+        if !hashes.is_empty() {
+            let mut known = tx.prepare(
+                "SELECT b.identification_hash, c.bank_name FROM ledger_bankaccount b
+                 JOIN ledger_bankconnection c ON c.id=b.connection_id
+                 WHERE b.identification_hash<>'' AND c.bank_country=?1 COLLATE NOCASE",
+            )?;
+            let mut rows = known.query([country])?;
+            while let Some(row) = rows.next()? {
+                if hashes.contains(row.get::<_, String>(0)?.as_str())
+                    && same_name(&row.get::<_, String>(1)?, name)
+                {
+                    return Err(Rejected(Reason::Duplicate, DUPLICATE_ACCOUNT));
+                }
+            }
+        }
         let connection_id = tx
             .prepare(
                 "INSERT INTO ledger_bankconnection (
@@ -163,8 +245,28 @@ pub fn create_connection(
                 now
             ])?;
         link_new_accounts(tx, connection_id, name, &accounts, &now)?;
-        Ok(connection_id)
+        Ok((connection_id, counts))
     })
+}
+
+// Old ledgers stored the provider's raw UID. Compare both sides with the
+// same whitespace policy without rewriting a previously saved account.
+fn ensure_unique_uids<'a>(
+    db: &Connection,
+    proposed: impl Iterator<Item = (&'a str, Option<i64>)>,
+) -> Result<(), ConnectionError> {
+    let owners: HashMap<_, _> = proposed.collect();
+    let mut statement = db.prepare("SELECT id, remote_uid FROM ledger_bankaccount")?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let uid: String = row.get(1)?;
+        if let Some(expected) = owners.get(uid.trim())
+            && *expected != Some(row.get(0)?)
+        {
+            return Err(Rejected(Reason::Duplicate, DUPLICATE_ACCOUNT));
+        }
+    }
+    Ok(())
 }
 
 fn link_new_accounts(
@@ -260,6 +362,16 @@ impl SessionApi for EnableBankingClient {
 }
 
 const CHANGED: &str = "La conexión cambió durante la autorización. Vuelve a iniciar la reconexión.";
+const INCOMPLETE: &str =
+    "La nueva autorización no expone el mismo número de cuentas EUR que la conexión existente.";
+const DUPLICATE_SESSION: &str = "La nueva sesión bancaria ya está asociada a otra conexión local.";
+const DUPLICATE_ACCOUNT: &str =
+    "Una cuenta de la nueva autorización ya está asociada a otra cuenta local.";
+
+fn session_assigned(db: &Connection, id: &str) -> rusqlite::Result<bool> {
+    db.prepare("SELECT 1 FROM ledger_bankconnection WHERE session_id=?1")?
+        .exists([id])
+}
 
 #[derive(PartialEq, Eq)]
 struct StoredSession {
@@ -330,13 +442,8 @@ impl StoredSession {
                 "Enable Banking no devolvió un identificador de sesión válido.",
             ));
         }
-        if tx
-            .prepare("SELECT 1 FROM ledger_bankconnection WHERE session_id=?1 AND id<>?2")?
-            .exists(params![session_id, connection])?
-        {
-            return Err(Invalid(
-                "La nueva sesión bancaria ya está asociada a otra conexión local.",
-            ));
+        if session_id != self.id && session_assigned(tx, session_id)? {
+            return Err(Rejected(Reason::Duplicate, DUPLICATE_SESSION));
         }
         check_institution(session, &self.bank_name, &self.country)?;
         Ok(session_id)
@@ -351,12 +458,14 @@ fn check_institution(
     let name = text(&session["aspsp"]["name"]).trim();
     let country = text(&session["aspsp"]["country"]).trim();
     if !name.is_empty() && !same_name(name, expected_name) {
-        return Err(Invalid(
+        return Err(Rejected(
+            Reason::Changed,
             "La autorización pertenece a un banco distinto del seleccionado.",
         ));
     }
     if !country.is_empty() && country.to_uppercase() != expected_country.to_uppercase() {
-        return Err(Invalid(
+        return Err(Rejected(
+            Reason::Changed,
             "La autorización pertenece a un país distinto del seleccionado.",
         ));
     }
@@ -372,7 +481,11 @@ fn unique_identities(previous: &Value) -> HashMap<String, String> {
     let mut identities = HashMap::new();
     let mut counts = HashMap::new();
     for account in previous["accounts_data"].as_array().into_iter().flatten() {
-        let Some(uid) = account["uid"].as_str() else {
+        let Some(uid) = account["uid"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             continue;
         };
         let hash = identification(account);
@@ -400,9 +513,7 @@ fn match_accounts<'a>(
     mut remotes: Vec<RemoteAccount<'a>>,
 ) -> Result<Vec<RemoteAccount<'a>>, ConnectionError> {
     if links.len() != remotes.len() {
-        return Err(Invalid(
-            "La nueva autorización no expone el mismo número de cuentas EUR que la conexión existente.",
-        ));
+        return Err(Rejected(Reason::Changed, INCOMPLETE));
     }
     for remote in &mut remotes {
         remote.name = normalize_description(&remote.name);
@@ -436,7 +547,7 @@ fn match_accounts<'a>(
     pair(|link, remote| remote.hash.is_empty() && same_name(&link.name, &remote.name));
     // A unique name can disambiguate a previously shared hash.
     pair(same_hash);
-    matched.into_iter().collect::<Option<_>>().ok_or(Invalid(
+    matched.into_iter().collect::<Option<_>>().ok_or(Rejected(Reason::Changed,
         "No se puede determinar de forma inequívoca qué cuenta bancaria nueva corresponde a cada cuenta existente.",
     ))
 }
@@ -456,7 +567,9 @@ fn reconnect_with_history(
     session: &Value,
     fetch: impl FnOnce(&str) -> Option<Value>,
 ) -> Result<i64, ConnectionError> {
-    StoredSession::load(db, connection)?.replace(db, connection, session, fetch)
+    StoredSession::load(db, connection)?
+        .replace(db, connection, session, fetch)
+        .map(|(id, _)| id)
 }
 
 impl StoredSession {
@@ -466,17 +579,28 @@ impl StoredSession {
         connection: i64,
         session: &Value,
         fetch: impl FnOnce(&str) -> Option<Value>,
-    ) -> Result<i64, ConnectionError> {
+    ) -> Result<(i64, AccountCounts), ConnectionError> {
         // Obtain optional history outside the lock. A concurrent change matters
         // even when all account identifiers were already stored locally.
         let identities = self.historical_identities(db, connection, fetch)?;
         crate::retry_write(db, |tx| {
-            if StoredSession::load(tx, connection)? != *self {
-                return Err(Invalid(CHANGED));
+            if StoredSession::load(tx, connection).optional()?.as_ref() != Some(self) {
+                return Err(Rejected(Reason::Changed, CHANGED));
             }
             let session_id = self.validate_replacement(tx, connection, session)?;
             let links = load_links(tx, connection, &identities)?;
-            relink_accounts(tx, &links, authorized_accounts(session, &self.bank_name))?;
+            let (accounts, counts) =
+                authorized_accounts(session, &self.bank_name).map_err(|reason| {
+                    Rejected(
+                        reason,
+                        if reason == Reason::Duplicate {
+                            "El banco devolvió cuentas repetidas. Se conserva la conexión anterior."
+                        } else {
+                            INCOMPLETE
+                        },
+                    )
+                })?;
+            relink_accounts(tx, &links, accounts)?;
             crate::update_one(
                 tx,
                 "UPDATE ledger_bankconnection
@@ -489,7 +613,7 @@ impl StoredSession {
                     connection
                 ],
             )?;
-            Ok(connection)
+            Ok((connection, counts))
         })
     }
 }
@@ -505,7 +629,7 @@ fn load_links(
              FROM ledger_bankaccount WHERE connection_id=?1 ORDER BY id",
         )?
         .query_map([connection], |row| {
-            let uid: String = row.get(1)?;
+            let uid = row.get::<_, String>(1)?.trim().to_owned();
             let mut hash: String = row.get(2)?;
             if hash.is_empty() {
                 hash = identities.get(&uid).cloned().unwrap_or_default();
@@ -520,9 +644,19 @@ fn load_links(
         })?
         .collect::<rusqlite::Result<_>>()?;
     if links.is_empty() {
-        return Err(Invalid(
+        return Err(Rejected(
+            Reason::Changed,
             "La conexión existente no tiene cuentas bancarias locales que reconectar.",
         ));
+    }
+    if links
+        .iter()
+        .map(|link| &link.uid)
+        .collect::<HashSet<_>>()
+        .len()
+        != links.len()
+    {
+        return Err(Rejected(Reason::Duplicate, DUPLICATE_ACCOUNT));
     }
     Ok(links)
 }
@@ -533,15 +667,13 @@ fn relink_accounts(
     accounts: Vec<RemoteAccount<'_>>,
 ) -> Result<(), ConnectionError> {
     let matches = match_accounts(links, accounts)?;
-    let mut in_use =
-        tx.prepare("SELECT 1 FROM ledger_bankaccount WHERE remote_uid=?1 AND id<>?2")?;
-    for (link, remote) in links.iter().zip(&matches) {
-        if in_use.exists(params![remote.uid, link.id])? {
-            return Err(Invalid(
-                "Una cuenta de la nueva autorización ya está asociada a otra cuenta local.",
-            ));
-        }
-    }
+    ensure_unique_uids(
+        tx,
+        links
+            .iter()
+            .zip(&matches)
+            .map(|(link, remote)| (remote.uid, Some(link.id))),
+    )?;
     for (link, remote) in links.iter().zip(matches) {
         crate::update_one(
             tx,
@@ -610,7 +742,9 @@ mod tests {
         unrelated["aspsp"]["country"] = json!("PT");
         for old in [None, Some(unrelated)] {
             let result = reconnect_with_history(&mut db, 1, &next, |_| old);
-            assert!(matches!(result,Err(Invalid(message)) if message.contains("inequívoca")));
+            assert!(
+                matches!(result,Err(Rejected(Reason::Changed, message)) if message.contains("inequívoca"))
+            );
         }
         let result = reconnect_with_history(&mut db, 1, &next, |id| {
             assert_eq!(id, "previous");
@@ -622,7 +756,9 @@ mod tests {
                 .unwrap();
             Some(history)
         });
-        assert!(matches!(result,Err(Invalid(message)) if message.contains("cambió")));
+        assert!(
+            matches!(result,Err(Rejected(Reason::Changed, message)) if message.contains("cambió"))
+        );
         assert_eq!(StoredSession::load(&db, 1).unwrap().id, "concurrent");
         assert!(scalar::<bool>(
             &db,
@@ -715,7 +851,9 @@ mod tests {
             db.execute("UPDATE ledger_bankaccount SET remote_balance=100+id", [])
                 .unwrap();
             let result = reconnect_with_history(&mut db, id, &next, |_| panic!("known hashes"));
-            assert!(matches!(result, Err(Invalid(message)) if message.contains("inequívoca")));
+            assert!(
+                matches!(result, Err(Rejected(Reason::Changed, message)) if message.contains("inequívoca"))
+            );
             assert_eq!(StoredSession::load(&db, id).unwrap().id, "previous");
             for (link_id, uid) in (1..).zip(order) {
                 assert!(db.query_row(
@@ -741,7 +879,8 @@ mod tests {
                 {"uid":uid,"currency":"EUR","name":name},
                 {"uid":"new","currency":"EUR","name":"Joint","identification_hash":"H"}
             ]});
-            let matches = match_accounts(&links, authorized_accounts(&session, "Bank")).unwrap();
+            let matches =
+                match_accounts(&links, authorized_accounts(&session, "Bank").unwrap().0).unwrap();
             assert_eq!((matches[0].uid, matches[1].uid), ("new", uid));
         }
     }
@@ -766,7 +905,8 @@ mod tests {
             {"uid":"new-a","currency":"EUR","name":" STRASSE   Uno "},
             {"uid":"excluded","currency":"USD"}
         ]});
-        let matches = match_accounts(&links, authorized_accounts(&session, "Bank")).unwrap();
+        let matches =
+            match_accounts(&links, authorized_accounts(&session, "Bank").unwrap().0).unwrap();
         assert_eq!(
             matches
                 .iter()
@@ -775,10 +915,10 @@ mod tests {
             ["new-a", "new-b", "fixed"]
         );
         session["accounts"][2]["identification_hash"] = json!("different");
-        assert!(match_accounts(&links, authorized_accounts(&session, "Bank")).is_err());
+        assert!(match_accounts(&links, authorized_accounts(&session, "Bank").unwrap().0).is_err());
         session["accounts"][2]["identification_hash"] = json!("");
         session["accounts"][1]["identification_hash"] = json!("");
         session["accounts"][1]["name"] = json!("Straße Uno");
-        assert!(match_accounts(&links, authorized_accounts(&session, "Bank")).is_err());
+        assert!(match_accounts(&links, authorized_accounts(&session, "Bank").unwrap().0).is_err());
     }
 }

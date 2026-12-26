@@ -2,13 +2,21 @@
 #[path = "http/support.rs"]
 mod support;
 
-use bank_sync::connections::create_connection;
+use bank_sync::connections::{create_connection, lifecycle::BankConnection, sqlite_timestamp};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::path::Path;
 use support::{Response, Server};
 
 const TEST_SECRET: &str = "bank-test-only";
+const RETURN_TO: &str = concat!(
+    "https://127.0.0.1/local?filter=one&filter=two&tab=wrong&bank_notice=error",
+    "&bank_message=sensitive-text&bank_result=connected&%62ank_result=failed",
+    "&bank_linked=999&bank_skipped_currency=999&bank_skipped_other=999",
+    "&state=sensitive-state&code=sensitive-code&token=sensitive-token",
+    "&id_token=sensitive-id&Session=sensitive-session&iban=sensitive-iban",
+    "&account_id=sensitive-account&UID=sensitive-uid#bank"
+);
 
 fn with_connection(test: impl FnOnce(&Path, &mut Connection)) {
     let dir = tempfile::tempdir().unwrap();
@@ -68,6 +76,50 @@ impl Browser {
         let response = self.server.exchange("GET", &path, None, &[], None, None);
         assert_eq!(response.status, 200);
         serde_json::from_slice(&response.body).expect("JSON response")
+    }
+
+    fn callback(&self, state: &Value, parameters: &str) -> String {
+        let signed = backend_rust::signed_json::SignedJson::BankReturn
+            .sign(state, TEST_SECRET)
+            .unwrap();
+        let path = format!("/bancos/enable-banking/callback/?state={signed}{parameters}");
+        let response = self.server.exchange("GET", &path, None, &[], None, None);
+        assert_eq!(response.status, 302);
+        assert_eq!(response.header("Referrer-Policy"), Some("no-referrer"));
+        assert!(!response.headers.contains("sensitive") && !response.headers.contains(&signed));
+        assert!(!String::from_utf8_lossy(&response.body).contains("sensitive"));
+        response.header("Location").unwrap().to_owned()
+    }
+}
+
+fn check_return(location: &str, result: &str, counts: Option<[usize; 3]>) {
+    let query = location
+        .strip_prefix("/local?filter=one&filter=two&")
+        .unwrap()
+        .strip_suffix("#bank")
+        .unwrap();
+    let pairs = form_urlencoded::parse(query.as_bytes());
+    let fields: std::collections::HashMap<_, _> = pairs.collect();
+    assert_eq!(pairs.count(), fields.len());
+    assert_eq!(fields["tab"], "accounts");
+    assert_eq!(fields["bank_result"], result);
+    assert!(!fields["bank_message"].is_empty());
+    assert!(!fields.values().any(|value| value.contains("sensitive")));
+    if let Some([linked, currency, other]) = counts {
+        assert_eq!(fields.len(), 7);
+        assert_eq!(fields["bank_notice"], result);
+        let expected = match result {
+            "connected" => "Cuenta bancaria conectada; la sincronización está en cola.",
+            "reconnected" => "Cuenta bancaria reconectada; la sincronización está en cola.",
+            _ => panic!("unexpected success"),
+        };
+        assert_eq!(fields["bank_message"], expected);
+        assert_eq!(fields["bank_linked"], linked.to_string());
+        assert_eq!(fields["bank_skipped_currency"], currency.to_string());
+        assert_eq!(fields["bank_skipped_other"], other.to_string());
+    } else {
+        assert_eq!(fields.len(), 4);
+        assert_eq!(fields["bank_notice"], "error");
     }
 }
 
@@ -184,6 +236,70 @@ fn callback_keeps_the_return_target_and_reports_denial_before_client_setup() {
 }
 
 #[test]
+fn callback_replaces_untrusted_results_and_rejects_ambiguous_or_unsafe_returns() {
+    with_connection(|database, _| {
+        let browser = Browser::start(database, true);
+        let state = json!({"next_url":RETURN_TO});
+        for (parameters, expected) in [
+            ("&error=denied&code=sensitive-code", "cancelled"),
+            (
+                "&error=access_denied&error_description=sensitive-details",
+                "cancelled",
+            ),
+            ("&error=cancelled", "cancelled"),
+            ("&error=CANCEL", "cancelled"),
+            (
+                "&error=sensitive-error&error_description=access_denied",
+                "failed",
+            ),
+            ("&code=sensitive-code&bank_result=connected", "failed"),
+            ("", "failed"),
+        ] {
+            check_return(&browser.callback(&state, parameters), expected, None);
+        }
+        for params in [
+            "&state=sensitive-state",
+            "&code=one&code=two",
+            "&error=denied&error=",
+        ] {
+            let location = browser.callback(&state, params);
+            assert!(location.starts_with("/?tab=accounts&bank_notice=error&"));
+            assert!(location.ends_with("&bank_result=invalid"));
+        }
+        let invalid = browser.server.exchange(
+            "GET",
+            "/bancos/enable-banking/callback/?state=invalid&error=denied&code=sensitive-code",
+            None,
+            &[],
+            None,
+            None,
+        );
+        assert_eq!(invalid.status, 302);
+        assert!(
+            invalid
+                .header("Location")
+                .unwrap()
+                .ends_with("&bank_result=invalid")
+        );
+        assert!(!invalid.headers.contains("sensitive"));
+        for target in [
+            "https://sensitive.example/path",
+            "//sensitive.example/path",
+            "/%252fsensitive.example",
+            "https://127.0.0.1/%2Fsensitive.example",
+            "/%255csensitive.example",
+            "/local?filter=%0D%0Asensitive",
+            "javascript:sensitive",
+            "https://127.0.0.1@sensitive.example/path",
+        ] {
+            let location = browser.callback(&json!({"next_url":target}), "&error=denied");
+            assert!(location.starts_with("/?tab=accounts&bank_notice=error&"));
+            assert!(location.ends_with("&bank_result=cancelled"));
+        }
+    });
+}
+
+#[test]
 fn manual_and_async_requests_report_an_existing_worker_without_restarting_it() {
     with_connection(|database, db| {
         let now = bank_sync::connections::sqlite_timestamp(chrono::Utc::now());
@@ -291,35 +407,194 @@ fn bank_conflicts_expose_only_fixed_messages() {
     );
 }
 
+fn simulated_provider(database: &Path) -> (Browser, tiny_http::Server) {
+    let key = database.with_extension("pem");
+    assert!(
+        std::process::Command::new("openssl")
+            .args(["genrsa", "-out"])
+            .arg(&key)
+            .arg("2048")
+            .status()
+            .unwrap()
+            .success()
+    );
+    let provider = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let mut start = support::command(database, "1", TEST_SECRET);
+    start
+        .env("DJANGO_REQUIRE_AUTH", "0")
+        .env("ENABLE_BANKING_APP_ID", "synthetic")
+        .env("ENABLE_BANKING_RETURN_ORIGIN", "")
+        .env("ENABLE_BANKING_REDIRECT_URL", "http://127.0.0.1/unused")
+        .env("ENABLE_BANKING_PRIVATE_KEY_PATH", key)
+        .env(
+            "ENABLE_BANKING_API_URL",
+            format!("http://{}", provider.server_addr()),
+        );
+    let server = Server::launch(&mut start, 5);
+    let csrf = server
+        .exchange("GET", "/api/auth/session/", None, &[], None, None)
+        .cookie("csrftoken");
+    let browser = Browser { server, csrf };
+    (browser, provider)
+}
+
+#[test]
+fn callback_reports_only_committed_counts_and_preserves_a_renewal_if_the_queue_fails() {
+    with_connection(|database, db| {
+        let (browser, provider) = simulated_provider(database);
+        let mock = std::thread::spawn(move || {
+            let request = || {
+                provider
+                    .recv_timeout(std::time::Duration::from_secs(8))
+                    .unwrap()
+                    .expect("expected provider request")
+            };
+            let created = json!({"session_id":"sensitive-session","aspsp":{"country":"PT","name":"sensitive-bank"},
+                "access":{"valid_until":"2027-02-01T10:00:00+01:00"},
+                "accounts":[{"uid":"sensitive-uid","currency":"EUR","name":"sensitive-account","account_id":{"iban":"sensitive-iban"}},
+                    {"uid":"ignored","currency":"USD"},{"uid":"unknown"},{"currency":"EUR"}]});
+            let mut renewed = json!({"session_id":"sensitive-renewal","aspsp":{"name":"Banco","country":"ES"},
+                "access":{"valid_until":"2027-04-04T10:00:00Z"},
+                "accounts":[{"uid":"sensitive-rotated","currency":"EUR","identification_hash":"sensitive-hash"}]});
+            let first_renewal = renewed.clone();
+            renewed["session_id"] = json!("sensitive-saved");
+            renewed["access"]["valid_until"] = json!("2027-06-03T02:00:00+02:00");
+            for (session, discard) in [
+                (json!({"session_id":"sensitive-empty","accounts":[]}), true),
+                (
+                    json!({"session_id":"sensitive-foreign","accounts":[{"currency":"GBP"}]}),
+                    true,
+                ),
+                (
+                    json!({"session_id":"sensitive-missing","accounts":[{"currency":"EUR"}]}),
+                    true,
+                ),
+                (
+                    json!({"session_id":"sensitive-unknown","accounts":[{"uid":"sensitive-unknown"}]}),
+                    true,
+                ),
+                (created.clone(), false),
+                (created, false),
+                (
+                    json!({"session_id":"bad-renewal","accounts":[
+                        {"currency":"EUR","uid":"double"},{"currency":"EUR","uid":"double"}
+                    ]}),
+                    true,
+                ),
+                (first_renewal, false),
+                (renewed, false),
+            ] {
+                let mut exchange = request();
+                assert_eq!(exchange.method(), &tiny_http::Method::Post);
+                assert_eq!(exchange.url(), "/sessions");
+                let payload: Value = serde_json::from_reader(exchange.as_reader()).unwrap();
+                assert_eq!(payload, json!({"code":"sensitive-code"}));
+                exchange
+                    .respond(tiny_http::Response::from_string(session.to_string()))
+                    .unwrap();
+                if discard {
+                    let revoke = request();
+                    assert_eq!(revoke.method(), &tiny_http::Method::Delete);
+                    assert_eq!(
+                        revoke.url(),
+                        format!("/sessions/{}", session["session_id"].as_str().unwrap())
+                    );
+                    revoke
+                        .respond(tiny_http::Response::from_string("{}"))
+                        .unwrap();
+                }
+            }
+        });
+        let connect = json!({"name":"sensitive-bank","country":"PT","next_url":RETURN_TO});
+        let callback = |state: &Value| browser.callback(state, "&code=sensitive-code");
+        for expected in ["empty", "currency", "unidentified", "failed"] {
+            check_return(&callback(&connect), expected, None);
+        }
+        check_return(&callback(&connect), "connected", Some([1, 1, 2]));
+        check_return(&callback(&connect), "duplicate", None);
+        let linked = db.query_row(
+            "SELECT authorized_until='2027-02-01 09:00:00' AND bank_country='PT'
+            AND (SELECT count(*) FROM ledger_account)=2 AND (SELECT count(*) FROM ledger_bankaccount)=2
+            AND (SELECT count(*) FROM ledger_banksyncrun)=1 FROM ledger_bankconnection WHERE id=2",
+            [], |row| row.get::<_, bool>(0)
+        ).unwrap();
+        assert!(linked);
+        db.execute_batch(
+            "UPDATE ledger_bankconnection SET status='needs_reconnect' WHERE id=1;
+            UPDATE ledger_bankaccount SET identification_hash='sensitive-hash' WHERE id=1",
+        )
+        .unwrap();
+        let renewal = |db: &Connection| {
+            BankConnection::load(db, 1)
+                .unwrap()
+                .unwrap()
+                .reconnect(chrono::Utc::now(), |_| None)
+                .unwrap()
+                .state(RETURN_TO)
+        };
+        let state = renewal(db);
+        let duplicate = callback(&state);
+        check_return(&duplicate, "duplicate", None);
+        let legacy = form_urlencoded::parse(duplicate.split_once('?').unwrap().1.as_bytes())
+            .find(|(name, _)| name == "bank_message")
+            .unwrap()
+            .1;
+        assert!(legacy.contains("repetidas"), "{legacy}");
+        check_return(&callback(&state), "reconnected", Some([1, 0, 0]));
+        check_return(&callback(&state), "changed", None);
+        assert_eq!(
+            bank_sync::mark_disconnected(
+                db,
+                1,
+                "sensitive-renewal",
+                &sqlite_timestamp(chrono::Utc::now())
+            )
+            .unwrap(),
+            Some(1)
+        );
+        db.execute_batch(
+            "CREATE TRIGGER reject_job BEFORE INSERT ON ledger_banksyncrun
+            BEGIN SELECT RAISE(FAIL,'sensitive-error'); END;",
+        )
+        .unwrap();
+        let state = renewal(db);
+        check_return(&callback(&state), "queue_failed", None);
+        mock.join().unwrap();
+        let saved = db.query_row(
+            "SELECT c.session_id='sensitive-saved' AND c.status='authorized'
+            AND c.sync_status='idle' AND c.authorized_until='2027-06-03 00:00:00'
+            AND b.id=1 AND b.account_id=1 AND b.remote_uid='sensitive-rotated'
+            AND (SELECT count(*) FROM ledger_bankconnection)=2 AND (SELECT count(*) FROM ledger_bankaccount)=2
+            AND NOT EXISTS(SELECT 1 FROM ledger_banksyncrun WHERE connection_id=1 AND status='queued')
+            FROM ledger_bankconnection c JOIN ledger_bankaccount b ON c.id=b.connection_id WHERE c.id=1",
+            [], |row| row.get::<_, bool>(0)
+        ).unwrap();
+        assert!(saved);
+        db.execute_batch("DROP TRIGGER reject_job").unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                browser
+                    .post("/api/bank-connections/1/sync/async/", b"")
+                    .status,
+                202
+            );
+        }
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM ledger_banksyncrun WHERE connection_id=1 AND status='queued'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+            1
+        );
+    });
+}
+
 #[test]
 fn live_directory_and_consent_are_checked_on_connect_and_renewal() {
     with_connection(|database, db| {
-        let key = database.with_extension("pem");
-        assert!(
-            std::process::Command::new("openssl")
-                .args(["genrsa", "-out"])
-                .arg(&key)
-                .arg("2048")
-                .status()
-                .unwrap()
-                .success()
-        );
-        let provider = tiny_http::Server::http("127.0.0.1:0").unwrap();
-        let mut start = support::command(database, "1", TEST_SECRET);
-        start
-            .env("DJANGO_REQUIRE_AUTH", "0")
-            .env("ENABLE_BANKING_APP_ID", "synthetic")
-            .env("ENABLE_BANKING_REDIRECT_URL", "http://127.0.0.1/unused")
-            .env("ENABLE_BANKING_PRIVATE_KEY_PATH", key)
-            .env(
-                "ENABLE_BANKING_API_URL",
-                format!("http://{}", provider.server_addr()),
-            );
-        let server = Server::launch(&mut start, 5);
-        let csrf = server
-            .exchange("GET", "/api/auth/session/", None, &[], None, None)
-            .cookie("csrftoken");
-        let browser = Browser { server, csrf };
+        let (browser, provider) = simulated_provider(database);
         let mock = std::thread::spawn(move || {
             let mut auths = 0;
             let mut cases = [
@@ -347,6 +622,24 @@ fn live_directory_and_consent_are_checked_on_connect_and_renewal() {
                     "/aspsps?country=DE&service=AIS&psu_type=personal" => json!({"aspsps":[]}),
                     "/auth" => {
                         let body: Value = serde_json::from_reader(req.as_reader()).unwrap();
+                        let state = backend_rust::signed_json::SignedJson::BankReturn
+                            .verify(body["state"].as_str().unwrap(), TEST_SECRET)
+                            .unwrap();
+                        assert_eq!(state["country"], "FR");
+                        assert_eq!(state["name"], "Banco");
+                        if state.get("reconnect_connection_id").is_none() {
+                            assert_eq!(state["next_url"], "/local?filter=one&filter=two#bank");
+                        } else {
+                            assert!(state.get("next_url").is_none());
+                        }
+                        assert!(state.as_object().unwrap().keys().all(|key| matches!(
+                            key.as_str(),
+                            "country"
+                                | "name"
+                                | "next_url"
+                                | "reconnect_connection_id"
+                                | "reconnect_revision"
+                        )));
                         assert_eq!(body["aspsp"], json!({"name":"Banco","country":"FR"}));
                         assert_eq!(body["psu_type"], "personal");
                         let until = chrono::DateTime::parse_from_rfc3339(
@@ -416,10 +709,9 @@ fn live_directory_and_consent_are_checked_on_connect_and_renewal() {
             let body = json!({"bank_name":name,"bank_country":country});
             assert_eq!(browser.post(path, body.to_string().as_bytes()).status, 400);
         }
-        let body =
-            br#"{"bank_name":"Banco","bank_country":"fr","maximum_consent_validity":7776000}"#;
-        assert_eq!(browser.post(path, body).status, 502);
-        assert_eq!(browser.post(path, body).status, 200);
+        let body = json!({"bank_name":"Banco","bank_country":"fr","maximum_consent_validity":7776000,"return_to":RETURN_TO}).to_string();
+        assert_eq!(browser.post(path, body.as_bytes()).status, 502);
+        assert_eq!(browser.post(path, body.as_bytes()).status, 200);
         db.execute(
             "UPDATE ledger_bankconnection SET bank_country='fr',status='needs_reconnect'",
             [],

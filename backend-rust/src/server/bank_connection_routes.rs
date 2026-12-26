@@ -85,6 +85,7 @@ fn bank_response(
 
 fn reconnect(input: RouteInput<'_>) -> HttpResponse {
     let body = input.body;
+    let host = request_header(input.request, "Host").map(str::to_owned);
     with_bank(input, |db, connection| {
         let Some(bank) = connection.reconnect(Utc::now(), timestamp_utc) else {
             return failure(
@@ -96,7 +97,7 @@ fn reconnect(input: RouteInput<'_>) -> HttpResponse {
             Ok(value) => value,
             Err(message) => return failure(400, message),
         };
-        match authorization_url(bank, &payload) {
+        match authorization_url(bank, &payload, host.as_deref()) {
             Ok(url) => bank_response(db, connection, 200, json!({"ok":true,"url":url})),
             Err(response) => response,
         }
