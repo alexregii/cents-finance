@@ -593,7 +593,7 @@
 .settings-language > svg { width: 21px; height: 21px; color: var(--ink-2); }
 .settings-language strong { font-size: .97rem; font-weight: 565; }
 .settings-language .ui-segmented { margin-left: auto; width: auto; }
-.settings-language .ui-segmented__item { min-height: 44px; padding-inline: .5rem; }
+.settings-language .ui-segmented__item { min-width: 44px; min-height: 44px; padding-inline: .5rem; }
 .settings-credits { grid-column: 1 / -1; margin: .5rem 3px; }
 .settings-credits h2 { margin-inline: 0; }
 .settings-credits p { display: inline; color: var(--ink-2); margin-right: .65rem; }

@@ -1,4 +1,5 @@
 import {compactEuro} from "../../format";
+import {t} from "../../shared/i18n/catalog";
 import {getIntlLocale, getLocale} from "../../shared/i18n/locale";
 import type {StatisticsCategoryFamily} from "./types";
 
@@ -41,12 +42,12 @@ export const shortDayLabel = (value: string) => {
 };
 
 export const formatPercent = (value: number | null | undefined) => {
-  if (typeof value !== "number" || !Number.isFinite(value)) return getLocale() === "en" ? "Unavailable" : "No disponible";
-  return `${statFormatters().percent.format(value)}${getLocale() === "es" ? " " : ""}%`;
+  if (typeof value !== "number" || !Number.isFinite(value)) return t("common.unavailable");
+  return `${statFormatters().percent.format(value)}${getLocale() === "en" ? "" : " "}%`;
 };
 
 export const formatPercentagePoints = (value: number | null | undefined) => {
-  if (typeof value !== "number" || !Number.isFinite(value)) return getLocale() === "en" ? "No comparable baseline" : "Sin base comparable";
+  if (typeof value !== "number" || !Number.isFinite(value)) return t("dashboard.noComparableBase");
   const sign = value > 0 ? "+" : "";
   return `${sign}${statFormatters().percent.format(value)} pp`;
 };

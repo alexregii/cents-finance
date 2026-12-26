@@ -29,7 +29,7 @@ export async function versionShell(directory, bundle = {}) {
   if (assets.length && !source.includes(marker)) throw new Error("Missing service worker assets marker");
   const scriptWithAssets = source.replace(marker, () => JSON.stringify(assets).slice(1, -1));
   const hash = createHash("sha256").update(scriptWithAssets);
-  for (const file of ["index.html", "manifest.webmanifest", "manifest.es.webmanifest"]) {
+  for (const file of ["index.html", "manifest.webmanifest", "manifest.es.webmanifest", "manifest.fr.webmanifest", "manifest.de.webmanifest"]) {
     hash.update(await readFile(join(directory, file)));
   }
   await writeFile(script, scriptWithAssets.replace("__CENTS_BUILD__", hash.digest("hex").slice(0, 20)));

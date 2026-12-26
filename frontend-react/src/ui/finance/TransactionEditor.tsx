@@ -162,7 +162,7 @@ export function TransactionEditor(props: TransactionEditorProps) {
     return <label>
       {label}
       <select {...field(name)} required>
-        <option value="">{uiText("Selecciona cuenta", "Select account", locale)}</option>
+        <option value="">{uiText("chooseAccount", locale)}</option>
         {accounts.map(({id, name, disabled}) => <option key={id} value={id} disabled={disabled}>{name}</option>)}
       </select>
       {error(name)}
@@ -181,17 +181,17 @@ export function TransactionEditor(props: TransactionEditorProps) {
 
   const optionalFields = <>
       <label>
-        {uiText("Etiquetas", "Tags", locale)}
-        <input {...field("tag_names")} type="text" placeholder={uiText("casa, anual", "home, annual", locale)} />
+        {uiText("tags", locale)}
+        <input {...field("tag_names")} type="text" placeholder={uiText("exampleTags", locale)} />
         {error("tag_names")}
       </label>
       <label className="ui-transaction-editor__full full">
-        {uiText("Notas", "Notes", locale)}
+        {uiText("notes", locale)}
         <textarea {...field("notes")} rows={inSheet ? 2 : 3} />
         {error("notes")}
       </label>
       {showAttachment ? <div className="ui-transaction-editor__full full">
-        <FilePicker name="attachment" label={uiText("Ticket o factura", "Receipt or invoice", locale)} prompt={uiText("Adjuntar ticket o factura", "Attach receipt or invoice", locale)} fileName={attachment?.name}
+        <FilePicker name="attachment" label={uiText("receiptOrInvoice", locale)} prompt={uiText("attachReceipt", locale)} fileName={attachment?.name}
           accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
           {...validation("attachment")}
           onChange={(event) => props.onAttachmentChange?.(event.target.files?.[0] ?? null)}
@@ -211,39 +211,39 @@ export function TransactionEditor(props: TransactionEditorProps) {
     >
       {!inSheet && <div className="ui-transaction-editor__heading full">
         <h3>{props.title}</h3>
-        <p>{secondaryOnly ? uiText("Notas y etiquetas opcionales.", "Optional notes and tags.", locale) : uiText("Completa los datos del movimiento en una sola edición.", "Complete the transaction details in a single edit.", locale)}</p>
+        <p>{secondaryOnly ? uiText("optionalNotes", locale) : uiText("completeDetails", locale)}</p>
       </div>}
       {submitError ? <div className="message error" role="alert">{submitError}</div> : null}
       {!secondaryOnly ? <>
         <label className="ui-transaction-editor__kind">
-          {uiText("Tipo", "Type", locale)}
+          {uiText("type", locale)}
           <select {...field("kind")} required>
             {allowedKinds.map((kind) => <option key={kind} value={kind}>{transactionKindLabels[kind]}</option>)}
           </select>
           {error("kind")}
         </label>
         <label>
-          {uiText("Importe", "Amount", locale)}
+          {uiText("amount", locale)}
           <DecimalInput {...field("amount")} data-initial-focus={inSheet || undefined} range="positive" required />
           {error("amount")}
         </label>
         <label>
-          {uiText("Fecha", "Date", locale)}
+          {uiText("date", locale)}
           <input {...field("date")} type="date" required />
           {error("date")}
         </label>
         <label className="ui-transaction-editor__full full">
-          {uiText("Concepto", "Description", locale)}
-          <input {...field("description")} type="text" required placeholder={uiText("Ej. compra semanal", "e.g. weekly groceries", locale)} />
+          {uiText("transactionDescription", locale)}
+          <input {...field("description")} type="text" required placeholder={uiText("exampleDescription", locale)} />
           {error("description")}
         </label>
         {input.kind === "transfer" ? <>
-          {accountSelect("source_account", uiText("Origen", "From", locale))}
-          {accountSelect("target_account", uiText("Destino", "To", locale))}
-          <p className="ui-transaction-editor__field-hint full">{uiText("El traspaso mueve el importe entre dos cuentas y no afecta a ingresos ni gastos.", "Transfers move funds between two accounts without affecting income or expenses.", locale)}</p>
+          {accountSelect("source_account", uiText("transferFrom", locale))}
+          {accountSelect("target_account", uiText("transferTo", locale))}
+          <p className="ui-transaction-editor__field-hint full">{uiText("transferHelp", locale)}</p>
         </> : <>
-          {accountSelect("account", uiText("Cuenta", "Account", locale))}
-          {!inSheet && <div className="ui-transaction-editor__quick-picker quick-picker" role="group" aria-label={uiText("Cuentas rápidas", "Quick accounts", locale)}>
+          {accountSelect("account", uiText("account", locale))}
+          {!inSheet && <div className="ui-transaction-editor__quick-picker quick-picker" role="group" aria-label={uiText("quickAccounts", locale)}>
             {accounts.slice(0, 4).map((account) => (
               <button key={account.id} type="button" disabled={saving || account.disabled} {...quickPick("account", account.id)}>
                 <span>{account.name}</span>
@@ -254,9 +254,9 @@ export function TransactionEditor(props: TransactionEditorProps) {
         </>}
         {props.categoryEditor ?? (categoryOptions && <>
           <label>
-            {uiText("Categoría", "Category", locale)}
+            {uiText("category", locale)}
             <select {...field("category")}>
-              <option value="">{uiText("Sin categoría", "Uncategorized", locale)}</option>
+              <option value="">{uiText("uncategorized", locale)}</option>
               {categoryOptions.map((category) => <option key={category.id} value={category.id}>{category.display_name}</option>)}
             </select>
             {error("category")}
@@ -264,7 +264,7 @@ export function TransactionEditor(props: TransactionEditorProps) {
           <div
             className="ui-transaction-editor__quick-picker ui-transaction-editor__quick-picker--category quick-picker category-picker ui-transaction-editor__full full"
             role="group"
-            aria-label={uiText("Categorías rápidas", "Quick categories", locale)}
+            aria-label={uiText("quickCategories", locale)}
           >
             {categoryOptions.slice(0, 8).map((category) => (
               <button
@@ -283,11 +283,11 @@ export function TransactionEditor(props: TransactionEditorProps) {
       </> : null}
       {!secondaryOnly && input.kind === "income" ? (
         <label className="ui-transaction-editor__full full">
-          {uiText("Reembolso de gasto", "Expense refund", locale)}
+          {uiText("expenseRefund", locale)}
           <select {...field("refund_for")}>
-            <option value="">{uiText("Sin gasto vinculado", "No linked expense", locale)}</option>
+            <option value="">{uiText("noLinkedExpense", locale)}</option>
             {input.refund_for && !refundCandidates.some(({id}) => String(id) === input.refund_for) &&
-              <option value={input.refund_for}>{uiText(`Gasto vinculado #${input.refund_for}`, `Linked expense #${input.refund_for}`, locale)}</option>}
+              <option value={input.refund_for}>{uiText("linkedExpense", locale, {id: input.refund_for})}</option>}
             {refundCandidates.map((item) => (
               <option key={item.id} value={item.id}>
                 {formatDate(item.date)} · {item.description} · {euro(item.amount)}
@@ -299,13 +299,13 @@ export function TransactionEditor(props: TransactionEditorProps) {
       ) : null}
       {optionalFields}
       {inSheet ? <div className="ui-sheet__actions full">
-        <TextButton disabled={saving} onClick={props.onCancel}>{uiText("Cancelar", "Cancel", locale)}</TextButton>
+        <TextButton disabled={saving} onClick={props.onCancel}>{uiText("cancel", locale)}</TextButton>
         <Button type="submit" variant="primary" aria-disabled={saving || undefined} aria-busy={saving || undefined}>
-          {saving ? uiText("Guardando…", "Saving…", locale) : props.submitLabel}
+          {saving ? uiText("saving", locale) : props.submitLabel}
         </Button>
       </div> : <Button variant="primary" fullWidth className="ui-transaction-editor__full full" type="submit" aria-disabled={saving || undefined} aria-busy={saving || undefined}>
         {saving ? <Loader2 aria-hidden="true" className="spin" /> : <Save aria-hidden="true" />}
-        {saving ? uiText("Guardando…", "Saving…", locale) : props.submitLabel}
+        {saving ? uiText("saving", locale) : props.submitLabel}
       </Button>}
     </form>
   );

@@ -4,6 +4,8 @@ const BUILD_ASSETS = [/* __CENTS_ASSETS__ */];
 const APP_SHELL = [
   "/manifest.webmanifest",
   "/manifest.es.webmanifest",
+  "/manifest.fr.webmanifest",
+  "/manifest.de.webmanifest",
   "/fonts/onest-latin.woff2",
   "/brand/logo.svg?v=3",
   "/brand/favicon.svg?v=3",

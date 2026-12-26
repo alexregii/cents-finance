@@ -31,7 +31,7 @@ function bankingFreshness(connections: Connection[]): Signal {
       lastTime = time;
     }
   }
-  const lastSync = latest && getLocale() === "en" ? formatDateTimeShort(new Date(lastTime)) : latest?.last_synced_at_display ?? "";
+  const lastSync = latest && getLocale() !== "es" ? formatDateTimeShort(new Date(lastTime)) : latest?.last_synced_at_display ?? "";
   if (attention) return {
     state: "attention",
     title: attention === 1 ? t("settings.status.bankAttentionOne") : t("settings.status.bankAttentionMany", {count: attention}),

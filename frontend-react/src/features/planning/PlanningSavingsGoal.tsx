@@ -74,7 +74,7 @@ export function PlanningSavingsGoal({goal, refreshMargin, setError, setStatus, f
   return <section className="planning-savings-goal" data-unsaved-draft={changed ? "planning" : undefined}>
     <SectionHeader
       title={t("planning.goal.title")}
-      detail={goal.active ? <>{t("planning.goal.active")}{!privateAmounts && <> · <AnimatedNumber value={goal.percentage} suffix={locale === "es" ? " %" : "%"} /></>}{t("planning.goal.min")}<MoneyAmount value={goal.minimum} tone="inherit" animated={false} /></> : goal.configured ? t("planning.goal.inactive") : t("planning.goal.unconfigured")}
+      detail={goal.active ? <>{t("planning.goal.active")}{!privateAmounts && <> · <AnimatedNumber value={goal.percentage} suffix={locale === "en" ? "%" : " %"} /></>}{t("planning.goal.min")}<MoneyAmount value={goal.minimum} tone="inherit" animated={false} /></> : goal.configured ? t("planning.goal.inactive") : t("planning.goal.unconfigured")}
       action={<IconButton aria-label={t("planning.goal.editAria")} title={t("planning.goal.editAria")} aria-haspopup="dialog" onClick={(event) => {
         event.currentTarget.focus({preventScroll: true});
         setOpen(true);

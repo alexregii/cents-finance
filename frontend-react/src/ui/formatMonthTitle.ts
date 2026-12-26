@@ -3,7 +3,7 @@ import {getUiIntlLocale, uiText, type UiLocale} from "./foundations/locale";
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
 
 export const formatMonthTitle = (date: Date, locale?: UiLocale) => {
-  if (!Number.isFinite(date.getTime())) return uiText("Periodo no disponible", "Period unavailable", locale);
+  if (!Number.isFinite(date.getTime())) return uiText("periodUnavailable", locale);
   const intl = getUiIntlLocale(locale);
   let formatter = formatterCache.get(intl);
   if (!formatter) {

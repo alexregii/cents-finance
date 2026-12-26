@@ -5,22 +5,22 @@ import {reviewInlineDisplayValue} from "./reviewInlineFormatting";
 
 function fieldLabel(field: ReviewChange["field"], locale: UiLocale): string {
   switch (field) {
-    case "amount": return uiText("Importe", "Amount", locale);
-    case "description": return uiText("Descripción", "Description", locale);
-    case "date": return uiText("Fecha", "Date", locale);
-    case "account": return uiText("Cuenta", "Account", locale);
-    case "category": return uiText("Categoría", "Category", locale);
-    case "kind": return uiText("Tipo", "Type", locale);
-    case "transfer_source_account": return uiText("Cuenta de origen", "Source account", locale);
-    case "transfer_target_account": return uiText("Cuenta de destino", "Target account", locale);
+    case "amount": return uiText("amount", locale);
+    case "description": return uiText("description", locale);
+    case "date": return uiText("date", locale);
+    case "account": return uiText("account", locale);
+    case "category": return uiText("category", locale);
+    case "kind": return uiText("type", locale);
+    case "transfer_source_account": return uiText("sourceAccount", locale);
+    case "transfer_target_account": return uiText("targetAccount", locale);
   }
 }
 
 function changeValue(field: ReviewChange["field"], value: unknown, privateAmounts: boolean, locale: UiLocale) {
   if (value === null || value === undefined || value === "") {
-    if (field === "category") return uiText("Sin categoría", "Uncategorized", locale);
-    if (field.includes("account")) return uiText("Sin cuenta", "No account", locale);
-    return uiText("Sin dato", "No value", locale);
+    if (field === "category") return uiText("uncategorized", locale);
+    if (field.includes("account")) return uiText("noAccount", locale);
+    return uiText("noValue", locale);
   }
   if (field === "date") return formatDate(String(value));
   return reviewInlineDisplayValue(field, value, privateAmounts);
@@ -31,8 +31,8 @@ function ChangeRow({change, privateAmounts, locale}: {change: ReviewChange; priv
   const previous = changeValue(field, change.previous, privateAmounts, locale);
   const current = changeValue(field, change.current, privateAmounts, locale);
   const label = fieldLabel(field, locale);
-  const prevPrefix = uiText("Valor anterior: ", "Previous value: ", locale);
-  const currPrefix = uiText("Valor actual: ", "Current value: ", locale);
+  const prevPrefix = uiText("previousValue", locale);
+  const currPrefix = uiText("currentValue", locale);
   return <li>
     <strong>{label}</strong>
     <span className="ui-review-transaction-card__change-values"
@@ -55,8 +55,8 @@ export function ReviewChanges({changes, privateAmounts = false}: {
   const locale = useUiLocale();
   if (!changes.length) return null;
   const title = changes.length === 1
-    ? uiText("Cambio desde la última sincronización", "Change since last sync", locale)
-    : uiText("Cambios desde la última sincronización", "Changes since last sync", locale);
+    ? uiText("syncChange", locale)
+    : uiText("syncChanges", locale);
   return <section className="ui-review-transaction-card__changes" aria-label={title}>
     <h4>{title}</h4>
     <ul>

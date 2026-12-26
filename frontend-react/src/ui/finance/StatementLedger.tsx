@@ -42,7 +42,7 @@ function groupDays(items: readonly LedgerItem[]) {
 
 const DayHeading = memo(function DayHeading({date, locale}: {date: string; locale: UiLocale}) {
   const day = new Date(`${date}T12:00:00`);
-  if (!Number.isFinite(day.getTime())) return <h2>{date || uiText("Sin fecha", "No date", locale)}</h2>;
+  if (!Number.isFinite(day.getTime())) return <h2>{date || uiText("noDate", locale)}</h2>;
   const intl = getUiIntlLocale(locale);
   const name = new Intl.DateTimeFormat(intl, {weekday: "long"}).format(day);
   const monthName = new Intl.DateTimeFormat(intl, {month: "long"}).format(day);
@@ -75,13 +75,13 @@ function LedgerDetail({item, ledger}: {item: LedgerItem; ledger: StatementLedger
     <div className="ui-statement-ledger__line">
       <div>
         <strong>{transactionKindLabels[item.kind]} · {item.account.name}</strong>
-        <p>{item.sourceLabel || uiText("Registro", "Record", locale)} · {formatDate(item.date)}</p>
+        <p>{item.sourceLabel || uiText("record", locale)} · {formatDate(item.date)}</p>
       </div>
       {primary && button(primary)}
     </div>
     {item.kind !== "transfer" && <div className="ui-statement-ledger__line">
-      <span>{uiText("Categoría", "Category", locale)}</span>
-      {ledger.categoryEditorFor?.(item) ?? <strong>{item.category?.name || uiText("Sin categoría", "Uncategorized", locale)}</strong>}
+      <span>{uiText("category", locale)}</span>
+      {ledger.categoryEditorFor?.(item) ?? <strong>{item.category?.name || uiText("uncategorized", locale)}</strong>}
     </div>}
     {ledger.supplementaryDetailFor?.(item)}
     <TransactionMetadata isRefund={item.isRefund} contextDetail={ledger.contextDetailFor?.(item)} />
@@ -89,7 +89,7 @@ function LedgerDetail({item, ledger}: {item: LedgerItem; ledger: StatementLedger
       {actions.filter((action) => action !== primary).map(button)}
     </div>}
     {item.attachmentCount > 0 && onOpenAttachments && <OverflowMenuItem keepOpen={keepActionMenuOpen} focusOnSelect="trigger"
-      aria-label={uiText(`Ver adjuntos de ${item.description}`, `View attachments for ${item.description}`, locale)} aria-description={context}
+      aria-label={uiText("viewAttachments", locale, {description: item.description})} aria-description={context}
       onClick={() => onOpenAttachments(item.id)}>
       <Paperclip aria-hidden="true" />{attachmentLabel(item.attachmentCount, locale)}
     </OverflowMenuItem>}
@@ -116,11 +116,11 @@ const StatementRow = memo(function StatementRow({item, privateAmounts, expanded,
   const locale = useUiLocale();
   const context = useLedgerItemAccessibleContext(item, privateAmounts);
   const summary = <span className="ui-statement-ledger__summary">
-    {onSelect ? <input type="checkbox" checked={selected} readOnly aria-label={uiText(`Seleccionar ${item.description}`, `Select ${item.description}`, locale)}
+    {onSelect ? <input type="checkbox" checked={selected} readOnly aria-label={uiText("selectTransaction", locale, {description: item.description})}
       aria-description={context} onClick={(event) => onSelect(item.id, event.shiftKey)} />
       : <MovementIllustration kind={item.illustration} />}
     <span className="ui-statement-ledger__concept">{item.description}</span>
-    <span className="ui-statement-ledger__category">{item.category?.name || (item.kind === "transfer" ? uiText("Traspaso", "Transfer", locale) : uiText("Sin categoría", "Uncategorized", locale))}</span>
+    <span className="ui-statement-ledger__category">{item.category?.name || (item.kind === "transfer" ? uiText("transfer", locale) : uiText("uncategorized", locale))}</span>
     <span className="ui-statement-ledger__account">{item.account.name}</span>
     <span className="ui-statement-ledger__amount">
       <TransactionAmount value={item.signedAmount} privateAmounts={privateAmounts} animated={false}
@@ -142,8 +142,8 @@ const StatementRow = memo(function StatementRow({item, privateAmounts, expanded,
 function triggerFor(item: LedgerItem, props: StatementLedgerProps, locale: UiLocale) {
   if (props.selectionMode) return;
   if (props.categoryEditorFor || (props.onOpenAttachments && item.attachmentCount > 0) ||
-      (props.onAction && Object.values(props.capabilitiesFor(item)).some(Boolean))) return uiText("Acciones para", "Actions for", locale);
-  if (props.onAction || props.contextDetailFor || props.supplementaryDetailFor) return uiText("Detalles de", "Details for", locale);
+      (props.onAction && Object.values(props.capabilitiesFor(item)).some(Boolean))) return uiText("actionsFor", locale);
+  if (props.onAction || props.contextDetailFor || props.supplementaryDetailFor) return uiText("detailsFor", locale);
 }
 
 export function StatementLedger(props: StatementLedgerProps) {
@@ -155,7 +155,7 @@ export function StatementLedger(props: StatementLedgerProps) {
   const reduced = Boolean(useReducedMotion());
   if (expanded !== null && (selectionMode || !items.some((item) => item.id === expanded))) setExpanded(null);
 
-  return <div className="ui-statement-ledger" role="region" aria-label={uiText("Movimientos del ledger", "Ledger transactions", locale)}>
+  return <div className="ui-statement-ledger" role="region" aria-label={uiText("ledgerTransactions", locale)}>
     {days.map(([date, rows]) => <section key={date} className="ui-statement-ledger__day">
       <DayHeading date={date} locale={locale} />
       <ol>

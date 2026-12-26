@@ -151,11 +151,11 @@ async function send<T>(path: string, init: RequestInit, method: string): Promise
   if (!response.ok) {
     const key = `api.${payload?.code}`;
     const localized = Object.prototype.hasOwnProperty.call(getCatalog(getLocale()), key) ? t(key as MessageKey) : undefined;
-    const translatedFields = localized && payload?.errors && getLocale() === "en"
+    const translatedFields = localized && payload?.errors && getLocale() !== "es"
       ? Object.fromEntries(Object.keys(payload.errors).map(field => [field, [localized]]))
       : payload?.errors;
     const error = new ApiError(
-      (getLocale() === "en" && localized) || payload?.error || localized || t("shared.api.operationFailed"),
+      (getLocale() !== "es" && localized) || payload?.error || localized || t("shared.api.operationFailed"),
       response.status,
       translatedFields,
       typeof payload?.code === "string" ? payload.code : undefined,

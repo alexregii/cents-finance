@@ -5,14 +5,14 @@ import {transactionKindLabels} from "./TransactionIdentity";
 
 export function reviewInlineDisplayValue(field: ReviewField, value: unknown, privateAmounts = false) {
   if (field === "amount") return displayEuro(Number(value), privateAmounts);
-  if (field === "date") return value ? formatDate(String(value)) : uiText("Sin fecha", "No date");
-  if (field === "kind") return transactionKindLabels[String(value) as keyof typeof transactionKindLabels] || String(value || uiText("Sin tipo", "No type"));
+  if (field === "date") return value ? formatDate(String(value)) : uiText("noDate");
+  if (field === "kind") return transactionKindLabels[String(value) as keyof typeof transactionKindLabels] || String(value || uiText("noType"));
   if (value && typeof value === "object" && "name" in value) return String(value.name);
   if (value === null || value === undefined || value === "") {
-    if (field === "category") return uiText("Sin categoría", "Uncategorized");
-    if (field.includes("account")) return uiText("Sin cuenta", "No account");
-    if (field === "description") return uiText("Sin concepto", "No description");
-    return uiText("Sin dato", "No value");
+    if (field === "category") return uiText("uncategorized");
+    if (field.includes("account")) return uiText("noAccount");
+    if (field === "description") return uiText("noDescription");
+    return uiText("noValue");
   }
   return String(value);
 }

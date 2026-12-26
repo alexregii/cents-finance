@@ -47,7 +47,7 @@ export function SelectionToolbar(props: SelectionToolbarProps) {
   return <section
     ref={modalityRef}
     className="ui-selection-toolbar"
-    aria-label={selectionMode ? uiText("Acciones de selección", "Selection actions", locale) : uiText("Selección de movimientos", "Transaction selection", locale)}
+    aria-label={selectionMode ? uiText("selectionActions", locale) : uiText("transactionSelection", locale)}
   >
     <div className="ui-selection-toolbar__primary-row">
       <p
@@ -59,15 +59,15 @@ export function SelectionToolbar(props: SelectionToolbarProps) {
         title={feedback?.message}
       >
         {feedback?.message || <>
-          <AnimatedNumber value={selectedCount} /> {locale === "en" ? "selected" : (selectedCount === 1 ? "seleccionado" : "seleccionados")}
-          {noActionsAvailable && uiText(" · No hay acciones disponibles.", " · No actions available.", locale)}
+          <AnimatedNumber value={selectedCount} /> {uiText(selectedCount === 1 ? "selected" : "selectedMany", locale)}
+          {noActionsAvailable && uiText("noActions", locale)}
         </>}
       </p>
       <div className="ui-selection-toolbar__toggle-row">
         <button
           className="ui-selection-toolbar__toggle"
           type="button"
-          aria-label={selectionMode ? uiText("Cancelar selección", "Cancel selection", locale) : uiText("Seleccionar", "Select", locale)}
+          aria-label={selectionMode ? uiText("cancelSelection", locale) : uiText("select", locale)}
           disabled={toggleDisabled}
           aria-disabled={toggleDisabled || undefined}
           onClick={(event) => {
@@ -76,7 +76,7 @@ export function SelectionToolbar(props: SelectionToolbarProps) {
             onToggleSelection();
           }}
         >
-          {selectionMode ? uiText("Cancelar", "Cancel", locale) : uiText("Seleccionar", "Select", locale)}
+          {selectionMode ? uiText("cancel", locale) : uiText("select", locale)}
         </button>
       </div>
     </div>

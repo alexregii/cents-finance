@@ -30,7 +30,7 @@ export function connectionSyncLabel(connection: Connection, syncing: boolean) {
   if (!connection.accounts.some((account) => account.active)) return t("accounts.allLinkedInactive");
   if (["needs_reconnect", "reconnect_required"].includes(connection.status)) return getLocale() === "es" && connection.status_display || t("accounts.needsReconnect");
   if (connection.sync_status === "idle" && !connection.last_synced_at) return t("accounts.noCompletedSyncs");
-  if (getLocale() === "en") {
+  if (getLocale() !== "es") {
     const status = connection.sync_status === "idle" ? t("accounts.synced")
       : connection.sync_status === "syncing" ? t("accounts.syncing") : t("accounts.syncFailed");
     const date = Date.parse(connection.last_synced_at);

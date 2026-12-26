@@ -10,5 +10,5 @@ type Props = Omit<ComponentProps<typeof CategoryCombobox>, "categories"> & {
 export function TransactionCategoryEditor({categories, ariaLabel, ...props}: Props) {
   const locale = useUiLocale();
   const options = categories.map((category) => ({id: category.id, label: category.display_name}));
-  return <CategoryCombobox {...props} ariaLabel={ariaLabel ?? uiText("Categoría", "Category", locale)} categories={options} />;
+  return <CategoryCombobox {...props} ariaLabel={ariaLabel ?? uiText("category", locale)} categories={options} />;
 }

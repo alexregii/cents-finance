@@ -1,23 +1,29 @@
 import {useCallback} from "react";
+import {formatMessage, type MessageParams} from "../../ui/foundations/locale";
 import {en} from "./en";
 import {es, type MessageKey} from "./es";
 import {getIntlLocale, getLocale, setLocale, useLocale, type AppLocale} from "./locale";
 
 export type {MessageKey} from "./es";
-export type MessageParams = Record<string, string | number>;
+export type {MessageParams} from "../../ui/foundations/locale";
 
-const catalogs: Record<AppLocale, Record<MessageKey, string>> = {es, en};
+type Catalog = Record<MessageKey, string>;
+const catalogs: Partial<Record<AppLocale, Catalog>> = {es, en};
 
-export function getCatalog(locale: AppLocale): Record<MessageKey, string> {
-  return catalogs[locale];
+// Keep the additional languages out of the initial bundle. The service worker
+// includes both chunks in its versioned shell for subsequent offline visits.
+export async function loadCatalog(locale: AppLocale): Promise<void> {
+  if (catalogs[locale]) return;
+  if (locale === "fr") catalogs.fr = (await import("./fr")).fr;
+  if (locale === "de") catalogs.de = (await import("./de")).de;
+}
+
+export function getCatalog(locale: AppLocale): Catalog {
+  return catalogs[locale] ?? en;
 }
 
 function translate(locale: AppLocale, key: MessageKey, params?: MessageParams): string {
-  const template = catalogs[locale][key];
-  if (!params) return template;
-  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name: string) => (
-    Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match
-  ));
+  return formatMessage(getCatalog(locale)[key], params);
 }
 
 export function t(key: MessageKey, params?: MessageParams): string {

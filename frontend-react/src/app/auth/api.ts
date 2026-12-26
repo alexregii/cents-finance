@@ -1,3 +1,4 @@
+import type {AppLocale} from "../../shared/i18n/locale";
 import {request} from "../../shared/api/client";
 import type {AuthenticationResponseJSON, PublicKeyCredentialRequestOptionsJSON} from "../../shared/lib/webauthn";
 
@@ -17,7 +18,7 @@ export type AuthSession = {
 
 export type Credentials = {username: string; password: string; remember_me?: boolean};
 
-export type SetupOptions = {language?: "en" | "es"; setup_code?: string; time_zone: string; account_name?: string; opening_balance?: string};
+export type SetupOptions = {language?: AppLocale; setup_code?: string; time_zone: string; account_name?: string; opening_balance?: string};
 
 export const authApi = {
   session: (signal: AbortSignal) => request<AuthSession>("/api/auth/session/", {cache: "no-store", signal}),

@@ -14,11 +14,17 @@ it("updates the installed shell when Vite changes the entry point, with no build
     return readFile(worker, "utf8");
   };
   try {
-    for (const name of ["manifest.webmanifest", "manifest.es.webmanifest"]) await writeFile(join(directory, name), "{}");
+    for (const name of ["manifest.webmanifest", "manifest.es.webmanifest", "manifest.fr.webmanifest", "manifest.de.webmanifest"]) await writeFile(join(directory, name), "{}");
     const first = await build("one");
     expect(first).toMatch(/^[a-f0-9]{20}$/);
     expect(await build("one")).toBe(first);
     expect(await build("two")).not.toBe(first);
+    for (const locale of ["fr", "de"]) {
+      const file = join(directory, "manifest." + locale + ".webmanifest");
+      await writeFile(file, JSON.stringify({lang: locale}));
+      expect(await build("one")).not.toBe(first);
+      await writeFile(file, "{}");
+    }
   } finally {
     await rm(directory, {recursive: true, force: true});
   }
@@ -33,7 +39,7 @@ it("precaches the main graph, including lazy views and CSS, without unrelated en
   view.viteMetadata = {importedCss: new Set(["assets/plan-def.css"])};
   const bundle = Object.fromEntries([main, view, library, other].map(item => [item.fileName, item]));
   try {
-    for (const file of ["index.html", "manifest.webmanifest", "manifest.es.webmanifest"]) await writeFile(join(directory, file), "{}");
+    for (const file of ["index.html", "manifest.webmanifest", "manifest.es.webmanifest", "manifest.fr.webmanifest", "manifest.de.webmanifest"]) await writeFile(join(directory, file), "{}");
     const worker = join(directory, "sw.js");
     const missingMarker = "[]\n__CENTS_BUILD__";
     await writeFile(worker, missingMarker);

@@ -2,7 +2,7 @@ import {Paperclip} from "lucide-react";
 import {uiText, useUiLocale, type UiLocale} from "../foundations/locale";
 
 export function attachmentLabel(count: number, locale: UiLocale) {
-  const noun = count === 1 ? uiText("adjunto", "attachment", locale) : uiText("adjuntos", "attachments", locale);
+  const noun = count === 1 ? uiText("attachment", locale) : uiText("attachments", locale);
   return `${count} ${noun}`;
 }
 
@@ -22,10 +22,10 @@ export function TransactionMetadata({
   contextDetail?: string;
 }) {
   const locale = useUiLocale();
-  const transfer = uiText("Transferencia", "Transfer", locale);
+  const transfer = uiText("bankTransfer", locale);
   const text = [
     isTransfer && (transferFrom && transferTo ? `${transfer} · ${transferFrom} → ${transferTo}` : transfer),
-    isRefund && uiText("Reembolso", "Refund", locale),
+    isRefund && uiText("refund", locale),
     attachmentCount && attachmentLabel(attachmentCount, locale),
     contextDetail,
   ].filter(Boolean).join(" · ");

@@ -39,7 +39,7 @@ function revealOption(option: HTMLButtonElement | null) {
 
 export function ChoiceCombobox(props: ChoiceComboboxProps) {
   const locale = useUiLocale();
-  const uncategorized = useMemo(() => ({id: "", label: uiText("Sin categoría", "Uncategorized", locale)}), [locale]);
+  const uncategorized = useMemo(() => ({id: "", label: uiText("uncategorized", locale)}), [locale]);
   const {options, value, placeholder, onChange, onCancel, autoFocus, inline = false} = props;
   const {ariaLabel, ariaInvalid, ariaDescribedBy, allowUncategorized = !inline} = props;
   const inputId = useId();
@@ -119,7 +119,7 @@ export function ChoiceCombobox(props: ChoiceComboboxProps) {
     {search && <div
       id={listboxId}
       role="listbox"
-      aria-label={inline ? uiText(`${ariaLabel} disponibles`, `Available ${ariaLabel}`, locale) : uiText("Categorías disponibles", "Available categories", locale)}
+      aria-label={inline && ariaLabel ? uiText("choicesAvailable", locale, {label: ariaLabel}) : uiText("availableCategories", locale)}
       className={inline ? "ui-review-choice-combobox__options" : "ui-category-combobox-options"}>
       {matches.length ? matches.map((option, i) => <button
         id={`${listboxId}-${i}`}
@@ -134,7 +134,7 @@ export function ChoiceCombobox(props: ChoiceComboboxProps) {
         onClick={() => choose(option)}
       >{option.label}</button>) : (
         <span className={inline ? "ui-review-choice-combobox__empty" : "ui-category-combobox-empty"}>
-          {uiText("No hay coincidencias", "No matches", locale)}
+          {uiText("noMatches", locale)}
         </span>
       )}
     </div>}

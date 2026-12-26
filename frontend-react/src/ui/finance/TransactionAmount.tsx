@@ -20,13 +20,13 @@ type TransactionAmountProps = {
 export function TransactionAmount(props: TransactionAmountProps) {
   const locale = useUiLocale();
   const {value, privateAmounts = false, tone = "neutral", label, animated = true, compact = false} = props;
-  const amountLabel = label ?? uiText("Importe", "Amount", locale);
+  const amountLabel = label ?? uiText("amount", locale);
   const scopedPrivacy = useContext(MoneyAmountPrivacy);
   const className = `ui-money-amount ui-money-amount--${tone}`;
 
   // Explicit privacy and inherited privacy have different masks. Neither mounts the number animation.
   if (privateAmounts || scopedPrivacy || areAmountsPrivate()) {
-    return <span className={className} aria-label={uiText("Importe oculto", "Hidden amount", locale)}>
+    return <span className={className} aria-label={uiText("hiddenAmount", locale)}>
       {privateAmounts ? displayEuro(value, true) : maskedEuro}
     </span>;
   }

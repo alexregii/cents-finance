@@ -43,9 +43,9 @@ export function LedgerErrorState({message, onRetry}: {message: string; onRetry?:
   const locale = useUiLocale();
   return <LedgerState
     kind="error"
-    title={uiText("No se pudieron cargar los movimientos", "Could not load transactions", locale)}
+    title={uiText("transactionsFailed", locale)}
     detail={message}
-    action={onRetry && {label: uiText("Reintentar", "Retry", locale), onAction: onRetry}}
+    action={onRetry && {label: uiText("retry", locale), onAction: onRetry}}
   />;
 }
 
@@ -53,7 +53,7 @@ export function LedgerLoadingState({label}: {label?: string}) {
   const locale = useUiLocale();
   return (
     <div className="ui-ledger-loading-state" role="status" aria-live="polite" aria-busy="true">
-      <p>{label ?? uiText("Cargando movimientos…", "Loading transactions…", locale)}</p>
+      <p>{label ?? uiText("loadingTransactions", locale)}</p>
       <div className="ui-ledger-loading-state__rows" aria-hidden="true">
         {[0, 1, 2, 3].map((row) => (
           <span className="ui-ledger-loading-state__row" key={row}>

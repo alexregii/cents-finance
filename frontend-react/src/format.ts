@@ -1,4 +1,4 @@
-import {getIntlLocale, getLocale} from "./shared/i18n/locale";
+import {getUiIntlLocale as getIntlLocale, uiText} from "./ui/foundations/locale";
 
 export const euroNumberFormat = {
   style: "currency",
@@ -90,11 +90,10 @@ export const currency = (value: number, currencyCode: string, options: Intl.Numb
 );
 
 export const formatDate = (value: string) => {
-  const en = getLocale() === "en";
-  if (!value) return en ? "Never" : "Nunca";
+  if (!value) return uiText("never");
   const timestamp = value.includes("T");
   const date = new Date(timestamp ? value : `${value}T00:00:00Z`);
-  if (!Number.isFinite(date.getTime())) return en ? "Date unavailable" : "Fecha no disponible";
+  if (!Number.isFinite(date.getTime())) return uiText("dateUnavailable");
   const cached = formatters();
   return (timestamp ? cached.date : cached.civilDate).format(date);
 };
@@ -104,7 +103,7 @@ export const formatMonth = (value: string) => {
   const date = new Date(value.includes("T") ? value : `${value}T00:00:00`);
   return Number.isFinite(date.getTime())
     ? formatters().month.format(date)
-    : getLocale() === "en" ? "Period unavailable" : "Periodo no disponible";
+    : uiText("periodUnavailable");
 };
 
 export const formatDateTimeShort = (value: Date) => formatters().shortDateTime.format(value);

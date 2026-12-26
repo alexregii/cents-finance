@@ -6,7 +6,7 @@ import {MoneyAmountPrivacy} from "./TransactionAmount";
 
 export function useLedgerItemAccessibleContext(item: LedgerItem, privateAmounts: boolean) {
   const hidden = useContext(MoneyAmountPrivacy) || privateAmounts || areAmountsPrivate();
-  const amount = hidden ? uiText("importe oculto", "hidden amount") : `${uiText("importe", "amount")} ${displayEuro(item.signedAmount, false)}`;
-  const account = item.account.name || uiText("sin nombre", "unnamed");
-  return `${item.description}, ${formatDate(item.date)}, ${uiText("cuenta", "account")} ${account}, ${amount}, ${uiText("referencia", "reference")} ${item.id}`;
+  const amount = hidden ? uiText("hiddenAmountContext") : `${uiText("amountContext")} ${displayEuro(item.signedAmount, false)}`;
+  const account = item.account.name || uiText("unnamed");
+  return `${item.description}, ${formatDate(item.date)}, ${uiText("accountContext")} ${account}, ${amount}, ${uiText("reference")} ${item.id}`;
 }

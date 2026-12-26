@@ -102,7 +102,7 @@ describe("PWA service worker cache", () => {
     expect(shellRequest.url).toBe("https://app.test/");
     expect(shellRequest.cache).toBe("reload");
     expect(installSw.cache.put).toHaveBeenCalledWith("/index.html", expect.any(Response));
-    expect(installSw.cache.addAll).toHaveBeenCalledWith(expect.arrayContaining(["/manifest.es.webmanifest", "/fonts/onest-latin.woff2", "/brand/logo.svg?v=3", "/brand/icon-192.png?v=3"]));
+    expect(installSw.cache.addAll).toHaveBeenCalledWith(expect.arrayContaining(["/manifest.es.webmanifest", "/manifest.fr.webmanifest", "/manifest.de.webmanifest", "/fonts/onest-latin.woff2", "/brand/logo.svg?v=3", "/brand/icon-192.png?v=3"]));
     expect(installSw.cache.addAll).toHaveBeenLastCalledWith(["/assets/app-a1.js", "/assets/app-b2.css"]);
 
     const offlineFetch = vi.fn(async () => { throw new TypeError("offline"); });

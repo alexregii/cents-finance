@@ -52,7 +52,7 @@ export function ActionSheet({title, onClose, children, icon, className, closeLab
     }}>
     <div className="ui-sheet__heading">
       <h2 id={titleId}>{icon}{title}</h2>
-      <IconButton className="ui-sheet__close" aria-label={closeLabel ?? uiText("Cerrar", "Close", locale)} onClick={onClose}><X aria-hidden="true" /></IconButton>
+      <IconButton className="ui-sheet__close" aria-label={closeLabel ?? uiText("close", locale)} onClick={onClose}><X aria-hidden="true" /></IconButton>
     </div>
     <div className="ui-sheet__body">{children}</div>
   </dialog>;

@@ -97,7 +97,7 @@ export async function submitReview(request: ReviewSubmission, publish: (feedback
     const code = "warning_code" in response && response.warning_code;
     message = code === "rule_kept" ? t("review.submit.ruleKept") : code === "rule_failed" ? t("review.submit.ruleFailed")
       : ("warning" in response && response.warning) || bankSuccess[request.kind]();
-  } else if (!bulk && (!message || getLocale() === "en")) {
+  } else if (!bulk && (!message || getLocale() !== "es")) {
     message = t(request.kind === "category" ? "review.submit.csvCategory" : "review.submit.csvDone");
   } else if (bulk && "imported" in response) {
     message = t(response.imported === 1 ? "review.submit.importedOne" : "review.submit.importedMany", {count: response.imported});

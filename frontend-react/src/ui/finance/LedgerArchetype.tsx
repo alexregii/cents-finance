@@ -27,11 +27,11 @@ export function LedgerArchetype({
   ariaLabel,
 }: LedgerArchetypeProps) {
   const locale = useUiLocale();
-  return <section className="ui-ledger-archetype" data-ledger-archetype aria-label={ariaLabel ?? uiText("Arquetipo de ledger", "Transaction ledger", locale)}>
+  return <section className="ui-ledger-archetype" data-ledger-archetype aria-label={ariaLabel ?? uiText("transactionLedger", locale)}>
     {header ? <div className="ui-ledger-archetype__slot" data-ledger-slot="header">{header}</div> : null}
     {selection ? <div className="ui-ledger-archetype__slot" data-ledger-slot="selection">{selection}</div> : null}
     <div className="ui-ledger-archetype__slot" data-ledger-slot="filter">{filterSlot}</div>
-    <div ref={resultsRef} className="ui-ledger-archetype__results" data-ledger-slot="results" tabIndex={-1} role="region" aria-label={uiText("Resultados del ledger", "Ledger results", locale)}>
+    <div ref={resultsRef} className="ui-ledger-archetype__results" data-ledger-slot="results" tabIndex={-1} role="region" aria-label={uiText("ledgerResults", locale)}>
       {results}
       {pagination}
     </div>

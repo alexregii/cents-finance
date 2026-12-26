@@ -26,14 +26,18 @@ function browserNavigator(): NavigatorLanguageLike | undefined {
 }
 
 function normalizeLocale(value: unknown): AppLocale | null {
-  if (value === "es" || value === "en") return value;
+  if (value === "es" || value === "en" || value === "fr" || value === "de") return value;
   return null;
 }
 
 export function detectBrowserLocale(nav: NavigatorLanguageLike | undefined = browserNavigator()): AppLocale {
   if (!nav) return "en";
-  const candidate = nav.languages?.find((entry) => typeof entry === "string" && entry.trim().length > 0) ?? nav.language;
-  return typeof candidate === "string" && candidate.trim().toLowerCase().startsWith("es") ? "es" : "en";
+  for (const tag of [...(nav.languages ?? []), nav.language]) {
+    if (typeof tag !== "string") continue;
+    const language = normalizeLocale(tag.trim().toLowerCase().split("-")[0]);
+    if (language) return language;
+  }
+  return "en";
 }
 
 export function readStoredLocale(storage: LocaleStorage | null = browserStorage()): AppLocale | null {
@@ -56,7 +60,7 @@ function applyDocumentLocale(locale: AppLocale): void {
   if (typeof document !== "undefined" && document.documentElement) {
     document.documentElement.lang = locale;
     const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
-    if (manifest) manifest.href = locale === "es" ? "/manifest.es.webmanifest" : "/manifest.webmanifest";
+    if (manifest) manifest.href = locale === "en" ? "/manifest.webmanifest" : "/manifest." + locale + ".webmanifest";
   }
 }
 

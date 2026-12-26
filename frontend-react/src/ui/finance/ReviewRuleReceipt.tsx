@@ -5,7 +5,7 @@ import {Button, IconButton} from "../controls/Button";
 import {EntityMarker} from "./EntityMarker";
 import type {LedgerEntity} from "./LedgerItem";
 import {MoneyAmount} from "./MoneyAmount";
-import {uiText, useUiLocale} from "../foundations/locale";
+import {transactionNoun, uiText, useUiLocale} from "../foundations/locale";
 import "./review-rule-receipt.css";
 
 export type ReviewRuleReceiptRow = Readonly<{
@@ -41,9 +41,7 @@ export function ReviewRuleReceipt(props: ReviewRuleReceiptProps) {
   const hintId = useId();
   const included = rows.filter((row) => row.included).length;
   const pending = rows.length - included;
-  const count = locale === "en"
-    ? `${included} ${included === 1 ? "transaction" : "transactions"}`
-    : `${included} ${included === 1 ? "movimiento" : "movimientos"}`;
+  const count = `${included} ${transactionNoun(included, locale)}`;
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current!;
@@ -76,28 +74,28 @@ export function ReviewRuleReceipt(props: ReviewRuleReceiptProps) {
     >
       <header className="ui-review-rule-receipt__header">
         <div className="ui-review-rule-receipt__heading">
-          <h2 id={titleId}>{uiText("Importar movimientos", "Import transactions", locale)}</h2>
+          <h2 id={titleId}>{uiText("importTransactions", locale)}</h2>
           <div className="ui-review-rule-receipt__tools">
             {onTogglePrivateAmounts && <IconButton
               variant="subtle"
-              aria-label={privateAmounts ? uiText("Mostrar importes", "Show amounts", locale) : uiText("Ocultar importes", "Hide amounts", locale)}
+              aria-label={privateAmounts ? uiText("showAmounts", locale) : uiText("hideAmounts", locale)}
               onClick={onTogglePrivateAmounts}
             >
               {privateAmounts ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
             </IconButton>}
-            <IconButton variant="subtle" aria-label={uiText("Cerrar resumen", "Close summary", locale)} aria-disabled={busy || undefined} onClick={dismiss}>
+            <IconButton variant="subtle" aria-label={uiText("closeSummary", locale)} aria-disabled={busy || undefined} onClick={dismiss}>
               <X aria-hidden="true" />
             </IconButton>
           </div>
         </div>
         <dl className="ui-review-rule-receipt__meta">
-          <div><dt>{uiText("Regla", "Rule", locale)}</dt><dd id={ruleId}>{rule}</dd></div>
-          <div><dt>{uiText("Categoría", "Category", locale)}</dt><dd><EntityMarker entity={category} kind="category" /></dd></div>
-          {account && <div><dt>{uiText("Cuenta", "Account", locale)}</dt><dd><EntityMarker entity={account} /></dd></div>}
+          <div><dt>{uiText("rule", locale)}</dt><dd id={ruleId}>{rule}</dd></div>
+          <div><dt>{uiText("category", locale)}</dt><dd><EntityMarker entity={category} kind="category" /></dd></div>
+          {account && <div><dt>{uiText("account", locale)}</dt><dd><EntityMarker entity={account} /></dd></div>}
         </dl>
       </header>
       <div className="ui-review-rule-receipt__detail">
-        <p id={hintId}>{uiText("Desmarca los movimientos que quieras revisar por separado.", "Uncheck any transactions you want to review separately.", locale)}</p>
+        <p id={hintId}>{uiText("uncheckTransactions", locale)}</p>
         <ul className="ui-review-rule-receipt__rows">
           {rows.map((row) => <li key={row.id}>
             <label>
@@ -112,7 +110,7 @@ export function ReviewRuleReceipt(props: ReviewRuleReceiptProps) {
               <span>
                 <strong>{row.description}</strong>{" "}
                 <time dateTime={row.date}>{formatDate(row.date)}</time>
-                {!row.included && <small>{uiText("Queda pendiente", "Stays pending", locale)}</small>}
+                {!row.included && <small>{uiText("staysPending", locale)}</small>}
               </span>
             </label>
             <MoneyAmount value={row.signedAmount} privateAmounts={privateAmounts} />
@@ -122,10 +120,8 @@ export function ReviewRuleReceipt(props: ReviewRuleReceiptProps) {
       <footer className="ui-review-rule-receipt__footer">
         {error && <p className="ui-review-rule-receipt__error" role="alert">{error}</p>}
         <div className="ui-review-rule-receipt__total" role="status" aria-atomic="true">
-          <strong>{count}{!privateAmounts && <> · <MoneyAmount value={total} label="Total" /></>}</strong>
-          {pending > 0 && <span>{locale === "en"
-            ? (pending === 1 ? "1 remains pending in Review" : `${pending} remain pending in Review`)
-            : (pending === 1 ? "1 queda pendiente en Revisión" : `${pending} quedan pendientes en Revisión`)}</span>}
+          <strong>{count}{!privateAmounts && <> · <MoneyAmount value={total} label={uiText("total", locale)} /></>}</strong>
+          {pending > 0 && <span>{uiText(pending === 1 ? "pendingOne" : "pendingMany", locale, {count: pending})}</span>}
         </div>
         <Button
           variant="primary"
@@ -136,7 +132,7 @@ export function ReviewRuleReceipt(props: ReviewRuleReceiptProps) {
             if (!busy && included) onConfirm();
           }}
         >
-          {busy ? uiText("Importando…", "Importing…", locale) : uiText(`Importar ${count}`, `Import ${count}`, locale)}
+          {busy ? uiText("importing", locale) : uiText("importCount", locale, {count})}
         </Button>
       </footer>
     </dialog>

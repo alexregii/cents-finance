@@ -3,10 +3,10 @@ import {uiText} from "../foundations/locale";
 import type {LedgerItemCapabilities} from "./LedgerItem";
 
 const actionDetails = {
-  edit: {get label() { return uiText("Editar", "Edit"); }, Icon: Pencil},
-  reopen: {get label() { return uiText("Reabrir", "Reopen"); }, Icon: FolderSync},
-  allocate: {get label() { return uiText("Distribuir categorías", "Split categories"); }, Icon: Tag},
-  archive: {get label() { return uiText("Archivar", "Archive"); }, Icon: Archive},
+  edit: {get label() { return uiText("edit"); }, Icon: Pencil},
+  reopen: {get label() { return uiText("reopen"); }, Icon: FolderSync},
+  allocate: {get label() { return uiText("splitCategories"); }, Icon: Tag},
+  archive: {get label() { return uiText("archive"); }, Icon: Archive},
 } satisfies Record<keyof LedgerItemCapabilities, {label: string; Icon: LucideIcon}>;
 
 export type TransactionRowAction = keyof LedgerItemCapabilities;

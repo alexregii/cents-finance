@@ -9,5 +9,5 @@ export function CategoryCombobox({categories, placeholder, ...props}: ChoiceProp
   placeholder?: string;
 }) {
   const locale = useUiLocale();
-  return <ChoiceCombobox {...props} options={categories} placeholder={placeholder ?? uiText("Busca una categoría…", "Search for a category…", locale)} />;
+  return <ChoiceCombobox {...props} options={categories} placeholder={placeholder ?? uiText("searchCategory", locale)} />;
 }

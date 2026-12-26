@@ -19,10 +19,10 @@ export function LedgerHeader({summary, details, privateAmounts}: {
   privateAmounts: boolean;
 }) {
   const locale = useUiLocale();
-  const netLabel = uiText("Neto operativo", "Operating net", locale);
-  const incomeLabel = uiText("Ingresos", "Income", locale);
-  const expenseLabel = uiText("Gastos", "Expenses", locale);
-  const excludedLabel = uiText("Excluido", "Excluded", locale);
+  const netLabel = uiText("operatingNet", locale);
+  const incomeLabel = uiText("income", locale);
+  const expenseLabel = uiText("expenses", locale);
+  const excludedLabel = uiText("excluded", locale);
   return <header className="ui-ledger-header">
     <div className="ui-ledger-header__reading">
       <span className="ui-ledger-header__net"><small>{netLabel}</small><MoneyAmount value={summary.net} privateAmounts={privateAmounts} label={netLabel} /></span>
@@ -31,7 +31,7 @@ export function LedgerHeader({summary, details, privateAmounts}: {
         <span>{expenseLabel} <MoneyAmount value={summary.expense} privateAmounts={privateAmounts} label={expenseLabel} /></span>
       </span>
       {summary.excluded != null ? <span className="ui-ledger-header__excluded">{excludedLabel} <MoneyAmount value={summary.excluded} privateAmounts={privateAmounts} label={excludedLabel} /></span> : null}
-      {details ? <div className="ui-ledger-header__values" role="group" aria-label={uiText("Desglose del cálculo", "Calculation breakdown", locale)}>{details}</div> : null}
+      {details ? <div className="ui-ledger-header__values" role="group" aria-label={uiText("calculationDetails", locale)}>{details}</div> : null}
     </div>
   </header>;
 }

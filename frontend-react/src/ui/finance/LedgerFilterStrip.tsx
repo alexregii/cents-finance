@@ -24,15 +24,15 @@ function activeRange({dateFrom, dateTo}: LedgerFilterValues, locale: UiLocale) {
   if (!dateFrom || !dateTo) {
     const date = formatDate(dateFrom || dateTo, locale);
     return dateFrom
-      ? {label: uiText(`Desde ${date}`, `From ${date}`, locale), accessibleLabel: uiText(`Quitar filtro desde ${date}`, `Remove from ${date} filter`, locale)}
-      : {label: uiText(`Hasta ${date}`, `To ${date}`, locale), accessibleLabel: uiText(`Quitar filtro hasta ${date}`, `Remove to ${date} filter`, locale)};
+      ? {label: uiText("fromDate", locale, {date}), accessibleLabel: uiText("removeFrom", locale, {date})}
+      : {label: uiText("toDate", locale, {date}), accessibleLabel: uiText("removeTo", locale, {date})};
   }
   const sameYear = dateFrom.slice(0, 4) === dateTo.slice(0, 4);
   const from = formatDate(dateFrom, locale);
   const to = formatDate(dateTo, locale);
   return {
     label: `${sameYear ? formatDate(dateFrom, locale, false) : from} – ${to}`,
-    accessibleLabel: uiText(`Quitar filtro de periodo del ${from} al ${to}`, `Remove period filter from ${from} to ${to}`, locale),
+    accessibleLabel: uiText("removePeriod", locale, {from, to}),
   };
 }
 
@@ -58,9 +58,9 @@ type LedgerFilterStripProps<Key extends string> = {
 export function LedgerFilterStrip<Key extends string = LedgerFilterKey>(props: LedgerFilterStripProps<Key>) {
   const locale = useUiLocale();
   const analyticsOptions = [
-    {value: "all", label: uiText("Todas", "All", locale)},
-    {value: "included", label: uiText("Solo analíticas", "Analytical only", locale)},
-    {value: "excluded", label: uiText("Solo excluidas", "Excluded only", locale)},
+    {value: "all", label: uiText("all", locale)},
+    {value: "included", label: uiText("analyticalOnly", locale)},
+    {value: "excluded", label: uiText("excludedOnly", locale)},
   ];
   const {values, options, activeFilters, fields = [], detail, locked = false} = props;
   const {onChange, onRemoveFilter, onClear} = props;
@@ -70,8 +70,8 @@ export function LedgerFilterStrip<Key extends string = LedgerFilterKey>(props: L
   const [choosingRange, setChoosingRange] = useState(false);
   const range = activeRange(values, locale);
   const customPeriod = choosingRange || Boolean(range);
-  const currentPeriodLabel = customPeriod ? uiText("Rango personalizado", "Custom range", locale)
-    : !values.month ? uiText("Cualquier periodo", "Any period", locale)
+  const currentPeriodLabel = customPeriod ? uiText("customRange", locale)
+    : !values.month ? uiText("anyPeriod", locale)
     : activeFilters.find(({key}) => key === "month")?.value ?? formatMonthTitle(new Date(`${values.month}-01T12:00:00`), locale);
   const visibleActiveFilters = activeFilters.filter(({key}) => key !== "dateFrom" && key !== "dateTo" && !(range && key === "month"));
   const refinementCount = visibleActiveFilters.filter(({key}) => key !== "query" && key !== "month").length;
@@ -105,34 +105,34 @@ export function LedgerFilterStrip<Key extends string = LedgerFilterKey>(props: L
   }
 
   const refinements: (LedgerFilterField<LedgerFilterKey | Key> & {empty?: string})[] = [
-    {key: "kind", label: uiText("Tipo", "Type", locale), value: values.kind, options: options.kinds, empty: uiText("Todos", "All", locale)},
-    {key: "account", label: uiText("Cuenta", "Account", locale), value: values.account, options: options.accounts, empty: uiText("Todas", "All", locale)},
-    {key: "category", label: uiText("Categoría", "Category", locale), value: values.category, options: options.categories, empty: uiText("Todas", "All", locale)},
-    {key: "source", label: uiText("Origen", "Source", locale), value: values.source, options: options.sources, empty: uiText("Todos", "All", locale)},
-    {key: "analytics", label: uiText("Base estadística", "Analytics basis", locale), value: values.analytics, options: analyticsOptions},
+    {key: "kind", label: uiText("type", locale), value: values.kind, options: options.kinds, empty: uiText("allTypes", locale)},
+    {key: "account", label: uiText("account", locale), value: values.account, options: options.accounts, empty: uiText("all", locale)},
+    {key: "category", label: uiText("category", locale), value: values.category, options: options.categories, empty: uiText("all", locale)},
+    {key: "source", label: uiText("source", locale), value: values.source, options: options.sources, empty: uiText("allTypes", locale)},
+    {key: "analytics", label: uiText("analyticsBasis", locale), value: values.analytics, options: analyticsOptions},
     ...fields,
   ];
 
   if (props.activeOnly && !visibleActiveFilters.length && !range && !detail) return null;
   return <section
     className={`ui-ledger-filter-strip${locked ? " is-locked" : ""}`}
-    aria-label={uiText("Filtros del ledger", "Ledger filters", locale)}
+    aria-label={uiText("ledgerFilters", locale)}
     aria-describedby={locked ? lockedDescriptionId : undefined}
   >
     {!props.activeOnly && <div className="ui-ledger-filter-strip__bar">
       <label className="ui-ledger-filter-strip__search">
-        <span className="sr-only">{uiText("Búsqueda", "Search", locale)}</span>
+        <span className="sr-only">{uiText("search", locale)}</span>
         <span className="ui-ledger-filter-strip__input">
           <input
             ref={searchRef}
             type="search"
-            aria-label={uiText("Búsqueda", "Search", locale)}
-            placeholder={uiText("Buscar movimiento…", "Search transaction…", locale)}
+            aria-label={uiText("search", locale)}
+            placeholder={uiText("searchTransaction", locale)}
             {...control("query", values.query)}
           />
           {values.query && <button
             type="button"
-            aria-label={uiText("Limpiar búsqueda", "Clear search", locale)}
+            aria-label={uiText("clearSearch", locale)}
             disabled={locked}
             onClick={(event) => {
               if (event.detail === 0) searchRef.current?.focus({preventScroll: true});
@@ -143,35 +143,35 @@ export function LedgerFilterStrip<Key extends string = LedgerFilterKey>(props: L
           </button>}
         </span>
       </label>
-      <TextButton disabled={locked} aria-haspopup="dialog" aria-label={uiText(`Periodo: ${currentPeriodLabel}`, `Period: ${currentPeriodLabel}`, locale)} onClick={(event) => {
+      <TextButton disabled={locked} aria-haspopup="dialog" aria-label={uiText("currentPeriod", locale, {period: currentPeriodLabel})} onClick={(event) => {
         event.currentTarget.focus({preventScroll: true});
         setPanel("period");
       }}>
         <CalendarDays aria-hidden="true" />{currentPeriodLabel}
       </TextButton>
       <Button variant="secondary" disabled={locked} aria-haspopup="dialog"
-        aria-label={uiText(`Filtros${refinementCount ? `, ${refinementCount} aplicados` : ""}`, `Filters${refinementCount ? `, ${refinementCount} applied` : ""}`, locale)}
+        aria-label={refinementCount ? uiText("filtersApplied", locale, {count: refinementCount}) : uiText("filters", locale)}
         onClick={(event) => {
           event.currentTarget.focus({preventScroll: true});
           setPanel("filters");
-        }}>{uiText("Filtros", "Filters", locale)}{refinementCount ? ` ${refinementCount}` : ""}</Button>
-      {panel === "period" && !locked && <ActionSheet title={uiText("Periodo", "Period", locale)} onClose={() => setPanel(null)}>
+        }}>{uiText("filters", locale)}{refinementCount ? ` ${refinementCount}` : ""}</Button>
+      {panel === "period" && !locked && <ActionSheet title={uiText("period", locale)} onClose={() => setPanel(null)}>
         <div className="ui-ledger-filter-strip__period-menu">
-          <label>{uiText("Mes", "Month", locale)}<input type="month" value={values.month} onChange={(event) => {
+          <label>{uiText("month", locale)}<input type="month" value={values.month} onChange={(event) => {
             change("month", event.target.value);
             clearRange();
           }} /></label>
           <button type="button" className={customPeriod ? "is-active" : ""} onClick={() => {
             setChoosingRange(!range);
             change("month", "");
-          }}>{uiText("Rango personalizado", "Custom range", locale)}</button>
+          }}>{uiText("customRange", locale)}</button>
           {customPeriod ? <div className="ui-ledger-filter-strip__range">
-            <label>{uiText("Desde", "From", locale)}<input type="date" {...control("dateFrom", values.dateFrom)} /></label>
-            <label>{uiText("Hasta", "To", locale)}<input type="date" {...control("dateTo", values.dateTo)} /></label>
+            <label>{uiText("from", locale)}<input type="date" {...control("dateFrom", values.dateFrom)} /></label>
+            <label>{uiText("to", locale)}<input type="date" {...control("dateTo", values.dateTo)} /></label>
           </div> : null}
         </div>
       </ActionSheet>}
-      {panel === "filters" && !locked && <ActionSheet title={uiText("Filtros", "Filters", locale)} onClose={() => setPanel(null)}>
+      {panel === "filters" && !locked && <ActionSheet title={uiText("filters", locale)} onClose={() => setPanel(null)}>
         <div className="ui-ledger-filter-strip__grid">
           {refinements.map(({key, value, label, options, empty}) => (
             <label key={key}>
@@ -187,16 +187,16 @@ export function LedgerFilterStrip<Key extends string = LedgerFilterKey>(props: L
         </div>
       </ActionSheet>}
     </div>}
-    {locked ? <p className="sr-only" id={lockedDescriptionId}>{uiText("Los filtros se bloquean durante la selección.", "Filters are locked during selection.", locale)}</p> : null}
+    {locked ? <p className="sr-only" id={lockedDescriptionId}>{uiText("lockedFilters", locale)}</p> : null}
     {visibleActiveFilters.length || range ? <div className="ui-ledger-filter-strip__active" aria-live="polite">
-      <span className="sr-only">{uiText("Filtros aplicados", "Applied filters", locale)}</span>
+      <span className="sr-only">{uiText("appliedFilters", locale)}</span>
       {visibleActiveFilters.map(({key, label, value}) => (
         <button
           key={key}
           type="button"
           disabled={locked}
           className="ui-ledger-filter-strip__chip"
-          aria-label={uiText(`Quitar filtro ${label}: ${value}`, `Remove filter ${label}: ${value}`, locale)}
+          aria-label={uiText("removeFilter", locale, {label, value})}
           title={`${label}: ${value}`}
           onClick={() => onRemoveFilter(key)}
         >
@@ -215,7 +215,7 @@ export function LedgerFilterStrip<Key extends string = LedgerFilterKey>(props: L
       <button type="button" disabled={locked} className="ui-ledger-filter-strip__clear" onClick={() => {
         setChoosingRange(false);
         onClear();
-      }}>{uiText("Limpiar", "Clear", locale)}</button>
+      }}>{uiText("clear", locale)}</button>
     </div> : null}
     {detail ? <p className="ui-ledger-filter-strip__detail">{detail}</p> : null}
   </section>;

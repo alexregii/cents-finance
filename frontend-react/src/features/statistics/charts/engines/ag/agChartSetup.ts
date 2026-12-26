@@ -5,7 +5,7 @@ import {
   ModuleRegistry,
   PolarChartModule,
 } from "ag-charts-community";
-import {AG_CHARTS_LOCALE_EN_US, AG_CHARTS_LOCALE_ES_ES} from "ag-charts-locale";
+import {AG_CHARTS_LOCALE_DE_DE, AG_CHARTS_LOCALE_EN_US, AG_CHARTS_LOCALE_ES_ES, AG_CHARTS_LOCALE_FR_FR} from "ag-charts-locale";
 import {getLocale, type AppLocale} from "../../../../../shared/i18n/locale";
 
 export {AgCharts} from "ag-charts-react";
@@ -17,7 +17,12 @@ ModuleRegistry.registerModules([
 ]);
 
 export function agChartLocaleText(locale: AppLocale = getLocale()) {
-  return locale === "en" ? AG_CHARTS_LOCALE_EN_US : AG_CHARTS_LOCALE_ES_ES;
+  return {
+    en: AG_CHARTS_LOCALE_EN_US,
+    es: AG_CHARTS_LOCALE_ES_ES,
+    fr: AG_CHARTS_LOCALE_FR_FR,
+    de: AG_CHARTS_LOCALE_DE_DE,
+  }[locale];
 }
 
 export const agChartDefaults = {

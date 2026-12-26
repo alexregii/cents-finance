@@ -1,6 +1,6 @@
 import {useLayoutEffect, useRef, type KeyboardEvent} from "react";
 import {AnimatedNumber} from "./AnimatedNumber";
-import {uiText, useUiLocale} from "../foundations/locale";
+import {transactionNoun, uiText, useUiLocale} from "../foundations/locale";
 
 export type LedgerPaginationItem = number | "ellipsis";
 
@@ -38,8 +38,8 @@ export function LedgerPagination(props: LedgerPaginationProps) {
   const nav = useRef<HTMLElement>(null);
   const requestedPage = useRef<{page: number; top?: number} | null>(null);
   const items = getLedgerPaginationItems(numPages, page);
-  const noun = locale === "en" ? (totalItems === 1 ? "transaction" : "transactions") : (totalItems === 1 ? "movimiento" : "movimientos");
-  const ofWord = uiText(" de ", " of ", locale);
+  const noun = transactionNoun(totalItems, locale);
+  const ofWord = uiText("of", locale);
 
   function focusCurrentPage() {
     nav.current?.querySelector<HTMLButtonElement>('[aria-current="page"]')?.focus({preventScroll: true});
@@ -83,7 +83,7 @@ export function LedgerPagination(props: LedgerPaginationProps) {
     <nav
       ref={nav}
       className="ui-ledger-pagination"
-      aria-label={uiText("Páginas de movimientos", "Transaction pages", locale)}
+      aria-label={uiText("transactionPages", locale)}
       onKeyDown={handleShortcut}
       onBlur={({currentTarget, relatedTarget}) => {
         if (relatedTarget && !currentTarget.contains(relatedTarget)) requestedPage.current = null;
@@ -101,21 +101,21 @@ export function LedgerPagination(props: LedgerPaginationProps) {
         <button
           className="ui-ledger-pagination__nav-button ui-ledger-pagination__nav-button--previous"
           type="button"
-          aria-label={uiText("Página anterior", "Previous page", locale)}
-          title={uiText("Re Pág: anterior · Inicio: primera", "Page Up: previous · Home: first", locale)}
+          aria-label={uiText("previousPage", locale)}
+          title={uiText("previousPageShortcut", locale)}
           aria-keyshortcuts="PageUp Home"
           disabled={!hasPrevious}
           onClick={() => changePage(page - 1, onPrevious)}
         >
-          <span className="ui-ledger-pagination__nav-label">{uiText("Anterior", "Previous", locale)}</span>
+          <span className="ui-ledger-pagination__nav-label">{uiText("previous", locale)}</span>
         </button>
-        <ol className="ui-ledger-pagination__pages" aria-label={uiText("Números de página", "Page numbers", locale)}>
+        <ol className="ui-ledger-pagination__pages" aria-label={uiText("pageNumbers", locale)}>
           {items.map((item, index) => item === "ellipsis"
             ? <li key={`ellipsis-${index}`} className="ui-ledger-pagination__ellipsis" aria-hidden="true">…</li>
             : <li key={item}><button
               className="ui-ledger-pagination__page-button"
               type="button"
-              aria-label={uiText(`Ir a página ${item}`, `Go to page ${item}`, locale)}
+              aria-label={uiText("goToPage", locale, {page: item})}
               aria-current={item === page ? "page" : undefined}
               onClick={() => changePage(item)}
             >{item}</button></li>)}
@@ -123,13 +123,13 @@ export function LedgerPagination(props: LedgerPaginationProps) {
         <button
           className="ui-ledger-pagination__nav-button ui-ledger-pagination__nav-button--next"
           type="button"
-          aria-label={uiText("Página siguiente", "Next page", locale)}
-          title={uiText("Av Pág: siguiente · Fin: última", "Page Down: next · End: last", locale)}
+          aria-label={uiText("nextPage", locale)}
+          title={uiText("nextPageShortcut", locale)}
           aria-keyshortcuts="PageDown End"
           disabled={!hasNext}
           onClick={() => changePage(page + 1, onNext)}
         >
-          <span className="ui-ledger-pagination__nav-label">{uiText("Siguiente", "Next", locale)}</span>
+          <span className="ui-ledger-pagination__nav-label">{uiText("next", locale)}</span>
         </button>
       </div>
     </nav>

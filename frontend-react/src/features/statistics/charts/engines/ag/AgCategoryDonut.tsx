@@ -11,12 +11,7 @@ export default function AgCategoryDonut({segments, title, label, format, selecte
     ...agChartDefaults,
     data: segments,
     padding: 0,
-    locale: {
-      localeText: {
-        ...agChartLocaleText(locale),
-        ariaAnnounceChart: locale === "en" ? "chart, ${seriesCount}[number] series" : "gráfico, número de series: ${seriesCount}[number]",
-      },
-    },
+    locale: {localeText: agChartLocaleText(locale)},
     tooltip: {enabled: true, range: "exact", delay: 0},
     listeners: {
       seriesNodeClick: ({datum}) => {

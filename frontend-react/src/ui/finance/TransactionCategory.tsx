@@ -8,5 +8,5 @@ export function TransactionCategory({category}: {
   const locale = useUiLocale();
   return category
     ? <span className="ui-transaction-category"><EntityMarker entity={category} kind="category" /></span>
-    : <span className="ui-transaction-category is-warning">{uiText("Sin categoría", "Uncategorized", locale)}</span>;
+    : <span className="ui-transaction-category is-warning">{uiText("uncategorized", locale)}</span>;
 }

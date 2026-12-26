@@ -1,11 +1,16 @@
-import {render, screen} from "@testing-library/react";
-import {AG_CHARTS_LOCALE_EN_US, AG_CHARTS_LOCALE_ES_ES} from "ag-charts-locale";
+import {fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {AG_CHARTS_LOCALE_DE_DE, AG_CHARTS_LOCALE_EN_US, AG_CHARTS_LOCALE_ES_ES, AG_CHARTS_LOCALE_FR_FR} from "ag-charts-locale";
 import {act} from "react";
 import {describe, expect, it, vi} from "vitest";
 import {compactEuro, euro, formatDate, formatDateTimeShort, formatMonth, parseMoneyInput} from "../format";
 import {annualDueDate} from "../features/planning/planningDates";
 import {agChartLocaleText} from "../features/statistics/charts/engines/ag/agChartSetup";
-import {useI18n} from "../shared/i18n/catalog";
+import {getCatalog, loadCatalog, t, useI18n} from "../shared/i18n/catalog";
+import {LanguageSelector} from "../shared/i18n/LanguageSelector";
+import {de} from "../shared/i18n/de";
+import {fr} from "../shared/i18n/fr";
+import {uiMessages} from "../ui/foundations/messages";
+import {formatPercent, formatPercentagePoints} from "../features/statistics/statisticsFormatting";
 import {en} from "../shared/i18n/en";
 import {es} from "../shared/i18n/es";
 import {
@@ -16,11 +21,11 @@ import {
   setLocale,
   subscribeLocale,
 } from "../shared/i18n/locale";
-import {getUiLocale, subscribeUiLocale} from "../ui/foundations/locale";
+import {getUiLocale, subscribeUiLocale, transactionNoun, uiText} from "../ui/foundations/locale";
 import {LedgerPagination} from "../ui/finance/LedgerPagination";
 
 function placeholders(text: string): string[] {
-  return [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]))].sort();
+  return [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
 }
 
 function createMemoryStorage(initial: Record<string, string> = {}) {
@@ -32,15 +37,72 @@ function createMemoryStorage(initial: Record<string, string> = {}) {
 }
 
 describe("i18n catalogs and locale behavior", () => {
-  it("keeps full key, non-empty value, and placeholder parity between ES and EN", () => {
-    const esKeys = Object.keys(es).sort();
-    const enKeys = Object.keys(en).sort();
-    expect(enKeys).toEqual(esKeys);
+  it.each(["es", "en", "fr", "de"] as const)("checks messages, placeholders and UI labels in %s", async (locale) => {
+    const translations = {es, en, fr, de}[locale];
+    await loadCatalog(locale);
+    expect(getCatalog(locale)).toBe(translations);
+    expect(Object.keys(translations).sort()).toEqual(Object.keys(es).sort());
+    for (const key of Object.keys(es) as Array<keyof typeof es>) {
+      const value = translations[key];
+      expect(value.trim().length, key).toBeGreaterThan(0);
+      expect(placeholders(value), key).toEqual(placeholders(es[key]));
+    }
+    for (const [key, values] of Object.entries(uiMessages)) {
+      expect(values[locale].trim().length, key).toBeGreaterThan(0);
+      expect(placeholders(values[locale]), key).toEqual(placeholders(values.es));
+    }
+  });
 
-    for (const key of esKeys as Array<keyof typeof es>) {
-      expect(es[key].trim().length, `Empty ES value for ${key}`).toBeGreaterThan(0);
-      expect(en[key].trim().length, `Empty EN value for ${key}`).toBeGreaterThan(0);
-      expect(placeholders(en[key]), `Placeholder mismatch for ${key}`).toEqual(placeholders(es[key]));
+  it.each([
+    {locale: "fr", label: "Français", date: "15/10/2026", month: "janvier 2026", never: "Jamais", amount: "1\u202f234,56", single: "opération", many: "opérations", chart: AG_CHARTS_LOCALE_FR_FR},
+    {locale: "de", label: "Deutsch", date: "15.10.2026", month: "Januar 2026", never: "Nie", amount: "1.234,56", single: "Buchung", many: "Buchungen", chart: AG_CHARTS_LOCALE_DE_DE},
+  ] as const)("changes the whole UI, dates, number formats and mobile shortcuts to $label", async ({locale, label, date, month, never, amount, single, many, chart}) => {
+    const link = document.createElement("link");
+    link.rel = "manifest";
+    document.head.append(link);
+    const changed = vi.fn();
+    try {
+      render(<LanguageSelector onChange={changed} />);
+      const button = screen.getByRole("button", {name: label});
+      expect(button).toHaveAttribute("lang", locale);
+      fireEvent.click(button);
+      await waitFor(() => expect(button).toHaveAttribute("aria-pressed", "true"));
+      expect(changed).toHaveBeenCalledWith(true);
+      expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe(locale);
+      expect(document.documentElement.lang).toBe(locale);
+      expect(link.getAttribute("href")).toBe("/manifest." + locale + ".webmanifest");
+      expect(screen.getByRole("group", {name: t("language.label")})).toBeVisible();
+      expect(formatDate("2026-10-15")).toBe(date);
+      expect(formatDate("")).toBe(never);
+      expect(formatMonth("2026-01-01")).toBe(month);
+      expect(euro(1234.56)).toContain(amount);
+      expect(parseMoneyInput(amount)).toBe(1234.56);
+      expect(formatPercent(12.5)).toBe("12,5 %");
+      expect(formatPercentagePoints(null)).toBe(t("dashboard.noComparableBase"));
+      expect(agChartLocaleText(locale)).toBe(chart);
+      expect(transactionNoun(1, locale)).toBe(single);
+      expect(transactionNoun(2, locale)).toBe(many);
+      expect(uiText("removePeriod", locale, {from: "01", to: "31"})).toMatch(/01.*31/);
+    } finally {
+      localStorage.removeItem(LOCALE_STORAGE_KEY);
+      link.remove();
+    }
+  });
+
+  it("keeps the most recent selection if an earlier language is still loading", async () => {
+    const changed = vi.fn();
+    render(<LanguageSelector onChange={changed} />);
+    try {
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", {name: "Deutsch"}));
+        fireEvent.click(screen.getByRole("button", {name: "English"}));
+        await loadCatalog("de");
+      });
+      expect(getLocale()).toBe("en");
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("en");
+    } finally {
+      localStorage.removeItem(LOCALE_STORAGE_KEY);
     }
   });
 
@@ -78,14 +140,18 @@ describe("i18n catalogs and locale behavior", () => {
     }
   });
 
-  it("detects browser locale with EN default except for es*", () => {
+  it("uses the first supported browser language and otherwise defaults to English", () => {
     expect(detectBrowserLocale({languages: ["en-US"]})).toBe("en");
-    expect(detectBrowserLocale({languages: ["fr-FR"]})).toBe("en");
+    expect(detectBrowserLocale({languages: ["fr-FR"]})).toBe("fr");
     expect(detectBrowserLocale({languages: ["es-ES"]})).toBe("es");
     expect(detectBrowserLocale({languages: ["es-MX", "en-US"]})).toBe("es");
     expect(detectBrowserLocale({languages: ["en-US", "es-ES"]})).toBe("en");
     expect(detectBrowserLocale({language: "es"})).toBe("es");
-    expect(detectBrowserLocale({language: "de-DE"})).toBe("en");
+    expect(detectBrowserLocale({language: "de-DE"})).toBe("de");
+    expect(detectBrowserLocale({languages: ["it", "FR-ca", "es"]})).toBe("fr");
+    expect(detectBrowserLocale({languages: ["esoteric", "de-AT"]})).toBe("de");
+    expect(detectBrowserLocale({language: "frantic"})).toBe("en");
+    expect(detectBrowserLocale({language: "pt-BR"})).toBe("en");
     expect(detectBrowserLocale({})).toBe("en");
     vi.stubGlobal("navigator", undefined);
     try {
@@ -98,8 +164,9 @@ describe("i18n catalogs and locale behavior", () => {
   it("prioritizes stored preference over browser language and handles storage errors", () => {
     const storage = createMemoryStorage({[LOCALE_STORAGE_KEY]: "en"});
     expect(resolveInitialLocale(storage, {languages: ["es-ES"]})).toBe("en");
-    expect(resolveInitialLocale(createMemoryStorage({[LOCALE_STORAGE_KEY]: "fr"}), {languages: ["es-ES"]})).toBe("es");
-    expect(resolveInitialLocale(createMemoryStorage(), {languages: ["fr-FR"]})).toBe("en");
+    expect(resolveInitialLocale(createMemoryStorage({[LOCALE_STORAGE_KEY]: "fr"}), {languages: ["es-ES"]})).toBe("fr");
+    expect(resolveInitialLocale(createMemoryStorage({[LOCALE_STORAGE_KEY]: "it"}), {languages: ["de-CH"]})).toBe("de");
+    expect(resolveInitialLocale(createMemoryStorage(), {languages: ["fr-FR"]})).toBe("fr");
 
     const throwing = {
       getItem: () => { throw new Error("blocked"); },

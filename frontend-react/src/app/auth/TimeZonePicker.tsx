@@ -3,20 +3,36 @@ import {supportedTimeZone} from "../../format";
 import {Check, MapPin} from "lucide-react";
 import {Button} from "../../ui/controls/Button";
 import {useI18n} from "../../shared/i18n/catalog";
+import type {AppLocale} from "../../shared/i18n/locale";
 
-const names: Record<string, string> = {
-  "Atlantic/Canary": "Canarias", "Europe/London": "Londres", "Europe/Paris": "París",
-  "Europe/Lisbon": "Lisboa", "Europe/Berlin": "Berlín", "Europe/Rome": "Roma",
-  "America/Mexico_City": "Ciudad de México", "America/New_York": "Nueva York",
-  "America/Bogota": "Bogotá", "America/Los_Angeles": "Los Ángeles", "Asia/Tokyo": "Tokio",
+const names: Record<string, Partial<Record<AppLocale, string>>> = {
+  "Atlantic/Canary": {es: "Canarias", fr: "Îles Canaries", de: "Kanarische Inseln"},
+  "Europe/London": {es: "Londres", fr: "Londres"},
+  "Europe/Paris": {es: "París"},
+  "Europe/Lisbon": {es: "Lisboa", fr: "Lisbonne", de: "Lissabon"},
+  "Europe/Berlin": {es: "Berlín"},
+  "Europe/Rome": {es: "Roma", de: "Rom"},
+  "Europe/Brussels": {es: "Bruselas", fr: "Bruxelles", de: "Brüssel"},
+  "Europe/Vienna": {es: "Viena", fr: "Vienne", de: "Wien"},
+  "Europe/Zurich": {es: "Zúrich", de: "Zürich"},
+  "America/Mexico_City": {es: "Ciudad de México", fr: "Mexico", de: "Mexiko-Stadt"},
+  "America/New_York": {es: "Nueva York"},
+  "America/Bogota": {es: "Bogotá"},
+  "America/Los_Angeles": {es: "Los Ángeles"},
+  "Asia/Tokyo": {es: "Tokio", de: "Tokio"},
 };
 
 const aliases: Record<string, string> = {
-  "Europe/Madrid": "España Spain Barcelona Sevilla Valencia Bilbao Zaragoza Málaga",
-  "Atlantic/Canary": "España Spain Canarias Tenerife Las Palmas Canary Islands",
+  "Europe/Madrid": "España Spain Espagne Spanien Barcelona Sevilla Valencia Bilbao Zaragoza Málaga",
+  "Atlantic/Canary": "España Spain Espagne Spanien Canarias Tenerife Las Palmas Canary Islands",
   "America/Mexico_City": "CDMX Guadalajara", "America/Bogota": "Colombia Medellín",
   "America/Buenos_Aires": "Argentina", "America/Lima": "Perú", "America/Santiago": "Chile",
-  "Europe/London": "UK United Kingdom Reino Unido", "America/New_York": "NYC Eastern",
+  "Europe/Paris": "France Francia Frankreich Lyon Marseille Toulouse Bordeaux",
+  "Europe/Berlin": "Deutschland Germany Alemania Allemagne Hamburg München Munich Köln Frankfurt",
+  "Europe/Vienna": "Österreich Austria Autriche",
+  "Europe/Zurich": "Schweiz Suisse Switzerland Suiza Genève",
+  "Europe/Brussels": "Belgique Belgien Belgium Bélgica",
+  "Europe/London": "UK United Kingdom Reino Unido Royaume-Uni Vereinigtes Königreich", "America/New_York": "NYC Eastern",
   "America/Los_Angeles": "San Francisco Pacific",
 };
 
@@ -35,11 +51,11 @@ export function TimeZonePicker({zone, onSelect, open, onOpen}: {
     return [...new Set([zone, device, "Europe/Madrid", "Atlantic/Canary", "UTC", "America/Mexico_City",
       "America/Bogota", "America/New_York", "Europe/London", ...(list ?? Object.keys(names))])];
   });
-  const city = (id: string) => (locale === "es" && names[id]) || id.split("/").pop()!.replace(/_/g, " ");
+  const city = (id: string) => names[id]?.[locale] || id.split("/").pop()!.replace(/_/g, " ");
   const offset = (id: string) => new Intl.DateTimeFormat("en", {timeZone: id, timeZoneName: "shortOffset"})
     .formatToParts(new Date()).find(part => part.type === "timeZoneName")?.value.replace("GMT", "UTC");
   const term = normalize(query);
-  const matches = term ? zones.filter(id => normalize([city(id), id, names[id] ?? "", aliases[id] ?? ""].join(" ")).includes(term))
+  const matches = term ? zones.filter(id => normalize([city(id), id, ...Object.values(names[id] ?? {}), aliases[id] ?? ""].join(" ")).includes(term))
     .sort((a,b) => Number(normalize(city(b)).startsWith(term)) - Number(normalize(city(a)).startsWith(term))) : zones;
   const choose = (next: string) => {
     onSelect(next);
