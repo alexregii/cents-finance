@@ -1,10 +1,16 @@
-import type {CsvImportBulkRequest, CsvImportRowActionRequest, ImportPayload, ImportProfile, ImportRow, ImportRowsPayload} from "../model/imports";
+import type {CsvImportBulkRequest, CsvImportPreview, CsvImportRowActionRequest, ImportPayload, ImportProfile, ImportRow, ImportRowsPayload} from "../model/imports";
 import {jsonBody, request, type ReadOptions} from "./client";
 
 export function csvParams({page = 1, filter = "pending"}: {page?: number; filter?: "pending" | "all"} = {}) {
   const params = new URLSearchParams({page: String(page)});
   if (filter === "pending") params.set("status", "pending");
   return params;
+}
+
+export function previewImport(file: File, signal: AbortSignal) {
+  const body = new FormData();
+  body.set("file", file);
+  return request<CsvImportPreview>("/api/imports/preview/", {method: "POST", body, signal, cache: "no-store"});
 }
 
 export const importsApi = {

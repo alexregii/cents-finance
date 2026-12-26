@@ -18,6 +18,17 @@ export type CsvImportBulkRequest =
   | Readonly<{action: "confirm"; rows: readonly number[]; categories: Readonly<Record<string, string>>}>
   | Readonly<{action: "skip"; rows: readonly number[]}>;
 
+export interface CsvImportPreview {
+  ok: true;
+  template: "es-v1" | "fr-v1" | "de-v1";
+  row_count: number;
+  ambiguous_dates: boolean;
+  split_amounts: boolean;
+  fees: boolean;
+  currency_column: boolean;
+  rows: {row: number; date: string; description: string; amount_cents: number}[];
+}
+
 export interface ImportProfile {
   id: number;
   name: string;
