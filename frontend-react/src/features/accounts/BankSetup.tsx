@@ -1,45 +1,62 @@
-import {useEffect, useRef, useState, type FormEvent} from "react";
+import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent} from "react";
 import {ArrowRight, Copy, Download, ExternalLink, ShieldCheck} from "lucide-react";
 import {Button, ButtonLink} from "../../ui/controls/Button";
 import {FormField, Input} from "../../ui/controls/FormField";
+import {ApiError} from "../../shared/api/client";
 import {ErrorBanner, LoadingPanel} from "../../shared/components/ui";
 import {useAsyncAction} from "../../shared/hooks/useAsyncAction";
+import {useLatestTask} from "../../shared/hooks/useLatestRead";
 import {useI18n} from "../../shared/i18n/catalog";
 import {errorMessage} from "../../shared/lib/errors";
 import {accountsApi, type BankSetupInfo} from "./api";
 
 export function BankSetup({onReady}: {onReady: () => Promise<void>}) {
   const {t} = useI18n();
-  const [info, setInfo] = useState<BankSetupInfo>();
+  const [info, setInfo] = useState<BankSetupInfo & {resumed?: boolean}>();
   const [error, setError] = useState("");
   const [busy, run] = useAsyncAction();
+  const {loading, read} = useLatestTask(true);
   const [linking, setLinking] = useState(false);
   const callback = useRef<HTMLTextAreaElement>(null);
   const [activated, setActivated] = useState(false);
   const [copied, setCopied] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
+  const retry = useRef<HTMLButtonElement>(null);
+  const password = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    accountsApi.bankSetup(controller.signal).then(result => {
-      if (!controller.signal.aborted) setInfo(result);
-    }).catch(reason => {
-      if (!controller.signal.aborted) setError(errorMessage(reason, t("api.bank_check")));
-    });
-    return () => controller.abort();
-  }, [t]);
-  useEffect(() => {title.current?.focus();}, [info, linking]);
-
-  if (!info) return error ? <ErrorBanner message={error} /> : <LoadingPanel label={t("bankSetup.loading")} />;
   const act = (work: () => Promise<void>) => void run(async () => {
     setError("");
     try {await work();} catch (reason) {setError(errorMessage(reason, t("api.bank_check")));}
   });
+  const check = () => void read(async (current, signal) => {
+    setInfo(undefined);
+    setLinking(false);
+    setCopied(false);
+    try {
+      const result = await accountsApi.bankSetup(signal);
+      if (!current()) return;
+      setInfo({...result, resumed: Boolean(result.certificate && !result.revalidate)});
+      setError("");
+    } catch (reason) {
+      if (!current()) return;
+      // Activation may have succeeded even if its response was lost.
+      if (reason instanceof ApiError && reason.code === "bank_exists") {
+        setActivated(true);
+        act(onReady);
+      } else setError(errorMessage(reason, t("api.bank_check")));
+    }
+  });
+  const initialCheck = useEffectEvent(check);
+  useEffect(() => {initialCheck();}, []);
+  useLayoutEffect(() => {title.current?.focus();}, [info, linking]);
+  useLayoutEffect(() => {
+    if (error && !busy) (password.current ?? retry.current)?.focus();
+  }, [error, busy, linking]);
+
   const activate = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const form = event.currentTarget;
-    const values = new FormData(form);
-    form.querySelector<HTMLInputElement>("input[type=password]")!.value = "";
+    const values = new FormData(event.currentTarget);
+    if (password.current) password.current.value = "";
     act(async () => {
       await accountsApi.activateBank({id: String(values.get("id")).trim(), password: String(values.get("password"))});
       setActivated(true);
@@ -48,8 +65,20 @@ export function BankSetup({onReady}: {onReady: () => Promise<void>}) {
   };
   if (activated) return <div className="accounts-bank-setup">
     <p role="status">{t("bankSetup.activated")}</p>
-    {error && <Button variant="secondary" disabled={busy} onClick={() => act(onReady)}>{t("common.retry")}</Button>}
+    {error && <Button ref={retry} variant="secondary" disabled={busy} onClick={() => act(onReady)}>{t("common.retry")}</Button>}
   </div>;
+  const failure = error && <>
+    <ErrorBanner message={error} />
+    {(!info?.certificate || linking) && <Button ref={retry} variant="secondary" aria-busy={loading || undefined}
+      aria-disabled={loading || undefined} onClick={() => {if (!loading) check();}}>
+      {t(loading ? "bankSetup.loading" : "bankSetup.retry")}
+    </Button>}
+  </>;
+  if (!info || (!info.certificate && error)) return failure
+    ? <div className="accounts-bank-setup">{failure}</div> : <LoadingPanel label={t("bankSetup.loading")} />;
+  const registered = <Button variant="primary" onClick={() => {setError(""); setLinking(true);}}>
+    {t(info.revalidate ? "bankSetup.updated" : "bankSetup.registered")}<ArrowRight aria-hidden="true" />
+  </Button>;
   return <div className="accounts-bank-setup">
     <h3 ref={title} tabIndex={-1}>{t(info.revalidate ? "bankSetup.revalidate" : linking ? "bankSetup.link" : info.certificate ? "bankSetup.register" : "bankSetup.personal")}</h3>
     {!info.certificate ? <>
@@ -60,6 +89,7 @@ export function BankSetup({onReady}: {onReady: () => Promise<void>}) {
         <ShieldCheck aria-hidden="true" />{t("bankSetup.prepare")}
       </Button>
     </> : !linking ? <>
+      {info.resumed && <><p>{t("bankSetup.resume")}</p>{registered}</>}
       <p>{t(info.revalidate ? "bankSetup.updateRedirect" : "bankSetup.upload")}</p>
       {!info.revalidate && <ButtonLink variant="secondary" href={`data:application/x-pem-file;charset=utf-8,${encodeURIComponent(info.certificate)}`}
         download="cents-public.crt"><Download aria-hidden="true" />{t("bankSetup.download")}</ButtonLink>}
@@ -83,9 +113,7 @@ export function BankSetup({onReady}: {onReady: () => Promise<void>}) {
       <ButtonLink variant="secondary" target="_blank" rel="noreferrer" href="https://enablebanking.com/cp/applications">
         {t("bankSetup.panel")}<ExternalLink aria-hidden="true" />
       </ButtonLink>
-      <Button variant="primary" onClick={() => {setError(""); setLinking(true);}}>
-        {t(info.revalidate ? "bankSetup.updated" : "bankSetup.registered")}<ArrowRight aria-hidden="true" />
-      </Button>
+      {!info.resumed && registered}
     </> : <>
       {info.revalidate ? <p>{t("bankSetup.sameId")}</p> : <>
       <p>{t("bankSetup.authorize")}</p>
@@ -96,12 +124,12 @@ export function BankSetup({onReady}: {onReady: () => Promise<void>}) {
           <Input name="id" required maxLength={36} autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={busy} />
         </FormField>
         <FormField label={t("bankSetup.password")}>
-          <Input name="password" type="password" required autoComplete="current-password" disabled={busy} />
+          <Input ref={password} name="password" type="password" required autoComplete="current-password" disabled={busy} />
         </FormField>
         <Button type="submit" variant="primary" loading={busy} loadingLabel={t("bankSetup.validating")}>{t("bankSetup.validate")}</Button>
         <Button variant="secondary" disabled={busy} onClick={() => {setLinking(false); setError("");}}>{t("setup.back")}</Button>
       </form>
     </>}
-    {error && <ErrorBanner message={error} />}
+    {failure}
   </div>;
 }
