@@ -18,7 +18,22 @@ pub const CSV_CHOICES: &str = "CREATE TABLE IF NOT EXISTS cents_csv_category_cho
     parent TEXT NOT NULL CHECK(length(parent) BETWEEN 1 AND 80),
     child TEXT NOT NULL CHECK(length(child)<=80)) STRICT";
 
+pub fn has_table(db: &rusqlite::Connection, name: &str) -> rusqlite::Result<bool> {
+    db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?1 COLLATE NOCASE")?
+        .exists([name])
+}
+
 pub fn has_csv_choices(db: &rusqlite::Connection) -> rusqlite::Result<bool> {
-    db.prepare("SELECT 1 FROM sqlite_schema WHERE name='cents_csv_category_choice' COLLATE NOCASE")?
-        .exists([])
+    has_table(db, "cents_csv_category_choice")
+}
+
+pub fn clear_batch_choices(db: &rusqlite::Connection, batch_id: i64) -> rusqlite::Result<()> {
+    if has_csv_choices(db)? {
+        db.execute(
+            "DELETE FROM cents_csv_category_choice
+             WHERE row_id IN (SELECT id FROM ledger_importrow WHERE batch_id=?1)",
+            [batch_id],
+        )?;
+    }
+    Ok(())
 }

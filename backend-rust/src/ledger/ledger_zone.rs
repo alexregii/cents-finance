@@ -11,11 +11,7 @@ pub fn save(db: &rusqlite::Connection, zone: chrono_tz::Tz) -> rusqlite::Result<
 pub fn read(db: &rusqlite::Connection) -> rusqlite::Result<chrono_tz::Tz> {
     // Executing SQL refreshes SQLite's schema cache after setup or restore
     // created the preferences table through a different connection.
-    let configured = db
-        .prepare(
-            "SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='cents_preferences'",
-        )?
-        .exists([])?;
+    let configured = cents_storage::schema::has_table(db, "cents_preferences")?;
     let tz = if configured {
         let name: String = db.query_row(
             "SELECT time_zone FROM main.cents_preferences WHERE id=1",

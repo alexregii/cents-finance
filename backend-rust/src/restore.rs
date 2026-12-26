@@ -1,5 +1,7 @@
 //! Checks shared by ZIP preview, confirmation and the offline restore command.
-use crate::ledger::{calendar::read_ledger_zone, canonical_uuid, history::valid_digest};
+use crate::ledger::{
+    calendar::read_ledger_zone, canonical_uuid, history::valid_digest, timestamp_utc,
+};
 use rusqlite::Connection;
 use webauthn_rs::prelude::{Passkey, Uuid};
 
@@ -15,8 +17,7 @@ pub fn verify(db: &Connection) -> Result<usize, String> {
     }
     read_ledger_zone(db).map_err(|_| "La zona horaria del libro no es válida.")?;
     let present = |name| {
-        db.prepare("SELECT 1 FROM sqlite_schema WHERE name=?1")
-            .and_then(|mut q| q.exists([name]))
+        cents_storage::schema::has_table(db, name)
             .map_err(|_| "No se pudo leer el catálogo de la copia.")
     };
     if present("cents_write_receipt")? && !receipts_valid(db).unwrap_or(false) {
@@ -161,13 +162,15 @@ fn reconciliations_valid(db: &Connection) -> rusqlite::Result<bool> {
     use crate::ledger::{SqlCents, history::reconciliation};
     let mut stmt = db.prepare(
         "SELECT CAST(statement_balance AS TEXT), CAST(ledger_balance AS TEXT),
-        CAST(difference AS TEXT),status FROM ledger_reconciliationsnapshot",
+        CAST(difference AS TEXT),status,created_at FROM ledger_reconciliationsnapshot",
     )?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
         let cents = |i: usize| row.get::<_, SqlCents>(i).map(|amount| amount.0);
         let status = row.get::<_, String>(3)?;
-        if reconciliation(cents(0)?, cents(1)?) != Some((cents(2)?, status.as_str())) {
+        if reconciliation(cents(0)?, cents(1)?) != Some((cents(2)?, status.as_str()))
+            || timestamp_utc(&row.get::<_, String>(4)?).is_none()
+        {
             return Ok(false);
         }
     }
@@ -178,7 +181,7 @@ fn closes_valid(db: &Connection) -> rusqlite::Result<bool> {
     use crate::ledger::history::{close_document, close_key};
     let mut stmt = db.prepare(
         "SELECT basis,version,status_at_close,origin,source_digest,request_digest,
-        idempotency_key,report,accounts,issues,declarations FROM ledger_monthlyclose",
+        idempotency_key,report,accounts,issues,declarations,created_at FROM ledger_monthlyclose",
     )?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
@@ -190,6 +193,7 @@ fn closes_valid(db: &Connection) -> rusqlite::Result<bool> {
             || !valid_digest(&text("source_digest")?)
             || !valid_digest(&text("request_digest")?)
             || close_key(&text("idempotency_key")?).is_none()
+            || timestamp_utc(&text("created_at")?).is_none()
         {
             return Ok(false);
         }
@@ -290,7 +294,8 @@ mod tests {
         ] {
             reject(&db, &format!("CREATE TABLE {name}(id)"), name);
         }
-        db.execute_batch(schema::PREFERENCES).unwrap();
+        db.execute_batch(&schema::PREFERENCES.replace("cents_preferences", "CENTS_PREFERENCES"))
+            .unwrap();
         assert!(verify(&db).unwrap_err().contains("zona horaria"));
         db.execute(
             "INSERT INTO cents_preferences VALUES(1,'Europe/Madrid')",
@@ -314,6 +319,19 @@ mod tests {
           INSERT INTO ledger_reconciliationsnapshot(date,statement_balance,ledger_balance,difference,status,created_at,account_id)
             VALUES('2024-02-29',-10,0,-10,'difference',datetime('now'),1)").unwrap();
         assert_eq!(verify(&db), Ok(39));
+        reject(
+            &db,
+            "UPDATE ledger_reconciliationsnapshot SET created_at='bad'",
+            "conciliación",
+        );
+        db.execute_batch("INSERT INTO ledger_monthlyclose(month,basis,version,status_at_close,origin,source_digest,idempotency_key,request_digest,report,accounts,issues,declarations,correction_reason,created_at)
+          VALUES('2024-02-01','all',1,'clean','native',lower(hex(zeroblob(32))),lower(hex(zeroblob(16))),lower(hex(zeroblob(32))),'{}','[]','[]','[]','','2024-03-01 01:23:45.123456')").unwrap();
+        assert_eq!(verify(&db), Ok(39));
+        reject(
+            &db,
+            "UPDATE ledger_monthlyclose SET created_at='bad'",
+            "cierre",
+        );
         for (change, name) in [
             ("archived=2", "archived"),
             ("date='2026-02-29'", "date"),
@@ -343,7 +361,10 @@ mod tests {
     #[test]
     fn replays_require_well_formed_receipts_even_when_the_entry_is_gone() {
         let (_dir, db) = snapshot();
-        db.execute_batch(schema::WRITE_RECEIPT).unwrap();
+        db.execute_batch(
+            &schema::WRITE_RECEIPT.replace("cents_write_receipt", "CENTS_WRITE_RECEIPT"),
+        )
+        .unwrap();
         db.execute("INSERT INTO cents_write_receipt VALUES('00000000-0000-4000-8000-000000000001',?1,42,NULL,0)", ["a".repeat(64)]).unwrap();
         assert_eq!(verify(&db), Ok(39));
         for change in [

@@ -786,8 +786,8 @@ pub fn undo(tx: &Connection, id: i64) -> Result {
             partial = true;
             continue;
         }
+        let previous = array(&item["active_peers"]);
         if item["active"] == true
-            && let Some(previous) = item["active_peers"].as_array()
             && active_peers(tx, source)?
                 .iter()
                 .any(|id| !previous.contains(&json!(id)))

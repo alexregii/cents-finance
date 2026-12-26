@@ -410,8 +410,8 @@ fn row_json(
                 );
             }
         }
-        if ids.is_empty() {
-            ids = roots;
+        if ids.is_empty() || roots.len() > 1 {
+            ids.extend(roots);
         }
         payload["category_choice"] = json!({"parent":parent,"child":child,"ids":ids});
         if include_review {
@@ -442,9 +442,7 @@ pub fn delete_batch(connection: &mut Connection, id: i64) -> Result<Value, Error
             "No se puede eliminar un lote CSV que ya creó movimientos.".into(),
         ));
     }
-    if cents_storage::schema::has_csv_choices(&tx)? {
-        tx.execute("DELETE FROM cents_csv_category_choice WHERE row_id IN (SELECT id FROM ledger_importrow WHERE batch_id=?1)",[id])?;
-    }
+    cents_storage::schema::clear_batch_choices(&tx, id)?;
     tx.execute("DELETE FROM ledger_importrow WHERE batch_id=?1", [id])?;
     write_one(&tx, "DELETE FROM ledger_importbatch WHERE id=?1", [id])?;
     tx.commit()?;

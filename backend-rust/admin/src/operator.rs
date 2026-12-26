@@ -304,12 +304,27 @@ pub fn delete(
     Ok(DeleteResult::Deleted { description, files })
 }
 
+fn clear_csv_choice(db: &Connection, id: i64) -> rusqlite::Result<()> {
+    if cents_storage::schema::has_csv_choices(db)? {
+        db.execute(
+            "DELETE FROM cents_csv_category_choice WHERE row_id=?1",
+            [id],
+        )?;
+    }
+    Ok(())
+}
+
 fn remove_record(
     transaction: &Transaction<'_>,
     model: &Model,
     id: i64,
 ) -> Result<Vec<String>, AdminError> {
     let files = attachments::files_to_delete(transaction, model, id)?;
+    match model.name {
+        "importrow" => clear_csv_choice(transaction, id)?,
+        "importbatch" => cents_storage::schema::clear_batch_choices(transaction, id)?,
+        _ => {}
+    }
     let writes: &[&str] = match (model.app, model.name) {
         ("auth", "group") => &[
             "DELETE FROM auth_user_groups WHERE group_id=?1",
@@ -908,6 +923,13 @@ pub fn save(
         None
     };
     let record_id = persist(&transaction, model, id, &desired)?;
+    if model.name == "importrow"
+        && (text(&desired, "status") != "pending"
+            || integer(&desired, "category_id").is_some()
+            || integer(&desired, "transaction_id").is_some())
+    {
+        clear_csv_choice(&transaction, record_id)?;
+    }
     invalidate_finances(&transaction, model, record_id, id.map(|_| &previous))?;
     for (relation, existing, selected) in relations {
         let remove = format!(

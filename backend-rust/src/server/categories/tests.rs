@@ -528,3 +528,25 @@ fn legacy_paths_hidden_by_a_merge_can_be_restored_after_a_restart() {
         [3, 6]
     );
 }
+
+#[test]
+fn old_merge_without_peer_history_cannot_overwrite_a_reused_category_path() {
+    let (_dir, mut db) = ledger();
+    ledger_sqlite_migrations::drop_native_indexes(&mut db).unwrap();
+    db.execute("UPDATE ledger_category SET active=0 WHERE id=4", [])
+        .unwrap();
+    payment(&db, Some(3));
+    let op = merge_into_five(&mut db, json!([3]));
+    db.execute("UPDATE ledger_categorymergeoperation SET snapshot=json_remove(snapshot,'$.categories[0].active_peers') WHERE id=?1",[op]).unwrap();
+    db.execute("UPDATE ledger_category SET name='OCIO' WHERE id=1", [])
+        .unwrap();
+    assert!(matches!(
+        write(&mut db, |tx| merge::undo(tx, op)),
+        Err(Error::PathOccupied)
+    ));
+    assert_eq!(number(&db, "SELECT category_id FROM ledger_transaction"), 5);
+    db.execute("UPDATE ledger_category SET name='Comida' WHERE id=1", [])
+        .unwrap();
+    assert_eq!(undo(&mut db, op), false);
+    assert_eq!(number(&db, "SELECT category_id FROM ledger_transaction"), 3);
+}

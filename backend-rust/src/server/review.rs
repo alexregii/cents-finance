@@ -1184,7 +1184,8 @@ mod tests {
             (4,'Sol',3,'expense','#bbb','',1,0,4,0),
             (5,'SOL',3,'expense','#bbb','',1,0,5,0),
             (6,'óptica',NULL,'expense','#bbb','',0,0,6,0),
-            (7,'Comida',NULL,'income','#bbb','',1,0,7,0);").unwrap();
+            (7,'Comida',NULL,'income','#bbb','',1,0,7,0),
+            (8,'Pan',1,'expense','#bbb','',1,0,8,0);").unwrap();
         ledger_sqlite_migrations::migrate(&mut db).unwrap();
         let profile = csv_import::load_profile(&db, 1).unwrap();
         let upload = |db: &mut Connection| {
@@ -1208,7 +1209,7 @@ mod tests {
             first.rows.iter().map(|r| r.category_id).collect::<Vec<_>>(),
             [None, Some(3), None, Some(7), None]
         );
-        assert_eq!(count(&db, "SELECT count(*) FROM ledger_category"), 7);
+        assert_eq!(count(&db, "SELECT count(*) FROM ledger_category"), 8);
         drop(db);
         let mut db = cents_storage::open(dir.path().join("review.sqlite3")).unwrap();
         ledger_sqlite_migrations::migrate(&mut db).unwrap();
@@ -1243,7 +1244,10 @@ mod tests {
             json!({"parent":"Comida","child":"","ids":[1,2]})
         );
         assert_eq!(list["results"][2]["category_choice"]["ids"], json!([4, 5]));
-        assert_eq!(list["results"][4]["category_choice"]["child"], "Pan");
+        assert_eq!(
+            list["results"][4]["category_choice"],
+            json!({"parent":"Comida","child":"Pan","ids":[8,1,2]})
+        );
         assert!(list["results"][0]["category_suggestion"].is_null());
         assert_eq!(
             csv::confirm_safe_batch(&mut db, first.id).unwrap()["removed"],

@@ -573,3 +573,53 @@ fn operator_blocks_an_active_root_collision_before_the_unique_index_is_available
         );
     }
 }
+
+#[test]
+fn editing_or_removing_imports_keeps_only_outstanding_category_choices() {
+    let mut db = ledger();
+    db.execute_batch("PRAGMA foreign_keys=OFF;
+        INSERT INTO ledger_importbatch(id,filename,status,created_at,account_id)
+        VALUES(1,'uno.csv','review','2026-03-01',1),(2,'dos.csv','review','2026-03-01',2);
+        INSERT INTO ledger_importrow(id,row_number,date,description,amount,kind,fingerprint,possible_duplicate,status,batch_id)
+        VALUES (1,1,'2026-03-02','A',12,'expense','a',0,'pending',1),
+         (2,2,'2026-03-02','B',12,'expense','b',0,'pending',1),
+         (3,3,'2026-03-02','C',12,'expense','c',0,'pending',1),
+         (4,1,'2026-03-02','D',12,'expense','d',0,'pending',2);").unwrap();
+    db.execute_batch(cents_storage::schema::CSV_CHOICES)
+        .unwrap();
+    db.execute(
+        "INSERT INTO cents_csv_category_choice SELECT id,'Comida','' FROM ledger_importrow",
+        [],
+    )
+    .unwrap();
+    let remaining = |c: &Connection| {
+        c.query_row("SELECT COALESCE(group_concat(row_id),'') FROM (SELECT row_id FROM cents_csv_category_choice ORDER BY row_id)",[],|r|r.get::<_,String>(0)).unwrap()
+    };
+    let mut values = form(&[
+        ("batch", "1"),
+        ("row_number", "1"),
+        ("date", "2026-03-02"),
+        ("description", "Editada"),
+        ("amount", "12"),
+        ("kind", "expense"),
+        ("fingerprint", "a"),
+        ("status", "pending"),
+    ]);
+    saved(save(&mut db, "importrow", Some(1), &values));
+    assert_eq!(remaining(&db), "1,2,3,4");
+    values.insert("category".into(), vec!["1".into()]);
+    saved(save(&mut db, "importrow", Some(1), &values));
+    assert_eq!(remaining(&db), "2,3,4");
+    values.remove("category");
+    values.insert("row_number".into(), vec!["2".into()]);
+    values.insert("status".into(), vec!["skipped".into()]);
+    saved(save(&mut db, "importrow", Some(2), &values));
+    assert_eq!(remaining(&db), "3,4");
+    for (model, key, left) in [("importrow", 3, "4"), ("importbatch", 2, "")] {
+        assert!(matches!(
+            operator::delete(&mut db, &id(2), ("ledger", model), key).unwrap(),
+            operator::DeleteResult::Deleted { .. }
+        ));
+        assert_eq!(remaining(&db), left);
+    }
+}
