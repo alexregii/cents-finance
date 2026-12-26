@@ -87,6 +87,23 @@ mod tests {
     }
 
     #[test]
+    fn a_reused_connection_sees_the_first_zone_saved_by_another_connection() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("ledger.sqlite3");
+        let reader = rusqlite::Connection::open(&path).unwrap();
+        assert_eq!(
+            ledger_zone::read(&reader).unwrap(),
+            chrono_tz::Europe::Madrid
+        );
+        let writer = rusqlite::Connection::open(&path).unwrap();
+        save_ledger_zone(&writer, chrono_tz::Pacific::Auckland).unwrap();
+        assert_eq!(
+            ledger_zone::read(&reader).unwrap(),
+            chrono_tz::Pacific::Auckland
+        );
+    }
+
+    #[test]
     fn a_reused_worker_switches_from_a_new_york_ledger_to_a_legacy_ledger() {
         use_new_york_ledger();
         let midnight = "2027-01-01T05:00:00Z".parse::<DateTime<Utc>>().unwrap();

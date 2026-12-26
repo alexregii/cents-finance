@@ -116,9 +116,7 @@ export const dateInputValue = (date: Date) => {
   return `${year}-${month}-${day}`;
 };
 
-export const todayInputValue = () => dateInputValue(new Date());
-
-// Relative reporting periods follow the server's calendar, even when travelling.
+// New entries and relative reporting periods share the ledger's calendar when travelling.
 export function supportedTimeZone(timeZone?: string | null) {
   if (timeZone) {
     try {
@@ -134,4 +132,5 @@ export function setLedgerTimeZone(timeZone?: string | null) {
   ledgerCalendar = new Intl.DateTimeFormat("sv-SE", {timeZone: supportedTimeZone(timeZone)});
 }
 export const ledgerDate = (date = new Date()) => ledgerCalendar.format(date);
+export const todayInputValue = () => ledgerDate();
 export const ledgerMonth = (date?: Date) => ledgerDate(date).slice(0, 7);
