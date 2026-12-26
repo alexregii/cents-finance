@@ -58,6 +58,8 @@ pub(super) fn serve(method: &str, request_path: &str, root: &Path) -> Option<Htt
 
     if relative == Path::new("manifest.webmanifest")
         || relative == Path::new("manifest.es.webmanifest")
+        || relative == Path::new("manifest.fr.webmanifest")
+        || relative == Path::new("manifest.de.webmanifest")
     {
         return Some(serve_exact(
             &canonical_root,

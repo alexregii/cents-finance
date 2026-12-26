@@ -153,40 +153,96 @@ pub(super) fn insert_session(
 }
 
 pub(super) struct SetupPreferences<'a> {
-    pub spanish: bool,
+    pub language: &'a str,
     pub zone: chrono_tz::Tz,
     pub account: &'a str,
     pub opening: String,
 }
 // Never re-create categories removed by the owner or relabel an imported ledger.
-fn starter_catalog(db: &Connection, spanish: bool) -> rusqlite::Result<()> {
+fn starter_catalog(db: &Connection, language: &str) -> rusqlite::Result<()> {
+    let locale = match language {
+        "es" => 1,
+        "fr" => 2,
+        "de" => 3,
+        _ => 0,
+    };
     if !db
         .prepare("SELECT 1 FROM ledger_category LIMIT 1")?
         .exists([])?
     {
-        for (index, (kind, en, es, color)) in [
-            ("expense", "Housing", "Vivienda", "#3478f6"),
-            ("expense", "Groceries", "Supermercado", "#30a36c"),
-            ("expense", "Eating out", "Restaurantes", "#ff9f0a"),
-            ("expense", "Transport", "Transporte", "#af52de"),
-            ("expense", "Health", "Salud", "#e04c68"),
-            ("expense", "Shopping", "Compras", "#26a4b8"),
-            ("expense", "Leisure", "Ocio", "#5e5ce6"),
-            ("expense", "Other expenses", "Otros gastos", "#8e8e93"),
-            ("income", "Salary", "Nómina", "#30a36c"),
-            ("income", "Other income", "Otros ingresos", "#3478f6"),
+        for (index, (kind, names, color)) in [
+            (
+                "expense",
+                ["Housing", "Vivienda", "Logement", "Wohnen"],
+                "#3478f6",
+            ),
+            (
+                "expense",
+                ["Groceries", "Supermercado", "Courses", "Lebensmittel"],
+                "#30a36c",
+            ),
+            (
+                "expense",
+                ["Eating out", "Restaurantes", "Restaurants", "Restaurants"],
+                "#ff9f0a",
+            ),
+            (
+                "expense",
+                ["Transport", "Transporte", "Transports", "Mobilität"],
+                "#af52de",
+            ),
+            (
+                "expense",
+                ["Health", "Salud", "Santé", "Gesundheit"],
+                "#e04c68",
+            ),
+            (
+                "expense",
+                ["Shopping", "Compras", "Achats", "Einkäufe"],
+                "#26a4b8",
+            ),
+            (
+                "expense",
+                ["Leisure", "Ocio", "Loisirs", "Freizeit"],
+                "#5e5ce6",
+            ),
+            (
+                "expense",
+                [
+                    "Other expenses",
+                    "Otros gastos",
+                    "Autres dépenses",
+                    "Sonstige Ausgaben",
+                ],
+                "#8e8e93",
+            ),
+            (
+                "income",
+                ["Salary", "Nómina", "Salaire", "Gehalt"],
+                "#30a36c",
+            ),
+            (
+                "income",
+                [
+                    "Other income",
+                    "Otros ingresos",
+                    "Autres revenus",
+                    "Sonstige Einnahmen",
+                ],
+                "#3478f6",
+            ),
         ]
         .into_iter()
         .enumerate()
         {
             db.execute("INSERT INTO ledger_category (name, kind, color, icon, active, exclude_from_analytics, sort_order, is_favorite)
-              VALUES (?1,?2,?3,'',1,0,?4,0)", params![if spanish {es} else {en}, kind, color, index as i64])?;
+              VALUES (?1,?2,?3,'',1,0,?4,0)", params![names[locale], kind, color, index as i64])?;
         }
     }
     db.execute(
         "INSERT INTO ledger_importprofile (name, delimiter, date_format, date_column, description_column, amount_column, category_column, subcategory_column)
         SELECT ?1, ',', '%Y-%m-%d', 'date', 'description', 'amount', 'category', 'subcategory' WHERE NOT EXISTS (SELECT 1 FROM ledger_importprofile)",
-        [if spanish { "CSV genérico" } else { "Generic CSV" }],
+        [["Generic CSV", "CSV genérico", "CSV générique", "Standard-CSV"][locale]],
     )?;
     Ok(())
 }
@@ -232,7 +288,7 @@ pub(super) fn create_initial_account(
     )?;
     let id = tx.last_insert_rowid();
     backend_rust::ledger::calendar::save_ledger_zone(&tx, prefs.zone)?;
-    starter_catalog(&tx, prefs.spanish)?;
+    starter_catalog(&tx, prefs.language)?;
     if !prefs.account.is_empty() {
         tx.execute("INSERT INTO ledger_account (name,kind,opening_balance,active,color,created_at) VALUES(?1,'checking',?2,1,'#3069AA',?3)",params![prefs.account,prefs.opening,joined])?;
     }

@@ -24,7 +24,12 @@ pub fn collection(connection: &Connection) -> Result<Value, Error> {
     let profiles = profiles(connection, None)?;
     let default_profile_id = profiles
         .iter()
-        .find(|p| matches!(p["name"].as_str(), Some("CSV genérico" | "Generic CSV")))
+        .find(|p| {
+            matches!(
+                p["name"].as_str(),
+                Some("CSV genérico" | "Generic CSV" | "CSV générique" | "Standard-CSV")
+            )
+        })
         .map(|p| &p["id"]);
     let batches = batches(connection, None, &profiles)?;
     let accounts =

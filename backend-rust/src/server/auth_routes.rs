@@ -358,7 +358,7 @@ fn setup(
         return coded_failure(400, "setup_account", "Comprueba el nombre de la cuenta.");
     }
     let prefs = session::SetupPreferences {
-        spanish: payload["language"] == "es",
+        language: payload["language"].as_str().unwrap_or("en"),
         zone,
         account,
         opening: backend_rust::ledger::format_cents(opening.unwrap_or_default()),

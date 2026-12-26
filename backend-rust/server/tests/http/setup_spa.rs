@@ -574,7 +574,12 @@ fn spa_serving_handles_assets_manifest_sw_headers_fallback_traversal_and_reserve
         "<!doctype html><h1>Cents</h1>",
     )
     .unwrap();
-    for name in ["manifest.webmanifest", "manifest.es.webmanifest"] {
+    for name in [
+        "manifest.webmanifest",
+        "manifest.es.webmanifest",
+        "manifest.fr.webmanifest",
+        "manifest.de.webmanifest",
+    ] {
         fs::write(static_root.join(name), r#"{"name":"Cents"}"#).unwrap();
     }
     fs::write(
@@ -658,7 +663,12 @@ fn spa_serving_handles_assets_manifest_sw_headers_fallback_traversal_and_reserve
     assert_ne!(missing_asset.body, b"<!doctype html><h1>Cents</h1>");
 
     // Manifest and Service Worker have exact MIME types & cache policies.
-    for path in ["/manifest.webmanifest", "/manifest.es.webmanifest"] {
+    for path in [
+        "/manifest.webmanifest",
+        "/manifest.es.webmanifest",
+        "/manifest.fr.webmanifest",
+        "/manifest.de.webmanifest",
+    ] {
         let manifest = server.request("GET", path, &[], b"");
         assert_eq!(manifest.status, 200);
         assert_eq!(
@@ -927,10 +937,85 @@ fn onboarding_and_owner_scoped_mcp_access() {
     );
 }
 
+#[test]
+fn setup_only_translates_new_ledgers_and_keeps_owner_edits_across_restarts() {
+    for (language, category, profile, next) in [
+        ("fr", "Courses", "CSV générique", "de"),
+        ("de", "Lebensmittel", "Standard-CSV", "fr"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = migrated_db(dir.path());
+        let (_, cookies, _) = setup_owner_with(
+            &db,
+            json!({
+                "language": language, "time_zone": "Europe/Berlin",
+                "account_name": "Wallet", "opening_balance": "-18.42"
+            }),
+        );
+        let c = Connection::open(&db).unwrap();
+        let id: i64 = c
+            .query_row(
+                "SELECT id FROM ledger_category WHERE name=?1 AND kind='expense'",
+                [category],
+                |r| r.get(0),
+            )
+            .unwrap();
+        c.execute(
+            "UPDATE ledger_category SET name='My groceries' WHERE id=?1",
+            [id],
+        )
+        .unwrap();
+        c.execute("INSERT INTO ledger_categoryrule
+            (description,normalized_description,kind,active,created_at,updated_at,category_id,
+             priority,match_mode,account_id,amount_min,amount_max,last_test_result,application_count)
+             VALUES ('Shop','shop','expense',1,'2026-01-01','2026-01-01',?1,1,'exact',NULL,NULL,NULL,'{}',0)", [id]).unwrap();
+        let profile_id: i64 = c
+            .query_row(
+                "SELECT id FROM ledger_importprofile WHERE name=?1",
+                [profile],
+                |r| r.get(0),
+            )
+            .unwrap();
+        for locale in [next, language] {
+            let server = TestServer::start(&db, &[]);
+            let headers = [("Cookie", cookies.as_str()), ("Accept-Language", locale)];
+            let imports = server.request("GET", "/api/imports/", &headers, b"").json();
+            assert_eq!(imports["profiles"].as_array().unwrap().len(), 1);
+            assert_eq!(imports["default_profile_id"], profile_id);
+            assert_eq!(imports["profiles"][0]["name"], profile);
+            let session = server
+                .request("GET", "/api/auth/session/", &headers, b"")
+                .json();
+            assert_eq!(session["setup_required"], false);
+            assert_eq!(session["time_zone"], "Europe/Berlin");
+            let count: i64 = c
+                .query_row("SELECT COUNT(*) FROM ledger_category", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(count, 10);
+            assert!(c.prepare("SELECT 1 FROM ledger_category c JOIN ledger_categoryrule r ON c.id=r.category_id
+               WHERE c.id=?1 AND c.name='My groceries' AND r.description='Shop'").unwrap().exists([id]).unwrap());
+            assert!(
+                c.prepare(
+                    "SELECT 1 FROM ledger_account WHERE name='Wallet' AND opening_balance=-18.42"
+                )
+                .unwrap()
+                .exists([])
+                .unwrap()
+            );
+        }
+    }
+}
+
 fn setup_owner(db: &Path) -> (String, String, String) {
+    setup_owner_with(db, json!({}))
+}
+
+fn setup_owner_with(db: &Path, mut payload: serde_json::Value) -> (String, String, String) {
     let server = TestServer::start(db, &[]);
     let boot = server.request("GET", "/api/auth/session/", &[], b"");
     let password = format!("B1!d{}", random_string(28));
+    payload["username"] = json!("alex");
+    payload["password"] = json!(password);
     let issued = server.request(
         "POST",
         "/api/auth/setup/",
@@ -939,9 +1024,7 @@ fn setup_owner(db: &Path) -> (String, String, String) {
             ("X-CSRFToken", boot.json()["csrf_token"].as_str().unwrap()),
             ("Content-Type", "application/json"),
         ],
-        json!({"username":"alex","password":password})
-            .to_string()
-            .as_bytes(),
+        payload.to_string().as_bytes(),
     );
     assert_eq!(issued.status, 200);
     drop(server);
