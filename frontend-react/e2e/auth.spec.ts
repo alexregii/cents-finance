@@ -1,5 +1,6 @@
 import type {Page} from "playwright/test";
 import {e2eFrontendOrigin, expect, runAppSteps, test} from "./helpers";
+import {withStandaloneOwner} from "./standaloneFixture";
 import {spawn, spawnSync} from "node:child_process";
 import {createServer} from "node:http";
 import {fileURLToPath} from "node:url";
@@ -128,6 +129,65 @@ test("auth flows preserve mobile scale, session isolation, revocation, and More 
   ];
 
   await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page));
+});
+
+test("a virtual platform passkey signs in on localhost after a cancelled attempt @chromium-only", async ({page}, testInfo) => {
+  testInfo.setTimeout(90_000);
+  await withStandaloneOwner(testInfo, async (origin) => {
+    await page.setViewportSize({width: 390, height: 844});
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("WebAuthn.enable");
+    const {authenticatorId} = await cdp.send("WebAuthn.addVirtualAuthenticator", {options: {
+      protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true,
+      automaticPresenceSimulation: true, isUserVerified: true,
+    }});
+    try {
+      await page.goto(origin);
+      const password = page.getByLabel("Contraseña", {exact: true});
+      const submit = page.getByRole("button", {name: "Usar contraseña"});
+      await page.getByLabel("Usuario").fill(testUsername);
+      await submit.click();
+      await expect(password).toBeFocused();
+      expect(await password.evaluate((input: HTMLInputElement) => input.validity.valueMissing)).toBe(true);
+      await password.fill(testPassword);
+      const signedIn = page.waitForResponse(origin + "/api/auth/login/");
+      await submit.click();
+      expect((await signedIn).status()).toBe(200);
+      await expect(page.getByRole("heading", {name: "Resumen"})).toBeVisible();
+      await page.goto(origin + "/?tab=settings&settings_section=security");
+      await page.getByLabel("Nombre de la passkey").fill("Virtual platform");
+      await page.getByLabel("Contraseña actual").fill(testPassword);
+      const registration = page.waitForResponse(response => response.url() === origin + "/api/auth/passkeys/"
+        && response.request().method() === "POST" && response.request().postDataJSON().action === "start");
+      await page.getByRole("button", {name: "Registrar passkey"}).click();
+      expect((await registration).ok()).toBe(true);
+      await expect(page.getByText("Virtual platform", {exact: true})).toBeVisible();
+
+      await page.locator(".bottom-nav").getByRole("button", {name: "Más", exact: true}).click();
+      await page.getByRole("dialog", {name: "Más secciones"}).getByRole("button", {name: "Cerrar sesión"}).click();
+      const passkey = page.getByRole("button", {name: "Entrar con passkey"});
+      await expect(passkey).toBeEnabled();
+      // Only cancellation is simulated. The subsequent attempt must use the
+      // actual browser authenticator and verify its assertion in Rust.
+      await page.evaluate(() => {
+        Object.defineProperty(navigator.credentials, "get", {configurable: true, value: () => {
+          Reflect.deleteProperty(navigator.credentials, "get");
+          throw new DOMException("Dismissed", "NotAllowedError");
+        }});
+      });
+      await passkey.click();
+      await expect(page.getByRole("status")).toContainText("Inicio con passkey cancelado");
+      await expect(page.getByLabel("Usuario")).toBeFocused();
+      await expect(submit).toBeEnabled();
+      await passkey.click();
+      await expect(page.locator(".app-shell")).toBeVisible({timeout: 20000});
+      await page.reload();
+      await expect(page.locator(".app-shell")).toBeVisible();
+    } finally {
+      await cdp.send("WebAuthn.removeVirtualAuthenticator", {authenticatorId});
+      await cdp.detach();
+    }
+  });
 });
 
 test("the optional release smoke enforces credentials, HTTPS, and confidentiality", async ({}, testInfo) => {
