@@ -4,6 +4,8 @@ pub mod balances;
 pub mod calendar;
 pub mod catalog;
 pub mod category_summary;
+pub(crate) mod history;
+pub use history::{MAX_TRANSACTION_CENTS, canonical_uuid};
 pub mod reporting;
 pub(crate) mod transaction_summary;
 pub(crate) mod transactions;
@@ -149,21 +151,6 @@ pub fn datetime_madrid(raw: &str) -> Option<String> {
     })
 }
 
-pub fn canonical_uuid(value: &str) -> Option<String> {
-    let compact = value.replace('-', "").to_ascii_lowercase();
-    if compact.len() != 32 || !compact.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    Some(format!(
-        "{}-{}-{}-{}-{}",
-        &compact[..8],
-        &compact[8..12],
-        &compact[12..16],
-        &compact[16..20],
-        &compact[20..]
-    ))
-}
-
 /// Account and category timestamps include all six fractional digits when present.
 pub fn category_api_datetime(value: Option<&str>) -> String {
     let Some(raw) = value else {
@@ -263,9 +250,6 @@ pub fn read_snapshot(
         .then(|| db.unchecked_transaction())
         .transpose()
 }
-
-/// Maximum value representable by the Django `DecimalField(max_digits=14, decimal_places=2)`.
-pub const MAX_TRANSACTION_CENTS: Cents = 99_999_999_999_999;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LedgerError {

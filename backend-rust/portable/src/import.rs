@@ -1,8 +1,9 @@
 use crate::{
     BAD_ATTACHMENT, DATA_ENTRY, MANIFEST_ENTRY, PORTABLE_FORMAT, PORTABLE_VERSION, PortableError,
     Result, UNSAFE_PATH, ZipDirectoryError, add_attachment_size, check_attachment_name,
-    compact_uuid, copy_attachment, invalid, open_validated_zip, safe_relative_path,
-    validate_attachment,
+    copy_attachment,
+    history::{self, compact_uuid},
+    invalid, open_validated_zip, safe_relative_path, validate_attachment,
 };
 use chrono::{
     DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike, Utc,
@@ -640,12 +641,10 @@ impl Import<'_> {
                     "Una ocurrencia recurrente portable solo puede enlazarse a un movimiento.",
                 ));
             }
-            let created = match row.get("created_at").filter(|_| self.version == 6) {
-                Some(value) => Some(format_import_datetime(
-                    parse_import_datetime(text(value, BAD_TRANSACTION)?, self.zone)
-                        .ok_or_else(|| invalid(BAD_TRANSACTION))?,
-                )),
-                None => None,
+            let created = if self.version == 6 {
+                self.creation_time(row, BAD_TRANSACTION)?
+            } else {
+                self.now.clone()
             };
             let date_text = date.to_string();
             let fingerprint =
@@ -660,7 +659,7 @@ impl Import<'_> {
                 group,
                 fingerprint,
                 archived,
-                created.as_deref().unwrap_or(&self.now),
+                created,
                 self.now,
                 account,
                 category,
@@ -826,54 +825,107 @@ impl Import<'_> {
         closes: &[Value],
         accounts: &Index<i64>,
     ) -> Result<()> {
-        for row in snapshots {
+        for (index, row) in snapshots.iter().enumerate() {
             let account = self.resolve(
                 accounts,
                 &row["account"],
                 "Cuenta de conciliación no encontrada en el export.",
             )?;
+            let bad = || {
+                invalid(&format!(
+                    "La conciliación {} del historial no cuadra.",
+                    index + 1
+                ))
+            };
+            let statement = money(&row["statement_balance"], Any)?;
+            let ledger = money(&row["ledger_balance"], Any)?;
+            let difference = money(&row["difference"], Any)?;
+            let (expected, status) =
+                history::reconciliation(statement.units.into(), ledger.units.into())
+                    .ok_or_else(bad)?;
+            // Compare the two original balances. Later edits can legitimately change today's ledger.
+            if expected != i128::from(difference.units) || row["status"] != status {
+                return Err(bad());
+            }
+            let created = self.creation_time(row, "La hora de la conciliación no es válida.")?;
             self.db.execute(
                 "INSERT INTO ledger_reconciliationsnapshot(date,statement_balance,ledger_balance,
                     difference,status,created_at,account_id) VALUES(?1,?2,?3,?4,?5,?6,?7)",
                 params![
                     date(&row["date"])?.to_string(),
-                    money(&row["statement_balance"], Any)?,
-                    money(&row["ledger_balance"], Any)?,
-                    money(&row["difference"], Any)?,
-                    choice(
-                        &row["status"],
-                        &["reconciled", "difference"],
-                        "Una conciliación portable no es válida."
-                    )?,
-                    self.now,
-                    account,
+                    statement,
+                    ledger,
+                    difference,
+                    status,
+                    created,
+                    account
                 ],
             )?;
         }
-        for row in closes {
-            const BAD: &str = "Un cierre mensual portable no es válido.";
-            let created = timestamp(self.zone, &row["created_at"], &self.now, BAD)?;
-            let json = |key: &str, default| serde_json::to_string(row.get(key).unwrap_or(default));
+        for (index, row) in closes.iter().enumerate() {
+            let message = format!(
+                "El cierre mensual {} del historial no es válido.",
+                index + 1
+            );
+            let bad = || invalid(&message);
+            let month = date(&row["month"]).map_err(|_| bad())?;
+            let version = row["version"].as_i64().filter(|v| *v > 0).ok_or_else(bad)?;
+            let source = text(&row["source_digest"], &message)?;
+            let request = text(&row["request_digest"], &message)?;
+            let key = text(&row["idempotency_key"], &message)?;
+            let canonical = history::canonical_uuid(key)
+                .filter(|uuid| key.eq_ignore_ascii_case(uuid) || key.len() == 32)
+                .ok_or_else(bad)?;
+            if month.day() != 1 || !history::valid_digest(source) || !history::valid_digest(request)
+            {
+                return Err(bad());
+            }
+            let created = self.creation_time(row, &message)?;
+            // Earlier archives could omit the documents. A supplied value must be readable.
+            let document = |key: &str| {
+                let Some(value) = row.get(key) else {
+                    if self.version == 6 {
+                        return Err(bad());
+                    }
+                    return Ok(if key == "report" { "{}" } else { "[]" }.to_string());
+                };
+                if (key == "report" && value.is_object())
+                    || (key != "report"
+                        && value
+                            .as_array()
+                            .is_some_and(|rows| rows.iter().all(Value::is_object)))
+                {
+                    Ok(value.to_string())
+                } else {
+                    Err(bad())
+                }
+            };
             self.db.execute(
                 "INSERT INTO ledger_monthlyclose(month,basis,version,status_at_close,origin,
                     source_digest,idempotency_key,request_digest,report,accounts,issues,declarations,
                     correction_reason,created_at)
                  VALUES(?1,?2,?3,?4,'portable_archive',?5,?6,?7,?8,?9,?10,?11,?12,?13)",
                 params![
-                    date(&row["month"])?.to_string(),
-                    choice(&row["basis"], &["analytics","all"], BAD)?,
-                    integer(row.get("version"), 1, i64::MAX)?,
-                    choice(&row["status_at_close"], &["clean","declared"], BAD)?,
-                    text(&row["source_digest"], BAD)?,
-                    text(&row["idempotency_key"], BAD)?,
-                    text(&row["request_digest"], BAD)?,
-                    json("report", &json!({}))?, json("accounts", &json!([]))?,
-                    json("issues", &json!([]))?, json("declarations", &json!([]))?,
+                    month.to_string(),
+                    choice(&row["basis"], &["analytics","all"], &message)?,
+                    version,
+                    choice(&row["status_at_close"], &["clean","declared"], &message)?,
+                    source, canonical, request,
+                    document("report")?, document("accounts")?, document("issues")?, document("declarations")?,
                     optional_text(&row["correction_reason"], "")?, created,
                 ],
             )?;
         }
         Ok(())
+    }
+
+    fn creation_time(&self, row: &Value, bad: &str) -> Result<String> {
+        match row.get("created_at") {
+            Some(value) => parse_import_datetime(text(value, bad)?, self.zone)
+                .map(format_import_datetime)
+                .ok_or_else(|| invalid(bad)),
+            None => Ok(self.now.clone()),
+        }
     }
 
     fn savings(&self, goal: Option<&Value>, rows: &[Value], schedule: Schedule) -> Result<()> {

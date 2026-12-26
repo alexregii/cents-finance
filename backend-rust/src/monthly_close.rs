@@ -652,11 +652,7 @@ pub fn create(connection: &mut Connection, payload: &Value) -> Result<(bool, Val
             CloseError::BadRequest("El idempotency_key debe ser un UUID válido.".into())
         })?;
     let source_digest = text("source_digest");
-    if source_digest.len() != 64
-        || !source_digest
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-    {
+    if !crate::ledger::history::valid_digest(source_digest) {
         return Err(CloseError::BadRequest(
             "La previsualización no contiene una huella válida.".into(),
         ));

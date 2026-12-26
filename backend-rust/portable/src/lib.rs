@@ -1,3 +1,5 @@
+#[path = "../../src/ledger/history.rs"]
+mod history;
 #[path = "../../src/ledger/ledger_zone.rs"]
 mod ledger_zone;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row};
@@ -200,7 +202,7 @@ fn write_data(db: &Connection, user: Option<i64>, out: &mut dyn Write) -> Result
     )?;
     data.table(db, "reconciliation_snapshots",
         "SELECT 'account:'||account_id AS account, date, printf('%.2f', statement_balance) AS statement_balance,
-                printf('%.2f', ledger_balance) AS ledger_balance, printf('%.2f', difference) AS difference, status
+                printf('%.2f', ledger_balance) AS ledger_balance, printf('%.2f', difference) AS difference, status, created_at
          FROM ledger_reconciliationsnapshot ORDER BY account_id, date, created_at, id")?;
     data.table(db, "monthly_closes",
         "SELECT month, basis, version, status_at_close, source_digest, idempotency_key, request_digest,
@@ -554,24 +556,8 @@ fn normalize_media_name(name: String) -> String {
     name.replace('\\', "/")
 }
 
-fn compact_uuid(value: &str) -> Option<String> {
-    let compact = value.replace('-', "").to_ascii_lowercase();
-    (compact.len() == 32 && compact.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(compact)
-}
-
 fn normalize_uuid(value: String) -> String {
-    if let Some(compact) = compact_uuid(&value) {
-        format!(
-            "{}-{}-{}-{}-{}",
-            &compact[..8],
-            &compact[8..12],
-            &compact[12..16],
-            &compact[16..20],
-            &compact[20..]
-        )
-    } else {
-        value
-    }
+    history::canonical_uuid(&value).unwrap_or(value)
 }
 
 fn datetime(value: String) -> String {

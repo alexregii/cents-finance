@@ -14,11 +14,12 @@ fn reconciliation_difference() {
     let statement: Cents = kani::any();
     kani::assume((-limit..=limit).contains(&statement));
     let ledger: Cents = kani::any();
-    let difference = balances::statement_difference(statement, ledger);
+    let difference = history::reconciliation(statement, ledger);
     let fits = (-limit..=limit).contains(&ledger)
         && (statement - limit..=statement + limit).contains(&ledger);
     assert_eq!(difference.is_some(), fits);
-    if let Some(delta) = difference {
+    if let Some((delta, status)) = difference {
+        assert_eq!(status == "reconciled", delta == 0);
         assert_eq!(ledger + delta, statement);
         assert_eq!(delta == 0, ledger == statement);
         assert_eq!(delta < 0, statement < ledger);

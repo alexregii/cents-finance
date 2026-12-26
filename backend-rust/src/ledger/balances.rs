@@ -519,16 +519,6 @@ fn describe_pending(
     Ok(())
 }
 
-// The statement has already passed input validation. Both remaining columns
-// must fit the signed monetary range before a snapshot can be recorded.
-pub(super) fn statement_difference(statement: Cents, ledger: Cents) -> Option<Cents> {
-    if ledger.unsigned_abs() > MAX_TRANSACTION_CENTS as u128 {
-        return None;
-    }
-    let difference = statement.checked_sub(ledger)?;
-    (difference.unsigned_abs() <= MAX_TRANSACTION_CENTS as u128).then_some(difference)
-}
-
 /// Creates the same stored snapshot as the API POST; the caller supplies local `today`
 /// and a Django SQLite UTC `created_at` value so the domain layer needs no clock.
 pub fn create_reconciliation(
@@ -564,13 +554,9 @@ pub fn create_reconciliation(
         }
         let created_at = normalize_utc_timestamp(created_at)?;
         let ledger_balance = balance_on(tx, account_id, &statement_date)?;
-        let difference = statement_difference(statement_balance, ledger_balance)
-            .ok_or(BalanceError::Overflow)?;
-        let status = if difference == 0 {
-            "reconciled"
-        } else {
-            "difference"
-        };
+        let (difference, status) =
+            super::history::reconciliation(statement_balance, ledger_balance)
+                .ok_or(BalanceError::Overflow)?;
         let id = tx.query_row(
             "INSERT INTO ledger_reconciliationsnapshot
            (account_id,date,statement_balance,ledger_balance,difference,status,created_at)

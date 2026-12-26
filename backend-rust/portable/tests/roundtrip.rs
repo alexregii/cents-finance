@@ -717,6 +717,47 @@ fn empty_export_needs_no_media_and_uses_dashboard_defaults() {
 }
 
 #[test]
+fn rejects_inconsistent_statements_and_unreadable_closes_without_importing_rows_or_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("target.sqlite3");
+    let archive = dir.path().join("portable.zip");
+    let media = dir.path().join("media");
+    ledger_sqlite_migrations::migrate_path(&target).unwrap();
+    let empty = semantic_snapshot(&target);
+    for (field, value) in [
+        ("statement_balance", json!("100.00")),
+        ("ledger_balance", json!("-10.01")),
+        ("difference", json!("1.00")),
+        ("status", json!("difference")),
+        ("created_at", json!(false)),
+        ("month", json!("2026-11-17")),
+        ("report", json!([])),
+        ("accounts", json!({})),
+        ("issues", json!([null])),
+        ("declarations", json!({})),
+        ("source_digest", json!("")),
+        ("request_digest", json!("z".repeat(64))),
+        ("idempotency_key", json!("")),
+        ("idempotency_key", json!(format!("-{}", "a".repeat(32)))),
+        ("version", json!(0)),
+    ] {
+        let mut doc = versioned_fixture(6);
+        let table =
+            if doc["reconciliation_snapshots"][0].get(field).is_some() || field == "created_at" {
+                "reconciliation_snapshots"
+            } else {
+                "monthly_closes"
+            };
+        doc[table][0][field] = value;
+        write_document_archive(&archive, &doc, 6, b"%PDF-1.7\n");
+        let err = import_portable_file(&archive, &target, &media).expect_err(field);
+        assert_eq!(err.http_status(), 409, "{field}");
+        assert_eq!(semantic_snapshot(&target), empty, "{field}");
+        assert_eq!(fs::read_dir(&media).unwrap().count(), 0);
+    }
+}
+
+#[test]
 fn portable_export_restores_the_ledger_time_zone_and_bank_date() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("source.sqlite3");
@@ -731,6 +772,13 @@ fn portable_export_restores_the_ledger_time_zone_and_bank_date() {
     payment["source"] = json!("enable_banking");
     payment["date"] = json!("2026-11-01");
     payment["created_at"] = json!("2026-11-02T00:15:00");
+    // This historical ledger balance intentionally differs from today's balance.
+    let cut = &mut doc["reconciliation_snapshots"][0];
+    cut["created_at"] = json!("2026-12-01T04:30:45.123456-05:00");
+    cut["statement_balance"] = json!("80.00");
+    cut["ledger_balance"] = json!("90.00");
+    cut["difference"] = json!("-10.00");
+    cut["status"] = json!("difference");
     write_document_archive_in_zone(&archive, &doc, 6, b"%PDF-1.7\n", Some("America/New_York"));
     import_portable_file(&archive, &source, &media).unwrap();
     write_portable_file(
@@ -748,6 +796,28 @@ fn portable_export_restores_the_ledger_time_zone_and_bank_date() {
     assert_eq!(manifest["time_zone"], "America/New_York");
     import_portable_file(&archive, &target, &dir.path().join("import")).unwrap();
     let restored = semantic_snapshot(&target);
+    let db = Connection::open(&target).unwrap();
+    let cut = db
+        .query_row(
+            "SELECT created_at,difference,status FROM ledger_reconciliationsnapshot",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        cut,
+        (
+            "2026-12-01 09:30:45.123456".into(),
+            -10,
+            "difference".into()
+        )
+    );
     let payment = &restored["transactions"][0];
     assert_eq!(payment[6], "enable_banking");
     assert_eq!(payment[3], "2026-11-01");
