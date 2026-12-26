@@ -65,6 +65,13 @@ The legacy classifier is absent. Rules and manual review work without it.
 
 ## Identity and storage
 
+- [Native indexes](../backend-rust/migrations/src/native.rs) are versioned
+  separately from the historical migration records. The category expression
+  indexes store [the same key](../backend-rust/storage/src/category.rs)
+  used by CSV imports and category edits. Whitespace is collapsed, text is
+  lowercased and normalized to NFC. Changing these rules requires a new
+  function version and a rebuild. Open databases through `cents_storage`
+  to register the function before writing or checking integrity.
 - [Storage](../backend-rust/storage/src/main.rs) checks the source files before
   converting an old ledger. The key stays in a separate volume. An interrupted
   upgrade uses the same key and marker on retry. [Recovery](operations.md#backup-and-recovery)

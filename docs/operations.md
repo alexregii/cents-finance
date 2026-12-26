@@ -204,6 +204,13 @@ snapshot. Visit http://localhost:18080 in a separate browser profile to avoid
 sharing cookies with the original instance. Keep the workers off during checks.
 Check the owner login, balances, latest transaction date and an attachment.
 Change the password before reopening access to invalidate restored sessions and passkeys.
+The current verifier checks the migration history, optional tables when
+present, the ledger time zone, receipts, passkey records, attachments and
+financial fields. It compares each reconciliation with the two balances
+recorded on that date. A later change in the account balance is fine. For
+databases predating ledger migration 0027, restore on a compatible version
+first and test the upgrade on a separate copy.
+
 Keep the original until the restored copy passes. To recover a manual or daily
 ZIP, extract a trusted archive on an isolated host, check manifest.json and
 place db.sqlite3 and media under an empty snapshot/data directory. If the archive contains no attachments, run
@@ -277,6 +284,41 @@ If you bypass the container entrypoint, run
 using the same database and key settings as the app. It is safe to repeat.
 With internal workers disabled, run `/app/worker.sh financial-read-model --once`
 for each batch of up to 24 pending months until none remain.
+
+### Cents v1 indexes
+
+In development builds with `cents_v1_*` indexes, check for overlapping
+category paths and anonymous dashboard records with the read-only command
+below. It reports counts and works on the previous schema after migration
+0027. Use the new binary and the ledger's own key.
+
+```sh
+docker compose exec -T app ledger-sqlite-migrations --inventory /app/state/data/db.sqlite3
+```
+
+Startup adds two transaction indexes. It skips a uniqueness constraint
+when historical records conflict. Category checks also account for a
+possible merge reversal. Review duplicates in Settings before merging.
+The upgrade keeps every original ID, movement and close. A later startup
+can install a skipped index after conflicts are resolved.
+
+Older images cannot maintain the category indexes. For a return to the
+immediately preceding build with newer entries, stop writes and take a
+fresh offline snapshot. Rehearse on an **isolated copy** with the new
+image, no workers and no open database connections. One transaction
+removes only the recognized v1 indexes and an empty category choice table.
+
+```sh
+docker compose -p cents-recovery -f compose.yml run --rm --no-deps app \
+  ledger-sqlite-migrations --drop-cents-v1-indexes /app/state/data/db.sqlite3
+```
+
+If a CSV choice is outstanding, return to the current app, choose a
+category or skip the row, and take a fresh snapshot. Never force the
+removal. Before switching traffic, verify the copy on the target version
+with `verify_restore_database` and `audit_finances` as above. Check
+the new entries and attachments. Keep the original and its key available.
+The command cannot reverse other migrations.
 
 ## Offline installation
 

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Keep ambiguous CSV categories in Review until you choose a match or skip
+  the row. Existing names, IDs and past transactions stay in place.
+- Preserve reconciliation and close times in portable archives. Check the
+  original balance difference, close documents and backup schema before use.
+- Reduce work on the dashboard and on transaction lists with refunds. See
+  the [index compatibility notes](docs/operations.md#cents-v1-indexes)
+  before switching images.
+
 - Choose French or German alongside English and Spanish at first use or
   later. Changing the interface language preserves saved names and amounts.
 - Resume sign-in after cancelling a passkey prompt. Reopen bank setup with

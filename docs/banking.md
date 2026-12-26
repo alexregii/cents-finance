@@ -17,6 +17,12 @@ confirming. If you skip that duplicate, the six unique rows add €962.56.
 Use the [Spanish samples](banking.es.md#empezar-con-un-csv) if you created
 the starter categories in Spanish.
 
+For files with categories, Cents matches the transaction kind, parent and
+name. It ignores case and extra spaces but keeps accents. If two active
+categories match, the row stays in Review. Use the IDs and transaction
+counts to choose one or skip the row. Rules and bulk confirmation leave
+that choice to you.
+
 The examples below show the same amount in two formats. Use quotation marks for a value
 containing the column separator.
 

@@ -13,6 +13,12 @@ se repite la compra del supermercado de 53,20 €. Omite el duplicado. Los seis
 movimientos únicos suman 962,56 €. Si creaste las categorías en inglés,
 usa los [ejemplos en inglés](banking.md#csv-first).
 
+Si el archivo trae categorías, Cents compara el tipo de movimiento, la
+categoría superior y el nombre. Ignora mayúsculas y espacios de más, pero
+respeta las tildes. Si hay dos «Comida» activas, la fila queda en Revisión.
+Elige una por su identificador y número de movimientos u omite la fila.
+Las reglas y la confirmación en lote dejan esa elección pendiente.
+
 ### Vista previa de extractos europeos en la versión de desarrollo
 
 Elige **Detectar formato europeo**, una cuenta en euros y un CSV en UTF-8
