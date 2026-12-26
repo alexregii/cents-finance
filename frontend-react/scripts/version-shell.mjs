@@ -2,7 +2,7 @@ import {createHash} from "node:crypto";
 import {readFile, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 
-// Include views loaded on demand, but never the separate UI Lab entry point.
+// Follow the main entry through shared chunks and views loaded on demand.
 function applicationAssets(bundle) {
   const paths = new Set();
   function visit(path) {

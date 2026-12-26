@@ -100,7 +100,7 @@ export function createAppConfig(projectFilter?: "chromium" | "webkit") {
   process.env.E2E_SLOT_COUNT = String(projectFilter ? workers : workers * 2);
   return defineConfig({
     testDir: "./e2e",
-    testIgnore: [/ui-lab-.*\.spec\.ts/, /chart-engines\.spec\.ts/, ...(authTestMode ? [] : [/auth\.spec\.ts/])],
+    testIgnore: [/chart-engines\.spec\.ts/, ...(authTestMode ? [] : [/auth\.spec\.ts/])],
     fullyParallel: true,
     workers,
     timeout: 30_000,

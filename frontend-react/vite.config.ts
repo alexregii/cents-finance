@@ -3,23 +3,17 @@ import {configDefaults, defineConfig} from "vitest/config";
 import react from "@vitejs/plugin-react";
 import {versionShell} from "./scripts/version-shell.mjs";
 
-const runtime = globalThis as typeof globalThis & {process?: {platform?: string; env?: Record<string, string | undefined>}};
+const runtime = globalThis as typeof globalThis & {process?: {platform?: string}};
 const isWindows = runtime.process?.platform === "win32";
-const uiLabPreviewBuild = runtime.process?.env?.UI_LAB_PREVIEW_ONLY_BUILD === "1";
 
 export default defineConfig(({mode}) => {
-  const labTests = mode === "ui-lab-test";
   // The five excluded .ts files exercise browser APIs and need the same jsdom setup as JSX tests.
   const nodeTests = [
     "src/__tests__/!(api|api-contract|navigation|saved-transaction-views|transaction-model).test.ts",
     "src/__tests__/service-worker.test.mjs",
     "scripts/*.test.mjs",
   ];
-  const exclude = [
-    ...configDefaults.exclude,
-    "e2e/**",
-    ...(!labTests ? ["src/ui-lab/**"] : []),
-  ];
+  const exclude = [...configDefaults.exclude, "e2e/**"];
   const apiTarget = loadEnv(mode, ".", "").VITE_API_TARGET || "http://127.0.0.1:8000";
   const proxy = {
     "/api": apiTarget,
@@ -39,10 +33,7 @@ export default defineConfig(({mode}) => {
   build: {
     chunkSizeWarningLimit: 1200,
     rollupOptions: {
-      input: runtime.process?.env?.CENTS_PRODUCT_BUILD === "1" ? {main: "index.html"} : uiLabPreviewBuild ? {"ui-lab": "ui-lab.html"} : {
-        main: "index.html",
-        "ui-lab": "ui-lab.html",
-      },
+      input: {main: "index.html"},
       output: {
         manualChunks(id) {
           const normalizedId = id.replace(/\\/g, "/");
@@ -59,10 +50,9 @@ export default defineConfig(({mode}) => {
     proxy,
   },
   test: {
-    include: labTests ? ["src/ui-lab/**/*.test.{ts,tsx}"] : configDefaults.include,
     environment: "jsdom",
     exclude,
-    projects: labTests ? undefined : [
+    projects: [
       {test: {name: "node", environment: "node", pool: "vmThreads", include: nodeTests, exclude}},
       {extends: true, test: {name: "app", exclude: [...exclude, ...nodeTests]}},
     ],
@@ -77,7 +67,6 @@ export default defineConfig(({mode}) => {
       include: ["src/**/*.{ts,tsx}"],
       exclude: [
         "src/__tests__/**",
-        "src/ui-lab/**",
         "src/test-fixtures/**",
         "src/test-setup.ts",
         "src/**/*.d.ts",

@@ -8,7 +8,6 @@ import {fileURLToPath} from "node:url";
 
 const frontendDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const viteBin = path.join(frontendDir, "node_modules", "vite", "bin", "vite.js");
-const uiLabPreviewBuild = process.env.UI_LAB_PREVIEW_ONLY_BUILD === "1";
 
 const MIME_TYPES = {
   ".css": "text/css; charset=utf-8",
@@ -73,7 +72,7 @@ function ensureBuiltSnapshot() {
   fs.mkdirSync(e2eDir, {recursive: true});
   const key = previewFingerprint(frontendDir);
   const snapshotDir = path.join(e2eDir, `vite-dist-${key}`);
-  const entry = uiLabPreviewBuild ? "ui-lab.html" : "index.html";
+  const entry = "index.html";
   const ready = () => !isLinkOrJunction(snapshotDir) && fs.existsSync(path.join(snapshotDir, entry));
   if (ready()) return snapshotDir;
 
@@ -153,7 +152,7 @@ function resolveStaticFile(pathname) {
       const fallbackStat = fs.statSync(fallback);
       if (fallbackStat.isFile()) return {filePath: fallback, size: fallbackStat.size, isAsset: false};
     } catch {
-      // UI Lab-only snapshots intentionally do not contain index.html.
+      return undefined;
     }
   }
   return undefined;

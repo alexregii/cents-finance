@@ -44,9 +44,8 @@ jobs:
       - run: npm run test:css-parser
       - name: Check the hosted demo scripts
         run: node --check ../deploy/demo/public.js && node --test ../deploy/demo/gateway.test.mjs
-      - run: npm run test:ui-lab
       - run: npm test
-      - run: CENTS_PRODUCT_BUILD=1 npm run build
+      - run: npm run build
   mcp:
     runs-on: ubuntu-24.04
     defaults:

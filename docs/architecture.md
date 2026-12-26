@@ -51,8 +51,9 @@ with open tabs it retains one previous build for lazy-loaded assets. Only
 the tab that requests activation may reload automatically. A pending save or
 unsaved draft blocks the action. Recording and reviewing transactions
 requires the server. Never store financial API responses in the service worker.
-The component lab, developer tools and historical Python implementation are
-outside the application image. Legacy table names and migration snapshots remain
+Development and production builds share one entry point. Developer tools and
+the historical Python implementation stay outside the application image.
+Legacy table names and migration snapshots remain
 for data compatibility. The standalone image disables the old staff web console
 and the host-dependent restore queue. The operator CLI remains available.
 

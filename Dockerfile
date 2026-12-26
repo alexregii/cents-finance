@@ -4,7 +4,7 @@ WORKDIR /src
 COPY frontend-react/package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-fund --no-audit
 COPY frontend-react/ ./
-RUN CENTS_PRODUCT_BUILD=1 npm run build
+RUN npm run build
 
 FROM rust:1.98.1-alpine3.24@sha256:7cc1c22d77d9432f7fe012a70e6d3e555af54c2a6832700ed7d553f1769ae89f AS backend
 ARG TARGETARCH

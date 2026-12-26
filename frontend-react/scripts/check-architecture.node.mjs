@@ -10,7 +10,6 @@ const roots = {
   appRoot: path.join(sourceRoot, "app"),
   featureRoot: path.join(sourceRoot, "features"),
   sharedRoot: path.join(sourceRoot, "shared"),
-  uiLabRoot: path.join(sourceRoot, "ui-lab"),
   uiRoot: path.join(sourceRoot, "ui"),
 };
 
@@ -27,29 +26,11 @@ test("las vistas de la app usan contenido directo y editores sin acordeones", as
 });
 
 test("fronteras de arquitectura y pureza de adapters", async (t) => {
-  await t.test("rechaza imports de ui-lab desde producción, features y stable UI", () => {
-    const labFile = path.join(roots.uiLabRoot, "main.tsx");
-    assert.match(
-      stableBoundaryViolation(path.join(sourceRoot, "main.tsx"), labFile, roots),
-      /producción no puede importar ui-lab/,
-    );
-    assert.match(
-      stableBoundaryViolation(path.join(roots.featureRoot, "transactions", "View.tsx"), labFile, roots),
-      /features no pueden importar ui-lab/,
-    );
-    assert.match(
-      stableBoundaryViolation(path.join(roots.uiRoot, "finance", "Ledger.tsx"), labFile, roots),
-      /ui no puede importar ui-lab/,
-    );
-  });
-
-  await t.test("permite que UI Lab consuma stable UI y bloquea las capas ascendentes", () => {
+  await t.test("la UI estable no depende de la aplicación ni de sus módulos", () => {
     const uiFile = path.join(roots.uiRoot, "finance", "Ledger.tsx");
-    assert.equal(stableBoundaryViolation(path.join(roots.uiLabRoot, "main.tsx"), uiFile, roots), null);
     assert.match(stableBoundaryViolation(uiFile, path.join(roots.featureRoot, "transactions", "types.ts"), roots), /ui no puede importar/);
     assert.match(stableBoundaryViolation(uiFile, path.join(roots.appRoot, "AppShell.tsx"), roots), /ui no puede importar/);
     assert.match(stableBoundaryViolation(uiFile, path.join(roots.sharedRoot, "components", "Panel.tsx"), roots), /ui no puede importar shared/);
-    assert.match(stableBoundaryViolation(path.join(roots.uiLabRoot, "main.tsx"), path.join(roots.featureRoot, "transactions", "types.ts"), roots), /ui-lab solo puede importar/);
     assert.equal(stableBoundaryViolation(path.join(roots.featureRoot, "transactions", "View.tsx"), uiFile, roots), null);
   });
 
@@ -72,7 +53,7 @@ test("fronteras de arquitectura y pureza de adapters", async (t) => {
     for (const filename of adapterFiles) {
       const source = await readFile(path.join(adapterDirectory, filename), "utf8");
       assert.doesNotMatch(source, /from ["'](?:react|react\/)/);
-      assert.doesNotMatch(source, /from ["'][^"']*(?:\/api(?:["'/]|$)|api\.ts|bootstrapApi|navigation|ui-lab)/i);
+      assert.doesNotMatch(source, /from ["'][^"']*(?:\/api(?:["'/]|$)|api\.ts|bootstrapApi|navigation)/i);
       assert.doesNotMatch(source, /\b(?:fetch|useState|useEffect|useMemo|useCallback)\s*\(/);
     }
   });

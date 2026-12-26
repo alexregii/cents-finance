@@ -368,7 +368,6 @@ export async function auditCssOwnership(frontendRoot) {
   const sourceRoot = path.join(frontendRoot, "src");
   const stylesRoot = path.join(sourceRoot, "styles");
   const uiRoot = path.join(sourceRoot, "ui");
-  const uiLabRoot = path.join(sourceRoot, "ui-lab");
   const featureRoot = path.join(sourceRoot, "features");
   const manifestPath = path.join(sourceRoot, "styles.css");
   const issues = [];
@@ -415,15 +414,7 @@ export async function auditCssOwnership(frontendRoot) {
   }
 
   const sourceFiles = (await listFiles(sourceRoot)).filter((file) => /\.(?:ts|tsx)$/i.test(file));
-  const sourceEntries = await Promise.all(sourceFiles.map(async (file) => ({
-    file,
-    source: await readFile(path.join(sourceRoot, file), "utf8"),
-  })));
-  const sourceCode = sourceEntries.map(({source}) => source);
-  const uiLabMain = sourceEntries.find(({file}) => file.replaceAll("\\", "/") === "ui-lab/main.tsx");
-  if (!uiLabMain?.source.includes("../ui/ui-system.css")) {
-    issues.push("El entrypoint del UI Lab debe consumir ../ui/ui-system.css.");
-  }
+  const sourceCode = await Promise.all(sourceFiles.map((file) => readFile(path.join(sourceRoot, file), "utf8")));
   const stableManifestFiles = await collectCssManifestFiles(path.join(uiRoot, "ui-system.css"), sourceRoot);
   const importsCss = (file) => sourceCode.some((source) => source.includes(`/${file}`) || source.includes(`./${file}`))
     || [...stableManifestFiles].some((candidate) => path.basename(candidate) === file);
@@ -439,16 +430,12 @@ export async function auditCssOwnership(frontendRoot) {
   }
 
   for (const {absolutePath, relativePath, source} of cssFiles) {
-    const sourceIsUiLab = isWithin(absolutePath, uiLabRoot);
     const sourceIsStableUi = isWithin(absolutePath, uiRoot);
     const normalizedRelativePath = relativePath.replaceAll("\\", "/");
     for (const specifier of parseLocalCssImports(source)) {
       const importedPath = path.resolve(path.dirname(absolutePath), specifier);
-      if (sourceIsStableUi && (isWithin(importedPath, featureRoot) || isWithin(importedPath, uiLabRoot))) {
+      if (sourceIsStableUi && isWithin(importedPath, featureRoot)) {
         issues.push(`src/ui no puede importar ${path.relative(sourceRoot, importedPath).split(path.sep).join("/")}.`);
-      }
-      if (!sourceIsUiLab && isWithin(importedPath, uiLabRoot)) {
-        issues.push(`La producción no puede importar CSS de ui-lab: ${relativePath} -> ${specifier}.`);
       }
     }
 
@@ -489,31 +476,25 @@ export async function auditCssOwnership(frontendRoot) {
     }
   }
 
-  for (const [root, kind] of [[uiRoot, "ui"], [uiLabRoot, "ui-lab"]]) {
-    const cssFiles = (await listFiles(root)).filter((file) => file.endsWith(".css"));
-    for (const relativePath of cssFiles) {
-      const absolutePath = path.join(root, relativePath);
-      const isReachableFromStableManifest = importedAbsolutePaths.has(absolutePath);
-      const css = await readFile(absolutePath, "utf8");
-      const importName = relativePath.split("/").at(-1);
-      if (!importsCss(importName)) issues.push(`CSS ${kind} sin importar: ${kind}/${relativePath}`);
+  const uiStyleFiles = (await listFiles(uiRoot)).filter((file) => file.endsWith(".css"));
+  for (const relativePath of uiStyleFiles) {
+    const absolutePath = path.join(uiRoot, relativePath);
+    const isReachableFromStableManifest = importedAbsolutePaths.has(absolutePath);
+    const css = await readFile(absolutePath, "utf8");
+    const importName = relativePath.split("/").at(-1);
+    if (!importsCss(importName)) issues.push(`CSS ui sin importar: ui/${relativePath}`);
 
-      for (const parsed of parseCssSelectors(css)) {
-        const selector = parsed.normalized;
-        const isStableFoundationTheme = kind === "ui"
-          && relativePath.startsWith("foundations/")
-          && (/^:root(?:\[data-theme=[^\]]+\])?$/.test(selector) || /^\[data-theme=[^\]]+\]$/.test(selector));
-        const isUiSelector = selector === ":root" || selector === "::selection" || selector.startsWith(".ui-") || isStableFoundationTheme;
-        if (!isUiSelector) issues.push(`Selector no encapsulado en ${kind}/${relativePath}:${parsed.line}: ${selector}`);
-        if (kind === "ui-lab" && /\.ui-(?!lab(?:-|\b)|foundation-)/.test(selector)) {
-          issues.push(`ui-lab no puede redefinir internals UI en ${relativePath}:${parsed.line}: ${selector}`);
-        }
-        if (kind === "ui" && /\.feature-/.test(selector)) {
-          issues.push(`ui no puede depender de feature CSS en ${relativePath}:${parsed.line}: ${selector}`);
-        }
-        if (!isReachableFromStableManifest) {
-          occurrences.push({...parsed, owner: `${kind}/${relativePath}`, importPath: `${kind}/${relativePath}`});
-        }
+    for (const parsed of parseCssSelectors(css)) {
+      const selector = parsed.normalized;
+      const isStableFoundationTheme = relativePath.startsWith("foundations/")
+        && (/^:root(?:\[data-theme=[^\]]+\])?$/.test(selector) || /^\[data-theme=[^\]]+\]$/.test(selector));
+      const isUiSelector = selector === ":root" || selector === "::selection" || selector.startsWith(".ui-") || isStableFoundationTheme;
+      if (!isUiSelector) issues.push(`Selector no encapsulado en ui/${relativePath}:${parsed.line}: ${selector}`);
+      if (/\.feature-/.test(selector)) {
+        issues.push(`ui no puede depender de feature CSS en ${relativePath}:${parsed.line}: ${selector}`);
+      }
+      if (!isReachableFromStableManifest) {
+        occurrences.push({...parsed, owner: `ui/${relativePath}`, importPath: `ui/${relativePath}`});
       }
     }
   }
@@ -531,9 +512,8 @@ export async function auditCssOwnership(frontendRoot) {
   }
 
   for (const [selector, owners] of bySelector) {
-    const productiveOwners = [...owners.entries()].filter(([owner]) => !owner.startsWith("ui-lab/"));
-    if (productiveOwners.length <= 1) continue;
-    const locations = productiveOwners.map(([owner, entries]) => {
+    if (owners.size <= 1) continue;
+    const locations = [...owners].map(([owner, entries]) => {
       const first = entries[0];
       return `${owner} (${first.importPath}:${first.line})`;
     });

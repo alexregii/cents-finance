@@ -6,11 +6,11 @@ import path from "node:path";
 export function previewFingerprint(root, env = process.env) {
   const hash = createHash("sha256");
   const variables = Object.keys(env).filter(name => (
-    (name.startsWith("VITE_") && name !== "VITE_API_TARGET") || name === "NODE_ENV" || name === "UI_LAB_PREVIEW_ONLY_BUILD"
+    (name.startsWith("VITE_") && name !== "VITE_API_TARGET") || name === "NODE_ENV"
   )).sort().map(name => [name, env[name]]);
   hash.update(JSON.stringify([process.version, process.platform, process.arch, variables]));
   const inputs = [
-    "index.html", "ui-lab.html", "vite.config.ts", "tsconfig.json", "tsconfig.node.json",
+    "index.html", "vite.config.ts", "tsconfig.json", "tsconfig.node.json",
     "scripts/version-shell.mjs", "package.json", "package-lock.json", "node_modules/.package-lock.json",
     ...["src", "public"].flatMap(directory => fs.readdirSync(path.join(root, directory), {recursive: true})
       .map(file => path.join(directory, file))),

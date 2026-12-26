@@ -24,10 +24,12 @@ npm ci --ignore-scripts
 VITE_API_TARGET=http://127.0.0.1:8080 npm run dev
 ```
 
-The component lab lives at `/ui-lab.html` in development. Keep network
-requests, financial rules, permissions, routing and state in the feature or
-domain layer. Pass prepared props to reusable UI. The UI must remain independent
-of both the component lab and application services.
+UI Lab is discontinued. Exercise components in the app and cover them with
+component tests and Playwright scenarios for the relevant screen.
+
+Keep network requests, financial rules, permissions, routing and state in the
+feature or domain layer. Pass prepared props to reusable UI, which must remain
+independent of application services.
 
 ## Mobile demo check
 
@@ -54,7 +56,7 @@ and WebAuthn. Keep the deployed app and all development stacks on separate volum
 ```sh
 (cd backend-rust && cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets -- -D warnings)
 (cd backend-rust && cargo test --locked -p bank-sync && cargo test --workspace --locked)
-(cd frontend-react && npm run check:architecture && npm run test:css-parser && npm run test:ui-lab && npm test && CENTS_PRODUCT_BUILD=1 npm run build)
+(cd frontend-react && npm run check:architecture && npm run test:css-parser && npm test && npm run build)
 ```
 
 For financial calculations, see [ledger verification](docs/ledger-verification.md)
@@ -93,7 +95,6 @@ npm run test:e2e:chromium
 npm run test:e2e:webkit
 E2E_AUTH_MODE=1 npm run test:e2e:chromium -- e2e/auth.spec.ts
 E2E_AUTH_MODE=1 npm run test:e2e:webkit -- e2e/auth.spec.ts
-npm run test:e2e:ui-lab -- --workers=2
 npm run test:e2e:charts
 ```
 

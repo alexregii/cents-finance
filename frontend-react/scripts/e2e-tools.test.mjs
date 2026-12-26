@@ -31,7 +31,6 @@ it("reuses identical frontend builds across workers but invalidates changed buil
     mkdirSync(join(root, "public"));
     const base = previewFingerprint(root, {});
     expect(previewFingerprint(root, {VITE_API_TARGET: "http://127.0.0.1:21000", E2E_BUILD_TOKEN: "other"})).toBe(base);
-    expect(previewFingerprint(root, {UI_LAB_PREVIEW_ONLY_BUILD: "1"})).not.toBe(base);
     expect(previewFingerprint(root, {VITE_MOBILE_REVIEW_PREVIEW: "true"})).not.toBe(base);
     for (const file of ["src/main.tsx", "public/sw.js", "index.html", "vite.config.ts", "package-lock.json"]) {
       const input = join(root, file);

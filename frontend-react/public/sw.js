@@ -1,6 +1,5 @@
 const CACHE_PREFIX = "mis-cuentas-shell-";
 const CACHE_NAME = `${CACHE_PREFIX}__CENTS_BUILD__`;
-const UI_LAB_PATH = "/ui-lab.html";
 const BUILD_ASSETS = [/* __CENTS_ASSETS__ */];
 const APP_SHELL = [
   "/manifest.webmanifest",
@@ -81,10 +80,6 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-
-  // El laboratorio es una segunda entrada de Vite, no una ruta SPA ni parte de la PWA.
-  // Dejarla pasar evita que una caché de la aplicación entregue index.html en su lugar.
-  if (url.pathname === UI_LAB_PATH) return;
 
   if (request.mode === "navigate") {
     event.respondWith(fetch(request).catch(() => caches.match("/", {cacheName: CACHE_NAME})));

@@ -11,7 +11,6 @@ const featureRoot = path.join(sourceRoot, "features");
 const sharedRoot = path.join(sourceRoot, "shared");
 const appRoot = path.join(sourceRoot, "app");
 const uiRoot = path.join(sourceRoot, "ui");
-const uiLabRoot = path.join(sourceRoot, "ui-lab");
 
 if (process.argv.includes("--help")) {
   console.log(`Uso: node scripts/check-architecture.mjs
@@ -125,28 +124,17 @@ function featureName(filePath) {
   return name || null;
 }
 
-export function stableBoundaryViolation(importer, resolved, roots, {allowTestImports = false} = {}) {
-  const {appRoot, featureRoot, sharedRoot, uiLabRoot, uiRoot} = roots;
-  const importerIsTest = sourceName(importer).includes("__tests__");
-  const importerIsUiLab = isWithin(importer, uiLabRoot);
+export function stableBoundaryViolation(importer, resolved, roots) {
+  const {appRoot, featureRoot, sharedRoot, uiRoot} = roots;
   const importerIsUi = isWithin(importer, uiRoot);
   const importerIsFeature = isWithin(importer, featureRoot);
-  const dependencyIsUiLab = isWithin(resolved, uiLabRoot);
 
-  if (importerIsUi && dependencyIsUiLab) return "ui no puede importar ui-lab.";
   if (importerIsFeature && isWithin(resolved, appRoot)) return "features no pueden importar app.";
-  if (importerIsFeature && dependencyIsUiLab) return "features no pueden importar ui-lab.";
-  if (dependencyIsUiLab && !importerIsUiLab && !(allowTestImports && importerIsTest)) {
-    return "La producción no puede importar ui-lab; el Lab solo puede ser consumidor de UI estable.";
-  }
   if (importerIsUi && isWithin(resolved, sharedRoot)) {
     return "ui no puede importar shared.";
   }
   if (importerIsUi && (isWithin(resolved, appRoot) || isWithin(resolved, featureRoot))) {
     return `ui no puede importar ${sourceName(resolved)}.`;
-  }
-  if (importerIsUiLab && (isWithin(resolved, appRoot) || isWithin(resolved, featureRoot) || isWithin(resolved, sharedRoot))) {
-    return `ui-lab solo puede importar ui o sus fixtures; no puede importar ${sourceName(resolved)}.`;
   }
   if (isWithin(importer, sharedRoot) && (isWithin(resolved, appRoot) || isWithin(resolved, featureRoot))) {
     return `shared no puede importar ${sourceName(resolved)}.`;
@@ -244,8 +232,7 @@ for (const [importer, source] of sources) {
     const boundaryViolation = stableBoundaryViolation(
       importer,
       resolved.path,
-      {appRoot, featureRoot, sharedRoot, uiLabRoot, uiRoot},
-      {allowTestImports: true},
+      {appRoot, featureRoot, sharedRoot, uiRoot},
     );
     if (boundaryViolation) addIssue(errors, importer, boundaryViolation);
 

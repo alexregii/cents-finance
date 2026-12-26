@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Retire UI Lab and its separate development and test commands. Local builds
+  now use the same Cents entry point as the application image.
 - Retry an interrupted manual save without duplicating an expense, attachment
   or transfer. A conflicting edit keeps the draft open for review.
 - Reopen a recurring bill if an edited payment no longer matches it. Preserve

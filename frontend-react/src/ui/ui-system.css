@@ -1,4 +1,3 @@
-/* Shared stable UI entrypoint for production and UI Lab. */
 @import "./foundations/tokens.css";
 @import "../styles/foundation/reset.css";
 @import "../styles/foundation/accessibility.css";

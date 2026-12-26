@@ -47,7 +47,6 @@ const expandGitStylesheet = (ref: string, repositoryPath: string, ancestors: str
 
 const baselineCss = baselineRef ? expandGitStylesheet(baselineRef, stylesheetAtRepository) : "";
 
-// Revisión tiene un contrato visual propio; su composición se valida en los gates de UI Lab.
 const sections = [
   ["/", "Resumen"],
   ["/?tab=transactions", "Movimientos"],

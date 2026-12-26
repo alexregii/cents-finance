@@ -68,9 +68,9 @@ test("parseo de selectores, manifiestos, propietarios y tokens CSS", async (t) =
   });
 
   await t.test("detecta imports locales, tokens estables y themes canónicos", () => {
-    assert.deepEqual(parseLocalCssImports('@import "./ui/ui-system.css"; @import url("../ui-lab/themes.css");'), [
+    assert.deepEqual(parseLocalCssImports('@import "./ui/ui-system.css"; @import url("../features/themes.css");'), [
       "./ui/ui-system.css",
-      "../ui-lab/themes.css",
+      "../features/themes.css",
     ]);
     assert.deepEqual([...extractStableUiTokenUses(".ui-row { color: var(--ui-surface); box-shadow: var(--ui-missing); }")], [
       "--ui-surface",
@@ -122,27 +122,26 @@ test("auditoría de propiedad CSS y fronteras de themes", async (t) => {
     }
   });
 
-  await t.test("falla ante token sin foundation, CSS productivo de Lab y theme duplicado", async () => {
+  await t.test("falla ante token sin foundation, CSS de feature en UI y theme duplicado", async () => {
     const frontendRoot = await mkdtemp(path.join(tmpdir(), "css-boundaries-"));
     try {
       await mkdir(path.join(frontendRoot, "src/ui/foundations"), { recursive: true });
       await mkdir(path.join(frontendRoot, "src/ui/finance"), { recursive: true });
-      await mkdir(path.join(frontendRoot, "src/ui-lab"), { recursive: true });
+      await mkdir(path.join(frontendRoot, "src/features"), { recursive: true });
       await writeFile(path.join(frontendRoot, "src/styles.css"), '@import "./ui/ui-system.css";\n');
       await writeFile(path.join(frontendRoot, "src/ui/ui-system.css"), [
         '@import "./foundations/tokens.css";',
         '@import "./foundations/themes.css";',
         '@import "./finance/ledger.css";',
-        '@import "../ui-lab/themes.css";',
+        '@import "../features/themes.css";',
       ].join("\n"));
       await writeFile(path.join(frontendRoot, "src/ui/foundations/tokens.css"), ":root { --ui-surface: white; }\n");
       await writeFile(path.join(frontendRoot, "src/ui/foundations/themes.css"), '[data-theme="mineral"] { --paper: white; }\n');
       await writeFile(path.join(frontendRoot, "src/ui/finance/ledger.css"), ".ui-ledger { color: var(--ui-missing); }\n");
-      await writeFile(path.join(frontendRoot, "src/ui-lab/main.tsx"), 'import "../ui/ui-system.css";\n');
-      await writeFile(path.join(frontendRoot, "src/ui-lab/themes.css"), '[data-theme="mineral"] { --paper: white; }\n');
+      await writeFile(path.join(frontendRoot, "src/features/themes.css"), '[data-theme="mineral"] { --paper: white; }\n');
 
       const report = await auditCssOwnership(frontendRoot);
-      assert(report.issues.some((issue) => issue.includes("producción no puede importar CSS de ui-lab")));
+      assert(report.issues.some((issue) => issue.includes("src/ui no puede importar features/themes.css")));
       assert(report.issues.some((issue) => issue.includes("--ui-missing")));
       assert(report.issues.some((issue) => issue.includes("Theme mineral debe tener una única definición canónica")));
     } finally {
