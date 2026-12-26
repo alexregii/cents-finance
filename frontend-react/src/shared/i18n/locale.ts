@@ -1,5 +1,11 @@
-import {useSyncExternalStore} from "react";
-import {setUiLocale, UI_INTL_LOCALES, type UiLocale} from "../../ui/foundations/locale";
+import {setUiLocale, type UiLocale} from "../../ui/foundations/locale";
+
+export {
+  getUiLocale as getLocale,
+  getUiIntlLocale as getIntlLocale,
+  subscribeUiLocale as subscribeLocale,
+  useUiLocale as useLocale,
+} from "../../ui/foundations/locale";
 
 export type AppLocale = UiLocale;
 export type LocaleStorage = Pick<Storage, "getItem" | "setItem">;
@@ -54,21 +60,6 @@ function applyDocumentLocale(locale: AppLocale): void {
   }
 }
 
-// Pure Node environments (e.g. Vitest node project) default to ES; browsers detect navigator language with EN fallback.
-let currentLocale: AppLocale = typeof window === "undefined" ? "es" : resolveInitialLocale();
-setUiLocale(currentLocale);
-applyDocumentLocale(currentLocale);
-
-const listeners = new Set<() => void>();
-
-export function getLocale(): AppLocale {
-  return currentLocale;
-}
-
-export function getIntlLocale(locale: AppLocale = currentLocale): "es-ES" | "en-US" {
-  return UI_INTL_LOCALES[locale];
-}
-
 export function setLocale(
   next: AppLocale,
   options: {persist?: boolean; storage?: LocaleStorage | null} = {},
@@ -86,23 +77,9 @@ export function setLocale(
       }
     }
   }
-  const changed = currentLocale !== next;
-  currentLocale = next;
-  setUiLocale(next);
   applyDocumentLocale(next);
-  if (changed) {
-    for (const listener of listeners) listener();
-  }
+  setUiLocale(next);
   return persisted;
 }
 
-export function subscribeLocale(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-export function useLocale(): AppLocale {
-  return useSyncExternalStore(subscribeLocale, getLocale, getLocale);
-}
+setLocale(typeof window === "undefined" ? "es" : resolveInitialLocale(), {persist: false});

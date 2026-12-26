@@ -5,6 +5,7 @@ import {describe, expect, it, vi} from "vitest";
 import {compactEuro, euro, formatDate, formatDateTimeShort, formatMonth, parseMoneyInput} from "../format";
 import {annualDueDate} from "../features/planning/planningDates";
 import {agChartLocaleText} from "../features/statistics/charts/engines/ag/agChartSetup";
+import {useI18n} from "../shared/i18n/catalog";
 import {en} from "../shared/i18n/en";
 import {es} from "../shared/i18n/es";
 import {
@@ -13,8 +14,9 @@ import {
   LOCALE_STORAGE_KEY,
   resolveInitialLocale,
   setLocale,
+  subscribeLocale,
 } from "../shared/i18n/locale";
-import {getUiLocale} from "../ui/foundations/locale";
+import {getUiLocale, subscribeUiLocale} from "../ui/foundations/locale";
 import {LedgerPagination} from "../ui/finance/LedgerPagination";
 
 function placeholders(text: string): string[] {
@@ -46,15 +48,32 @@ describe("i18n catalogs and locale behavior", () => {
     const link = document.createElement("link");
     link.rel = "manifest";
     document.head.append(link);
+    const observed: string[][] = [];
+    const stopUi = subscribeUiLocale(() => observed.push([
+      getLocale(), document.documentElement.lang, link.getAttribute("href") ?? "", formatDate("2026-10-15"), euro(12.5),
+    ]));
+    const notify = vi.fn();
+    const stopApp = subscribeLocale(notify);
     const annual = {start_date: "2026-06-01", day_of_month: 31};
     try {
+      expect(setLocale("en", {storage: null})).toBe(false);
+      link.removeAttribute("href");
+      document.documentElement.lang = "es";
       setLocale("en", {persist: false});
+      expect(document.documentElement.lang).toBe("en");
       expect(link.getAttribute("href")).toBe("/manifest.webmanifest");
       expect(annualDueDate(annual)).toBe("June 30");
       setLocale("es", {persist: false});
       expect(link.getAttribute("href")).toBe("/manifest.es.webmanifest");
       expect(annualDueDate(annual)).toBe("30 de junio");
+      expect(observed).toEqual([
+        ["en", "en", "/manifest.webmanifest", "10/15/2026", expect.stringContaining("12.50")],
+        ["es", "es", "/manifest.es.webmanifest", "15/10/2026", expect.stringContaining("12,50")],
+      ]);
+      expect(notify).toHaveBeenCalledTimes(2);
     } finally {
+      stopUi();
+      stopApp();
       link.remove();
     }
   });
@@ -116,8 +135,13 @@ describe("i18n catalogs and locale behavior", () => {
     expect(agChartLocaleText("en")).toBe(AG_CHARTS_LOCALE_EN_US);
   });
 
-  it("updates stable UI components reactively when locale changes", () => {
-    render(
+  it("updates the app and pagination together when the language changes", () => {
+    function Title() {
+      const {t} = useI18n();
+      return <h1>{t("nav.transactions")}</h1>;
+    }
+    render(<>
+      <Title />
       <LedgerPagination
         page={1}
         numPages={3}
@@ -129,12 +153,14 @@ describe("i18n catalogs and locale behavior", () => {
         onPrevious={() => undefined}
         onNext={() => undefined}
         onPageChange={() => undefined}
-      />,
-    );
+      />
+    </>);
+    expect(screen.getByRole("heading", {name: "Movimientos"})).toBeVisible();
     expect(screen.getByRole("navigation", {name: "Páginas de movimientos"})).toBeInTheDocument();
     expect(screen.getByRole("button", {name: "Página siguiente"})).toBeInTheDocument();
 
     act(() => { setLocale("en", {persist: false}); });
+    expect(screen.getByRole("heading", {name: "Transactions"})).toBeVisible();
     expect(screen.getByRole("navigation", {name: "Transaction pages"})).toBeInTheDocument();
     expect(screen.getByRole("button", {name: "Next page"})).toBeInTheDocument();
   });
