@@ -18,7 +18,20 @@ async function createDestination(page: Page, text: Labels, name: string) {
   const account = (await (await created).json()).account;
   expect(account.opening_balance).toBe(0);
   await expect(page.getByText(text["accounts.created"], {exact: true})).toBeVisible();
+  // The save message precedes the refreshed account list. Continue through
+  // Accounts once the destination exists, without unloading its pending reads.
+  await expect(page.locator(".account-card").filter({hasText: name})).toBeVisible();
   return account;
+}
+
+async function openUpload(page: Page, text: Labels, first: boolean) {
+  if (first) {
+    const section = page.getByRole("region", {name: text["accounts.importsTitle"]});
+    await section.getByRole("button", {name: text["nav.importCsv"], exact: true}).click();
+  } else {
+    await openApp(page, "/?tab=review&focus=csv-import");
+  }
+  return page.getByRole("dialog", {name: text["nav.importCsv"]});
 }
 
 async function pendingAfterWrite(page: Page, batchId: number, count: number) {
@@ -65,8 +78,7 @@ for (const example of [
     const account = await createDestination(page, text, name);
 
     for (const [filename, expected] of [[first, 4], [next, 2]] as const) {
-      await openApp(page, "/?tab=review&focus=csv-import");
-      const dialog = page.getByRole("dialog", {name: text["nav.importCsv"]});
+      const dialog = await openUpload(page, text, filename === first);
       await dialog.locator('select[name="account"]').selectOption(String(account.id));
       await dialog.locator('select[name="profile"]').selectOption({label: "CSV E2E"});
       await dialog.locator('input[type="file"]').setInputFiles(fileURLToPath(new URL("../../examples/csv/" + filename, import.meta.url)));
@@ -112,8 +124,7 @@ for (const [locale, text, template, duplicate] of [
     const account = await createDestination(page, text, name);
     const initial = await importState(page);
     for (const file of ["01", "02", "again"]) {
-      await openApp(page, "/?tab=review&focus=csv-import");
-      const dialog = page.getByRole("dialog", {name: text["nav.importCsv"]});
+      const dialog = await openUpload(page, text, file === "01");
       const destination = dialog.locator('select[name="account"]');
       await destination.selectOption(String(account.id));
       await dialog.getByRole("button", {name: text["review.eu.detect"]}).click();
