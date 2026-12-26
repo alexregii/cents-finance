@@ -13,8 +13,6 @@ import {joinClasses} from "../controls/joinClasses";
 import {OverflowMenu, OverflowMenuItem} from "../controls/OverflowMenu";
 import {getUiIntlLocale, uiText, useUiLocale, type UiLocale} from "../foundations/locale";
 
-const actionOrder = ["edit", "archive", "reopen", "allocate"] as const;
-
 type StatementLedgerProps = {
   items: readonly LedgerItem[];
   pendingActionIds?: ReadonlySet<string>;
@@ -58,7 +56,7 @@ const DayHeading = memo(function DayHeading({date, locale}: {date: string; local
 function LedgerDetail({item, ledger}: {item: LedgerItem; ledger: StatementLedgerProps}) {
   const locale = useUiLocale();
   const {onAction, onOpenAttachments, keepActionMenuOpen} = ledger;
-  const actions = onAction ? transactionActions(ledger.capabilitiesFor(item), actionOrder) : [];
+  const actions = onAction ? transactionActions(ledger.capabilitiesFor(item)) : [];
   const feedback = ledger.actionFeedback?.id === item.id ? ledger.actionFeedback : null;
   const context = useLedgerItemAccessibleContext(item, ledger.privateAmounts);
   const primary = actions.find(({action}) => action === "edit");

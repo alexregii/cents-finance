@@ -7,7 +7,7 @@ import {toLedgerItem} from "../../shared/adapters/transactionLedgerItem";
 import {useRowActions} from "../../shared/hooks/useAsyncAction";
 import {errorMessage} from "../../shared/lib/errors";
 import type {Transaction} from "../../shared/model/transactions";
-import type {TransactionRowAction} from "../../ui/finance/TransactionRow";
+import type {TransactionRowAction} from "../../ui/finance/transactionActions";
 import type {BootstrapPayload} from "../../shared/model/bootstrap";
 import {CategoryCombobox} from "../../ui/finance/CategoryCombobox";
 import {LedgerFilterStrip} from "../../ui/finance/LedgerFilterStrip";

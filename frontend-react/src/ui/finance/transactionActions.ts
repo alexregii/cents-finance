@@ -11,6 +11,8 @@ const actionDetails = {
 
 export type TransactionRowAction = keyof LedgerItemCapabilities;
 
-export function transactionActions(capabilities: LedgerItemCapabilities, order: readonly TransactionRowAction[]) {
-  return order.filter((action) => capabilities[action]).map((action) => ({action, ...actionDetails[action]}));
+const actionOrder = ["edit", "archive", "reopen", "allocate"] as const;
+
+export function transactionActions(capabilities: LedgerItemCapabilities) {
+  return actionOrder.filter((action) => capabilities[action]).map((action) => ({action, ...actionDetails[action]}));
 }

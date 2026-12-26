@@ -20,7 +20,6 @@ import {connectionConsentWarning, connectionNeedsAttention, connectionNeedsRecon
 import {ReconciliationAmounts, ReconciliationHistory} from "./ReconciliationHistory";
 import {t, useI18n} from "../../shared/i18n/catalog";
 
-const readOnlyLedgerCapabilities = {edit: false, archive: false, reopen: false} as const;
 const bankBalanceTypeKeys: Record<string, "accounts.bankBalanceType.CLBD" | "accounts.bankBalanceType.ITBD" | "accounts.bankBalanceType.CLAV" | "accounts.bankBalanceType.ITAV"> = {
   CLBD: "accounts.bankBalanceType.CLBD",
   ITBD: "accounts.bankBalanceType.ITBD",
@@ -244,7 +243,7 @@ function AccountDetails({
       </Panel>
       <Panel className="account-detail-activity">
         <SectionHeader title={tr("accounts.recentTransactions")} />
-        {recent.length ? <div data-account-recent-transactions>{recent.map((transaction) => <TransactionRow key={transaction.id} item={toLedgerItem(transaction)} capabilities={readOnlyLedgerCapabilities} compact privateAmounts={privateAmounts} />)}</div> : <div className="empty-state empty-state--plain">{tr("accounts.noTransactions")}</div>}
+        {recent.length ? <div data-account-recent-transactions>{recent.map((transaction) => <TransactionRow key={transaction.id} item={toLedgerItem(transaction)} privateAmounts={privateAmounts} />)}</div> : <div className="empty-state empty-state--plain">{tr("accounts.noTransactions")}</div>}
       </Panel>
     </div>
   </div>;

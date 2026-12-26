@@ -1,6 +1,7 @@
-import {cleanup, fireEvent, render, screen, within} from "@testing-library/react";
+import {act, cleanup, fireEvent, render, screen, within} from "@testing-library/react";
 import {describe, expect, it, vi} from "vitest";
 import {euro} from "../format";
+import {setLocale} from "../shared/i18n/locale";
 import {LedgerArchetype} from "../ui/finance/LedgerArchetype";
 import {LedgerHeader} from "../ui/finance/LedgerHeader";
 import {getLedgerPaginationItems, LedgerPagination} from "../ui/finance/LedgerPagination";
@@ -224,7 +225,21 @@ describe("Production ledger contracts", () => {
     expect(trigger).toHaveFocus();
   });
 
-  it("preserves each row's action order, privacy and focus when an action keeps the menu open", () => {
+  it("keeps recent account rows read-only and updates the amount label when the language changes", () => {
+    const transfer = {...ledgerFixtures[2], kind: "transfer", category: null} as const;
+    const {rerender} = render(<TransactionRow item={transfer} />);
+    expect(screen.getByLabelText(/^Traspaso: -63,42/)).toBeVisible();
+    expect(screen.getByText("Enable Banking")).toBeVisible();
+    act(() => { setLocale("en", {persist: false}); });
+    expect(screen.getByLabelText(/^Transfer: /)).toHaveTextContent("63.42");
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    rerender(<TransactionRow item={transfer} privateAmounts />);
+    expect(screen.getByLabelText("Hidden amount")).toBeVisible();
+    expect(screen.getByRole("article").outerHTML).not.toContain("63.42");
+  });
+
+  it("preserves statement action order, privacy and focus when an action keeps the menu open", () => {
     const item = {...ledgerFixtures[0], attachmentCount: 1};
     const capabilities = {edit: true, archive: true, reopen: true, allocate: true};
     const onAction = vi.fn();
@@ -235,17 +250,12 @@ describe("Production ledger contracts", () => {
       return trigger;
     };
     const labels = () => within(screen.getByRole("group")).getAllByRole("button").map((button) => button.textContent);
-    render(<TransactionRow item={item} capabilities={capabilities} privateAmounts onAction={onAction} />);
-    open();
-    expect(labels()).toEqual(["Reabrir", "Editar", "Distribuir categorías", "Archivar"]);
-    fireEvent.click(screen.getByRole("button", {name: /^Distribuir categorías /}));
-    expect(onAction).toHaveBeenLastCalledWith(item.id, "allocate");
-
-    cleanup();
     render(<StatementLedger items={[item]} capabilitiesFor={() => capabilities} privateAmounts selectionMode={false}
       selectedIds={[]} onSelect={vi.fn()} onAction={onAction} keepActionMenuOpen onOpenAttachments={onOpenAttachments} />);
     const trigger = open();
     expect(labels()).toEqual(["Editar", "Archivar", "Reabrir", "Distribuir categorías", "1 adjunto"]);
+    fireEvent.click(screen.getByRole("button", {name: /^Distribuir categorías /}));
+    expect(onAction).toHaveBeenLastCalledWith(item.id, "allocate");
     const archive = screen.getByRole("button", {name: /^Archivar /});
     expect(archive).toHaveAccessibleDescription(/importe oculto/);
     fireEvent.click(archive);
