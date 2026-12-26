@@ -1333,6 +1333,8 @@ export const fr: Record<MessageKey, string> = {
   "review.suggestion.limited": "Le montant respecte les limites de la règle.",
   "review.suggestion.accept": "Accepter la catégorie",
   "review.suggestion.change": "Changer de catégorie",
+  "review.suggestion.editOne": "Vérifier la règle de ce compte",
+  "review.suggestion.editAll": "Vérifier la règle de tous les comptes",
   "review.suggestion.ignore": "Écarter la suggestion",
   "review.suggestion.ignored": "Suggestion écartée. L’opération reste en attente.",
   "review.suggestion.history": "Voir l’historique des règles",

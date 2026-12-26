@@ -9,6 +9,7 @@ import type {PreparedReview, ReviewSubmission} from "./adapters/reviewAdapterTyp
 import type {ReviewDraftPatch} from "./adapters/reviewDraft";
 import {undoCategoryRule} from "../../shared/api/categoryRules";
 import {reviewApi, type PendingRuleRow} from "./api";
+import {suggestedRule} from "./reviewRuleModel";
 import {submitReview} from "./submitReview";
 import type {BankReviewPayload, ReviewActionFeedback} from "./types";
 import {useReviewBankSync} from "./useReviewBankSync";
@@ -78,16 +79,23 @@ export function useReviewData(connections: Connection[], isActive = true, refres
       setSyncReadError({id: syncId, message: t("review.syncRequestedRefreshError", {detail})});
     }
   }
-  async function pollBank() {
+  const {loading: polling, read: poll, cancel: cancelPoll} = useLatestTask();
+  const pollBank = () => poll(async () => {
     // The final tick can finish syncing. Only a newer read or leaving the view supersedes it.
     const current = bankReads.snapshot();
     await refreshConnections?.();
-    if (current()) await (syncReadError ? refreshAll() : loadBank());
-  }
+    if (!current()) return;
+    // A bank sync can create a duplicate of an item on the open CSV page.
+    if (page.rows) csv.setStale(true);
+    if (syncReadError) await refreshAll();
+    else await Promise.all([loadBank(), refreshAfterWrite(false)]);
+  });
   const bankSync = useReviewBankSync({connections, isActive, refreshConnections, refreshReview: refreshAll, pollBank});
   const bankSyncErrors = syncReadError
     ? {...bankSync.bankSyncErrors, [syncReadError.id]: bankSync.bankSyncErrors[syncReadError.id] || syncReadError.message}
     : bankSync.bankSyncErrors;
+  const syncError = connections.some((connection) => connection.last_error || bankSyncErrors[connection.id] ||
+    ["needs_reconnect", "reconnect_required"].includes(connection.status) || ["error", "failed"].includes(connection.sync_status));
 
   const {loading: refreshing, read: refresh} = useLatestTask();
   const reload = () => {
@@ -114,6 +122,7 @@ export function useReviewData(connections: Connection[], isActive = true, refres
   });
   const deactivate = useEffectEvent(() => {
     lifetimeOnLeave.current = dataLifetime();
+    cancelPoll();
     bankReads.invalidate();
     suspend();
   });
@@ -137,29 +146,57 @@ export function useReviewData(connections: Connection[], isActive = true, refres
     }
   }
 
+  const suggestionsReady = isActive && !error && !csvError && !summaryError && !refreshing && !polling && !page.csvRowsPending &&
+    !banking.actions.size && !csv.actions.size && !bankSync.syncingBankIds.size && !connections.some(({sync_status}) => sync_status === "syncing");
+
+  function canSuggest(source: PendingRuleRow["source"], id: number) {
+    const state = source === "csv" ? csv : banking;
+    if (!suggestionsReady || state.stale || state.categoriesOutdated || state.edits[id] || hasPendingInvalidations()) return false;
+    if (source === "bank") return !syncError;
+    return !page.catalogStale && page.rows?.batch.id === page.query?.batchId && page.rows?.page === page.query?.page;
+  }
+
+  function currentSuggestion({source, id, version}: PendingRuleRow, ruleId: number) {
+    if (!canSuggest(source, id)) return false;
+    const bankRow = source === "bank" && bank?.rows.find((item) => item.id === id);
+    const csvRow = source === "csv" && page.rows?.results.find((item) => item.id === id);
+    const rule = bankRow && bank ? suggestedRule({source: "bank", row: bankRow}, bank.categories) :
+      csvRow && page.rows ? suggestedRule({source: "csv", row: csvRow, batch: page.rows.batch}, page.rows.categories) : undefined;
+    return rule?.id === ruleId && rule.review_version === version;
+  }
+
   // Keep the two queues locked together while a rule is committed. A failed
   // follow-up read must never let a stale category be sent by one-tap confirm.
   function changeRule(ruleId: number, rows: PendingRuleRow[], undoId?: number) {
     const bankChanged = rows.some((row) => row.source === "bank");
     const csvChanged = rows.some((row) => row.source === "csv");
     if (!active.current || !rows.length || (csvChanged && !canEditRows())) return;
+    const suggestion = rows.some((row) => row.suggestion);
+    if (!undoId && suggestion && (rows.length !== 1 || !currentSuggestion(rows[0], ruleId))) return;
     if (!undoId && rows.some(({source, id}) => {
       const state = source === "csv" ? csv : banking;
       return state.stale || state.categoriesOutdated || state.edits[id];
     })) return;
     return banking.run("batch", () => csv.run("batch", async () => {
+      let committed = false;
       try {
-        return undoId ? await undoCategoryRule(ruleId, undoId) : await reviewApi.applyReviewRule(ruleId, rows);
+        const result = undoId ? await undoCategoryRule(ruleId, undoId) : await reviewApi.applyReviewRule(ruleId, rows);
+        committed = true;
+        return result;
       } finally {
-        // A conflict or a lost response also makes the displayed categories unsafe to submit.
-        if (bankChanged) banking.setCategoriesOutdated(true);
-        if (csvChanged) csv.setCategoriesOutdated(true);
+        // A conflicting or unacknowledged suggestion can invalidate a rule shared by both queues.
+        const recheckBoth = suggestion && !committed;
+        if (bankChanged || recheckBoth) banking.setCategoriesOutdated(true);
+        if (csvChanged || recheckBoth) csv.setCategoriesOutdated(true);
         if (active.current) {
           setError("");
-          const reads = await Promise.allSettled([bankChanged && loadBank(true), csvChanged && refreshAfterWrite(false)]);
-          if (reads.some((read) => read.status === "rejected")) {
-            setError(t("review.checkCategoriesError"));
-          }
+          const reads = Promise.all([
+            (bankChanged || recheckBoth) && loadBank(true),
+            (csvChanged || recheckBoth) && refreshAfterWrite(false),
+          ]).catch(() => setError(t("review.checkCategoriesError")));
+          // A receipt can be undone immediately. Stale rows remain locked until
+          // their latest read succeeds, including when undo supersedes this read.
+          if (!suggestion) await reads;
         }
       }
     }));
@@ -220,7 +257,7 @@ export function useReviewData(connections: Connection[], isActive = true, refres
   }
 
   return {
-    isActive, error: error || csvError || summaryError, status, reload, refreshing, changeRule,
+    isActive, error: error || csvError || summaryError, status, reload, refreshing, changeRule, canSuggest, syncError,
     csvCategoriesOutdated: Boolean(page.rows?.results.length) && csv.categoriesOutdated, bankCategoriesOutdated: banking.categoriesOutdated,
     csvComparisonsStale: csv.stale, bankComparisonsStale: banking.stale, csvBatchesChanged, ...bankSync, bankSyncErrors, ...page, bank, editDraft, submit,
     clearFeedback(includeErrors: boolean) {

@@ -26,8 +26,16 @@ export function CategoryRuleApplicationHistory({actions}: Props) {
     setPage((current) => offset ? {...page, applications: [...current.applications, ...page.applications]} : page);
   }), [read]);
   useEffect(() => {void load();}, [load, actions.recent?.result.application_id]);
+  useEffect(() => {
+    const search = new URLSearchParams(window.location.search);
+    if (search.get("focus") !== "rules" || search.get("settings_section") !== "rule-history") return;
+    const history = document.getElementById("rule-application-history");
+    history?.focus({preventScroll: true});
+    history?.scrollIntoView?.({block: "nearest"});
+  }, []);
 
-  return <Panel className="rule-application-history">
+  return <Panel className="rule-application-history" id="rule-application-history" tabIndex={-1}
+    aria-label={t("settings.rules.hist.title")}>
     <SectionHeader title={t("settings.rules.hist.title")} detail={applications.length ? t("settings.rules.hist.detail") : undefined} />
     {error && <ErrorBanner message={error} />}
     {!applications.length && !loading && !error && <p className="empty-state empty-state--plain">{t("settings.rules.hist.empty")}</p>}

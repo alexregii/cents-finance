@@ -1333,6 +1333,8 @@ export const de: Record<MessageKey, string> = {
   "review.suggestion.limited": "Der Betrag liegt innerhalb der Grenzen deiner Regel.",
   "review.suggestion.accept": "Kategorie übernehmen",
   "review.suggestion.change": "Kategorie ändern",
+  "review.suggestion.editOne": "Regel für dieses Konto prüfen",
+  "review.suggestion.editAll": "Regel für alle Konten prüfen",
   "review.suggestion.ignore": "Vorschlag verwerfen",
   "review.suggestion.ignored": "Vorschlag verworfen. Die Buchung bleibt offen.",
   "review.suggestion.history": "Regelverlauf anzeigen",

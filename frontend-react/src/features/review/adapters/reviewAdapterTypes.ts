@@ -88,6 +88,8 @@ export type PreparedReview = Readonly<{
   contextBatchId?: number | null;
   comparison?: ReviewComparison;
   categoryRuleMatches?: readonly ReviewCategoryRuleMatch[];
+  requiresRuleSelection?: boolean;
+  ruleSuggestion?: ReviewCategoryRuleMatch & {review_version: string};
   savedCategory?: {id: number; display_name: string} | null;
   draftIsDirty: boolean;
   item: ReviewItem;

@@ -14,7 +14,7 @@ import {ActionSheet} from "../../ui/layout/ActionSheet";
 import {ReviewTools, type ReviewSheet, type ReviewFilter} from "./ReviewTools";
 import {ReviewList, hasWarning} from "./ReviewList";
 import {ReviewRuleGroups} from "./ReviewRuleGroups";
-import {ReviewRulesSheet} from "./ReviewRulesSheet";
+import {ReviewRulesSheet, useSuggestionReceipt} from "./ReviewRulesSheet";
 import {buildReviewRuleGroups} from "./reviewRuleModel";
 import type {ReviewQueue} from "./useReviewQueue";
 import type {ReviewAdapterSource} from "./adapters/reviewAdapterTypes";
@@ -42,6 +42,7 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
   const [selectionMode, setSelecting] = useState(false);
   const [requestedRule, requestRule] = useState<number>();
   const [sheet, show] = useState<ReviewSheet>(null);
+  const {accept, receipt} = useSuggestionReceipt(review, navigateToSettings, show);
   const [filter, setFilter] = useState<ReviewFilter>("all");
   const [warningsOnly, setWarnings] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState(false);
@@ -73,8 +74,6 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
   const needsGroups = sheet === "rules" || groupsOpen;
   const availableGroups = useMemo(() => buildReviewRuleGroups(needsGroups ? ruleRows : []), [needsGroups, ruleRows]);
   const hasGroups = Boolean(availableGroups.groups.length || availableGroups.conflicts.length);
-  const syncError = connections.some((connection) => connection.last_error || review.bankSyncErrors[connection.id] ||
-    ["needs_reconnect", "reconnect_required"].includes(connection.status) || ["error", "failed"].includes(connection.sync_status));
   const ready = focus !== "bank-duplicate" || Boolean(review.bank);
   const duplicate = useMemo(() => focus === "bank-duplicate" &&
     review.bank?.rows.find((row) => row.status === "pending" && row.possible_duplicate), [focus, review.bank?.rows]);
@@ -141,6 +140,7 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
   // Don't preselect a bank-only subset or silently omit a failed source.
   const missingRuleRows = missingSource || (showCsv && !rows && Boolean(imports?.batches.length));
   const batchDisabled = visibleQueues.some((queue) => queue.batchDisabled);
+  const canSuggest = !selectionMode && !sheet && !missingRuleRows;
   const retryCategories = !review.refreshing && visibleQueues.some((queue) => queue.categoriesOutdated && !queue.batchBusy);
   const scope = [showBank && t("review.bank"), showCsv && rows && (rows.batch.filename +
     (rows.num_pages > 1 ? ` · ${t("review.pageOf", {page: rows.page, total: rows.num_pages})}` : "")), warningsOnly && t("review.warningsOnly")].filter(Boolean).join(" · ");
@@ -152,6 +152,7 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
     <ReviewTools {...{bank, csv, visibleQueues, history, sheet, show, select, filter, warningsOnly}}
       onWarnings={(enabled) => {setWarnings(enabled); setGroupsOpen(false);}}
       onFilter={filterBy} total={history ? csv.display.length : pendingRows.length} warnings={warningRows.length} />
+    {sheet === "suggestion" && receipt}
     {sheet === "rules" && <ReviewRulesSheet key={requestedRule} requestedRule={requestedRule} review={review} rows={ruleRows} scope={scope || t("review.pendingThisView")}
       privateAmounts={privateAmounts} disabled={missingRuleRows || review.refreshing || batchDisabled}
       stale={retryCategories || (showCsv && review.catalogStale) || (missingRuleRows && Boolean(review.error)) || visibleQueues.some((queue) => queue.comparisonsStale)}
@@ -170,7 +171,7 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
     </>}
     {!review.error && retryCategories &&
       <TextButton onClick={review.reload}>{t("review.refreshCategories")}</TextButton>}
-    {syncError && showBank && !selectionMode && <TextButton className="review-sync-notice" onClick={() => show("sync")}>
+    {review.syncError && showBank && !selectionMode && <TextButton className="review-sync-notice" onClick={() => show("sync")}>
       <RefreshCw aria-hidden="true" />{t("review.checkBankConnection")}
     </TextButton>}
     {!selectionMode && (filter !== "all" || (showCsv && (multiBatch || (rows && rows.num_pages > 1)))) &&
@@ -194,7 +195,7 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
       {waitingForPage && <small role="status">{t("review.loadingPage", {page: query?.page ?? 1})}</small>}
       <Activity mode={isActive ? "visible" : "hidden"}>
         <ReviewList bank={showBank ? bank : undefined} csv={showCsv ? csv : undefined} warningsOnly={warningsOnly}
-          transfer={transfer} emptyText={empty} onNewRule={navigateToSettings} />
+          transfer={transfer} emptyText={empty} onRuleEditor={navigateToSettings} onAccept={canSuggest ? accept : undefined} />
       </Activity>
       {showCsv && !selectionMode && <CsvPager queue={csv} />}
       {showBank && <UnlinkedTransfers queue={bank} transfer={transfer} />}

@@ -1331,6 +1331,8 @@ export const es = {
   "review.suggestion.limited": "El importe cumple los límites de la regla.",
   "review.suggestion.accept": "Aceptar categoría",
   "review.suggestion.change": "Cambiar categoría",
+  "review.suggestion.editOne": "Revisar regla de esta cuenta",
+  "review.suggestion.editAll": "Revisar regla de todas las cuentas",
   "review.suggestion.ignore": "Descartar sugerencia",
   "review.suggestion.ignored": "Sugerencia descartada. La operación sigue pendiente.",
   "review.suggestion.history": "Ver historial de reglas",

@@ -4,6 +4,7 @@ import type {Account} from "../../../shared/model/accounts";
 import type {Category} from "../../../shared/model/categories";
 import type {LedgerEntity} from "../../../ui/finance/LedgerItem";
 import type {ReviewDisplayStatus, ReviewHistory, ReviewIssue, ReviewItem, ReviewPreparation} from "../../../ui/finance/ReviewItem";
+import {suggestedRule} from "../reviewRuleModel";
 import type {PreparedReview, ReviewAdapterSource, ReviewDraft} from "./reviewAdapterTypes";
 import {reviewDraftEquals, toBankConfirmMutation, toCsvMutation} from "./reviewDraft";
 import type {ReviewEditorSource} from "./reviewEditorAdapter";
@@ -47,11 +48,12 @@ function actionsFor(source: ReviewAdapterSource, sourceId: number, draft: Review
 }
 
 type ReviewDetails = Pick<ReviewItem, "account" | "category" | "transferFrom" | "transferTo">
+  & {categories: readonly Category[]}
   & Pick<PreparedReview, "attentionIssues" | "suggestion">
   & Partial<Pick<PreparedReview, "changes" | "blockingIssues">>;
 
 export function prepareReview(origin: ReviewEditorSource, initial: ReviewDraft, draft: ReviewDraft,
-  {attentionIssues, blockingIssues = [], changes = [], suggestion, ...fields}: ReviewDetails): PreparedReview {
+  {categories, attentionIssues, blockingIssues = [], changes = [], suggestion, ...fields}: ReviewDetails): PreparedReview {
   const {source, row} = origin;
   const split = row.reopened_split?.allocations;
   const preservesSplit = Boolean(split?.length);
@@ -61,6 +63,7 @@ export function prepareReview(origin: ReviewEditorSource, initial: ReviewDraft, 
   const history = preservesSplit || row.reopened_refund ? "reopened" : pending ? "new" : "unchanged";
   const preparation = toReviewPreparation(blockingIssues, attentionIssues);
   const actions = pending ? actionsFor(source, row.id, draft, preparation, editable, transfer) : {};
+  const draftIsDirty = !reviewDraftEquals(initial, draft);
   const refund = row.reopened_refund;
   const amount = Math.abs(Number(draft.amount));
   return {
@@ -71,8 +74,11 @@ export function prepareReview(origin: ReviewEditorSource, initial: ReviewDraft, 
     contextBatchId: origin.source === "csv" ? origin.batch.id : null,
     savedCategory: row.category,
     categoryRuleMatches: source === "csv" && preservesSplit ? [] : row.category_rule_matches ?? [],
+    // Even an inconsistent reference must not fall back to preselecting a matching rule.
+    requiresRuleSelection: Boolean(row.category_suggestion),
+    ruleSuggestion: draftIsDirty || draft.category ? undefined : suggestedRule(origin, categories),
     draft,
-    draftIsDirty: !reviewDraftEquals(initial, draft),
+    draftIsDirty,
     history,
     preparation,
     decision: pending ? "pending" : "incorporated",
@@ -105,7 +111,9 @@ export function prepareReview(origin: ReviewEditorSource, initial: ReviewDraft, 
       canPersistStandaloneEdit: Boolean(actions.category),
       select: pending && (row.review?.can_select ?? (source === "csv" || !preservesSplit)),
       canChooseRefund: source === "bank" && editable && (row.review?.can_choose_refund ?? draft.kind === "income"),
-      canRememberCategory: source === "bank" && editable && Boolean(fields.category),
+      // Corrections to a proposal use the account-scoped rule editor. Keep an existing opt-in visible.
+      canRememberCategory: source === "bank" && editable && Boolean(fields.category) &&
+        (!row.category_suggestion || draft.remember_category),
     },
   };
 }

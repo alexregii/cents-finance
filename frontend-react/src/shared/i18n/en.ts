@@ -1333,6 +1333,8 @@ export const en: Record<MessageKey, string> = {
   "review.suggestion.limited": "The amount is within the rule’s limits.",
   "review.suggestion.accept": "Accept category",
   "review.suggestion.change": "Change category",
+  "review.suggestion.editOne": "Review rule for this account",
+  "review.suggestion.editAll": "Review rule for all accounts",
   "review.suggestion.ignore": "Dismiss suggestion",
   "review.suggestion.ignored": "Suggestion dismissed. The transaction is still pending.",
   "review.suggestion.history": "View rule history",

@@ -55,6 +55,11 @@ export function useCsvPages(csv: ReturnType<typeof useReviewRows>, setStatus: (m
 
   function applyRows(query: CsvQuery, rows: ImportRowsPayload, afterWrite = false) {
     setError("");
+    // Removing the final pending item on the last page can shorten the list.
+    // Only follow the server's clamp, never an unrelated page or batch.
+    if (rows.batch.id === query.batchId && query.page > rows.num_pages && rows.page === rows.num_pages && rows.page >= 1) {
+      query = {...query, page: rows.page};
+    }
     show({status: "ready", page: {query, rows}});
     csv.reconcile(rows, afterWrite);
   }

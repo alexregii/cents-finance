@@ -71,6 +71,7 @@ export function toPreparedBankReview(row: BankReviewRow, edit?: ReviewDraft,
   const selected = category(draft.category);
   const prediction = !preservesSplit && row.prediction;
   return prepareReview(origin, initial, draft, {
+    categories,
     account: transfer ? null : account(draft.account),
     category: selected,
     transferFrom: transfer ? account(draft.source_account)?.name : undefined,

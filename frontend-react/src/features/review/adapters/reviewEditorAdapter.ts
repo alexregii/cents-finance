@@ -33,7 +33,8 @@ export function prepareReviewEditorOptions(
 
 export function toReviewEditorInput(origin: ReviewEditorSource): TransactionEditorInput {
   const {row} = origin;
-  const category = row.category ?? (origin.source === "bank" ? origin.row.suggested_category : null);
+  // Even an agreeing historical prediction must not prefill a rule proposed for explicit acceptance.
+  const category = row.category ?? (origin.source === "bank" && !row.category_suggestion ? origin.row.suggested_category : null);
   const account = origin.source === "bank" ? origin.row.bank_account.account : origin.batch.account;
   return {
     kind: row.kind,

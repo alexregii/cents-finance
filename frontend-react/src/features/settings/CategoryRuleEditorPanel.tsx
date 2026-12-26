@@ -38,7 +38,7 @@ export function CategoryRuleEditorPanel({categories, accounts, editor}: {
       {accountUnavailable && <p className="ui-field--full message error" id={accountError}>{t("settings.rules.replaceAccount")}</p>}
       <FormField label={t("settings.rules.minAmount")}><DecimalInput disabled={saving} range="nonnegative" value={form.amount_min} onChange={(event) => change({amount_min: event.target.value})} placeholder={t("settings.rules.noMinCap")} /></FormField>
       <FormField label={t("settings.rules.maxAmount")}><DecimalInput disabled={saving} range="nonnegative" value={form.amount_max} onChange={(event) => change({amount_max: event.target.value})} placeholder={t("settings.rules.noMaxCap")} /></FormField>
-      <FormField label={t("settings.rules.priorityLabel")}><Input disabled={saving} type="number" min="1" step="1" value={form.priority} onChange={(event) => change({priority: event.target.value})} /></FormField>
+      <FormField label={t("settings.rules.priorityLabel")}><Input disabled={saving} type="number" min="0" step="1" value={form.priority} onChange={(event) => change({priority: event.target.value})} /></FormField>
       <label className="check-row"><input type="checkbox" disabled={saving} checked={form.active} onChange={(event) => change({active: event.target.checked})} />{t("settings.rules.activeCheck")}</label>
       {error && <ErrorBanner message={error} />}
       <Button variant="primary" fullWidth type="submit" disabled={accountUnavailable} aria-disabled={saving || undefined} aria-busy={saving || undefined} onClick={(event) => event.currentTarget.focus({preventScroll: true})}><Save aria-hidden="true" /> {t(saving ? "settings.rules.saving" : "settings.rules.save")}</Button>

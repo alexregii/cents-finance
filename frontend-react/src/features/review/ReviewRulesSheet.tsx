@@ -14,10 +14,108 @@ import type {PreparedReview} from "./adapters/reviewAdapterTypes";
 import type {PendingRuleRow} from "./api";
 import {pendingRules} from "./reviewRuleModel";
 import type {ReviewData} from "./useReviewData";
-import {t, useI18n} from "../../shared/i18n/catalog";
+import {t, useI18n, type MessageKey} from "../../shared/i18n/catalog";
 
 type Selection = {id: number; versions: Set<string>; notice: ReturnType<typeof ruleSelectionNotice>};
-type Applied = {id: number; rows: PendingRuleRow[]; applicationId: number};
+type RuleChange = {id: number; rows: PendingRuleRow[]; applicationId?: number};
+
+function useRuleChange(review: ReviewData) {
+  const [applied, setApplied] = useState<RuleChange & {total: number; applicationId: number}>();
+  const [message, setMessage] = useState<MessageKey>();
+  const [error, setError] = useState("");
+  const [busy, execute, isPending] = useAsyncAction();
+  const change = ({id, rows, applicationId}: RuleChange, onConflict?: () => void) => execute(async () => {
+    const suggestion = rows[0].suggestion;
+    setError("");
+    try {
+      const result = await review.changeRule(id, rows, applicationId);
+      if (!result) {
+        setError(t(suggestion ? "review.rulesStale" : "review.rulesOpBusy"));
+      } else if ("partial" in result) {
+        if (!applicationId || typeof result.partial !== "boolean") return setError(t("review.rulesChangeError"));
+        setApplied(undefined);
+        setMessage(!result.partial ? "review.rulesUndoAll" : suggestion ? "review.suggestion.partial" : "review.rulesUndoPartial");
+      } else {
+        const {application_id, total} = result.result;
+        if (applicationId || !Number.isSafeInteger(application_id) || application_id < 1 || (suggestion && total !== 1)) {
+          setError(t("review.rulesChangeError"));
+          return;
+        }
+        setApplied({id, applicationId: application_id, total, rows});
+        setMessage(total === 1 ? "review.rulesChangedOne" : "review.rulesChangedMany");
+      }
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 409) {
+        onConflict?.();
+        if (suggestion) return setError(t("review.rulesStale"));
+      }
+      const fallback = t("review.rulesChangeError");
+      setError(suggestion ? fallback : errorMessage(reason, fallback));
+    }
+  });
+  const reset = () => {setMessage(undefined); setApplied(undefined); setError("");};
+  return {applied, message, error, setError, busy, change, isPending, reset};
+}
+
+function RuleResult({action, review, onClose, onSettings}: {
+  action: ReturnType<typeof useRuleChange>;
+  review: ReviewData;
+  onClose: () => void;
+  onSettings?: (search: URLSearchParams) => void;
+}) {
+  const {t} = useI18n();
+  const {message, busy, applied, change, error} = action;
+  const heading = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    // On mount the sheet records the opener before moving focus to its initial target.
+    const dialog = heading.current?.closest("dialog");
+    if (!dialog?.open) return;
+    heading.current?.focus({preventScroll: true});
+    dialog.scrollTo?.(0, 0);
+  }, [message, error]);
+  return <>
+    <p className="review-rule-receipt" ref={heading} data-initial-focus tabIndex={-1} role={error ? "alert" : "status"}>
+      {!error && message && <Check aria-hidden="true" />}
+      {error || t(message ?? "shared.applying", {count: applied?.total ?? 1})}
+    </p>
+    {review.error && <p role="alert">{review.error}</p>}
+    {onSettings && <TextButton className="review-history-link" disabled={busy} onClick={() => {
+      onClose();
+      onSettings(new URLSearchParams("focus=rules&settings_section=rule-history"));
+    }}>{t("review.suggestion.history")}</TextButton>}
+    <div className="ui-sheet__actions">
+      {applied && <Button variant="secondary" loading={busy} loadingLabel={t("review.undoing")}
+        onClick={() => void change(applied)}><Undo2 aria-hidden="true" />{t("common.undo")}</Button>}
+      <Button variant="primary" disabled={busy} onClick={onClose}>{t("dashboard.done")}</Button>
+    </div>
+  </>;
+}
+
+export function useSuggestionReceipt(review: ReviewData, onSettings: (search: URLSearchParams) => void,
+  show: (sheet: "suggestion" | null) => void) {
+  const {t} = useI18n();
+  const action = useRuleChange(review);
+  const accept = ({source, sourceId, ruleSuggestion}: PreparedReview) => {
+    if (!ruleSuggestion || action.isPending()) return;
+    const row = {source, id: sourceId, version: ruleSuggestion.review_version, suggestion: true} as const;
+    action.reset();
+    show("suggestion");
+    void action.change({id: ruleSuggestion.id, rows: [row]});
+  };
+  const close = () => {
+    if (action.isPending()) return;
+    show(null);
+    // A conflicting write may have removed the card that opened the sheet.
+    requestAnimationFrame(() => {
+      const workspace = document.getElementById("review-workspace");
+      if (document.activeElement === document.body && !workspace?.closest("[inert]")) workspace?.focus({preventScroll: true});
+    });
+  };
+  const receipt = <ActionSheet className="review-rules" title={t("review.rulesResult")} onClose={close}>
+    <RuleResult action={action} review={review} onClose={close} onSettings={onSettings} />
+  </ActionSheet>;
+  return {accept, receipt};
+}
 
 function selectionFor({rule, candidates}: ReturnType<typeof pendingRules>[number], replacement?: number, linked = false): Selection {
   const notice = linked ? ruleSelectionNotice(rule) : "";
@@ -46,10 +144,8 @@ export function ReviewRulesSheet({review, rows, requestedRule, scope, privateAmo
   const [target, setTarget] = useState(requestedRule);
   const visible = target ? choices.filter(({rule}) => rule.id === target) : choices;
   const [selection, select] = useState<Selection | null>(null);
-  const [applied, setApplied] = useState<Applied | null>(null);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
-  const [busy, execute, isPending] = useAsyncAction();
+  const action = useRuleChange(review);
+  const {message, error, setError, busy, isPending} = action;
   const choice = choices.find(({rule}) => rule.id === selection?.id);
   // Consume a link once. A refresh must never reselect a row the user unchecked.
   if (target && visible[0] && !disabled && !stale) {
@@ -75,40 +171,13 @@ export function ReviewRulesSheet({review, rows, requestedRule, scope, privateAmo
   const retry = () => {back(); review.reload();};
   const settings = (focus: string) => {onClose(); onSettings(new URLSearchParams({focus}));};
   function submit() {
-    void execute(async () => {
-      if (!applied && (!choice || changed || !selected.length || disabled || stale)) return;
-      setError("");
-      try {
-        const id = applied?.id ?? choice?.rule.id;
-        if (!id) return;
-        const result = await review.changeRule(id, applied?.rows ?? selected, applied?.applicationId);
-        if (!result) {
-          setError(t("review.rulesOpBusy"));
-        } else if ("partial" in result) {
-          setApplied(null);
-          setMessage(t(result.partial ? "review.rulesUndoPartial" : "review.rulesUndoAll"));
-        } else {
-          const {application_id, total} = result.result;
-          setApplied({id, applicationId: application_id, rows: selected});
-          setMessage(t(total === 1 ? "review.rulesChangedOne" : "review.rulesChangedMany", {count: total}));
-        }
-      } catch (reason) {
-        if (reason instanceof ApiError && reason.status === 409 && !applied) select(null);
-        setError(errorMessage(reason, t("review.rulesChangeError")));
-      }
-    });
+    if (!choice || changed || !selected.length || disabled || stale) return;
+    void action.change({id: choice.rule.id, rows: selected}, () => select(null));
   }
 
   return <ActionSheet className="review-rules" title={tr(message ? "review.rulesResult" : selection ? "review.rulesApply" : "review.rulesTitle")}
     onClose={() => {if (!isPending()) onClose();}}>
-    {message ? <>
-      <p className="review-rule-receipt" ref={heading} tabIndex={-1} role="status"><Check aria-hidden="true" />{message}</p>
-      {review.error && <p role="alert">{review.error}</p>}
-      <div className="ui-sheet__actions">
-        {applied && <Button variant="secondary" loading={busy} loadingLabel={tr("review.undoing")} onClick={submit}><Undo2 aria-hidden="true" />{tr("common.undo")}</Button>}
-        <Button variant="primary" disabled={busy} onClick={onClose}>{tr("dashboard.done")}</Button>
-      </div>
-    </> : selection ? <>
+    {message ? <RuleResult action={action} review={review} onClose={onClose} /> : selection ? <>
       <TextButton disabled={busy} onClick={back}><ArrowLeft aria-hidden="true" />{tr("review.rules")}</TextButton>
       <p ref={heading} tabIndex={-1} className="review-rule-intro" data-initial-focus>
         {choice && <strong>{choice.rule.description} · {choice.rule.category.display_name}</strong>}
@@ -176,6 +245,6 @@ export function ReviewRulesSheet({review, rows, requestedRule, scope, privateAmo
         {onGroups && <Button onClick={onGroups}><Layers aria-hidden="true" />{tr(groupsOpen ? "review.hideGroups" : "review.groupsTitle")}</Button>}
       </div>
     </>}
-    {error && <p role="alert" className="message error">{error}</p>}
+    {!message && error && <p role="alert" className="message error">{error}</p>}
   </ActionSheet>;
 }

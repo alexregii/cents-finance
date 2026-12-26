@@ -1,15 +1,16 @@
 import {describe, expect, it} from "vitest";
 import type {Account} from "../shared/model/accounts";
-import type {Category} from "../shared/model/categories";
+import type {Category, CategoryRuleMatch} from "../shared/model/categories";
 import type {ImportBatch, ImportRow} from "../shared/model/imports";
 import {changeTransactionEditorKind} from "../shared/model/transactionEditorOptions";
 import type {BankReviewRow} from "../features/review/types";
+import {buildReviewRuleGroups, pendingRules} from "../features/review/reviewRuleModel";
 import {toPreparedBankReview} from "../features/review/adapters/bankReviewAdapter";
 import {toPreparedCsvReview} from "../features/review/adapters/csvReviewAdapter";
 import {prepareReviewEditorOptions, toReviewEditorInput} from "../features/review/adapters/reviewEditorAdapter";
 import {toReviewDisplayStatus, toReviewPreparation} from "../features/review/adapters/reviewAdapterSemantics";
 import {reviewDraftFromEditorInput, toBankConfirmMutation, toCsvMutation} from "../features/review/adapters/reviewDraft";
-import type {PreparedReview} from "../features/review/adapters/reviewAdapterTypes";
+import type {PreparedReview, ReviewDraft} from "../features/review/adapters/reviewAdapterTypes";
 
 const account = (id: number, name = "Cuenta principal"): Account => ({
   id,
@@ -87,6 +88,121 @@ function prepared(value: PreparedReview | null): PreparedReview {
   if (!value) throw new Error("Se esperaba una revisión preparada");
   return value;
 }
+
+describe("explicit category suggestions", () => {
+  const destination = category(9);
+  const rule: CategoryRuleMatch = {id: 5, description: "Compra semanal", kind: "expense", category: destination,
+    priority: 2, match_mode: "exact", account_id: 7, amount_min: 12.5, amount_max: 12.5, review_version: "e".repeat(64)};
+  const policy = {warnings: [], can_select: true, editable_category: true, requires_category: false,
+    can_link_transfer: false, can_choose_refund: false};
+  const evidence = {category: null, comparison: null, review: policy, category_rule_matches: [rule],
+    category_suggestion: {source: "rule" as const, rule_id: rule.id}};
+  const active = {...batch, status: "review"};
+  const bank = (patch: Partial<BankReviewRow>, draft?: ReviewDraft) =>
+    prepared(toPreparedBankReview(bankRow({...evidence, ...patch}), draft, [destination]));
+  const csv = (patch: Partial<ImportRow>, draft?: ReviewDraft) =>
+    prepared(toPreparedCsvReview(csvRow({...evidence, ...patch}), active, draft, [destination]));
+
+  it("only exposes the referenced first match and leaves both drafts and historical predictions untouched", () => {
+    const category_rule_matches = [rule, {...rule, id: 8, priority: 3, review_version: "f".repeat(64)}];
+    for (const adapt of [bank, csv]) {
+      const row = adapt({category_rule_matches});
+      expect(row.ruleSuggestion).toEqual(rule);
+      expect(row.categoryRuleMatches).toEqual(category_rule_matches);
+      expect(row.suggestion).toBeUndefined();
+      expect(row.draft.category).toBe("");
+      expect(row.savedCategory).toBeNull();
+      expect(row.draftIsDirty).toBe(false);
+      expect(adapt({}, {...row.draft, new_subcategory: "Local"}).ruleSuggestion).toBeUndefined();
+      expect(adapt({}, {...row.draft, category: "9"}).ruleSuggestion).toBeUndefined();
+    }
+  });
+
+  it("keeps repeated proposals out of the import groups and leaves manual choices unchecked", () => {
+    for (const adapt of [bank, csv]) {
+      const rows = [adapt({}), adapt({id: 62, category_rule_matches: [{...rule, review_version: "a".repeat(64)}]})];
+      expect(buildReviewRuleGroups(rows)).toEqual({groups: [], conflicts: []});
+      expect(pendingRules(rows)[0].candidates.map(({selected, version}) => [selected, version]))
+        .toEqual([[false, rule.review_version], [false, "a".repeat(64)]]);
+      const stale = adapt({category_suggestion: {source: "rule", rule_id: 12}});
+      expect(pendingRules([stale])[0].candidates[0]).toMatchObject({selected: false, version: rule.review_version});
+    }
+  });
+
+  it("only offers amounts that can be represented in the ledger", () => {
+    const category_rule_matches = [{...rule, amount_min: null, amount_max: null}];
+    for (const adapt of [bank, csv]) {
+      for (const amount of [0.01, 4.55, 999_999_999_999.99]) expect(adapt({amount, category_rule_matches}).ruleSuggestion).toBeDefined();
+      for (const amount of [0, 0.001, 12.501, 1_000_000_000_000]) expect(adapt({amount, category_rule_matches}).ruleSuggestion).toBeUndefined();
+    }
+  });
+
+  it.each([
+    ["no reference", {category_suggestion: undefined}],
+    ["explicit abstention", {category_suggestion: null}],
+    ["another rule", {category_suggestion: {source: "rule", rule_id: 6}}],
+    ["missing match", {category_rule_matches: []}],
+    ["non-leading match", {category_rule_matches: [{...rule, id: 8}, rule]}],
+    ["conflicting matches", {category_rule_matches: [rule, {...rule, id: 8, category: category(10)}]}],
+    ["stale evidence", {comparison: undefined}],
+    ["missing policy", {review: undefined}],
+    ["read-only policy", {review: {...policy, editable_category: false}}],
+    ["individual-only policy", {review: {...policy, can_select: false}}],
+    ["possible refund", {review: {...policy, can_choose_refund: true}}],
+    ["warning", {review: {...policy, warnings: ["possible-duplicate"]}}],
+    ["potential duplicate", {possible_duplicate: true}],
+    ["dynamic comparison", {comparison: {source: "ledger", date: "2026-03-15", description: "Compra", signed_amount: -12.5}}],
+    ["saved category", {category: category(10)}],
+    ["incorporated row", {status: "imported"}],
+    ["refund", {reopened_refund: {id: 1, description: "Origen", date: "2026-03-15"}}],
+    ["split", {reopened_split: {transaction_id: 1, allocations: [{category: destination, amount: 12.5, position: 0}]}}],
+    ["income", {kind: "income"}],
+    ["empty concept", {description: "  "}],
+    ["invalid amount", {amount: -12.5}],
+    ["non-finite amount", {amount: Number.NaN}],
+    ["below minimum", {amount: 12.49}],
+    ["above maximum", {amount: 12.51}],
+  ] satisfies [string, Partial<BankReviewRow & ImportRow>][])("abstains in both queues for %s", (_, patch) => {
+    expect(bank(patch).ruleSuggestion).toBeUndefined();
+    expect(csv(patch).ruleSuggestion).toBeUndefined();
+  });
+
+  it.each([
+    {review_version: undefined}, {review_version: ""}, {review_version: "a".repeat(63)},
+    {review_version: "0".repeat(65)}, {review_version: "z".repeat(64)}, {review_version: "A".repeat(64)},
+    {account_id: 8}, {description: " "}, {kind: "income" as const}, {priority: -1}, {priority: 0.1},
+    {category: {...destination, active: false}}, {category: {...destination, merged_into: 8}},
+    {category: {...destination, parent_id: 48}}, {category: {...destination, exclude_from_analytics: true}},
+    {category: category(9, "Abono", "income")}, {category: category(9, "Renombrada")},
+  ])("rejects inconsistent rule evidence %j", (change) => {
+    const patch = {category_rule_matches: [{...rule, ...change}]};
+    expect(bank(patch).ruleSuggestion).toBeUndefined();
+    expect(csv(patch).ruleSuggestion).toBeUndefined();
+    expect(csv(patch).categoryRuleMatches).toEqual(patch.category_rule_matches);
+  });
+
+  it("supports the server's zero priority on both sources", () => {
+    const first = {...rule, priority: 0};
+    for (const adapt of [bank, csv]) {
+      expect(adapt({category_rule_matches: [first]}).ruleSuggestion).toEqual(first);
+    }
+  });
+
+  it("checks source-specific links, warnings, dates, accounts and prediction conflicts", () => {
+    const inactive = {...account(7), active: false};
+    for (const patch of [
+      {fee_transaction_id: 1}, {possible_transfer: true}, {possibly_independent: true}, {balance_after_conflicted: true},
+      {currency: "USD"}, {booking_date: "2026-02-29"}, {bank_account: {...bankRow().bank_account, account: inactive}},
+      {suggested_category: category(12)}, {prediction: {category: category(12), reason: "Otra", status: "suggested", confidence: 1}},
+    ]) expect(bank(patch).ruleSuggestion).toBeUndefined();
+    for (const patch of [{date: "2026-02-29"}, {transaction_id: 2}, {batch_id: 88}]) {
+      expect(csv(patch).ruleSuggestion).toBeUndefined();
+    }
+    for (const source of [{...active, status: "completed"}, {...active, account: inactive}]) {
+      expect(toPreparedCsvReview(csvRow(evidence), source, undefined, [destination])?.ruleSuggestion).toBeUndefined();
+    }
+  });
+});
 
 describe("adapters de Revisión", () => {
   it("presenta la posible independencia como aviso y conserva la confirmación individual", () => {

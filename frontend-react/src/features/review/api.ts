@@ -2,7 +2,7 @@ import {jsonBody, request, type ReadOptions} from "../../shared/api/client";
 import type {BankReviewPayload, BankTransferCandidate} from "./types";
 import type {BankReviewAction, BankReviewActionInput, BankReviewBulkInput} from "./adapters/reviewAdapterTypes";
 
-export type PendingRuleRow = {source: "bank" | "csv"; id: number; version: string};
+export type PendingRuleRow = {source: "bank" | "csv"; id: number; version: string; suggestion?: true};
 
 export const reviewApi = {
   applyReviewRule: (id: number, rows: PendingRuleRow[]) =>
