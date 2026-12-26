@@ -6,7 +6,10 @@ use backend_rust::ledger::{
 };
 use backend_rust::legacy_duplicates::Pending;
 use backend_rust::transaction_fingerprint::transaction_fingerprint;
-use csv_import::{ImportError, get_or_create_import_category, load_profile, parse_csv_upload};
+use csv_import::{
+    CsvIssue, ImportError, get_or_create_import_category, load_profile, parse_csv_upload,
+    parse_template_upload, preview_csv,
+};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params, params_from_iter};
 use serde_json::{Map, Value, json};
 
@@ -14,6 +17,7 @@ impl From<ImportError> for Error {
     fn from(error: ImportError) -> Self {
         match error {
             ImportError::Invalid(message) => Self::Invalid(message),
+            ImportError::Csv(issue) => Self::Invalid(issue.message),
             ImportError::Database(error) => storage(error),
         }
     }
@@ -110,60 +114,104 @@ fn profiles(db: &Connection, id: Option<i64>) -> rusqlite::Result<Vec<Value>> {
     .collect()
 }
 
+pub enum FormError {
+    Field(&'static str, Error),
+    File(CsvIssue),
+}
+
+impl From<ImportError> for FormError {
+    fn from(error: ImportError) -> Self {
+        match error {
+            ImportError::Csv(issue) => Self::File(issue),
+            ImportError::Invalid(message) => Self::Field(
+                "file",
+                Error::Invalid(format!("No se pudo leer el CSV: {message}")),
+            ),
+            ImportError::Database(error) => Self::Field("file", storage(error)),
+        }
+    }
+}
+
+pub fn file_error(reason: &'static str, message: impl Into<String>) -> FormError {
+    FormError::File(CsvIssue {
+        reason,
+        row: None,
+        message: message.into(),
+    })
+}
+
+fn missing_file() -> FormError {
+    file_error("empty", "Este campo es obligatorio.")
+}
+
+pub fn preview(file: Option<(&str, &[u8])>) -> Result<Value, FormError> {
+    let (name, bytes) = file.ok_or_else(missing_file)?;
+    let preview = preview_csv(name, bytes)?;
+    let rows: Vec<_> = preview.rows.into_iter().map(|r| json!({
+        "row":r.row, "date":r.date, "description":r.description, "amount_cents":r.amount_cents,
+    })).collect();
+    Ok(json!({
+        "ok":true, "template":preview.template, "row_count":preview.row_count,
+        "ambiguous_dates":preview.ambiguous_dates, "split_amounts":preview.split_amounts,
+        "fees":preview.fees, "currency_column":preview.currency_column, "rows":rows,
+    }))
+}
+
 pub fn upload(
     db: &mut Connection,
     fields: &Map<String, Value>,
     file: Option<(&str, &[u8])>,
-) -> Result<Value, (&'static str, Error)> {
+) -> Result<Value, FormError> {
+    enum Selection<'a> {
+        Manual(i64),
+        Template(&'a str),
+    }
     let invalid_account = || {
-        (
+        FormError::Field(
             "account",
             Error::Invalid("Selecciona una cuenta válida.".into()),
         )
     };
     let invalid_profile = || {
-        (
+        FormError::Field(
             "profile",
             Error::Invalid("Selecciona un perfil válido.".into()),
         )
     };
     let account_id = field_id(fields, "account").ok_or_else(invalid_account)?;
-    let profile_id = field_id(fields, "profile").ok_or_else(invalid_profile)?;
-    let (name, bytes) =
-        file.ok_or_else(|| ("file", Error::Invalid("Este campo es obligatorio.".into())))?;
+    let selection = match (fields.get("template"), fields.get("confirmed")) {
+        (None, None) => Selection::Manual(field_id(fields, "profile").ok_or_else(invalid_profile)?),
+        (Some(Value::String(template)), Some(confirmed))
+            if !fields.contains_key("profile") && confirmed == "true" =>
+        {
+            Selection::Template(template)
+        }
+        _ => return Err(file_error("confirmation", "Confirma el formato del CSV.")),
+    };
+    let (name, bytes) = file.ok_or_else(missing_file)?;
     let active: bool = db
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM ledger_account WHERE id=?1 AND active=1)",
             [account_id],
             |row| row.get(0),
         )
-        .map_err(|error| ("file", storage(error)))?;
+        .map_err(|error| FormError::Field("file", storage(error)))?;
     if !active {
         return Err(invalid_account());
     }
-    let profile = load_profile(db, profile_id)
-        .optional()
-        .map_err(|error| ("file", storage(error)))?
-        .ok_or_else(invalid_profile)?;
-    if !name.to_lowercase().ends_with(".csv") {
-        return Err(("file", Error::Invalid("Selecciona un archivo CSV.".into())));
-    }
-    if bytes.len() > csv_import::MAX_UPLOAD_BYTES {
-        return Err((
-            "file",
-            Error::Invalid("El CSV no puede superar 5 MB.".into()),
-        ));
-    }
-    let batch = parse_csv_upload(db, account_id, &profile, name, bytes).map_err(|error| {
-        let reason = match error {
-            ImportError::Invalid(message) => {
-                Error::Invalid(format!("No se pudo leer el CSV: {message}"))
-            }
-            ImportError::Database(error) => storage(error),
-        };
-        ("file", reason)
-    })?;
-    let payload = batch_json(db, batch.id).map_err(|e| ("file", e))?;
+    let batch = match selection {
+        Selection::Manual(profile_id) => {
+            let profile = load_profile(db, profile_id)
+                .optional()
+                .map_err(|error| FormError::Field("file", storage(error)))?
+                .ok_or_else(invalid_profile)?;
+            parse_csv_upload(db, account_id, &profile, name, bytes)?
+        }
+        Selection::Template(template) => {
+            parse_template_upload(db, account_id, template, name, bytes)?
+        }
+    };
+    let payload = batch_json(db, batch.id).map_err(|e| FormError::Field("file", e))?;
     Ok(json!({"ok":true, "batch":payload}))
 }
 

@@ -55,6 +55,7 @@
 /api/import-profiles/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
 /api/import-rows/{pk}/{action}/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
 /api/imports/	html:auth@1048576	GET:auth@1048576	GET
+/api/imports/preview/	html:auth+csrf@2147614720	POST:auth+csrf@2147614720+stream-form	POST
 /api/imports/upload/	html:auth+csrf@2147614720	POST:auth+csrf@2147614720+stream-form	POST
 /api/imports/{pk}/	html:auth+csrf@1048576	GET:auth@1048576	DELETE:auth+csrf@1048576	GET, DELETE
 /api/imports/{pk}/bulk/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST

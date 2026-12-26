@@ -18,8 +18,14 @@ pub(super) const ROUTES: &[Route] = &[
     api("/api/imports/", &[("GET", READ, handle_collection)]).fallback(Some(READ)),
     api("/api/import-profiles/", &[("POST", WRITE, handle_profiles)]),
     api(
+        "/api/imports/preview/",
+        &[("POST", CSV_UPLOAD, |input| handle_csv(input, true))],
+    )
+    .body(super::routing::Body::StreamForm)
+    .fallback(Some(CSV_UPLOAD)),
+    api(
         "/api/imports/upload/",
-        &[("POST", CSV_UPLOAD, handle_upload)],
+        &[("POST", CSV_UPLOAD, |input| handle_csv(input, false))],
     )
     .body(super::routing::Body::StreamForm)
     .fallback(Some(CSV_UPLOAD)),
@@ -58,34 +64,49 @@ fn handle_profiles(input: RouteInput<'_>) -> HttpResponse {
     let result = json_object(input.body)
         .map_err(Error::Invalid)
         .and_then(|payload| csv::create_profile(input.connection, &payload));
-    created(
+    form_response(
         input.context,
+        201,
         "csv_profile",
-        result.map_err(|error| ("__all__", error)),
+        result.map_err(|error| csv::FormError::Field("__all__", error)),
     )
 }
 
-fn handle_upload(input: RouteInput<'_>) -> HttpResponse {
+fn handle_csv(input: RouteInput<'_>, preview: bool) -> HttpResponse {
     let result = super::multipart::csv(input.request, CSV_UPLOAD.body_limit)
-        .map_err(|message| ("file", Error::Invalid(message)))
+        .map_err(|message| csv::file_error("malformed", message))
         .and_then(|(fields, file)| {
-            csv::upload(
-                input.connection,
-                &fields,
-                file.as_ref().map(|f| (f.name.as_str(), f.bytes.as_slice())),
-            )
+            let file = file.as_ref().map(|f| (f.name.as_str(), f.bytes.as_slice()));
+            if preview {
+                csv::preview(file)
+            } else {
+                csv::upload(input.connection, &fields, file)
+            }
         });
-    created(input.context, "csv_upload", result)
+    form_response(
+        input.context,
+        if preview { 200 } else { 201 },
+        "csv_upload",
+        result,
+    )
 }
 
-fn created(
+fn form_response(
     context: &RequestContext,
+    success: u16,
     code: &'static str,
-    result: Result<Value, (&str, Error)>,
+    result: Result<Value, csv::FormError>,
 ) -> HttpResponse {
     let response = match result {
-        Ok(value) => reply(201, value),
-        Err((field, error)) => {
+        Ok(value) => reply(success, value),
+        Err(csv::FormError::File(issue)) => reply(
+            400,
+            json!({
+                "ok":false, "code":code, "errors":{"file":[issue.message]},
+                "csv_issue":{"reason":issue.reason,"row":issue.row},
+            }),
+        ),
+        Err(csv::FormError::Field(field, error)) => {
             let (status, message) = error.into_parts();
             reply(
                 status,

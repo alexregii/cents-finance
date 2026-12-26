@@ -114,7 +114,10 @@ fn read_form(
         let Some(filename) = header_parameter(disposition, "filename") else {
             if matches!(form, FormKind::Csv) {
                 let (text, end) = part.csv_text()?;
-                if matches!(name, "account" | "profile") {
+                if matches!(name, "template" | "confirmed") && fields.contains_key(name) {
+                    return Err(invalid());
+                }
+                if matches!(name, "account" | "profile" | "template" | "confirmed") {
                     fields.insert(name.to_owned(), Value::String(text));
                 }
                 return Ok(end);
@@ -129,6 +132,7 @@ fn read_form(
                 return part.skip();
             }
             FormKind::Buffered(_) => body_limit,
+            FormKind::Csv if name != "file" => return Err(invalid()),
             // One extra byte preserves the domain-specific size error. Drain
             // the rest so a later account, profile or replacement file wins.
             FormKind::Csv => csv_import::MAX_UPLOAD_BYTES + 1,
@@ -295,7 +299,7 @@ impl Part<'_> {
         self.consume(|_| Ok(()))
     }
 
-    // CSV metadata consists solely of signed integer IDs. Validate all text,
+    // CSV metadata is either an integer ID or a short literal. Validate all text,
     // including discarded and superseded fields, without buffering their full
     // contents. One leading zero and 21 significant bytes suffice for i64::from_str.
     fn csv_text(self) -> io::Result<(String, Delimiter)> {
