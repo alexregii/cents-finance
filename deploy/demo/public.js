@@ -1,7 +1,11 @@
 // Only the hosted tour uses this file. The gateway enforces read-only access.
 (() => {
-  const spanish = () => document.documentElement.lang === "es";
-  const note = () => spanish() ? "Demo de solo lectura" : "Read-only demo";
+  const readOnly = new Map([
+    ["es", "Demo de solo lectura"],
+    ["fr", "Démo en lecture seule"],
+    ["de", "Demo im Lesemodus"],
+  ]);
+  const note = () => readOnly.get(document.documentElement.lang) ?? "Read-only demo";
   const message = document.createElement("span");
   const source = document.createElement("a");
   source.target = "_blank";
@@ -15,15 +19,18 @@
 
   const update = () => {
     if (!bar.isConnected && document.querySelector(".app-shell")) document.body.prepend(bar);
-    if (message.textContent !== note()) {
-      message.textContent = note();
-      source.href = "https://github.com/alexregii/cents-finance" + (spanish() ? "/blob/main/README.es.md" : "");
+    const text = note();
+    if (message.textContent !== text) {
+      message.textContent = text;
+      source.href = "https://github.com/alexregii/cents-finance"
+        + (document.documentElement.lang === "es" ? "/blob/main/README.es.md" : "");
     }
     for (const input of document.querySelectorAll("input[type=file]:not(:disabled)")) input.disabled = true;
   };
   new MutationObserver(update).observe(document.documentElement, {
     childList: true, subtree: true, attributes: true, attributeFilter: ["lang"],
   });
+  update();
 
   const read = window.fetch.bind(window);
   window.fetch = async (input, options) => {

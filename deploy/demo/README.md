@@ -30,16 +30,18 @@ only the gateway to the TLS proxy's network. Use a read-only filesystem,
 drop all capabilities and keep the default non-root user. Rebuild and
 recreate the gateway when updating the scripts or the runtime.
 
-The [browser script](public.js) labels the tour, links to source, disables file
-selection and explains why writes are unavailable. The gateway enforces those
-limits independently. It sends no visitor cookies or credentials to Cents.
+The [browser script](public.js) links to source and disables file selection.
+Its banner and blocked-write messages follow the app language. The gateway
+serves the English, Spanish, French and German manifests and enforces read-only
+access independently. Direct rejections use the first language in `Accept-Language`
+and fall back to English. The gateway sends no visitor cookies or credentials to Cents.
 The gateway and disposable app restart together daily to refresh the examples.
 
 Run `node --test deploy/demo/gateway.test.mjs` with the repository's Node version.
-The local test checks the session and bootstrap responses, cookie isolation and
-the read-only policy without contacting the public demo.
+The local test checks the session and bootstrap responses, cookie isolation,
+manifest access and localized read-only notices without contacting the public demo.
 
-To check a deployment, open the seven views in both languages on mobile and desktop.
+To check a deployment, open the seven views in all four languages on mobile and desktop.
 Check that search works, exports are unavailable and the browser receives no session
 cookie. Keep request bodies, search queries and financial information out of proxy logs.
 Do not connect this gateway to a personal instance.
