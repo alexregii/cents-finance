@@ -3,7 +3,9 @@ use super::{HttpResponse, RegisteredHandler, RouteInput, body_json, django_form,
 use crate::server::RoutePolicy;
 use crate::server::routing::{Route, WRITE, api};
 use backend_rust::signed_json::SignedJson;
-use bank_sync::connections::authorization::{self, Authorization, Authorized, DEFAULT_COUNTRY};
+use bank_sync::connections::authorization::{
+    self, Authorization, Authorized, Completion, DEFAULT_COUNTRY, Reason,
+};
 use bank_sync::{BankApiError, BankingConfig, ClientError, EnableBankingClient};
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use serde_json::{Value, json};
@@ -177,46 +179,61 @@ fn bank_callback(
         ..
     }: RouteInput<'_>,
 ) -> HttpResponse {
-    let values: std::collections::HashMap<_, _> =
-        form_urlencoded::parse(query.as_bytes()).collect();
-    let Some(state) = values.get("state").and_then(|state| verify_state(state)) else {
-        return accounts_redirect(
+    let invalid = || {
+        accounts_redirect(
             request,
             "",
-            "error",
-            "No se pudo verificar la respuesta de autorización.",
-        );
+            Err((
+                Reason::Invalid,
+                "No se pudo verificar la respuesta de autorización.",
+            )),
+        )
+    };
+    let mut values = std::collections::HashMap::new();
+    for (name, value) in form_urlencoded::parse(query.as_bytes()) {
+        if matches!(name.as_ref(), "state" | "code" | "error")
+            && values.insert(name, value).is_some()
+        {
+            return invalid();
+        }
+    }
+    let Some(state) = values.get("state").and_then(|state| verify_state(state)) else {
+        return invalid();
     };
     let target = state["next_url"].as_str().unwrap_or_default();
-    if values.get("error").is_some_and(|error| !error.is_empty()) {
-        return accounts_redirect(
-            request,
-            target,
-            "error",
+    let result = if let Some(error) = values.get("error").filter(|error| !error.is_empty()) {
+        let reason = match error.to_ascii_lowercase().as_str() {
+            "access_denied" | "denied" | "cancel" | "cancelled" | "canceled" | "user_cancelled"
+            | "user_canceled" => Reason::Cancelled,
+            _ => Reason::Failed,
+        };
+        Err((
+            reason,
             "La autorización bancaria no se completó. Puedes volver a intentarlo.",
-        );
-    }
-    let (notice, message) = match authorization::complete(
-        db,
-        &state,
-        values.get("code").map(|code| code.as_ref()),
-        client,
-    ) {
-        Ok(Authorized::Connected) => (
-            "connected",
-            "Cuenta bancaria conectada; la sincronización está en cola.",
-        ),
-        Ok(Authorized::Reconnected) => (
-            "reconnected",
-            "Cuenta bancaria reconectada; la sincronización está en cola.",
-        ),
-        Err(message) => ("error", message),
+        ))
+    } else {
+        authorization::complete_detailed(db, &state, values.get("code").map(AsRef::as_ref), client)
     };
-    accounts_redirect(request, target, notice, message)
+    accounts_redirect(request, target, result)
 }
 
 fn safe_return_target<'a>(request: &Request, raw: &'a str) -> &'a str {
     let target = raw.trim();
+    let target = if let Some((scheme, remainder)) = target.split_once("://")
+        && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+    {
+        let boundary = remainder.find(['/', '?', '#']).unwrap_or(remainder.len());
+        let (host, suffix) = remainder.split_at(boundary);
+        let request_host = super::request_header(request, "Host");
+        if Some(host) != request_host {
+            return DEFAULT_RETURN;
+        }
+        if suffix.is_empty() { "/" } else { suffix }
+    } else if target.starts_with('/') {
+        target
+    } else {
+        return DEFAULT_RETURN;
+    };
     let mut decoded = Cow::Borrowed(target);
     for _ in 0..3 {
         let next = percent_decode_str(&decoded).decode_utf8_lossy();
@@ -225,54 +242,81 @@ fn safe_return_target<'a>(request: &Request, raw: &'a str) -> &'a str {
         }
         decoded = Cow::Owned(next.into_owned());
     }
-    if decoded.contains('\\') || decoded.chars().any(|character| character < ' ') {
-        return DEFAULT_RETURN;
-    }
-    if let Some((scheme, remainder)) = target.split_once("://")
-        && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+    if decoded.starts_with("//") || decoded.contains('\\') || decoded.chars().any(char::is_control)
     {
-        let boundary = remainder.find(['/', '?', '#']).unwrap_or(remainder.len());
-        let (host, suffix) = remainder.split_at(boundary);
-        let request_host = super::request_header(request, "Host");
-        if Some(host) != request_host || suffix.starts_with("//") {
-            return DEFAULT_RETURN;
-        }
-        return if suffix.is_empty() { "/" } else { suffix };
-    }
-    if !target.starts_with('/') || target.starts_with("//") || decoded.starts_with("//") {
         return DEFAULT_RETURN;
     }
     target
 }
 
-fn accounts_redirect(request: &Request, target: &str, notice: &str, message: &str) -> HttpResponse {
+fn accounts_redirect(request: &Request, target: &str, completion: Completion) -> HttpResponse {
     let target = safe_return_target(request, target);
     let (target, fragment) = target.split_once('#').unwrap_or((target, ""));
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let path = if path.is_empty() { "/" } else { path };
-    let mut fields: Vec<(Cow<'_, str>, Cow<'_, str>)> = Vec::new();
-    let mut append = |key, value| {
-        if let Some((_, existing)) = fields.iter_mut().find(|(name, _)| *name == key) {
-            *existing = value;
-        } else {
-            fields.push((key, value));
+    let mut fields = form_urlencoded::Serializer::new(String::new());
+    fields.extend_pairs(
+        form_urlencoded::parse(query.as_bytes()).filter(|(name, _)| {
+            !name.starts_with("bank_")
+                && !matches!(
+                    name.as_ref(),
+                    "tab"
+                        | "state"
+                        | "code"
+                        | "error"
+                        | "error_description"
+                        | "error_uri"
+                        | "session_id"
+                        | "access_token"
+                        | "refresh_token"
+                        | "token"
+                )
+        }),
+    );
+    let (notice, result, message, counts) = match completion {
+        Ok((outcome, counts)) => {
+            let (notice, message) = match outcome {
+                Authorized::Connected => (
+                    "connected",
+                    "Cuenta bancaria conectada; la sincronización está en cola.",
+                ),
+                Authorized::Reconnected => (
+                    "reconnected",
+                    "Cuenta bancaria reconectada; la sincronización está en cola.",
+                ),
+            };
+            (notice, notice, message, Some(counts))
+        }
+        Err((reason, message)) => {
+            let result = match reason {
+                Reason::Invalid => "invalid",
+                Reason::Cancelled => "cancelled",
+                Reason::Empty => "empty",
+                Reason::Currency => "currency",
+                Reason::Unidentified => "unidentified",
+                Reason::Duplicate => "duplicate",
+                Reason::Changed => "changed",
+                Reason::QueueFailed => "queue_failed",
+                Reason::Failed => "failed",
+            };
+            ("error", result, message, None)
         }
     };
-    for (name, value) in form_urlencoded::parse(query.as_bytes()) {
-        append(name, value);
+    fields
+        .append_pair("tab", "accounts")
+        .append_pair("bank_notice", notice)
+        .append_pair("bank_message", message)
+        .append_pair("bank_result", result);
+    if let Some(counts) = counts {
+        fields
+            .append_pair("bank_linked", &counts.linked.to_string())
+            .append_pair(
+                "bank_skipped_currency",
+                &counts.skipped_currency.to_string(),
+            )
+            .append_pair("bank_skipped_other", &counts.skipped_other.to_string());
     }
-    for (name, value) in [
-        ("tab", "accounts"),
-        ("bank_notice", notice),
-        ("bank_message", message),
-    ] {
-        append(Cow::Borrowed(name), Cow::Borrowed(value));
-    }
-    let query = form_urlencoded::Serializer::new(String::new())
-        .extend_pairs(fields)
-        .finish()
-        .replace('*', "%2A")
-        .replace("%7E", "~");
+    let query = fields.finish().replace('*', "%2A").replace("%7E", "~");
     let origin = env::var("ENABLE_BANKING_RETURN_ORIGIN").unwrap_or_default();
     let url = format!(
         "{}{path}?{query}{}{fragment}",

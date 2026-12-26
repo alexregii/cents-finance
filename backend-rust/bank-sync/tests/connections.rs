@@ -3,7 +3,7 @@ mod support;
 
 use bank_sync::connections::{
     SessionApi,
-    authorization::{self, Authorization, Authorized, PersonalBank},
+    authorization::{self, AccountCounts, Authorization, Authorized, PersonalBank, Reason},
     create_connection,
     lifecycle::{BankConnection, Disconnect, SyncMode, SyncOutcome},
     sqlite_timestamp,
@@ -26,6 +26,12 @@ struct Sessions<'a> {
     revoke_error: Option<u16>,
     during_exchange: Option<&'a mut dyn FnMut()>,
     during_revoke: Option<&'a mut dyn FnMut()>,
+}
+
+impl Sessions<'_> {
+    fn finish(&mut self, db: &mut Connection, state: &Value) -> authorization::Completion {
+        authorization::complete_detailed(db, state, Some("confirmation"), || Ok(self))
+    }
 }
 
 impl SessionApi for &mut Sessions<'_> {
@@ -158,6 +164,234 @@ fn authorization_keeps_country_in_signed_state() {
     assert_eq!(
         Authorization::new("Banco", " PT ").unwrap().state("  "),
         json!({"name":"Banco","country":"PT","next_url":""})
+    );
+}
+
+#[test]
+fn callback_distinguishes_empty_unidentified_and_unknown_without_guessing_a_currency() {
+    let mut db = Connection::open_in_memory().unwrap();
+    install_schema(&db);
+    let state = Authorization::new("Banco", "PT").unwrap().state("");
+    for (accounts, expected) in [
+        (json!([]), Reason::Empty),
+        (
+            json!([{"currency":"USD"},{"currency":"CHF","uid":"foreign"}]),
+            Reason::Currency,
+        ),
+        (
+            json!([{"currency":"EUR"},{"currency":"EUR","uid":"  "}]),
+            Reason::Unidentified,
+        ),
+        (json!([{"uid":"unknown"}]), Reason::Failed),
+        (json!([{"currency":"XXX","uid":"unknown"}]), Reason::Failed),
+        (
+            json!([{"currency":"ZZZ"},{"currency":"USD"}]),
+            Reason::Failed,
+        ),
+        (json!([{"currency":"EUR"},null]), Reason::Failed),
+        (
+            json!([{"currency":"EUR"},{"currency":"GBP"}]),
+            Reason::Failed,
+        ),
+        (json!({}), Reason::Failed),
+        (Value::Null, Reason::Failed),
+        (
+            json!([{"currency":"EUR","uid":"same"},{"currency":"EUR","uid":" same "}]),
+            Reason::Duplicate,
+        ),
+    ] {
+        let mut provider = Sessions {
+            issued: Some(json!({"session_id":"discarded","accounts":accounts})),
+            ..Default::default()
+        };
+        let error = provider.finish(&mut db, &state).unwrap_err();
+        assert_eq!(error.0, expected);
+        assert_eq!(provider.revoked, ["discarded"]);
+    }
+    assert!(scalar::<bool>(&db, "SELECT NOT EXISTS(SELECT 1 FROM ledger_bankconnection)
+        AND NOT EXISTS(SELECT 1 FROM ledger_account) AND NOT EXISTS(SELECT 1 FROM ledger_bankaccount)
+        AND NOT EXISTS(SELECT 1 FROM ledger_banksyncrun)"));
+}
+
+#[test]
+fn duplicate_sessions_and_accounts_do_not_create_links_jobs_or_revoke_a_saved_session() {
+    let mut db = Connection::open_in_memory().unwrap();
+    setup(&mut db);
+    db.execute_batch(
+        "UPDATE ledger_bankconnection SET status='needs_reconnect';
+        UPDATE ledger_bankaccount SET identification_hash='stable'",
+    )
+    .unwrap();
+    let state = Authorization::new("Banco", "PT").unwrap().state("");
+    let renewal = reconnect_state(&db);
+    for (request, session, revoked) in [
+        (&state, initial_session(), false),
+        (
+            &state,
+            json!({"session_id":" original ","accounts":[{"uid":"new","currency":"EUR"}]}),
+            false,
+        ),
+        (&state, replacement("unused"), true),
+        (
+            &state,
+            json!({"session_id":"unused","accounts":[{"uid":"other","currency":"EUR"},
+                {"uid":"rotated","currency":"EUR","identification_hash":"stable"}]}),
+            true,
+        ),
+        (&renewal, replacement("original"), false),
+        (
+            &renewal,
+            json!({"session_id":"unused","accounts":[{"uid":"first","currency":"EUR"},{"uid":"first","currency":"EUR"}]}),
+            true,
+        ),
+    ] {
+        let mut provider = Sessions {
+            issued: Some(session),
+            ..Default::default()
+        };
+        let error = provider.finish(&mut db, request).unwrap_err();
+        assert_eq!(error.0, Reason::Duplicate);
+        assert_eq!(
+            provider.revoked,
+            if revoked { vec!["unused"] } else { vec![] }
+        );
+    }
+    assert!(scalar::<bool>(&db, "SELECT (SELECT count(*) FROM ledger_account)=1
+        AND (SELECT count(*) FROM ledger_bankaccount)=1 AND (SELECT count(*) FROM ledger_bankconnection)=1
+        AND session_id='original' AND status='needs_reconnect' FROM ledger_bankconnection"));
+    assert!(latest_sync_run(&db, 1).unwrap().is_none());
+}
+
+#[test]
+fn enqueue_failure_or_a_later_decision_never_revokes_or_queues_the_wrong_session() {
+    for (trigger, reason, status, session) in [
+        (
+            "CREATE TRIGGER reject_job BEFORE INSERT ON ledger_banksyncrun
+          BEGIN SELECT RAISE(FAIL,'synthetic queue failure'); END;",
+            Reason::QueueFailed,
+            "authorized",
+            "saved",
+        ),
+        (
+            "CREATE TRIGGER disconnect AFTER UPDATE OF session_id ON ledger_bankconnection
+          BEGIN UPDATE ledger_bankconnection SET status='disconnected' WHERE id=NEW.id; END;",
+            Reason::Changed,
+            "disconnected",
+            "saved",
+        ),
+        (
+            "CREATE TRIGGER newer AFTER UPDATE OF session_id ON ledger_bankconnection
+             WHEN NEW.session_id='saved' BEGIN
+             UPDATE ledger_bankconnection SET session_id='newer' WHERE id=NEW.id; END;",
+            Reason::Changed,
+            "authorized",
+            "newer",
+        ),
+    ] {
+        let mut db = Connection::open_in_memory().unwrap();
+        setup(&mut db);
+        db.execute_batch("UPDATE ledger_bankconnection SET status='needs_reconnect'")
+            .unwrap();
+        db.execute_batch(trigger).unwrap();
+        let state = reconnect_state(&db);
+        let mut provider = Sessions {
+            issued: Some(replacement("saved")),
+            ..Default::default()
+        };
+        assert_eq!(provider.finish(&mut db, &state).unwrap_err().0, reason);
+        assert!(provider.revoked.is_empty());
+        let replay =
+            authorization::complete_detailed(&mut db, &state, Some("confirmation"), no_client);
+        assert_eq!(replay.unwrap_err().0, Reason::Changed);
+        assert_eq!(
+            scalar::<String>(&db, "SELECT status FROM ledger_bankconnection"),
+            status
+        );
+        assert_eq!(
+            scalar::<String>(&db, "SELECT session_id FROM ledger_bankconnection"),
+            session
+        );
+        assert!(scalar::<bool>(
+            &db,
+            "SELECT sync_status='idle'
+            AND authorized_until IS NULL FROM ledger_bankconnection"
+        ));
+        assert!(latest_sync_run(&db, 1).unwrap().is_none());
+    }
+}
+
+#[test]
+fn incomplete_or_mismatched_renewal_keeps_links_until_the_whole_replacement_is_confirmed() {
+    let mut db = Connection::open_in_memory().unwrap();
+    install_schema(&db);
+    let original = json!({"session_id":"original","access":{"valid_until":"2026-04-04T12:00:00+02:00"},
+        "accounts":[{"uid":"first","currency":"EUR","identification_hash":"A"},
+                    {"uid":"second","currency":"EUR","identification_hash":"B"}]});
+    create_connection(&mut db, &original, "Banco", "PT").unwrap();
+    db.execute_batch("UPDATE ledger_bankconnection SET status='needs_reconnect'")
+        .unwrap();
+    let state = reconnect_state(&db);
+    let mut provider = Sessions::default();
+    let next = json!({"session_id":"renewal","aspsp":{"name":"BANCO","country":"pt"},
+        "access":{"valid_until":"2027-01-03T03:04:05+01:00"},
+        "accounts":[{"uid":"second","currency":"EUR"},{"uid":"rotated","currency":"EUR","identification_hash":"A"},
+                    {"uid":"foreign","currency":"GBP"},{"uid":"unknown"}]});
+    for (field, value) in [
+        ("/aspsp/name", json!("Other")),
+        ("/aspsp/country", json!("ES")),
+        ("/accounts/1/uid", Value::Null),
+        ("/accounts/1/identification_hash", json!("unrelated")),
+    ] {
+        let mut incomplete = next.clone();
+        *incomplete.pointer_mut(field).unwrap() = value;
+        provider.issued = Some(incomplete);
+        let error = provider.finish(&mut db, &state).unwrap_err();
+        assert_eq!(error.0, Reason::Changed);
+        assert!(scalar::<bool>(
+            &db,
+            "SELECT status='needs_reconnect' AND session_id='original'
+            AND authorized_until='2026-04-04 10:00:00' FROM ledger_bankconnection"
+        ));
+        assert!(scalar::<bool>(&db, "SELECT count(*)=2 FROM ledger_bankaccount
+            WHERE account_id=id AND ((id=1 AND remote_uid='first') OR (id=2 AND remote_uid='second'))"));
+        assert!(latest_sync_run(&db, 1).unwrap().is_none());
+    }
+    assert_eq!(provider.revoked, ["renewal"; 4]);
+    provider.issued = Some(next);
+    assert_eq!(
+        provider.finish(&mut db, &state),
+        Ok((
+            Authorized::Reconnected,
+            AccountCounts {
+                linked: 2,
+                skipped_currency: 1,
+                skipped_other: 1
+            }
+        ))
+    );
+    assert!(scalar::<bool>(
+        &db,
+        "SELECT authorized_until='2027-01-03 02:04:05' AND session_id='renewal'
+        AND status='authorized' FROM ledger_bankconnection"
+    ));
+    assert!(scalar::<bool>(
+        &db,
+        "SELECT count(*)=2 FROM ledger_bankaccount WHERE connection_id=1
+        AND account_id=id AND ((id=1 AND remote_uid='rotated') OR (id=2 AND remote_uid='second'))"
+    ));
+    assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM ledger_account"), 2);
+    assert_eq!(
+        authorization::complete_detailed(&mut db, &state, Some("confirmation"), no_client)
+            .unwrap_err()
+            .0,
+        Reason::Changed
+    );
+    assert_eq!(
+        scalar::<i64>(
+            &db,
+            "SELECT count(*) FROM ledger_banksyncrun WHERE status='queued'"
+        ),
+        1
     );
 }
 
@@ -616,6 +850,64 @@ fn concurrent_reconnection_without_history_keeps_the_committed_session() {
         &db,
         "SELECT session_id='newer' FROM ledger_bankconnection"
     ));
+    assert!(latest_sync_run(&db, 1).unwrap().is_none());
+}
+
+#[test]
+fn a_late_callback_cannot_revoke_the_session_committed_during_its_exchange() {
+    let (mut db, mut other) = support::shared_connections("same-session");
+    setup(&mut db);
+    db.execute_batch(
+        "UPDATE ledger_bankconnection SET status='needs_reconnect';
+        UPDATE ledger_bankaccount SET identification_hash='known'",
+    )
+    .unwrap();
+    let state = reconnect_state(&db);
+    let mut finish_first = || {
+        let mut winner = Sessions {
+            issued: Some(replacement("winner")),
+            ..Default::default()
+        };
+        assert_eq!(
+            authorization::complete(&mut other, &state, Some("confirmation"), || Ok(&mut winner)),
+            Ok(Authorized::Reconnected)
+        );
+    };
+    let mut late = Sessions {
+        issued: Some(replacement("winner")),
+        during_exchange: Some(&mut finish_first),
+        ..Default::default()
+    };
+    let error = late.finish(&mut db, &state).unwrap_err();
+    assert_eq!(error.0, Reason::Changed);
+    assert!(late.revoked.is_empty());
+    assert!(scalar::<bool>(&db, "SELECT session_id='winner' AND status='authorized'
+        AND (SELECT count(*) FROM ledger_banksyncrun)=1 AND (SELECT count(*) FROM ledger_bankaccount)=1
+        FROM ledger_bankconnection"));
+}
+
+#[test]
+fn malformed_or_stale_renewal_state_never_starts_a_new_connection() {
+    let mut db = Connection::open_in_memory().unwrap();
+    setup(&mut db);
+    for (state, reason) in [
+        (json!({"reconnect_connection_id":"1"}), Reason::Invalid),
+        (json!({"reconnect_revision":"orphan"}), Reason::Invalid),
+        (json!({"reconnect_connection_id":42}), Reason::Changed),
+        (
+            json!({"reconnect_connection_id":1,"name":"Other"}),
+            Reason::Changed,
+        ),
+        (
+            json!({"reconnect_connection_id":1,"country":"ES"}),
+            Reason::Changed,
+        ),
+    ] {
+        let error =
+            authorization::complete_detailed(&mut db, &state, Some("confirmation"), no_client)
+                .unwrap_err();
+        assert_eq!(error.0, reason);
+    }
     assert!(latest_sync_run(&db, 1).unwrap().is_none());
 }
 

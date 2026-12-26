@@ -2,16 +2,18 @@
 //! The caller owns the signature, callback parameters and return URL.
 
 use super::{
-    CHANGED, ConnectionError, SessionApi, StoredSession, create_connection, sqlite_timestamp,
+    CHANGED, ConnectionError, SessionApi, StoredSession, create_with_counts, same_name,
+    session_assigned, sqlite_timestamp,
 };
-use crate::{ClientError, enqueue_connection_sync};
+use crate::{ClientError, QueueError, Start, retry_write, start_sync};
 use chrono::{Datelike, TimeDelta, Utc};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 pub const DEFAULT_COUNTRY: &str = "ES";
 const CONNECTION_FAILURE: &str =
     "No se pudo completar la conexión bancaria. Revisa Cuentas y vuelve a intentarlo.";
+const QUEUE_FAILURE: &str = "La autorización se completó, pero no se pudo iniciar la sincronización. Revisa Cuentas y vuelve a intentarlo.";
 
 pub fn countries(application: &Value) -> Vec<String> {
     if application["active"] != true
@@ -121,70 +123,133 @@ pub enum Authorized {
     Reconnected,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccountCounts {
+    pub linked: usize,
+    pub skipped_currency: usize,
+    pub skipped_other: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    Invalid,
+    Cancelled,
+    Empty,
+    Currency,
+    Unidentified,
+    Duplicate,
+    Changed,
+    Failed,
+    QueueFailed,
+}
+
+/// Only a committed authorization with a queued sync carries account counts.
+pub type Completion = Result<(Authorized, AccountCounts), (Reason, &'static str)>;
+
 pub fn complete<A: SessionApi>(
     db: &mut Connection,
     state: &Value,
     code: Option<&str>,
     client: impl FnOnce() -> Result<A, ClientError>,
 ) -> Result<Authorized, &'static str> {
-    let code = code.ok_or(CONNECTION_FAILURE)?;
+    complete_detailed(db, state, code, client)
+        .map(|(outcome, _)| outcome)
+        .map_err(|(_, message)| message)
+}
+
+pub fn complete_detailed<A: SessionApi>(
+    db: &mut Connection,
+    state: &Value,
+    code: Option<&str>,
+    client: impl FnOnce() -> Result<A, ClientError>,
+) -> Completion {
+    let failed = (Reason::Failed, CONNECTION_FAILURE);
+    let code = code.filter(|code| !code.trim().is_empty()).ok_or(failed)?;
     // Capture the current session before contacting the provider. Historical
     // returns have no revision but still get the same check at commit time.
-    let reconnect = state["reconnect_connection_id"]
-        .as_i64()
-        .filter(|id| *id != 0);
+    let reconnect = match state.get("reconnect_connection_id") {
+        None => None,
+        Some(value) => match value.as_i64() {
+            Some(0) => None,
+            Some(id) if id > 0 => Some(id),
+            _ => return Err((Reason::Invalid, CONNECTION_FAILURE)),
+        },
+    };
     let previous = match reconnect {
+        None if state.get("reconnect_revision").is_some() => {
+            return Err((Reason::Invalid, CONNECTION_FAILURE));
+        }
         None => None,
         Some(id) => {
-            let previous = StoredSession::load(db, id).map_err(|_| CONNECTION_FAILURE)?;
+            let previous = StoredSession::load(db, id)
+                .optional()
+                .map_err(|_| failed)?
+                .ok_or((Reason::Changed, CHANGED))?;
             if state
                 .get("reconnect_revision")
                 .is_some_and(|revision| *revision != previous.revision())
+                || state
+                    .get("name")
+                    .is_some_and(|name| !same_name(super::text(name).trim(), &previous.bank_name))
+                || state.get("country").is_some_and(|country| {
+                    !super::text(country)
+                        .trim()
+                        .eq_ignore_ascii_case(&previous.country)
+                })
             {
-                return Err(CHANGED);
+                return Err((Reason::Changed, CHANGED));
             }
             Some((id, previous))
         }
     };
-    let mut client = client().map_err(|_| CONNECTION_FAILURE)?;
-    let session = client.exchange(code).map_err(|_| CONNECTION_FAILURE)?;
+    let mut client = client().map_err(|_| failed)?;
+    let session = client.exchange(code).map_err(|_| failed)?;
+    let session_id = super::text(&session["session_id"]).trim();
     let saved = match previous {
+        Some((_, previous)) if !session_id.is_empty() && session_id == previous.id => {
+            return Err((
+                Reason::Duplicate,
+                "La sesión bancaria ya está asociada a esta conexión.",
+            ));
+        }
         Some((id, previous)) => previous.replace(db, id, &session, |id| client.history(id).ok()),
-        None => create_connection(
+        None => create_with_counts(
             db,
             &session,
             state["name"].as_str().unwrap_or("Banco"),
             state["country"].as_str().unwrap_or(DEFAULT_COUNTRY),
         ),
     };
-    let id = saved.map_err(|error| {
-        let session_id = super::text(&session["session_id"]).trim();
-        if !session_id.is_empty() && session_is_unassigned(db, session_id).unwrap_or(false) {
+    let (id, counts) = saved.map_err(|error| {
+        // A rejected exchange may reference another connection. Require proof of absence.
+        if !session_id.is_empty() && matches!(session_assigned(db, session_id), Ok(false)) {
             let _ = client.revoke(session_id);
         }
         match error {
-            ConnectionError::Invalid(message) => message,
-            ConnectionError::Sqlite(_) => CONNECTION_FAILURE,
+            ConnectionError::Invalid(message) => (Reason::Failed, message),
+            ConnectionError::Rejected(reason, message) => (reason, message),
+            ConnectionError::Sqlite(_) => failed,
         }
     })?;
 
-    // The local session has committed. A queue failure must leave it available for retry.
-    enqueue_connection_sync(db, id, &sqlite_timestamp(Utc::now())).map_err(|_| {
-        "La autorización se completó, pero no se pudo iniciar la sincronización. Revisa Cuentas y vuelve a intentarlo."
+    // Keep the save committed, but never enqueue on behalf of a later renewal.
+    retry_write(db, |tx| {
+        if !tx
+            .prepare("SELECT 1 FROM ledger_bankconnection WHERE id=?1 AND session_id=?2")?
+            .exists(params![id, session_id])?
+        {
+            return Err(QueueError::Unavailable);
+        }
+        start_sync(tx, id, &sqlite_timestamp(Utc::now()), Start::Enqueue).map(drop)
+    })
+    .map_err(|error| match error {
+        QueueError::Unavailable => (Reason::Changed, CHANGED),
+        _ => (Reason::QueueFailed, QUEUE_FAILURE),
     })?;
-    Ok(if reconnect.is_some() {
+    let outcome = if reconnect.is_some() {
         Authorized::Reconnected
     } else {
         Authorized::Connected
-    })
-}
-
-// A rejected exchange may reference a session already attached to another
-// local connection. Only compensate if absence can be established.
-fn session_is_unassigned(db: &Connection, id: &str) -> rusqlite::Result<bool> {
-    db.query_row(
-        "SELECT NOT EXISTS(SELECT 1 FROM ledger_bankconnection WHERE session_id=?1)",
-        [id],
-        |row| row.get(0),
-    )
+    };
+    Ok((outcome, counts))
 }
