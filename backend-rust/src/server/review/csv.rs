@@ -24,11 +24,16 @@ pub fn collection(connection: &Connection) -> Result<Value, Error> {
     let profiles = profiles(connection, None)?;
     let default_profile_id = profiles
         .iter()
-        .find(|p| {
-            matches!(
-                p["name"].as_str(),
-                Some("CSV genérico" | "Generic CSV" | "CSV générique" | "Standard-CSV")
-            )
+        .find(|p| matches!(p["name"].as_str(), Some("CSV genérico" | "Generic CSV")))
+        .or_else(|| {
+            // Setup seeds the first profile only. A matching name on a custom
+            // profile must never change an existing ledger's default.
+            profiles.first().filter(|p| {
+                matches!(p["name"].as_str(), Some("CSV générique" | "Standard-CSV"))
+                    && FIELDS[1..]
+                        .iter()
+                        .all(|&(key, default, _)| p[key] == default)
+            })
         })
         .map(|p| &p["id"]);
     let batches = batches(connection, None, &profiles)?;

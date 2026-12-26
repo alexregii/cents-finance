@@ -938,6 +938,28 @@ fn onboarding_and_owner_scoped_mcp_access() {
 }
 
 #[test]
+fn a_localized_profile_name_does_not_override_an_owners_custom_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = migrated_db(dir.path());
+    let (_, cookies, _) = setup_owner_with(&db, json!({"language": "en"}));
+    let c = Connection::open(&db).unwrap();
+    c.execute_batch(
+        "UPDATE ledger_importprofile SET name='My bank';
+        INSERT INTO ledger_importprofile (name, delimiter, date_format, date_column,
+           description_column, amount_column, category_column, subcategory_column)
+        VALUES ('Standard-CSV',';','%d.%m.%Y','Buchungstag','Text','Betrag','',''),
+               ('CSV générique',',','%Y-%m-%d','date','description','total','','')",
+    )
+    .unwrap();
+    let server = TestServer::start(&db, &[]);
+    let imports = server
+        .request("GET", "/api/imports/", &[("Cookie", cookies.as_str())], b"")
+        .json();
+    assert_eq!(imports["profiles"][0]["name"], "My bank");
+    assert!(imports["default_profile_id"].is_null());
+}
+
+#[test]
 fn setup_only_translates_new_ledgers_and_keeps_owner_edits_across_restarts() {
     for (language, category, profile, next) in [
         ("fr", "Courses", "CSV générique", "de"),
