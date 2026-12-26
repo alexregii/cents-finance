@@ -1209,7 +1209,7 @@ export const fr: Record<MessageKey, string> = {
   "review.refundOf": "Remboursement d’une dépense",
   "review.notARefund": "Ce n’est pas un remboursement",
   "review.linkedExpenseNum": "Dépense associée n° {id}",
-  "review.rememberCategory": "Mémoriser cette catégorie pour les opérations portant le même libellé",
+  "review.rememberCategory": "Mémoriser cette catégorie sur tous les comptes pour le même libellé et le même type d’opération",
   "review.newCategory": "Nouvelle catégorie",
   "review.newCategoryPlaceholder": "Ex. : achats personnels",
   "review.subcategory": "Sous-catégorie",

@@ -1209,7 +1209,7 @@ export const de: Record<MessageKey, string> = {
   "review.refundOf": "Erstattung einer Ausgabe",
   "review.notARefund": "Keine Erstattung",
   "review.linkedExpenseNum": "Verknüpfte Ausgabe Nr. {id}",
-  "review.rememberCategory": "Diese Kategorie für Buchungen mit demselben Buchungstext merken",
+  "review.rememberCategory": "Diese Kategorie bei gleichem Buchungstext und gleicher Buchungsart für alle Konten merken",
   "review.newCategory": "Neue Kategorie",
   "review.newCategoryPlaceholder": "z. B. Persönliche Einkäufe",
   "review.subcategory": "Unterkategorie",

@@ -1207,7 +1207,7 @@ export const es = {
   "review.refundOf": "Reembolso de gasto",
   "review.notARefund": "No es reembolso",
   "review.linkedExpenseNum": "Gasto vinculado #{id}",
-  "review.rememberCategory": "Recordar esta categoría para movimientos con el mismo concepto",
+  "review.rememberCategory": "Recordar esta categoría en todas las cuentas para el mismo concepto y tipo de movimiento",
   "review.newCategory": "Nueva categoría",
   "review.newCategoryPlaceholder": "Ej. Compras personales",
   "review.subcategory": "Subcategoría",

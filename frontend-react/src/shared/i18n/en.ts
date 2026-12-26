@@ -1209,7 +1209,7 @@ export const en: Record<MessageKey, string> = {
   "review.refundOf": "Expense refund",
   "review.notARefund": "Not a refund",
   "review.linkedExpenseNum": "Linked expense #{id}",
-  "review.rememberCategory": "Remember this category for transactions with the same description",
+  "review.rememberCategory": "Remember this category across all accounts for the same description and transaction type",
   "review.newCategory": "New category",
   "review.newCategoryPlaceholder": "e.g. Personal shopping",
   "review.subcategory": "Subcategory",
