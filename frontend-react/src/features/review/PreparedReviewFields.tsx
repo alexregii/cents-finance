@@ -42,8 +42,8 @@ export function ReviewCategory({prepared, categoriesByKind, onCategoryChange, di
   if (!editable) return <span className="review-category-label">{label || t("tx.uncategorized")}</span>;
   if (choosing) return <div id={editorId} className="review-category-editor">
     <TransactionCategoryEditor placeholder={t("review.searchCategory")}
-      categories={prepared.categoryOptions ?? (draft.kind === "transfer" ? [] : categoriesByKind[draft.kind])}
-      allowUncategorized={!prepared.categoryOptions}
+      categories={prepared.ambiguousCategoryOptions ?? (draft.kind === "transfer" ? [] : categoriesByKind[draft.kind])}
+      allowUncategorized={!prepared.ambiguousCategoryOptions}
       value={draft.category} onChange={(next) => {
         if (!disabled && next !== draft.category) onCategoryChange(next);
         toggleEditor(false);

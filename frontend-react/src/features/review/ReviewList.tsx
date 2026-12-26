@@ -19,7 +19,8 @@ import {useI18n} from "../../shared/i18n/catalog";
 
 const rowStatuses = {imported: "review.rowImported", skipped: "review.rowSkipped", pending: "review.rowPending"} as const;
 const entryDate = (entry: ReviewEntry) => "sourceId" in entry ? entry.item.date : entry.date;
-export const hasWarning = (entry: ReviewEntry) => "sourceId" in entry && entry.decision === "pending" && entry.attentionIssues.length > 0;
+export const hasWarning = (entry: ReviewEntry) => "sourceId" in entry && entry.decision === "pending" &&
+  (entry.attentionIssues.length > 0 || entry.ambiguousCategoryOptions !== undefined);
 const shortDate = (value: string) => {
   const date = new Date(value + "T00:00:00Z");
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(getIntlLocale(), {day: "numeric", month: "short", timeZone: "UTC"}).format(date);

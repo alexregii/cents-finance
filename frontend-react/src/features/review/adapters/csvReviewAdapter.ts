@@ -37,7 +37,7 @@ export function toPreparedCsvReview(row: ImportRow, batch: ImportBatch, edit?: R
   });
   return {
     ...prepared,
-    categoryOptions: [...candidates, ...available.filter((entry) => !ids.has(entry.id))],
+    ambiguousCategoryOptions: [...candidates, ...available.filter((entry) => !ids.has(entry.id))],
     capabilities: {...prepared.capabilities, select: false},
   };
 }

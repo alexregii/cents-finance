@@ -492,9 +492,12 @@ pub fn confirm_safe_batch(connection: &mut Connection, batch_id: i64) -> Result<
     let imported = removed.len();
     complete_batch_if_done(&tx, batch_id)?;
     tx.commit()?;
-    Ok(
-        json!({"ok":true,"message":format!("{imported} filas importadas. Los posibles duplicados siguen pendientes."),"imported":imported,"removed":removed}),
-    )
+    let message = if imported == 1 {
+        "1 fila importada.".to_owned()
+    } else {
+        format!("{imported} filas importadas.")
+    };
+    Ok(json!({"ok":true,"message":message,"imported":imported,"removed":removed}))
 }
 
 pub fn row_action(

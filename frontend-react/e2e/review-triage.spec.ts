@@ -908,9 +908,9 @@ addReviewMotion("Importar filas sin avisos conserva feedback y foco en", "@webki
     if (!reducedMotion) await expect(row).toHaveAttribute("data-review-exiting", "true");
     await expect(row).toHaveCount(0);
     await expect(feedback).toHaveCount(0);
-    await expect(page.locator(".review-feedback").getByRole("status")).toHaveText("Se ha importado 1 fila. Los posibles duplicados siguen pendientes.");
+    await expect(page.locator(".review-feedback").getByRole("status")).toHaveText("Se ha importado 1 fila.");
     const nextRow = csv.locator('[data-review-item^="csv:"]').filter({hasText: "Compra CSV duplicada E2E"});
-    await expect(nextRow).toBeVisible();
+    await expect(nextRow.getByRole("button", {name: /Posible duplicado Comparar/})).toBeVisible();
     await expect.poll(() => nextRow.evaluate((element) => document.activeElement?.closest("[data-review-item]") === element)).toBe(true);
   } finally {
     confirmation.release();

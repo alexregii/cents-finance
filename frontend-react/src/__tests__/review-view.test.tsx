@@ -269,6 +269,7 @@ describe("ReviewView", () => {
     ]});
     render(<ReviewView connections={[]} />);
     const card = within((await screen.findByText("Compra CSV")).closest<HTMLElement>("[data-review-item]")!);
+    fireEvent.click(screen.getByRole("button", {name: "Con aviso 1"}));
     expect(card.getByText(/Varias categorías coinciden con «Comida»/)).toBeVisible();
     expect(card.getByRole("button", {name: "Importar"})).toBeDisabled();
     fireEvent.click(card.getByRole("button", {name: "Elegir categoría"}));
@@ -3063,7 +3064,7 @@ describe("ReviewView", () => {
     fireEvent.click(safeButton);
     expect(apiMock.confirmImportBatch).toHaveBeenCalledTimes(1);
     resolveConfirmation?.({ok: true, message: "1 fila importada.", imported: 1, removed: [71]});
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Se ha importado 1 fila."));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^Se ha importado 1 fila\.$/));
   });
 
   it("blocks safe confirmation while a visible CSV row is dirty", async () => {

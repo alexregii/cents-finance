@@ -1249,10 +1249,9 @@ mod tests {
             json!({"parent":"Comida","child":"Pan","ids":[8,1,2]})
         );
         assert!(list["results"][0]["category_suggestion"].is_null());
-        assert_eq!(
-            csv::confirm_safe_batch(&mut db, first.id).unwrap()["removed"],
-            json!([2, 4])
-        );
+        let safe = csv::confirm_safe_batch(&mut db, first.id).unwrap();
+        assert_eq!(safe["removed"], json!([2, 4]));
+        assert_eq!(safe["message"], "2 filas importadas.");
         assert_eq!(count(&db, "SELECT count(*) FROM ledger_transaction"), 2);
         for payload in [
             json!({}),
