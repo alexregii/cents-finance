@@ -148,7 +148,7 @@ export function SetupWizard({busy, error, codeRequired, onSetup}: {
               <input className="ui-input" name="setup_code" type="password" autoComplete="one-time-code" required disabled={busy} maxLength={128} />
             </label>}
             <label className="ui-field"><span className="ui-field__label">{t("auth.username")}</span>
-              <input className="ui-input" name="username" required autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={150} disabled={busy} />
+              <input className="ui-input" name="username" required autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={150} disabled={busy} />
             </label>
             <div className="ui-field">
               <label className="ui-field__label" htmlFor="owner-password">{t("auth.password")}</label>

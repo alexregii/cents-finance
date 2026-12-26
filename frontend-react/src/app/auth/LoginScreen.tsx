@@ -41,8 +41,10 @@ export function LoginScreen({
   const [username, setUsername] = useState("");
   const [remember, setRemember] = useState(false);
   const [passkeyPending, setPasskeyPending] = useState(false);
-  const [localError, setLocalError] = useState("");
+  const [localError, setLocalError] = useState<string>();
   const usernameRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const submitting = useRef(false);
   const isSetup = mode === "setup";
   const usingPasskey = busy && passkeyPending;
 
@@ -51,14 +53,22 @@ export function LoginScreen({
   }, []);
 
   useLayoutEffect(() => {
-    setLocalError("");
+    setLocalError(undefined);
   }, [mode, error, notice]);
+
+  useLayoutEffect(() => {
+    // Two submissions can arrive before React disables the controls.
+    submitting.current = busy;
+    if (busy || !passkeyPending) return;
+    setPasskeyPending(false);
+    const active = document.activeElement;
+    if (active !== document.body && !usernameRef.current?.form?.contains(active)) return;
+    (username.trim() ? passwordRef : usernameRef).current?.focus();
+  }, [busy, passkeyPending, username]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy) return;
-    setLocalError("");
-    setPasskeyPending(false);
+    if (submitting.current) return;
     const trimmed = username.trim();
     if (!trimmed) {
       setLocalError(t("auth.usernameRequired"));
@@ -69,13 +79,16 @@ export function LoginScreen({
     const password = String(values.get("password") ?? "");
     if (!password) {
       setLocalError(t("auth.passwordRequired"));
+      passwordRef.current?.focus();
       return;
     }
+    submitting.current = true;
     onLogin(trimmed, password, remember);
   };
 
-  const displayError = localError || error;
-  const displayNotice = displayError ? "" : notice;
+  // An empty local message dismisses feedback once the user edits the form.
+  const displayError = localError ?? error;
+  const displayNotice = localError === undefined && !error ? notice : "";
   if (isSetup && onSetup && !unavailable) return <SetupWizard {...{busy, error, onSetup, codeRequired}} />;
 
   return (
@@ -125,7 +138,7 @@ export function LoginScreen({
               </Button>
             </div>
           ) : (
-            <form className="auth-form" onSubmit={handleSubmit}>
+            <form className="auth-form" onSubmit={handleSubmit} onChange={() => setLocalError("")}>
               <label className="ui-field">
                 <span className="ui-field__label">{t("auth.username")}</span>
                 <input
@@ -135,6 +148,10 @@ export function LoginScreen({
                   value={username}
                   onChange={(event) => setUsername(event.target.value)}
                   autoComplete={passkeysEnabled ? "username webauthn" : "username"}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint="next"
                   required
                   disabled={busy}
                 />
@@ -142,10 +159,12 @@ export function LoginScreen({
               <label className="ui-field">
                 <span className="ui-field__label">{t("auth.password")}</span>
                 <input
+                  ref={passwordRef}
                   className="ui-input"
                   name="password"
                   type="password"
                   autoComplete="current-password"
+                  enterKeyHint="go"
                   required
                   disabled={busy}
                 />
@@ -159,7 +178,9 @@ export function LoginScreen({
               {passkeysEnabled && onPasskeyLogin && (
                 <Button type="button" variant="primary" fullWidth disabled={busy} loading={usingPasskey}
                   loadingLabel={t("auth.passkeyWaiting")} onClick={() => {
-                    setLocalError("");
+                    if (submitting.current) return;
+                    submitting.current = true;
+                    setLocalError(undefined);
                     setPasskeyPending(true);
                     onPasskeyLogin(username.trim(), remember);
                   }}>
