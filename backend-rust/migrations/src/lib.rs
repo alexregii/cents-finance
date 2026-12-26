@@ -5,6 +5,11 @@ use std::env;
 use std::path::Path;
 use std::time::Duration;
 
+mod native;
+pub use native::{
+    Collisions, begin_category_import, drop_native_indexes, finish_category_import, inventory,
+};
+
 const HISTORY: &str = include_str!("../django-5.2.15-history.json");
 const LATEST_SCHEMA: &str = include_str!("../django-5.2.15-latest-schema.json");
 const INITIAL_DATA: &str = include_str!("../django-5.2.15-initial-data.json");
@@ -122,7 +127,7 @@ pub enum MigrationOutcome {
 /// Opens or migrates a SQLite database to the latest supported ledger migration.
 ///
 /// A brand-new empty file is initialized. A database already current is only
-/// inspected and is never written. Intermediate ledger versions must have an
+/// inspected when the Cents indexes are also current. Intermediate ledger versions must have an
 /// exact, gap-free Django migration history and the schema Django 5.2.15 made
 /// for that version.
 pub fn migrate_path(path: impl AsRef<Path>) -> Result<MigrationOutcome, String> {
@@ -173,7 +178,7 @@ pub fn verify_snapshot(connection: &Connection) -> Result<usize, String> {
         return Err("El historial de migraciones está incompleto. Usa la versión de Cents que creó la copia para actualizarla.".into());
     }
     validate_current_schema(connection, version, &applied, &history, &framework, &latest)?;
-    ensure_integrity(connection)?;
+    ensure_integrity(connection, "PRAGMA integrity_check")?;
     // The recorder itself is not a model.
     Ok(latest.tables.len() - 1)
 }
@@ -182,6 +187,7 @@ fn migrate_with_policy(
     connection: &mut Connection,
     policy: &ConnectionPolicy,
 ) -> Result<MigrationOutcome, String> {
+    cents_storage::category::register(connection).map_err(sqlite_error)?;
     let (history, latest, initial, framework) = catalogs()?;
     let caller_pragmas = CallerPragmas {
         foreign_keys: pragma_i64(connection, "foreign_keys")?,
@@ -209,7 +215,11 @@ fn migrate_with_policy(
         return restore_caller_pragmas(connection, caller_pragmas, Err(error));
     }
     let transaction = transaction_result.unwrap();
-    let result = migrate_locked(&transaction, &history, &latest, &initial, &framework);
+    let result =
+        migrate_locked(&transaction, &history, &latest, &initial, &framework).and_then(|outcome| {
+            native::install(&transaction)?;
+            Ok(outcome)
+        });
     let transaction_result = finish_transaction(transaction, result);
     restore_caller_pragmas(connection, caller_pragmas, transaction_result)
 }
@@ -314,7 +324,7 @@ fn initialize_empty(
         framework,
         latest,
     )?;
-    ensure_integrity(transaction)
+    ensure_integrity(transaction, "PRAGMA quick_check")
 }
 
 fn migrate_locked(
@@ -340,7 +350,7 @@ fn migrate_locked(
         framework,
         latest,
     )?;
-    ensure_integrity(transaction)?;
+    ensure_integrity(transaction, "PRAGMA quick_check")?;
     let originally_applied = applied.len();
     if originally_applied == framework.plan.len() {
         return Ok(MigrationOutcome::AlreadyCurrent);
@@ -425,7 +435,7 @@ fn migrate_locked(
         framework,
         latest,
     )?;
-    ensure_integrity(transaction)?;
+    ensure_integrity(transaction, "PRAGMA quick_check")?;
     Ok(MigrationOutcome::Migrated {
         from: current_ledger,
         to: TARGET_VERSION,
@@ -998,11 +1008,16 @@ fn validate_current_schema(
         }
     }
     let remaining = framework.plan.len() - applied.len();
+    if remaining == 0 {
+        native::verify(connection)?;
+    }
     let only_data_migration_remains = remaining == 1
         && ledger_version + 1 == TARGET_VERSION
         && history.versions[ledger_version - 1].objects == history.versions[ledger_version].objects;
     for (name, (kind, table, _)) in &actual {
-        if expected.contains_key(name) {
+        if expected.contains_key(name)
+            || (remaining == 0 && kind == "index" && native::indexes().any(|i| i.name == name))
+        {
             continue;
         }
         // A pending schema migration can rebuild the table and drop a local index.
@@ -1025,12 +1040,12 @@ fn validate_current_schema(
     Ok(())
 }
 
-fn ensure_integrity(connection: &Connection) -> Result<(), String> {
-    let quick_check: String = connection
-        .query_row("PRAGMA quick_check", [], |row| row.get(0))
+fn ensure_integrity(connection: &Connection, pragma: &str) -> Result<(), String> {
+    let check: String = connection
+        .query_row(pragma, [], |row| row.get(0))
         .map_err(sqlite_error)?;
-    if quick_check != "ok" {
-        return Err(format!("Integridad SQLite inválida: {quick_check}"));
+    if check != "ok" {
+        return Err(format!("Integridad SQLite inválida: {check}"));
     }
     let mut statement = connection
         .prepare("PRAGMA foreign_key_check")

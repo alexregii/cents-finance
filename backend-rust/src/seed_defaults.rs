@@ -188,8 +188,8 @@ fn get_or_create_category(
 ) -> Result<(i64, String), String> {
     let existing = connection
         .query_row(
-            "SELECT id, color FROM ledger_category WHERE name = ?1 AND kind = ?2 AND parent_id IS ?3 ORDER BY id LIMIT 1",
-            params![name, kind, parent_id],
+            "SELECT id, color FROM ledger_category WHERE cents_category_key_v1(name)=?1 AND kind=?2 AND parent_id IS ?3 ORDER BY active DESC,id LIMIT 1",
+            params![cents_storage::category::key(name), kind, parent_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()

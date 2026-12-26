@@ -390,6 +390,7 @@ dependencies = [
 name = "cents-storage"
 version = "0.1.0"
 dependencies = [
+ "icu_normalizer",
  "ring",
  "rusqlite",
  "tempfile",

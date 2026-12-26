@@ -6,6 +6,7 @@ use operator::{
 
 fn ledger() -> Connection {
     let c = Connection::open_in_memory().unwrap();
+    cents_storage::category::register(&c).unwrap();
     let schema: serde_json::Value = serde_json::from_str(include_str!(
         "../../migrations/django-5.2.15-latest-schema.json"
     ))
@@ -553,4 +554,22 @@ fn across_previews_all_filtered_rows_and_confirms_only_explicit_ids() {
             .unwrap(),
         102
     );
+}
+
+#[test]
+fn operator_blocks_an_active_root_collision_before_the_unique_index_is_available() {
+    let mut c = ledger();
+    let data = form(&[
+        ("name", " a "),
+        ("kind", "expense"),
+        ("color", "#000000"),
+        ("sort_order", "0"),
+        ("active", "on"),
+    ]);
+    for record in [None, Some(2)] {
+        rejected(
+            save(&mut c, "category", record, &data),
+            "Ya existe una categoría activa",
+        );
+    }
 }

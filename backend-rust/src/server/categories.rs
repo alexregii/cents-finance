@@ -26,6 +26,7 @@ pub enum Error {
     MissingDestination,
     NotReversible,
     MergedDestination,
+    PathOccupied,
     ReviewChanged,
     RuleImpactChanged,
     RuleDestinationUnavailable,
@@ -60,12 +61,14 @@ pub(super) fn error_field(field: &str, message: &str) -> Error {
     Error::Fields(Map::from_iter([(field.to_owned(), json!([message]))]))
 }
 
+const DUPLICATE_PATH: &str =
+    "Ya existe una categoría con este nombre y tipo en esta categoría principal.";
+
 fn category_write_error(field: &str, error: rusqlite::Error) -> Error {
     match error.sqlite_error() {
-        Some(e) if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE => error_field(
-            field,
-            "Ya existe una categoría con este nombre y tipo en esta categoría principal.",
-        ),
+        Some(e) if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE => {
+            error_field(field, DUPLICATE_PATH)
+        }
         _ => error.into(),
     }
 }
@@ -135,7 +138,7 @@ pub fn create(db: &mut Connection, v: &Value) -> Result {
     let (name, kind, color, icon) = (text("name"), text("kind"), text("color"), text("icon"));
     for (field, raw, limit) in [("name", name, 80), ("color", color, 7)] {
         let len = raw.chars().count();
-        if raw.is_empty() {
+        if raw.trim().is_empty() {
             errors.insert(field.into(), json!([REQUIRED]));
         } else if len > limit {
             errors.insert(field.into(), json!([too_long(limit, len)]));
@@ -195,6 +198,9 @@ pub fn create(db: &mut Connection, v: &Value) -> Result {
         )?
     {
         return Err(error_field("parent", &invalid_choice(&id.to_string())));
+    }
+    if active && cents_storage::category::conflicts(&tx, None, kind, parent, name)? {
+        return Err(error_field("name", DUPLICATE_PATH));
     }
     tx.execute(
         "INSERT INTO ledger_category(name,kind,parent_id,color,icon,active,exclude_from_analytics,sort_order,is_favorite)
@@ -292,6 +298,9 @@ pub fn edit(tx: &Connection, id: i64, body: &[u8]) -> Result {
             "Para cambiar el tipo, resuelve primero los registros y las fusiones de esta categoría.",
         ));
     }
+    if active && cents_storage::category::conflicts(tx, Some(id), &kind, parent, &name)? {
+        return Err(error_field("name", DUPLICATE_PATH));
+    }
     if !active && current["active"] == true {
         check_deactivation(tx, id)?;
     }
@@ -301,7 +310,7 @@ pub fn edit(tx: &Connection, id: i64, body: &[u8]) -> Result {
             merged_into_id=CASE WHEN ?6 THEN NULL ELSE merged_into_id END WHERE id=?10",
         params![name, kind.as_ref(), parent, color, icon, active,
             django_form::checkbox(field("exclude_from_analytics")), sort_order, django_form::checkbox(field("is_favorite")), id, merge::utc_db()],
-    )?;
+    ).map_err(|error|category_write_error("name",error))?;
     invalidate_category_aggregates(tx)?;
 
     updated(tx, id)
@@ -468,14 +477,14 @@ pub fn order(db: &mut Connection, payload: &Value) -> Result {
             })?
             .collect::<rusqlite::Result<_>>()?;
         let missing = || error_field("order", "La categoría indicada no existe.");
-        let mut moved = Vec::new();
+        let mut moved = HashSet::new();
         for &(id, parent) in &order {
             let (current, _, active) = proposed.get_mut(&id).ok_or_else(missing)?;
             if *current == parent {
                 continue;
             }
             *current = parent;
-            moved.push(id);
+            moved.insert(id);
             if *active
                 && let Some(parent) = parent
                 && !proposed.get(&parent).ok_or_else(missing)?.2
@@ -505,14 +514,25 @@ pub fn order(db: &mut Connection, payload: &Value) -> Result {
         // SQLite checks sibling uniqueness after each row, even during a swap.
         for id in &moved {
             tx.execute(
-                "UPDATE ledger_category SET parent_id=NULL WHERE id=?1",
+                "UPDATE ledger_category SET parent_id=NULL,active=0 WHERE id=?1",
                 [id],
             )?;
         }
         for (index, (id, parent)) in order.into_iter().enumerate() {
+            let (_, kind, active) = &proposed[&id];
+            if *active && moved.contains(&id) {
+                let name: String = tx.query_row(
+                    "SELECT name FROM ledger_category WHERE id=?1",
+                    [id],
+                    |row| row.get(0),
+                )?;
+                if cents_storage::category::conflicts(tx, Some(id), kind, parent, &name)? {
+                    return Err(error_field("order", DUPLICATE_PATH));
+                }
+            }
             tx.execute(
-                "UPDATE ledger_category SET sort_order=?1,parent_id=?2 WHERE id=?3",
-                params![index as i64, parent, id],
+                "UPDATE ledger_category SET sort_order=?1,parent_id=?2,active=?4 WHERE id=?3",
+                params![index as i64, parent, id, active],
             )
             .map_err(|error| category_write_error("order", error))?;
         }
@@ -545,8 +565,9 @@ pub fn favorites(db: &mut Connection, payload: &Value) -> Result {
 pub fn duplicates(db: &Connection) -> Result {
     let _snapshot = read_snapshot(db)?;
     let mut stmt = db.prepare(
-        "SELECT json_group_array(id ORDER BY id) FROM ledger_category GROUP BY kind,parent_id,name
-         HAVING COUNT(*)>1 ORDER BY kind,parent_id,name",
+        "SELECT json_group_array(id ORDER BY id) FROM ledger_category WHERE active=1
+         GROUP BY kind,parent_id,cents_category_key_v1(name)
+         HAVING COUNT(*)>1 ORDER BY kind,parent_id,cents_category_key_v1(name)",
     )?;
     let groups = stmt
         .query_map([], |r| r.get::<_, String>(0))?

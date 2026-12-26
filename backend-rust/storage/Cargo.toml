@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-rusqlite.workspace = true
+rusqlite = { workspace = true, features = ["functions"] }
+icu_normalizer = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
 tempfile.workspace = true
 ring = "=0.17.14"

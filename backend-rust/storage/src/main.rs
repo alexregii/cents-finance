@@ -255,6 +255,7 @@ fn migrate(path: &Path) -> Result<()> {
     }
     let out = NamedTempFile::new_in(dir)?;
     let source = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    storage::category::register(&source)?;
     source.execute_batch("PRAGMA temp_store=MEMORY; PRAGMA wal_checkpoint(TRUNCATE);")?;
     let journal: String = source.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get(0))?;
     if journal != "delete"

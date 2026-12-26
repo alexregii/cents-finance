@@ -145,7 +145,9 @@ pub fn import_portable_file(
     };
     let result = (|| {
         let accounts = import.accounts(&accounts)?;
+        ledger_sqlite_migrations::begin_category_import(&tx).map_err(|e| invalid(&e))?;
         let categories = import.categories(&categories, &budgets)?;
+        ledger_sqlite_migrations::finish_category_import(&tx).map_err(|e| invalid(&e))?;
         let mut schedule = import.rules(&rules, &objectives, &accounts, &categories)?;
         let tags = import.tags(&tags)?;
         let allocations = import.transactions(

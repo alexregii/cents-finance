@@ -974,7 +974,7 @@ fn setup_only_translates_new_ledgers_and_keeps_owner_edits_across_restarts() {
                 "account_name": "Wallet", "opening_balance": "-18.42"
             }),
         );
-        let c = Connection::open(&db).unwrap();
+        let c = cents_storage::open(&db).unwrap();
         let id: i64 = c
             .query_row(
                 "SELECT id FROM ledger_category WHERE name=?1 AND kind='expense'",

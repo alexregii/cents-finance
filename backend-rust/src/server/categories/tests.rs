@@ -433,3 +433,98 @@ fn split_totals_count_movements_once_and_undo_restores_positions() {
     assert_eq!(undo(&mut db, operation), false);
     assert_eq!(read(&db), original);
 }
+
+#[test]
+fn active_paths_guard_creation_rename_reactivation_and_moves_even_with_legacy_duplicates() {
+    let (_dir, mut db) = ledger();
+    ledger_sqlite_migrations::drop_native_indexes(&mut db).unwrap();
+    db.execute("UPDATE ledger_category SET name=' COMIDA ' WHERE id=5", [])
+        .unwrap();
+    let groups = duplicates(&db).unwrap()["groups"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(
+        (groups[0][0]["id"].as_i64(), groups[0][1]["id"].as_i64()),
+        (Some(1), Some(5))
+    );
+    edit(&db, 5, br##"{"color":"#000000"}"##).unwrap();
+    for name in ["  comida ", " \t "] {
+        assert!(matches!(
+            create(
+                &mut db,
+                &json!({"kind":"expense","name":name,"color":"#008888","active":true})
+            ),
+            Err(Error::Fields(_))
+        ));
+    }
+    assert!(matches!(
+        edit(&db, 3, br#"{"name":"comida"}"#),
+        Err(Error::Fields(_))
+    ));
+    deactivate(&db, 5).unwrap();
+    assert!(
+        duplicates(&db).unwrap()["groups"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        edit(&db, 5, br#"{"active":true}"#),
+        Err(Error::Fields(_))
+    ));
+    db.execute("UPDATE ledger_category SET name='PaN' WHERE id=4", [])
+        .unwrap();
+    assert!(matches!(
+        order(&mut db, &json!({"order":[{"id":4,"parent_id":1}]})),
+        Err(Error::Fields(_))
+    ));
+    assert_eq!(category(&db, 4).unwrap()["parent_id"], 3);
+}
+
+#[test]
+fn undo_keeps_the_receipt_and_financial_links_until_the_new_occupant_moves() {
+    let (_dir, mut db) = ledger();
+    db.execute("UPDATE ledger_category SET active=0 WHERE id=4", [])
+        .unwrap();
+    payment(&db, Some(3));
+    let op = merge_into_five(&mut db, json!([3]));
+    let other = create(
+        &mut db,
+        &json!({"kind":"expense","name":"OCIO","color":"#00ffff","active":true}),
+    )
+    .unwrap()["category"]["id"]
+        .as_i64()
+        .unwrap();
+    assert!(matches!(
+        write(&mut db, |tx| merge::undo(tx, op)),
+        Err(Error::PathOccupied)
+    ));
+    assert_eq!(number(&db, "SELECT category_id FROM ledger_transaction"), 5);
+    edit(&db, other, br#"{"name":"Viajes"}"#).unwrap();
+    assert_eq!(undo(&mut db, op), false);
+    assert_eq!(number(&db, "SELECT category_id FROM ledger_transaction"), 3);
+}
+
+#[test]
+fn legacy_paths_hidden_by_a_merge_can_be_restored_after_a_restart() {
+    let (dir, mut db) = ledger();
+    ledger_sqlite_migrations::drop_native_indexes(&mut db).unwrap();
+    db.execute_batch("UPDATE ledger_category SET active=0 WHERE id=4;
+        INSERT INTO ledger_category(id,name,kind,color,icon,active,exclude_from_analytics,sort_order,is_favorite)
+        VALUES(6,'OCIO','expense','#ccc','',1,0,3,0);").unwrap();
+    payment(&db, Some(3));
+    let op = merge_into_five(&mut db, json!([3]));
+    drop(db);
+    let mut db = Connection::open(dir.path().join("catalog.sqlite3")).unwrap();
+    ledger_sqlite_migrations::migrate(&mut db).unwrap();
+    assert_eq!(undo(&mut db, op), false);
+    assert_eq!(number(&db, "SELECT category_id FROM ledger_transaction"), 3);
+    assert_eq!(
+        cents_storage::category::matches(&db, "expense", None, "ocio")
+            .unwrap()
+            .active,
+        [3, 6]
+    );
+}

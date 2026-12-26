@@ -1,5 +1,6 @@
 //! SQLCipher for the ledger, and authenticated encryption for files outside it.
 //! The operator keeps the key volume separate from snapshots of the data volume.
+pub mod category;
 pub mod schema;
 use ring::{
     aead,
@@ -71,6 +72,7 @@ pub fn open_with_flags(path: impl AsRef<Path>, flags: OpenFlags) -> rusqlite::Re
         db.execute_batch("PRAGMA temp_store=MEMORY;")?;
         db.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))?;
     }
+    category::register(&db)?;
     Ok(db)
 }
 

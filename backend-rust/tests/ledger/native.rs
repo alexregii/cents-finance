@@ -21,6 +21,7 @@ static TEMPLATE: LazyLock<Mutex<Connection>> = LazyLock::new(|| {
 
 pub fn database() -> Connection {
     let mut db = Connection::open_in_memory().unwrap();
+    cents_storage::category::register(&db).unwrap();
     let result = Backup::new(&TEMPLATE.lock().unwrap(), &mut db)
         .unwrap()
         .step(-1)
@@ -32,7 +33,7 @@ pub fn database() -> Connection {
 
 pub fn copy_to_file(db: &Connection, path: &Path) -> Connection {
     db.backup("main", path, NO_PROGRESS).unwrap();
-    let copy = Connection::open(path).unwrap();
+    let copy = cents_storage::open(path).unwrap();
     copy.pragma_update(None, "foreign_keys", true).unwrap();
     copy
 }
@@ -51,7 +52,7 @@ pub fn commit_while_writer_waits<T: Send>(
     let timeout = Duration::from_secs(20);
     std::thread::scope(|scope| {
         let worker = scope.spawn(move || {
-            let mut connection = Connection::open(path).unwrap();
+            let mut connection = cents_storage::open(path).unwrap();
             connection
                 .pragma_update(None, "foreign_keys", true)
                 .unwrap();

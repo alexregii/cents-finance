@@ -5,6 +5,7 @@ mod ledger_tests;
 
 fn setup() -> Connection {
     let c = Connection::open_in_memory().unwrap();
+    cents_storage::category::register(&c).unwrap();
     c.execute_batch("\
       CREATE TABLE auth_user(id INTEGER PRIMARY KEY, is_active INTEGER, is_staff INTEGER, is_superuser INTEGER, username TEXT);
       CREATE TABLE django_content_type(id INTEGER PRIMARY KEY, app_label TEXT, model TEXT);

@@ -479,6 +479,17 @@ pub fn apply(db: &mut Connection, payload: &Value, user: Option<i64>) -> Result 
     })
 }
 
+fn active_peers(tx: &Connection, id: i64) -> rusqlite::Result<Vec<i64>> {
+    id_list(
+        tx,
+        "SELECT peer.id FROM ledger_category c JOIN ledger_category peer
+      ON c.kind=peer.kind AND c.parent_id IS peer.parent_id
+      AND cents_category_key_v1(c.name)=cents_category_key_v1(peer.name)
+      WHERE c.id=?1 AND peer.id<>c.id AND peer.active=1 ORDER BY peer.id",
+        [id],
+    )
+}
+
 fn merge(tx: &Connection, selection: &Selection, user: Option<i64>) -> Result {
     let target = validate(tx, selection, false)?;
     let (budgets, rules) = conflicts(tx, selection)?;
@@ -520,7 +531,7 @@ fn merge(tx: &Connection, selection: &Selection, user: Option<i64>) -> Result {
             .map(datetime_for_snapshot)
             .transpose()?;
         snapshot["categories"].as_array_mut().expect("snapshot categories are an array")
-            .push(json!({"id":id,"active":active,"merged_into":previous,"deactivated_at":deactivated}));
+            .push(json!({"id":id,"active":active,"merged_into":previous,"deactivated_at":deactivated,"active_peers":active_peers(tx,id)?}));
         for movement in id_list(
             tx,
             "SELECT id FROM ledger_transaction WHERE category_id=?1 ORDER BY date DESC,created_at DESC",
@@ -767,11 +778,21 @@ pub fn undo(tx: &Connection, id: i64) -> Result {
             partial |= matched == 0;
         }
     }
-    for item in array(&snapshot["categories"]) {
+    // A legacy collision may be restored exactly. A new occupant of the
+    // path must not silently acquire a twin or consume the undo operation.
+    for item in array(&snapshot["categories"]).iter().rev() {
         let source = field_id(&item["id"])?;
         if !restorable.contains(&source) {
             partial = true;
             continue;
+        }
+        if item["active"] == true
+            && let Some(previous) = item["active_peers"].as_array()
+            && active_peers(tx, source)?
+                .iter()
+                .any(|id| !previous.contains(&json!(id)))
+        {
+            return Err(Error::PathOccupied);
         }
         let time = item["deactivated_at"]
             .as_str()
@@ -786,7 +807,13 @@ pub fn undo(tx: &Connection, id: i64) -> Result {
                 time,
                 source
             ],
-        )?;
+        )
+        .map_err(|error| match error.sqlite_error() {
+            Some(e) if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE => {
+                Error::PathOccupied
+            }
+            _ => error.into(),
+        })?;
         invalidate_category_aggregates(tx)?;
     }
     write_one(

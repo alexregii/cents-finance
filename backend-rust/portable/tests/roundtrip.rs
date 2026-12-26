@@ -916,6 +916,21 @@ fn archived_refund_retains_its_archived_purchase_and_unicode_receipt() {
 }
 
 #[test]
+fn historical_active_twins_keep_separate_identifiers_through_empty_imports() {
+    let mut doc = versioned_fixture(6);
+    let categories = doc["categories"].as_array_mut().unwrap();
+    for (id, name) in [(4, "Óptica"), (5, "óptica")] {
+        categories.push(
+            json!({"id":format!("category:{id}"),"name":name,"kind":"expense","active":true}),
+        );
+    }
+    let (_, restored) = roundtrip_v6(&doc, "");
+    let categories = restored["categories"].as_array().unwrap();
+    let by_name = |name: &str| categories.iter().find(|row| row[1] == name).unwrap();
+    assert_ne!(by_name("Óptica")[0], by_name("óptica")[0]);
+}
+
+#[test]
 fn category_merges_keep_direct_links_and_signed_order_values() {
     let mut doc = versioned_fixture(6);
     let categories = doc["categories"].as_array_mut().unwrap();

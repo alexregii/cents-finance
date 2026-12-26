@@ -255,6 +255,10 @@ fn render(status: u16, value: Result) -> HttpResponse {
             409,
             "La regla o los pendientes han cambiado. Actualiza Revisión y vuelve a comprobarlos.",
         ),
+        Error::PathOccupied => (
+            409,
+            "Hay otra categoría activa con el mismo nombre. Renómbrala antes de deshacer la fusión.",
+        ),
         Error::MergedDestination => (
             409,
             "Deshaz primero la fusión posterior de la categoría de destino.",

@@ -31,7 +31,7 @@ fn main() -> Result<()> {
     } else {
         OpenFlags::SQLITE_OPEN_READ_WRITE
     };
-    let mut db = Connection::open_with_flags(sql, flags)?;
+    let mut db = cents_storage::open_with_flags(sql, flags)?;
     db.busy_timeout(Duration::from_secs(5))?;
     db.pragma_update(None, "foreign_keys", true)?;
     match args.as_slice() {
@@ -101,7 +101,7 @@ fn invalid_archive(input: &Path, output: &Path) -> Result<()> {
         &mut archive.by_name("db.sqlite3")?,
         &mut File::create(&database)?,
     )?;
-    let db = Connection::open(&database)?;
+    let db = cents_storage::open(&database)?;
     db.execute("ALTER TABLE ledger_transaction DROP COLUMN notes", [])?;
     let checkpoint: i64 = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
     let quick_check: String = db.query_row("PRAGMA quick_check", [], |row| row.get(0))?;

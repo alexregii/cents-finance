@@ -231,6 +231,21 @@ pub(super) fn validate_record(
             }
         }
         "category" => {
+            if integer(values, "active") == Some(1)
+                && cents_storage::category::conflicts(
+                    connection,
+                    id,
+                    text(values, "kind"),
+                    integer(values, "parent_id"),
+                    text(values, "name"),
+                )?
+            {
+                errors.insert(
+                    "name",
+                    "Ya existe una categoría activa con este nombre, tipo y categoría principal."
+                        .into(),
+                );
+            }
             if let Some(id) = id
                 && (previous["kind"] != values["kind"]
                     || previous["parent_id"] != values["parent_id"])

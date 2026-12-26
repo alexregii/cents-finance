@@ -46,6 +46,12 @@ fn reference_schema_signature() -> BTreeMap<(String, String), String> {
                 .iter()
                 .map(|(name, sql)| (("index".into(), name.clone()), normalize_sql(sql))),
         )
+        .chain(native::indexes().map(|index| {
+            (
+                ("index".into(), index.name.into()),
+                normalize_sql(&index.sql()),
+            )
+        }))
         .collect()
 }
 
@@ -386,4 +392,128 @@ fn migration_receipts_are_appended_once_and_in_order() {
             assert_eq!(unchanged, 44);
         }
     }
+}
+
+fn add_category(
+    db: &Connection,
+    name: &str,
+    kind: &str,
+    parent: Option<i64>,
+    active: bool,
+) -> rusqlite::Result<i64> {
+    db.prepare("INSERT INTO ledger_category(name,kind,parent_id,color,icon,active,exclude_from_analytics,sort_order,is_favorite)
+        VALUES(?1,?2,?3,'','',?4,0,0,0)")?.insert(params![name,kind,parent,active])
+}
+
+#[test]
+fn active_identity_and_null_defaults_are_unique_and_reversible_without_replaying_data() {
+    let TempDb(ref path) = temp_db();
+    snapshot_database(path, TARGET_VERSION);
+    let mut db = cents_storage::open(path).unwrap();
+    let before = schema_signature(path);
+    assert_eq!(verify_snapshot(&db), Ok(39));
+    migrate(&mut db).unwrap();
+    let id = add_category(&db, "Óptica", "expense", None, true).unwrap();
+    let other = add_category(&db, "Optica", "expense", None, true).unwrap();
+    add_category(&db, "Óptica", "income", None, true).unwrap();
+    for variant in ["Óptica", "óptica", "O\u{301}ptica", "  ÓPTICA "] {
+        assert_eq!(
+            add_category(&db, variant, "expense", None, true)
+                .unwrap_err()
+                .sqlite_error()
+                .unwrap()
+                .extended_code,
+            rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
+        );
+    }
+    let off = add_category(&db, "Óptica", "expense", None, false).unwrap();
+    assert!(
+        db.execute("UPDATE ledger_category SET active=1 WHERE id=?1", [off])
+            .is_err()
+    );
+    let child = add_category(&db, "Gafas   de sol", "expense", Some(id), true).unwrap();
+    assert!(add_category(&db, "Gafas de sol", "expense", Some(id), true).is_err());
+    add_category(&db, "Gafas de sol", "expense", Some(other), true).unwrap();
+    assert!(
+        db.execute(
+            "UPDATE ledger_category SET parent_id=?1 WHERE id=?2",
+            [other, child]
+        )
+        .is_err()
+    );
+    assert!(
+        db.execute(
+            "UPDATE ledger_category SET name='óptica' WHERE id=?1",
+            [other]
+        )
+        .is_err()
+    );
+    for sql in [
+        "INSERT INTO ledger_dashboardpreferences(widget_order,hidden_widgets,density,content_mode,last_snapshot_month,created_at,updated_at) VALUES('[]','[]','normal','summary','',datetime('now'),datetime('now'))",
+        "INSERT INTO ledger_monthlydashboardsnapshot(month,payload,captured_at) VALUES('2026-01','{}',datetime('now'))",
+    ] {
+        db.execute(sql, []).unwrap();
+        assert_eq!(
+            db.execute(sql, [])
+                .unwrap_err()
+                .sqlite_error()
+                .unwrap()
+                .extended_code,
+            rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE
+        );
+    }
+    let changes = db.total_changes();
+    migrate(&mut db).unwrap();
+    drop_native_indexes(&mut db).unwrap();
+    assert_eq!(schema_signature(path), before);
+    assert_eq!(changes, db.total_changes());
+    assert_eq!(
+        db.query_row(
+            "SELECT name,parent_id FROM ledger_category WHERE id=?1",
+            [child],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        )
+        .unwrap(),
+        ("Gafas   de sol".into(), id)
+    );
+    drop_native_indexes(&mut db).unwrap();
+    migrate(&mut db).unwrap();
+    assert_eq!(schema_signature(path), reference_schema_signature());
+}
+
+#[test]
+fn legacy_collisions_survive_until_resolved_and_renamed_indexes_do_not_override_the_catalog() {
+    let TempDb(ref path) = temp_db();
+    snapshot_database(path, TARGET_VERSION);
+    let mut db = cents_storage::open(path).unwrap();
+    let one = add_category(&db, "Comida", "expense", None, true).unwrap();
+    let two = add_category(&db, " COMIDA ", "expense", None, true).unwrap();
+    db.execute_batch("INSERT INTO ledger_monthlydashboardsnapshot(month,payload,captured_at) VALUES('2026-01','{}',datetime('now')),('2026-01','{}',datetime('now'))").unwrap();
+    assert_eq!(
+        inventory(&db).unwrap(),
+        Collisions {
+            category_paths: 1,
+            shared_months: 1,
+            ..Default::default()
+        }
+    );
+    let changes = db.total_changes();
+    migrate(&mut db).unwrap();
+    assert_eq!(changes, db.total_changes());
+    assert_eq!(
+        cents_storage::category::matches(&db, "expense", None, "comida")
+            .unwrap()
+            .active,
+        [one, two]
+    );
+    assert_eq!(verify_snapshot(&db), Ok(39));
+    db.execute("UPDATE ledger_category SET name='Cenas' WHERE id=?1", [two])
+        .unwrap();
+    migrate(&mut db).unwrap();
+    assert!(add_category(&db, "Comida", "expense", None, true).is_err());
+    db.execute_batch("DROP INDEX cents_v1_account_balance; CREATE INDEX cents_v1_account_balance ON ledger_transaction(date)").unwrap();
+    assert!(verify_snapshot(&db).is_err());
+    assert!(migrate(&mut db).is_err());
+    assert!(drop_native_indexes(&mut db).is_err());
+    assert!(schema_signature(path).contains_key(&("index".into(), "cents_v1_active_root".into())));
 }
