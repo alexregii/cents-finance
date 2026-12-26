@@ -13,6 +13,42 @@ se repite la compra del supermercado de 53,20 €. Omite el duplicado. Los seis
 movimientos únicos suman 962,56 €. Si creaste las categorías en inglés,
 usa los [ejemplos en inglés](banking.md#csv-first).
 
+### Vista previa de extractos europeos en la versión de desarrollo
+
+Elige **Detectar formato europeo**, una cuenta en euros y un CSV en UTF-8
+separado por punto y coma. Pulsa **Ver vista previa**. Tu servidor de Cents
+comprueba el archivo entero y muestra hasta tres filas sin guardar el lote.
+Las cabeceras determinan el formato, con independencia del idioma de la pantalla.
+
+| Ejemplos ficticios | Fecha y concepto | Importe con signo | Alternativa de dos columnas |
+|---|---|---|---|
+| Español [diciembre](../examples/csv/eu/es-v1-01.csv) · [enero](../examples/csv/eu/es-v1-02.csv) | `Fecha` DD/MM/AAAA · `Concepto` | `Importe` | `Cargo` · `Abono` |
+| Francés [diciembre](../examples/csv/eu/fr-v1-01.csv) · [enero](../examples/csv/eu/fr-v1-02.csv) | `Date` DD/MM/AAAA · `Libellé` | `Montant` | `Débit` · `Crédit` |
+| Alemán [diciembre](../examples/csv/eu/de-v1-01.csv) · [enero](../examples/csv/eu/de-v1-02.csv) | `Buchungstag` DD.MM.AAAA · `Verwendungszweck` | `Betrag` | `Soll` · `Haben` |
+
+Usa una sola pareja de archivos por cuenta vacía. Comprueba que el día va
+antes del mes, que los signos son correctos y que todo el archivo está en
+euros. Escribe `1230,00` para mil doscientos treinta euros o `1,23` para un
+euro y veintitrés céntimos. Un separador seguido de tres cifras, como en
+`1.230`, admite dos lecturas. Si hay cargo y abono, pon un importe positivo
+en una columna y deja la otra vacía o a cero. Comprueba que el importe
+**ya incluye las comisiones**. Cents avisa si hay una columna de comisiones
+y evita descontarlas otra vez.
+
+Confirma el archivo y pulsa **Enviar a revisión**. Se crea un lote pendiente.
+Si se interrumpe la conexión, comprueba los lotes de Revisión antes de repetir
+la subida. El servidor puede haber guardado el archivo aunque no veas el aviso.
+Revisa los movimientos antes de incorporarlos al libro. Diciembre suma
+1.188,98 €. En el segundo archivo, omite la devolución repetida de 7,62 €
+del 31 de diciembre. En enero se restan 41,80 €, incluidos 0,80 € de comisión,
+y 12,45 €. **Los cinco movimientos únicos dejan un saldo de 1.134,73 €.**
+Si vuelves a subir enero, todas las filas deberían aparecer como posibles
+duplicados. Los ejemplos no acreditan compatibilidad con un banco concreto.
+
+Si hay un error, localiza el registro contando la cabecera como fila 1.
+Corrige el archivo y vuelve a comprobarlo. Para otras cabeceras o separadores,
+pulsa **Elegir otro perfil**. Importa únicamente movimientos en euros.
+
 ### Adaptar el perfil a tu extracto
 
 En **Ajustes → Importación → Perfiles CSV**, copia los nombres de las columnas

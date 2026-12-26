@@ -30,6 +30,40 @@ date;description;amount
 2026-03-04;Payroll;1.234,56
 ```
 
+### Preview a European statement in a development build
+
+Choose **Detect European format**, select a euro account and a UTF-8 CSV
+with semicolons, then choose **Preview CSV**. Your Cents server checks
+the whole file and shows up to three rows. This step saves no import batch.
+The headers determine the format independently of the interface language.
+
+| Fictional examples | Date and description | Signed amount | Debit and credit instead |
+|---|---|---|---|
+| Spanish [December](../examples/csv/eu/es-v1-01.csv) · [January](../examples/csv/eu/es-v1-02.csv) | `Fecha` DD/MM/YYYY · `Concepto` | `Importe` | `Cargo` · `Abono` |
+| French [December](../examples/csv/eu/fr-v1-01.csv) · [January](../examples/csv/eu/fr-v1-02.csv) | `Date` DD/MM/YYYY · `Libellé` | `Montant` | `Débit` · `Crédit` |
+| German [December](../examples/csv/eu/de-v1-01.csv) · [January](../examples/csv/eu/de-v1-02.csv) | `Buchungstag` DD.MM.YYYY · `Verwendungszweck` | `Betrag` | `Soll` · `Haben` |
+
+Use one pair per empty account. Check day before month, the sign of each
+amount and the currency of the entire file. Write `1230,00` for €1,230 or
+`1,23` for €1.23. A single separator followed by three digits, such as
+`1.230`, is ambiguous. With two amount columns, enter one positive value
+and leave the other side empty or zero. Use the amount **after fees**.
+The fee column prompts a check and Cents never subtracts the fee again.
+
+Confirm the file and choose **Send for review**. This creates a pending
+batch. If the connection drops, check the batches in Review before uploading
+again. The server may have saved the batch even if the receipt was lost.
+Check the rows there before adding them to the ledger. December adds
+€1,188.98. Skip the repeated €7.62 refund of 31 December in the second file.
+January deducts €41.80 including the €0.80 fee, then €12.45. **Five distinct
+transactions leave €1,134.73.** Sending January again should offer only
+possible duplicates. These samples describe formats without claiming support
+for a particular bank.
+
+If a record fails, check its number with the header counted as record 1.
+Correct the source and preview again. For other headers or separators choose
+**Choose another profile**. Keep non-euro amounts out of the ledger.
+
 ### Match your statement
 
 In **Settings → Import → CSV profiles**, copy the column names exactly as
