@@ -479,15 +479,36 @@ mod tests {
     use super::{Report, period_ids};
     use rusqlite::{Connection, StatementStatus};
 
-    #[test]
-    fn small_period_avoids_scanning_unrelated_history() {
-        let dir = tempfile::tempdir().unwrap();
+    fn ledger(dir: &tempfile::TempDir) -> Connection {
         let mut db = Connection::open(dir.path().join("period.sqlite3")).unwrap();
         ledger_sqlite_migrations::migrate(&mut db).unwrap();
         db.execute_batch(
             "INSERT INTO ledger_account(id,name,kind,opening_balance,active,color,created_at)
-             VALUES (1,'Uno','checking',0,1,'#eee','2024-01-01');
-             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<8192)
+             VALUES (1,'Uno','checking',0,1,'#eee','2024-01-01');",
+        )
+        .unwrap();
+        db
+    }
+
+    fn assert_period(db: &Connection, dates: [&str; 2], expected: &[i64], budget: i32) {
+        let mut query = db.prepare(period_ids(&Report::Statistics)).unwrap();
+        let mut matches = query
+            .query_map(dates, |r| r.get::<_, i64>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        matches.sort_unstable();
+        assert_eq!(matches, expected);
+        let steps = query.get_status(StatementStatus::VmStep);
+        assert!(steps < budget, "{dates:?}: {steps} SQLite steps");
+    }
+
+    #[test]
+    fn small_period_avoids_scanning_unrelated_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = ledger(&dir);
+        db.execute_batch(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<8192)
              INSERT INTO ledger_transaction(id,kind,amount,date,description,notes,source,fingerprint,
                   archived,created_at,updated_at,account_id,allocation_revision,refund_for_id)
              SELECT i, CASE WHEN i IN (1,4) THEN 'expense' ELSE 'income' END, 1,
@@ -511,16 +532,31 @@ mod tests {
             ),
         ] {
             db.execute_batch(setup).unwrap();
-            let mut query = db.prepare(period_ids(&Report::Statistics)).unwrap();
-            let mut matches = query
-                .query_map(["2025-03-01", "2025-03-31"], |r| r.get::<_, i64>(0))
-                .unwrap()
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .unwrap();
-            matches.sort_unstable();
-            assert_eq!(matches, expected);
-            let steps = query.get_status(StatementStatus::VmStep);
-            assert!(steps < 8192, "{setup}: {steps} SQLite steps");
+            assert_period(&db, ["2025-03-01", "2025-03-31"], expected, 8192);
         }
+    }
+
+    #[test]
+    fn annual_report_keeps_later_refunds_without_scanning_income_per_purchase() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = ledger(&dir);
+        // Spread ten years of unrelated activity across distinct dates so
+        // ANALYZE sees a selective date index and sparse refund links.
+        db.execute_batch(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<25000)
+             INSERT INTO ledger_transaction(id,kind,amount,date,description,notes,source,fingerprint,
+                  archived,created_at,updated_at,account_id,allocation_revision,refund_for_id)
+             SELECT i, CASE WHEN i>24875 OR (i>2500 AND i%7=0) THEN 'income' ELSE 'expense' END, 1,
+                  CASE WHEN i>24875 THEN '2026-01-02'
+                       WHEN i<=2500 THEN date('2025-01-01','+'||(i%365)||' days')
+                       ELSE date('2015-01-01','+'||(i%3650)||' days') END,
+                  '','','manual','',0,'2026-01-02','2026-01-02',1,0,
+                  CASE WHEN i>24875 THEN i-24875 END FROM n;",
+        ).unwrap();
+        let expected = (1..=2500).chain(24876..=25000).collect::<Vec<_>>();
+        let check = || assert_period(&db, ["2025-01-01", "2025-12-31"], &expected, 1_000_000);
+        check();
+        db.execute_batch("ANALYZE").unwrap();
+        check();
     }
 }
