@@ -222,7 +222,7 @@ fn read_bank_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<BankRow> {
 }
 
 impl BankRow {
-    fn rule_target(&self, amount: Cents) -> super::rules::RuleTarget<'_> {
+    fn rule_target(&self, amount: Cents, no_warnings: bool) -> super::rules::RuleTarget<'_> {
         super::rules::RuleTarget {
             source: "bank",
             id: self.id,
@@ -236,6 +236,8 @@ impl BankRow {
             pending_unlinked: self.status == "pending"
                 && self.transaction_id.is_none()
                 && self.fee_transaction_id.is_none(),
+            can_suggest: no_warnings && self.currency == "EUR",
+            predicted_category: self.prediction.as_ref().and_then(|p| p.1),
         }
     }
 }
@@ -245,11 +247,20 @@ pub fn check_rule_target(
     id: i64,
     rule: &super::rules::Rule,
     version: &str,
+    suggestion_rules: Option<&[super::rules::Rule]>,
 ) -> rusqlite::Result<Option<super::rules::RuleEdit>> {
-    Ok(load_bank_row(connection, id)?.and_then(|row| {
-        let amount = cents_from_sqlite_text(&row.amount).ok()?;
-        row.rule_target(amount).check(rule, version)
-    }))
+    let Some(row) = load_bank_row(connection, id)? else {
+        return Ok(None);
+    };
+    let Ok(amount) = cents_from_sqlite_text(&row.amount) else {
+        return Ok(None);
+    };
+    let no_warnings = suggestion_rules.is_some()
+        && row.warnings(row.possible_duplicate).is_empty()
+        && !dynamic_duplicate(connection, &row, amount, &mut ReviewDuplicates::default())?;
+    Ok(row
+        .rule_target(amount, no_warnings)
+        .check(rule, version, suggestion_rules))
 }
 
 fn load_bank_row(connection: &Connection, id: i64) -> rusqlite::Result<Option<BankRow>> {
@@ -271,11 +282,6 @@ fn bank_row_json(
 ) -> Result<Value, Error> {
     let category = row.category_id.map(|id| review.category(id)).transpose()?;
     let split = reopened.split();
-    let rule_matches = if split {
-        Vec::new()
-    } else {
-        review.matching_rules(row.rule_target(amount), include_review)?
-    };
     let (suggestion, prediction) = match &row.prediction {
         Some((model, id, confidence, reason, status)) if !split => {
             let category = id.map(|id| review.category(id)).transpose()?;
@@ -303,7 +309,17 @@ fn bank_row_json(
         || comparison.is_some()
         || (pending
             && !include_review
-            && dynamic_duplicate(review.db, &row, &mut review.duplicates)?);
+            && dynamic_duplicate(review.db, &row, amount, &mut review.duplicates)?);
+    let warnings = if include_review {
+        row.warnings(duplicate)
+    } else {
+        Vec::new()
+    };
+    let (rule_matches, category_suggestion) = if split {
+        Default::default()
+    } else {
+        review.matching_rules(row.rule_target(amount, warnings.is_empty()), include_review)?
+    };
     let independent = pending && row.possibly_independent;
     let account = review.account(row.account_id)?;
     let category = if split { None } else { category };
@@ -323,13 +339,14 @@ fn bank_row_json(
         "status":row.status,
     });
     if include_review {
+        payload["category_suggestion"] = category_suggestion;
         payload["comparison"] = comparison.unwrap_or(Value::Null);
         payload["review"] = super::policy(
             Source::Bank,
             pending,
             split,
             &row.kind,
-            &row.warnings(duplicate),
+            &warnings,
             transfers::can_link(&row, amount),
         );
     }
@@ -885,23 +902,23 @@ impl BankRow {
         duplicates: &mut ReviewDuplicates,
     ) -> Result<bool, Error> {
         Ok(!self.warnings(self.possible_duplicate).is_empty()
-            || dynamic_duplicate(db, self, duplicates)?)
+            || dynamic_duplicate(db, self, cents_from_sqlite_text(&self.amount)?, duplicates)?)
     }
 }
 
 fn dynamic_duplicate(
     connection: &Connection,
     row: &BankRow,
+    amount: Cents,
     duplicates: &mut ReviewDuplicates,
-) -> Result<bool, Error> {
-    let canonical = row.canonical(cents_from_sqlite_text(&row.amount)?);
-    Ok(duplicates.matches(
+) -> rusqlite::Result<bool> {
+    duplicates.matches(
         connection,
         row.account_id,
         Pending::Bank(row.id),
         &row.fingerprint,
-        &canonical,
-    )?)
+        &row.canonical(amount),
+    )
 }
 
 fn parse_optional_id(value: Option<&Value>, message: &str) -> Result<Option<i64>, Error> {

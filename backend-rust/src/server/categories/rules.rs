@@ -678,7 +678,10 @@ pub fn apply(tx: &Connection, id: i64, body: &[u8]) -> Outcome {
 /// A distinct route keeps older servers from treating a pending-only request
 /// as an unrestricted historical application. The caller holds the write lock.
 pub fn apply_review(tx: &Connection, id: i64, body: &[u8]) -> Outcome {
-    use crate::server::review::{bank, csv, rules::applicable_queue_rule};
+    use crate::server::review::{
+        bank, csv,
+        rules::{applicable_queue_rule, queue_rules},
+    };
 
     let invalid =
         || Error::Invalid("Selecciona filas pendientes de banco o CSV sin repetirlas.".into());
@@ -687,7 +690,19 @@ pub fn apply_review(tx: &Connection, id: i64, body: &[u8]) -> Outcome {
         .as_array()
         .filter(|v| !v.is_empty())
         .ok_or_else(invalid)?;
+    if input.get("suggestion").is_some()
+        || rows.iter().any(|row| match row.get("suggestion") {
+            None | Some(Value::Bool(false)) => false,
+            Some(Value::Bool(true)) => rows.len() != 1,
+            _ => true,
+        })
+    {
+        return Err(invalid());
+    }
     let rule = applicable_queue_rule(tx, id)?.ok_or(Error::ReviewChanged)?;
+    let queue = (rows[0]["suggestion"] == true)
+        .then(|| queue_rules(tx))
+        .transpose()?;
     let mut visible =
         tx.prepare("SELECT EXISTS(SELECT 1 FROM ledger_account WHERE id=?1 AND active=1)")?;
     let mut edits = Vec::with_capacity(rows.len());
@@ -699,8 +714,14 @@ pub fn apply_review(tx: &Connection, id: i64, body: &[u8]) -> Outcome {
             .filter(|v| v.len() == 64)
             .ok_or_else(invalid)?;
         let (source, edit) = match row["source"].as_str() {
-            Some("bank") => ("bank", bank::check_rule_target(tx, row_id, &rule, version)?),
-            Some("csv") => ("csv", csv::check_rule_target(tx, row_id, &rule, version)?),
+            Some("bank") => (
+                "bank",
+                bank::check_rule_target(tx, row_id, &rule, version, queue.as_deref())?,
+            ),
+            Some("csv") => (
+                "csv",
+                csv::check_rule_target(tx, row_id, &rule, version, queue.as_deref())?,
+            ),
             _ => return Err(invalid()),
         };
         if !seen.insert((source, row_id)) {

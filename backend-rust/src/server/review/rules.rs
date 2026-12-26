@@ -29,9 +29,53 @@ pub struct RuleTarget<'a> {
     pub kind: &'a str,
     pub category: Option<i64>,
     pub pending_unlinked: bool,
+    pub can_suggest: bool,
+    pub predicted_category: Option<i64>,
+}
+
+pub struct RuleMatch<'a> {
+    pub rule: &'a Rule,
+    pub min: Option<Cents>,
+    pub max: Option<Cents>,
 }
 
 impl RuleTarget<'_> {
+    pub fn matches<'a>(
+        &self,
+        rules: &'a [Rule],
+    ) -> Result<Vec<RuleMatch<'a>>, backend_rust::ledger::LedgerError> {
+        let normalized = backend_rust::ledger::rule_concept(self.description);
+        let mut matches = Vec::new();
+        for rule in rules {
+            if !rule.applies_to(&normalized, self.kind, Some(self.account)) {
+                continue;
+            }
+            let (min, max) = rule.bounds()?;
+            if in_range(self.amount, min, max) {
+                matches.push(RuleMatch { rule, min, max });
+            }
+        }
+        Ok(matches)
+    }
+
+    // The caller validates the shared destination and account. Income could be a refund.
+    pub fn suggestion(&self, matches: &[RuleMatch<'_>]) -> Option<i64> {
+        let first = matches.first()?.rule;
+        (self.can_suggest
+            && self.pending_unlinked
+            && self.category.is_none()
+            && self.kind == "expense"
+            && super::valid_booking(self.kind, self.amount)
+            && backend_rust::ledger::calendar::complete_date(self.date).is_some()
+            && self
+                .predicted_category
+                .is_none_or(|id| id == first.category_id)
+            && matches
+                .iter()
+                .all(|m| !m.rule.normalized.is_empty() && m.rule.category_id == first.category_id))
+        .then_some(first.id)
+    }
+
     pub fn version(&self, rule: &Rule) -> String {
         let snapshot = json!([
             self.source,
@@ -48,13 +92,22 @@ impl RuleTarget<'_> {
         backend_rust::json_body::digest(&snapshot)
     }
 
-    pub fn check(&self, rule: &Rule, version: &str) -> Option<RuleEdit> {
-        let (min, max) = rule.bounds().ok()?;
-        let normalized = backend_rust::ledger::rule_concept(self.description);
+    pub fn check(
+        &self,
+        rule: &Rule,
+        version: &str,
+        suggestion_rules: Option<&[Rule]>,
+    ) -> Option<RuleEdit> {
+        let rules = suggestion_rules.unwrap_or(std::slice::from_ref(rule));
+        let matches = self.matches(rules).ok()?;
+        let applicable = if suggestion_rules.is_some() {
+            self.suggestion(&matches) == Some(rule.id)
+        } else {
+            !matches.is_empty()
+        };
         (self.pending_unlinked
             && self.category != Some(rule.category_id)
-            && rule.applies_to(&normalized, self.kind, Some(self.account))
-            && in_range(self.amount, min, max)
+            && applicable
             && self.version(rule) == version)
             .then_some(RuleEdit {
                 account: self.account,
