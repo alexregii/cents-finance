@@ -121,6 +121,16 @@ fn write_fixture_archive(path: &Path, version: u8, attachment_bytes: &[u8]) {
 }
 
 fn write_document_archive(path: &Path, document: &Value, version: u8, attachment_bytes: &[u8]) {
+    write_document_archive_in_zone(path, document, version, attachment_bytes, None);
+}
+
+fn write_document_archive_in_zone(
+    path: &Path,
+    document: &Value,
+    version: u8,
+    attachment_bytes: &[u8],
+    zone: Option<&str>,
+) {
     let file = File::create(path).unwrap();
     let mut zip = ZipWriter::new(file);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
@@ -130,7 +140,15 @@ fn write_document_archive(path: &Path, document: &Value, version: u8, attachment
         vec!["data.json"]
     };
     zip.start_file("manifest.json", options).unwrap();
-    zip.write_all(&serde_json::to_vec(&json!({"format":"miscuentas-portable","version":version,"created_at":"2026-12-01T00:00:00+00:00","includes":includes})).unwrap()).unwrap();
+    let mut manifest = json!({
+        "format": "miscuentas-portable", "version": version,
+        "created_at": "2026-12-01T00:00:00+00:00", "includes": includes
+    });
+    if let Some(zone) = zone {
+        manifest["time_zone"] = json!(zone);
+    }
+    zip.write_all(&serde_json::to_vec(&manifest).unwrap())
+        .unwrap();
     zip.start_file("data.json", options).unwrap();
     zip.write_all(&serde_json::to_vec(document).unwrap())
         .unwrap();
@@ -542,8 +560,17 @@ fn invalid_relations_preserve_conflict_messages_and_rollback_every_row_and_file(
     }
 }
 
+fn stored_zone(db: &Connection) -> String {
+    db.query_row(
+        "SELECT time_zone FROM cents_preferences WHERE id=1",
+        [],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
 #[test]
-fn failed_commit_removes_only_new_receipts_and_allows_retry() {
+fn failed_commit_preserves_the_zone_and_old_receipts_and_allows_retry() {
     let temp = tempfile::tempdir().unwrap();
     let db = temp.path().join("empty.sqlite3");
     let media = temp.path().join("media");
@@ -551,11 +578,19 @@ fn failed_commit_removes_only_new_receipts_and_allows_retry() {
     let archive = temp.path().join("receipts.zip");
     fs::create_dir_all(&tickets).unwrap();
     fs::write(tickets.join("existing.pdf"), b"keep").unwrap();
-    write_fixture_archive(&archive, 6, b"%PDF-1.7\n");
+    write_document_archive_in_zone(
+        &archive,
+        &versioned_fixture(6),
+        6,
+        b"%PDF-1.7\n",
+        Some("Pacific/Auckland"),
+    );
     ledger_sqlite_migrations::migrate_path(&db).unwrap();
     let connection = Connection::open(&db).unwrap();
     connection.execute_batch(
-        "CREATE TABLE commit_check(id INTEGER REFERENCES ledger_account(id) DEFERRABLE INITIALLY DEFERRED);
+        "CREATE TABLE cents_preferences(id INTEGER PRIMARY KEY, time_zone TEXT NOT NULL);
+         INSERT INTO cents_preferences VALUES(1,'Asia/Tokyo');
+         CREATE TABLE commit_check(id INTEGER REFERENCES ledger_account(id) DEFERRABLE INITIALLY DEFERRED);
          CREATE TRIGGER reject_commit AFTER INSERT ON ledger_attachment
          BEGIN INSERT INTO commit_check VALUES (-1); END;",
     ).unwrap();
@@ -564,6 +599,7 @@ fn failed_commit_removes_only_new_receipts_and_allows_retry() {
     assert_eq!(error.http_status(), 500);
     assert!(error.to_string().contains("FOREIGN KEY"));
     assert_eq!(semantic_snapshot(&db), empty);
+    assert_eq!(stored_zone(&connection), "Asia/Tokyo");
     assert_eq!(fs::read_dir(&media).unwrap().count(), 1);
     assert_eq!(fs::read_dir(&tickets).unwrap().count(), 1);
     assert_eq!(fs::read(tickets.join("existing.pdf")).unwrap(), b"keep");
@@ -573,6 +609,7 @@ fn failed_commit_removes_only_new_receipts_and_allows_retry() {
         .unwrap();
     import_portable_file(&archive, &db, &media).unwrap();
     assert_eq!(fs::read_dir(&tickets).unwrap().count(), 2);
+    assert_eq!(stored_zone(&connection), "Pacific/Auckland");
 }
 
 #[test]
@@ -663,6 +700,7 @@ fn empty_export_needs_no_media_and_uses_dashboard_defaults() {
     assert_eq!(entries.len(), 2);
     let manifest: Value = serde_json::from_slice(&entries[0].1).unwrap();
     assert_eq!(manifest["created_at"], config.created_at);
+    assert_eq!(manifest["time_zone"], "Europe/Madrid");
     assert!(!config.media_root.exists());
     let data: Value = serde_json::from_slice(&entries[1].1).unwrap();
     assert_eq!(data["transactions"], json!([]));
@@ -679,41 +717,58 @@ fn empty_export_needs_no_media_and_uses_dashboard_defaults() {
 }
 
 #[test]
-fn portable_export_restores_the_ledger_time_zone() {
+fn portable_export_restores_the_ledger_time_zone_and_bank_date() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("source.sqlite3");
     let target = dir.path().join("target.sqlite3");
     for path in [&source, &target] {
         ledger_sqlite_migrations::migrate_path(path).unwrap();
     }
-    Connection::open(&source)
-        .unwrap()
-        .execute_batch(
-            "CREATE TABLE cents_preferences(id INTEGER PRIMARY KEY, time_zone TEXT NOT NULL);
-         INSERT INTO cents_preferences VALUES(1,'America/New_York');",
-        )
-        .unwrap();
     let archive = dir.path().join("portable.zip");
+    let media = dir.path().join("media");
+    let mut doc = versioned_fixture(6);
+    let payment = &mut doc["transactions"][0];
+    payment["source"] = json!("enable_banking");
+    payment["date"] = json!("2026-11-01");
+    payment["created_at"] = json!("2026-11-02T00:15:00");
+    write_document_archive_in_zone(&archive, &doc, 6, b"%PDF-1.7\n", Some("America/New_York"));
+    import_portable_file(&archive, &source, &media).unwrap();
     write_portable_file(
         &PortableExportConfig {
             database_path: source,
-            media_root: dir.path().join("empty"),
+            media_root: media,
             user_id: None,
-            created_at: "2026-03-01T00:30:45+00:00".into(),
+            created_at: "2026-12-31T23:30:45+00:00".into(),
         },
         &archive,
     )
     .unwrap();
+    let entries = zip_entries(&archive);
+    let manifest: Value = serde_json::from_slice(&entries[0].1).unwrap();
+    assert_eq!(manifest["time_zone"], "America/New_York");
     import_portable_file(&archive, &target, &dir.path().join("import")).unwrap();
-    let zone: String = Connection::open(target)
-        .unwrap()
-        .query_row(
-            "SELECT time_zone FROM cents_preferences WHERE id=1",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(zone, "America/New_York");
+    let restored = semantic_snapshot(&target);
+    let payment = &restored["transactions"][0];
+    assert_eq!(payment[6], "enable_banking");
+    assert_eq!(payment[3], "2026-11-01");
+    assert_eq!(payment[15], "2026-11-02 05:15:00");
+    assert_eq!(
+        stored_zone(&Connection::open(target).unwrap()),
+        "America/New_York"
+    );
+}
+
+#[test]
+fn legacy_v6_uses_madrid_for_skipped_and_repeated_times_unless_an_offset_is_given() {
+    let mut doc = versioned_fixture(6);
+    doc["transactions"][0]["created_at"] = json!("2026-03-29T02:30:00");
+    doc["transactions"][1]["created_at"] = json!("2026-10-25T02:30:00");
+    doc["transactions"][2]["created_at"] = json!("2026-10-25T02:30:00+01:00");
+    let (_, restored) = roundtrip_v6(&doc, "");
+    let rows = &restored["transactions"];
+    assert_eq!(rows[0][15], "2026-03-29 01:30:00");
+    assert_eq!(rows[1][15], "2026-10-25 00:30:00");
+    assert_eq!(rows[2][15], "2026-10-25 01:30:00");
 }
 
 #[test]
