@@ -52,6 +52,43 @@ fn projected(c: &mut Connection, due: NaiveDate) -> i64 {
 }
 
 #[test]
+fn a_skipped_or_repeated_hour_only_matches_the_payment_once() {
+    use backend_rust::ledger::calendar::{madrid_date, save_ledger_zone, use_ledger_zone};
+    use backend_rust::recurrence_schedule::generate_recurring_occurrences;
+
+    // Auckland skips 02:00 or repeats 02:30 while UTC is still on the previous date.
+    for (date, first, retry) in [
+        ("2026-09-27", "2026-09-26T13:59:59Z", "2026-09-26T14:00:00Z"),
+        ("2026-04-05", "2026-04-04T13:30:00Z", "2026-04-04T14:30:00Z"),
+    ] {
+        let due = date.parse().unwrap();
+        let mut db = fixture(due, "monthly");
+        save_ledger_zone(&db, chrono_tz::Pacific::Auckland).unwrap();
+        use_ledger_zone(&db).unwrap();
+        native::movement(&db, 1, "expense", "30.00", date, Some(1), "Monthly");
+        let prepare = |db: &mut Connection, instant: &str| {
+            let day = madrid_date(instant.parse().unwrap());
+            assert_eq!(day, due);
+            generate_recurring_occurrences(db, day, day).unwrap()
+        };
+        assert_eq!(prepare(&mut db, first), 1);
+        let changes = db.total_changes();
+        assert_eq!(prepare(&mut db, retry), 0);
+        assert_eq!(db.total_changes(), changes);
+        let matched: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM ledger_recurringoccurrence o
+                 JOIN ledger_transaction t ON t.recurring_occurrence_id=o.id
+                 WHERE o.status='confirmed' AND o.due_date=?1 AND t.date=?1",
+                [date],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(matched, 1);
+    }
+}
+
+#[test]
 #[ignore = "extended ledger verification"]
 fn extended_recurring_history_equivalence() {
     let mut controls = [0u32; 6];

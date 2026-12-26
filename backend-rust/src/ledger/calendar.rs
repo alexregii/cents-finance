@@ -80,6 +80,58 @@ mod tests {
         }
     }
 
+    fn use_new_york_ledger() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        save_ledger_zone(&db, chrono_tz::America::New_York).unwrap();
+        use_ledger_zone(&db).unwrap();
+    }
+
+    #[test]
+    fn a_reused_worker_switches_from_a_new_york_ledger_to_a_legacy_ledger() {
+        use_new_york_ledger();
+        let midnight = "2027-01-01T05:00:00Z".parse::<DateTime<Utc>>().unwrap();
+        let before = midnight - chrono::Duration::seconds(1);
+        assert_eq!(madrid_date(before).to_string(), "2026-12-31");
+        assert_eq!(madrid_date(midnight).to_string(), "2027-01-01");
+
+        let legacy = rusqlite::Connection::open_in_memory().unwrap();
+        use_ledger_zone(&legacy).unwrap();
+        assert_eq!(zone(), chrono_tz::Europe::Madrid);
+        assert_eq!(madrid_date(before).to_string(), "2027-01-01");
+        assert!(!legacy.table_exists(None, "cents_preferences").unwrap());
+    }
+
+    #[test]
+    fn ledger_midnights_bound_short_and_long_days() {
+        use_new_york_ledger();
+        for (start, hours, day) in [
+            ("2026-03-08T05:00:00Z", 23, "2026-03-08"),
+            ("2026-11-01T04:00:00Z", 25, "2026-11-01"),
+        ] {
+            let start: DateTime<Utc> = start.parse().unwrap();
+            let end = start + chrono::Duration::hours(hours);
+            let day: NaiveDate = day.parse().unwrap();
+            let second = chrono::Duration::seconds(1);
+            assert_eq!(madrid_date(start - second), day.pred_opt().unwrap());
+            assert_eq!(madrid_date(start), day);
+            assert_eq!(madrid_date(end - second), day);
+            assert_eq!(madrid_date(end), day.succ_opt().unwrap());
+        }
+    }
+
+    #[test]
+    fn ledger_timestamps_skip_the_spring_hour_and_distinguish_both_autumn_offsets() {
+        use_new_york_ledger();
+        for (instant, local) in [
+            ("2026-03-08T06:59:59Z", "2026-03-08T01:59:59-05:00"),
+            ("2026-03-08T07:00:00Z", "2026-03-08T03:00:00-04:00"),
+            ("2026-11-01T05:30:00Z", "2026-11-01T01:30:00-04:00"),
+            ("2026-11-01T06:30:00Z", "2026-11-01T01:30:00-05:00"),
+        ] {
+            assert_eq!(crate::ledger::datetime_madrid(instant).unwrap(), local);
+        }
+    }
+
     #[test]
     fn statement_dates_are_strict_and_calendar_ranges_include_leap_days() {
         for raw in [

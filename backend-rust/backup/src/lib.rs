@@ -596,6 +596,52 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn backup_worker_runs_once_per_ledger_day_across_dst() {
+        let base = TempDir::new().unwrap();
+        let mut tick = std::process::Command::new("bash");
+        // Run the real worker and its on-disk stamp with a fixed clock and a recording backup command.
+        tick.args([
+            "-c",
+            r#"
+                backend-rust() { test "$1" = ledger_timezone && echo America/New_York; }
+                date() { command date -d "$INSTANT" "$@"; }
+                backup-rust() { TZ="$(printenv TIME_ZONE)" date +%F; }
+                . "$0"
+            "#,
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../runtime/worker.sh"),
+            "backup",
+            "--once",
+        ])
+        .env_clear()
+        .env("APP_BASE_DIR", base.path())
+        .env("TZ", "Pacific/Kiritimati");
+
+        for (now, backup) in [
+            ("2026-03-08T04:59:59Z", "2026-03-07"),
+            ("2026-03-08T05:00:00Z", "2026-03-08"),
+            ("2026-03-08T06:59:59Z", ""),
+            ("2026-03-08T07:00:00Z", ""),
+            ("2026-03-09T03:59:59Z", ""),
+            ("2026-03-09T04:00:00Z", "2026-03-09"),
+            ("2026-11-01T03:59:59Z", "2026-10-31"),
+            ("2026-11-01T04:00:00Z", "2026-11-01"),
+            ("2026-11-01T05:30:00Z", ""),
+            ("2026-11-01T06:30:00Z", ""),
+            ("2026-11-02T04:59:59Z", ""),
+            ("2026-11-02T05:00:00Z", "2026-11-02"),
+        ] {
+            let output = tick.env("INSTANT", now).output().unwrap();
+            assert!(output.status.success(), "{now}: {output:?}");
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout).trim(),
+                backup,
+                "{now}"
+            );
+        }
+    }
+
     #[test]
     fn same_second_keeps_both_manual_snapshots_and_replaces_periodic_ones() {
         let temp = TempDir::new().unwrap();
@@ -606,23 +652,30 @@ mod tests {
             media_root: temp.path().join("media"),
         };
         let db = Connection::open(&config.database_path).unwrap();
-        db.execute_batch("CREATE TABLE sample(value); INSERT INTO sample VALUES (1)")
-            .unwrap();
+        db.execute_batch(
+            "CREATE TABLE cents_preferences(id INTEGER PRIMARY KEY, time_zone TEXT NOT NULL);
+             INSERT INTO cents_preferences VALUES(1,'America/New_York')",
+        )
+        .unwrap();
         let now = chrono_tz::UTC
             .with_ymd_and_hms(2027, 1, 1, 12, 0, 0)
             .unwrap();
         let first = create_backup(&config, "manual", now).unwrap().daily_archive;
         let scheduled = create_backup(&config, "scheduled", now).unwrap();
-        db.execute("UPDATE sample SET value=2", []).unwrap();
+        db.execute(
+            "UPDATE cents_preferences SET time_zone='Pacific/Auckland'",
+            [],
+        )
+        .unwrap();
         let second = create_backup(&config, "manual", now).unwrap().daily_archive;
         assert!(first.ends_with("manual-2027-01-01T12-00-00.zip"));
         assert_ne!(first, second);
         assert_eq!(scheduled, create_backup(&config, "scheduled", now).unwrap());
         for (path, expected) in [
-            (first, 1),
-            (second, 2),
-            (scheduled.daily_archive, 2),
-            (scheduled.monthly_archive.unwrap(), 2),
+            (first, "America/New_York"),
+            (second, "Pacific/Auckland"),
+            (scheduled.daily_archive, "Pacific/Auckland"),
+            (scheduled.monthly_archive.unwrap(), "Pacific/Auckland"),
         ] {
             let copy = TempDir::new().unwrap();
             zip::ZipArchive::new(File::open(path).unwrap())
@@ -630,10 +683,14 @@ mod tests {
                 .extract(copy.path())
                 .unwrap();
             let snapshot = Connection::open(copy.path().join(DATABASE_ENTRY)).unwrap();
-            let value: i32 = snapshot
-                .query_row("SELECT value FROM sample", [], |row| row.get(0))
+            let zone: String = snapshot
+                .query_row(
+                    "SELECT time_zone FROM cents_preferences WHERE id=1",
+                    [],
+                    |row| row.get(0),
+                )
                 .unwrap();
-            assert_eq!(value, expected);
+            assert_eq!(zone, expected);
         }
     }
 
