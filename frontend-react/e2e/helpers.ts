@@ -134,11 +134,12 @@ export function installPageErrorGuard(page: Page, title = test.info().title) {
 
 async function withPageErrorGuard(page: Page, title: string, run: (page: Page) => Promise<void>) {
   const check = installPageErrorGuard(page, title);
+  const errorsBefore = test.info().errors.length;
   let failed = true;
   try {
     await run(page);
-    // Fixture teardown can resume normally even if the test body failed.
-    failed = test.info().errors.length > 0;
+    // Fixture teardown resumes after failures. Ignore soft assertions from earlier steps.
+    failed = test.info().errors.length > errorsBefore;
   } finally {
     check(failed);
   }
