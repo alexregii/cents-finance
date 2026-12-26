@@ -1,9 +1,9 @@
 // Exercise the real standalone server with a private copy of the E2E fixture.
 // Never point these checks at a running installation or an operator's ledger.
 import {execFileSync, spawn} from "node:child_process";
-import {randomBytes} from "node:crypto";
+import {generateKeyPairSync, randomBytes} from "node:crypto";
 import {once} from "node:events";
-import {copyFileSync, mkdtempSync, rmSync} from "node:fs";
+import {copyFileSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import path from "node:path";
 import {createInterface} from "node:readline";
 import {DatabaseSync} from "node:sqlite";
@@ -12,11 +12,14 @@ import {e2eDir, nativeBinary, projectDir, workerDatabase} from "./backend-tools.
 import {previewFingerprint} from "./preview-fingerprint.mjs";
 import {e2eApiPort} from "./helpers";
 
-export async function withStandaloneLedger(testInfo: TestInfo, initial: "empty" | "owner", run: (origin: string) => Promise<void>) {
+type Initial = "empty" | "owner" | {simulatedBankPort: number};
+
+export async function withStandaloneLedger(testInfo: TestInfo, initial: Initial, run: (origin: string) => Promise<void>) {
   if (process.env.E2E_AUTH_TEST_MODE !== "1") throw new Error("Requires the disposable auth fixture");
   const directory = mkdtempSync(path.join(e2eDir, "standalone-owner-"));
   try {
     const database = path.join(directory, "ledger.sqlite3");
+    const bankEnv: Record<string, string> = {};
     if (initial === "empty") {
       execFileSync(nativeBinary("ledger-sqlite-migrations"), [database], {
         cwd: directory, env: {PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT},
@@ -27,6 +30,17 @@ export async function withStandaloneLedger(testInfo: TestInfo, initial: "empty" 
       try {
         const fixture = db.prepare("UPDATE auth_user SET is_superuser=1 WHERE id=1 AND username='e2e-operator'").run();
         if (fixture.changes !== 1) throw new Error("Missing synthetic owner");
+        if (typeof initial === "object") {
+          const renewal = db.prepare("UPDATE ledger_bankconnection SET status='needs_reconnect' WHERE id=1 AND session_id='bank-e2e'").run();
+          if (renewal.changes !== 1) throw new Error("Missing synthetic bank connection");
+          const file = path.join(directory, "test-only.pem");
+          const {privateKey} = generateKeyPairSync("rsa", {modulusLength: 2048});
+          writeFileSync(file, privateKey.export({type: "pkcs8", format: "pem"}), {mode: 0o600});
+          bankEnv.ENABLE_BANKING_APP_ID = "e2e-only";
+          bankEnv.ENABLE_BANKING_API_URL = "http://127.0.0.1:" + initial.simulatedBankPort;
+          bankEnv.ENABLE_BANKING_REDIRECT_URL = "http://127.0.0.1/unused";
+          bankEnv.ENABLE_BANKING_PRIVATE_KEY_PATH = file;
+        }
       } finally {
         db.close();
       }
@@ -48,6 +62,7 @@ export async function withStandaloneLedger(testInfo: TestInfo, initial: "empty" 
           DJANGO_SECURE_COOKIES: "0",
           DJANGO_CSRF_COOKIE_SECURE: "0",
           DJANGO_SECURE_SSL_REDIRECT: "0",
+          ...bankEnv,
         },
       });
     const closed = once(server, "close");
