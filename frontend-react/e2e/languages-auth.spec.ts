@@ -78,6 +78,8 @@ test("setup adapts to longer labels without renaming the draft or creating a use
 });
 
 for (const [locale, amount, profile, expected] of [
+  ["es", "1.234,56", "CSV genérico", 1234.56],
+  ["en", "-1234.56", "Generic CSV", -1234.56],
   ["fr", "1\u202f234,56", "CSV générique", 1234.56],
   ["de", "-1.234,56", "Standard-CSV", -1234.56],
 ] as const) {

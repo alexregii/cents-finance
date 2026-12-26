@@ -12,7 +12,7 @@ import {e2eDir, nativeBinary, projectDir, workerDatabase} from "./backend-tools.
 import {previewFingerprint} from "./preview-fingerprint.mjs";
 import {e2eApiPort} from "./helpers";
 
-type Initial = "empty" | "owner" | {simulatedBankPort: number};
+type Initial = "empty" | "owner" | {simulatedBankPort: number} | {httpsPort: number};
 
 export async function withStandaloneLedger(testInfo: TestInfo, initial: Initial, run: (origin: string) => Promise<void>) {
   if (process.env.E2E_AUTH_TEST_MODE !== "1") throw new Error("Requires the disposable auth fixture");
@@ -30,7 +30,7 @@ export async function withStandaloneLedger(testInfo: TestInfo, initial: Initial,
       try {
         const fixture = db.prepare("UPDATE auth_user SET is_superuser=1 WHERE id=1 AND username='e2e-operator'").run();
         if (fixture.changes !== 1) throw new Error("Missing synthetic owner");
-        if (typeof initial === "object") {
+        if (typeof initial === "object" && "simulatedBankPort" in initial) {
           const renewal = db.prepare("UPDATE ledger_bankconnection SET status='needs_reconnect' WHERE id=1 AND session_id='bank-e2e'").run();
           if (renewal.changes !== 1) throw new Error("Missing synthetic bank connection");
           const file = path.join(directory, "test-only.pem");
@@ -46,6 +46,7 @@ export async function withStandaloneLedger(testInfo: TestInfo, initial: Initial,
       }
     }
 
+    const https = typeof initial === "object" && "httpsPort" in initial;
     const key = previewFingerprint(path.join(projectDir, "frontend-react"));
     const server = spawn(nativeBinary("backend-rust-server", process.env.E2E_RUST_SERVER),
       ["--host", "127.0.0.1", "--port", "0", "--database", database], {
@@ -59,8 +60,9 @@ export async function withStandaloneLedger(testInfo: TestInfo, initial: Initial,
           APP_STATIC_DIR: path.join(e2eDir, "vite-dist-" + key),
           DJANGO_SECRET_KEY: randomBytes(32).toString("hex"),
           DJANGO_ALLOWED_HOSTS: "localhost",
-          DJANGO_SECURE_COOKIES: "0",
-          DJANGO_CSRF_COOKIE_SECURE: "0",
+          APP_ORIGIN: https ? "https://localhost:" + initial.httpsPort : undefined,
+          DJANGO_SECURE_COOKIES: https ? "1" : "0",
+          DJANGO_CSRF_COOKIE_SECURE: https ? "1" : "0",
           DJANGO_SECURE_SSL_REDIRECT: "0",
           ...bankEnv,
         },
