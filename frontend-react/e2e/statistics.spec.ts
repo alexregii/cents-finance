@@ -4,6 +4,10 @@ import type {Page, TestInfo} from "playwright/test";
 import {expectBusyButtonFocused} from "./dialog-helpers";
 import {apiContext, expect, openApp, replaceControlledInput, appStep, test, toggleAmounts} from "./helpers";
 import type {MonthlyCloseState, MonthStatisticsPayload, StatisticsPayload} from "../src/features/statistics/types";
+import {de} from "../src/shared/i18n/de";
+import {en} from "../src/shared/i18n/en";
+import {es} from "../src/shared/i18n/es";
+import {fr} from "../src/shared/i18n/fr";
 
 const scenarioTimeout = 45_000;
 
@@ -1155,5 +1159,38 @@ for (const viewport of [
       // geometry, copy, colors and the whole report still remain under snapshot control.
       maxDiffPixelRatio: 0.015,
     });
+  });
+}
+
+for (const [locale, text] of Object.entries({es, en, fr, de})) {
+  test("El selector de mes y la tabla se pueden usar con texto ampliado · " + locale, async ({page}) => {
+    await page.addInitScript(lang => localStorage.setItem("app.locale.v1", lang), locale);
+    await openPresetStatistics(page);
+    const picker = page.getByLabel(text["stats.monthToInspect"], {exact: true});
+    const table = monthlyTableTrigger(page);
+    await expect(picker).toBeVisible();
+    await expect(table).toBeVisible();
+    for (const size of ["100%", "125%"]) {
+      await page.evaluate(async fontSize => {
+        document.documentElement.style.fontSize = fontSize;
+        await document.fonts.ready;
+      }, size);
+      for (const width of [320, 360, 361, 375, 430, 480, 390]) {
+        await page.setViewportSize({width, height: 844});
+        // Both controls can stay inside the viewport while one covers the other.
+        const [month, trigger] = await Promise.all([picker.boundingBox(), table.boundingBox()]);
+        if (!month || !trigger) throw new Error("Faltan los controles de evolución mensual.");
+        const context = locale + " · " + size + " · " + width + "px";
+        expect(Math.max(month.x + month.width, trigger.x + trigger.width), context).toBeLessThanOrEqual(width + 1);
+        expect(month.x + month.width <= trigger.x || month.y + month.height <= trigger.y, context).toBe(true);
+      }
+    }
+    await picker.focus();
+    await page.keyboard.press("Tab");
+    await expect(table).toBeFocused();
+    await table.click();
+    await expect(page.getByRole("dialog", {name: text["stats.monthlyTrend"]})).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(table).toBeFocused();
   });
 }

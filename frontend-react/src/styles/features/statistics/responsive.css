@@ -24,19 +24,22 @@
 
 @media (max-width: 52rem) {
   .stats-month-controls {
-    grid-template-columns: minmax(0, 1fr) max-content;
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: var(--space-2xs);
     align-items: center;
     margin-block-start: var(--space-xs);
     padding: 0;
     border: 0;
   }
 
-  .stats-month-navigation { gap: 0; }
+  .stats-month-navigation { flex: 1 1 auto; gap: 0; }
   .stats-month-picker-row { align-items: center; gap: var(--space-xs); }
   .stats-month-picker { display: flex; align-items: center; gap: var(--space-xs); flex: 1 1 auto; }
-  .stats-month-picker > span { flex: 0 0 auto; }
-  .stats-month-select { min-width: 10rem; max-width: 13rem; }
+  .stats-month-picker > span:first-child { flex: none; }
+  .stats-month-select { flex: 0 1 auto; max-width: 13rem; }
   .stats-month-select select {
+    min-width: 0;
     padding-inline-start: 0;
     border: 0;
     border-radius: 0;
@@ -278,7 +281,7 @@
 }
 
 @media (max-width: 22.5rem) {
-  .stats-month-controls { grid-template-columns: minmax(0, 1fr); gap: var(--space-2xs); }
+  .stats-month-controls { display: grid; grid-template-columns: minmax(0, 1fr); }
   .stats-month-picker { width: 100%; }
   .stats-month-select { max-width: none; }
 
