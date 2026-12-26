@@ -1617,6 +1617,9 @@ export const en: Record<MessageKey, string> = {
 
   "planning.proj.titlePast": "Month close",
   "planning.proj.titleForecast": "Projected close",
+  "planning.proj.methodClosed": "The month has ended. The forecast matches the actual totals.",
+  "planning.proj.methodFuture": "This forecast uses past activity and known recurring transactions.",
+  "planning.proj.methodCombined": "This forecast combines past variable spending with the pace of confirmed spending so far this month.",
   "planning.proj.closingExpense": "Closing spending",
   "planning.proj.closingSavings": "Closing savings",
   "planning.proj.vsMedian": "Vs. typical spending",

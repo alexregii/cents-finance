@@ -27,9 +27,13 @@ export function PlanningProjectionPanel({planning}: {planning: PlanningPayload})
   const {t} = useI18n();
   const projection = planning.projection;
   const hasForecast = projection?.sufficient;
+  const {status, partial} = planning.period;
+  // The ledger reports the final day as current but no longer partial.
+  const method = status === "future" ? "planning.proj.methodFuture"
+    : partial ? "planning.proj.methodCombined" : "planning.proj.methodClosed";
   return (
     <Panel className={`planning-projection-panel${hasForecast ? "" : " is-empty"}`}>
-      <SectionHeader title={t(planning.period.status === "past" ? "planning.proj.titlePast" : "planning.proj.titleForecast")} detail={hasForecast ? projection.method : undefined} />
+      <SectionHeader title={t(status === "past" ? "planning.proj.titlePast" : "planning.proj.titleForecast")} detail={hasForecast ? t(method) : undefined} />
       {projection && hasForecast ? (
         <>
           <dl className="planning-projection-strip">

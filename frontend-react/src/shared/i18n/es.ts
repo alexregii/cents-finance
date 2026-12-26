@@ -1615,6 +1615,9 @@ export const es = {
 
   "planning.proj.titlePast": "Cierre del mes",
   "planning.proj.titleForecast": "Cierre previsto",
+  "planning.proj.methodClosed": "Mes cerrado. La proyección coincide con el cierre real.",
+  "planning.proj.methodFuture": "Previsión futura basada en el historial y los recurrentes conocidos.",
+  "planning.proj.methodCombined": "Previsión combinada: historial de gasto variable y ritmo confirmado hasta hoy.",
   "planning.proj.closingExpense": "Gasto al cierre",
   "planning.proj.closingSavings": "Ahorro al cierre",
   "planning.proj.vsMedian": "Frente al gasto habitual",

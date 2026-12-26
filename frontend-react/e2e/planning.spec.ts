@@ -2,6 +2,10 @@ import {readFileSync} from "node:fs";
 import type {Page, TestInfo} from "playwright/test";
 import {expect, openApp, openCreation, replaceControlledInput, appStep, test, toggleAmounts} from "./helpers";
 import {expectDialogDismissal, expectBusyButtonFocused} from "./dialog-helpers";
+import {es} from "../src/shared/i18n/es";
+import {en} from "../src/shared/i18n/en";
+import {fr} from "../src/shared/i18n/fr";
+import {de} from "../src/shared/i18n/de";
 
 const planningFixture = JSON.parse(readFileSync(new URL("./fixtures/planning-2026-09-08.json", import.meta.url), "utf8"));
 
@@ -170,6 +174,39 @@ async function preparePlanningPage(page: Page) {
     const dateFrom = url.searchParams.get("date_from") || "2026-09-08";
     const dateTo = url.searchParams.get("date_to") || "2026-10-07";
     return route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify(liquidityPayload(accountId, dateFrom, dateTo))});
+  });
+}
+
+for (const [locale, text, status, asOf, partial, method] of [
+  ["es", es, "past", "2026-10-01", false, "planning.proj.methodClosed"],
+  ["en", en, "current", "2026-09-30", false, "planning.proj.methodClosed"],
+  ["fr", fr, "future", "2026-08-31", false, "planning.proj.methodFuture"],
+  ["de", de, "current", "2026-09-08", true, "planning.proj.methodCombined"],
+] as const) {
+  test("Plan localiza la previsión y admite texto ampliado · " + locale, async ({page}) => {
+    await preparePlanningPage(page);
+    await page.addInitScript(lang => localStorage.setItem("app.locale.v1", lang), locale);
+    await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {
+      ...planningFixture, period: {...planningFixture.period, status, as_of: asOf, partial},
+    }}));
+    await openApp(page, "/?tab=planning&plan_month=2026-09");
+    await expect(page.locator(".planning-projection-panel")).toContainText(text[method]);
+    await page.evaluate(async () => {
+      document.documentElement.style.fontSize = "125%";
+      await document.fonts.ready;
+    });
+    for (const width of [320, 360, 390, 1280]) {
+      await page.setViewportSize({width, height: 844});
+      for (const name of [text["planning.obj.addGoal"], text["planning.rules.addEmpty"]]) {
+        const action = page.getByRole("button", {name, exact: true});
+        await expect(action).toBeVisible();
+        await expect.poll(() => action.evaluate(button => {
+          const box = button.getBoundingClientRect();
+          return Math.max(-box.left, box.right - window.innerWidth, button.scrollWidth - button.clientWidth);
+        })).toBeLessThanOrEqual(1);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    }
   });
 }
 

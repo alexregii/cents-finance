@@ -1617,6 +1617,9 @@ export const de: Record<MessageKey, string> = {
 
   "planning.proj.titlePast": "Monatsabschluss",
   "planning.proj.titleForecast": "Monatsabschluss (Prognose)",
+  "planning.proj.methodClosed": "Der Monat ist abgeschlossen. Die Prognose entspricht den tatsächlichen Monatswerten.",
+  "planning.proj.methodFuture": "Die Prognose beruht auf bisherigen Buchungen und bekannten regelmäßigen Zahlungen.",
+  "planning.proj.methodCombined": "Die Prognose berücksichtigt frühere variable Ausgaben und die bisherigen bestätigten Ausgaben in diesem Monat.",
   "planning.proj.closingExpense": "Ausgaben zum Monatsende",
   "planning.proj.closingSavings": "Ersparnis zum Monatsende",
   "planning.proj.vsMedian": "Vergleich zu den üblichen Ausgaben",

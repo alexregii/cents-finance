@@ -1617,6 +1617,9 @@ export const fr: Record<MessageKey, string> = {
 
   "planning.proj.titlePast": "Clôture du mois",
   "planning.proj.titleForecast": "Clôture prévue",
+  "planning.proj.methodClosed": "Le mois est clos. La prévision correspond aux montants réels de clôture.",
+  "planning.proj.methodFuture": "La prévision repose sur l’historique et les opérations récurrentes connues.",
+  "planning.proj.methodCombined": "La prévision combine l’historique des dépenses variables et le rythme des dépenses confirmées depuis le début du mois.",
   "planning.proj.closingExpense": "Dépenses à la clôture",
   "planning.proj.closingSavings": "Épargne à la clôture",
   "planning.proj.vsMedian": "Écart avec les dépenses habituelles",

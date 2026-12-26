@@ -51,6 +51,13 @@
   font-size: 1rem;
 }
 
+.planning-composer-actions > .ui-button,
+.planning-tracking .section-header > .ui-button {
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.25;
+}
+
 .planning-composers .entry-form {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   align-items: end;
@@ -339,9 +346,12 @@ a.planning-margin-alert:hover {
 
 .planning-goals .section-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   margin: 0 3px 11px;
 }
+
+.planning-goals .section-heading { flex: 1 1 min-content; }
 
 .planning-goals .section-heading h2 {
   font-size: 1.12rem;
@@ -350,7 +360,7 @@ a.planning-margin-alert:hover {
   line-height: 1.22;
 }
 
-.planning-goals .section-header .ui-button { flex: none; }
+.planning-goals .section-header .ui-button { flex: none; max-width: 100%; line-height: 1.25; white-space: normal; }
 .planning-goals .section-header svg { width: 1.1rem; height: 1.1rem; }
 .planning-goals .section-header p { margin: var(--space-2xs) 0 0; }
 
@@ -596,10 +606,19 @@ a.planning-margin-alert:hover {
 
 .planning-empty {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2xs);
   min-height: 0;
   justify-items: start;
   color: var(--ink-2);
+}
+
+.planning-empty > .ui-text-button {
+  max-width: 100%;
+  line-height: 1.25;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .planning-empty strong {
@@ -738,6 +757,7 @@ a.planning-margin-alert:hover {
 }
 
 .planning-tracking {
+  grid-template-columns: minmax(0, 1fr);
   overflow-anchor: none;
 }
 
