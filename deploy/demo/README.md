@@ -37,9 +37,18 @@ access independently. Direct rejections use the first language in `Accept-Langua
 and fall back to English. The gateway sends no visitor cookies or credentials to Cents.
 The gateway and disposable app restart together daily to refresh the examples.
 
+On the hosted tour, the browser checks sample categories against the original
+identifiers, hierarchy and names before translating them for display and
+search. It also checks the initial CSV profile format. A saved language
+switch reloads the same route to refresh previous views. With storage blocked,
+existing views can keep their previous labels until their next read.
+Personal installations and the editable local demo keep their stored labels.
+
 Run `node --test deploy/demo/gateway.test.mjs` with the repository's Node version.
 The local test checks the session and bootstrap responses, cookie isolation,
-manifest access and localized read-only notices without contacting the public demo.
+manifest access, read-only notices and the labels from the
+[sample catalog](../../backend-rust/src/seed_defaults.rs) without contacting
+the public demo.
 
 To check a deployment, open the seven views in all four languages on mobile and desktop.
 Check that search works, exports are unavailable and the browser receives no session

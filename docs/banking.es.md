@@ -65,6 +65,37 @@ Comprueba la vista previa antes de confirmar. `05/03/2026;Boulangerie;-3,25`
 es un gasto de 3,25 € del 5 de marzo. `07.03.2026;Überweisung;1.234,56`
 es un ingreso de 1.234,56 € del 7 de marzo.
 
+## Sugerencias de categoría
+
+En la versión de desarrollo, una compra pendiente de banco o CSV puede
+mostrar la categoría propuesta, la regla que coincide y las cuentas a las
+que se aplica. Por ejemplo, si guardas una regla para «Farmacia Sol» en tu
+cuenta diaria, una compra que cumpla esa regla podrá sugerir **Salud**.
+
+- **Aceptar categoría** cambia solo la categoría de esa fila. La operación
+  sigue pendiente. Confirmar la importación es un paso separado.
+- **Cambiar categoría** abre el selector para elegir otra opción.
+- **Descartar sugerencia** la oculta durante la revisión actual sin modificar
+  el libro. Puede volver a aparecer al recargar.
+- **Deshacer** restaura la categoría previa. Tras recargar, abre el historial
+  de reglas en Ajustes y pulsa **Deshacer aplicación**. Si la fila se modificó
+  después, comprueba el resultado parcial antes de continuar.
+
+Cents comprueba la regla de nuevo al aceptarla. Si cambió la propuesta,
+actualiza Revisión y revisa la operación. Las sugerencias se omiten cuando
+hay avisos, categorías contradictorias o ingresos que podrían ser reembolsos.
+La confirmación en lote no acepta estas propuestas. Para repetir una elección,
+abre los detalles de la fila. Si aparece **Crear regla con este concepto**,
+comprueba la cuenta, el tipo de operación y el texto antes de guardar. Deja
+seleccionada la cuenta para limitar la regla a ella.
+
+Si ya coincide una regla exacta, puedes abrirla y revisar a qué cuentas
+afecta. El editor muestra las condiciones guardadas. Para cambiar la regla,
+elige la categoría en el editor y guarda los cambios. Elegir otra categoría
+en la fila solo corrige esa operación. En las filas de banco donde esté
+disponible, **Recordar esta categoría en todas las cuentas** puede crear una
+regla general o actualizar una existente sin filtros adicionales.
+
 ## Conectar con Enable Banking
 
 ### Antes de empezar

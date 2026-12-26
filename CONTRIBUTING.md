@@ -88,8 +88,10 @@ Contributions are distributed under [AGPL-3.0-only](LICENSE).
 ## Browser checks and releases
 
 On Linux, build the test server and seed tools from the root, then install
-the browsers in the frontend directory. The test runner creates disposable
-databases. Use a fresh checkout with no personal server credentials.
+the browsers in the frontend directory. The bank setup test uses the
+`openssl` command to generate a temporary local HTTPS certificate. The test
+runner creates disposable databases. Use a fresh checkout with no personal
+server credentials.
 
 ```sh
 (cd backend-rust && cargo build --locked --release -p backend-rust -p backend-rust-server -p ledger-sqlite-migrations)

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Choose French or German alongside English and Spanish at first use or
+  later. Changing the interface language preserves saved names and amounts.
+- Resume sign-in after cancelling a passkey prompt. Reopen bank setup with
+  the same certificate and see which accounts were linked or skipped and
+  whether the first sync was queued.
+- Preview three European CSV layouts before creating a batch. Keep the
+  manual profile option and flag an uncertain upload before trying again.
+- Review a category suggested by a saved rule. Accept it for one pending
+  expense and undo it immediately or from the history in Settings.
+- Use the ledger date for new entries and transfers while travelling.
 - Keep split refunds attached to their original parts. Follow a category
   link to see its share or a family link to see the total.
 - Recalculate merchant statistics after full refunds. Saved monthly closes

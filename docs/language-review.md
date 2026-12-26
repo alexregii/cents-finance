@@ -55,6 +55,16 @@ out of reports. Repeat on Safari on iPhone, Chrome on Android and desktop.
    January. Check the suggested day, monthly report and reconciliation.
    Test the privacy switch on previews. Check backups by restoring to a
    separate test installation.
+7. Give an expense a matching rule and explain the proposed category in
+   your own words. Dismiss the suggestion and verify the row stays pending.
+   Reload, accept once and undo. Repeat from the history in Settings after
+   changing the category. Check the message and the later edit. With privacy
+   enabled, check both the visible text and the screen reader output for
+   amounts or limits.
+8. Preview an [example statement](../examples/csv/eu). Read the dates,
+   currency, charges and credits aloud. Check that the first three rows
+   are a sample and that saving a batch and booking its entries are separate
+   decisions. Confirm the final balance in the summary after reloading.
 
 ## First use with ten people
 

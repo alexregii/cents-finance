@@ -80,6 +80,37 @@ Check the preview before confirming. `05/03/2026;Boulangerie;-3,25` is a €3.25
 expense on 5 March. `07.03.2026;Überweisung;1.234,56` is a €1,234.56 deposit
 on 7 March.
 
+## Category suggestions
+
+In a development build, an uncategorized bank or CSV expense can show a
+proposed category, the rule it matches and which accounts the rule covers.
+For example, a rule for “Sun Pharmacy” on your everyday account could
+suggest **Health** when a purchase matches.
+
+- **Accept category** changes just that row. The entry stays pending until
+  you confirm the import separately.
+- **Change category** opens the picker for a different choice.
+- **Dismiss suggestion** hides it for the current review without changing the
+  ledger. It may appear again after you reload.
+- **Undo** restores the previous category. After a reload, open the rule
+  history in Settings and choose **Undo application**. If the row has changed
+  since then, check the partial result before continuing.
+
+Cents checks the rule again when you accept. If the suggestion has changed,
+refresh Review and check the entry. Warnings, conflicting categories and
+incoming payments that could be refunds prevent a suggestion. Bulk confirmation
+does not accept these proposals. To reuse a choice, open the row details.
+If you see **Create rule from this description**, check the account, type and
+description before saving. Keep the account selected to limit the rule to
+that account.
+
+If an exact rule already matches, you can open it to check which accounts
+it covers. The editor shows the saved conditions. To change the rule, choose
+a category in the editor and save. Choosing a different category on the row
+only changes that entry. Where available in bank review, **Remember this
+category across all accounts** can create a general rule or update one
+without additional filters.
+
 ## Optional Enable Banking
 
 In **Accounts → Connect bank**, check **Bank country**. Cents suggests your
