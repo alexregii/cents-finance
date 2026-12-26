@@ -1,5 +1,5 @@
 import type {Page, TestInfo} from "playwright/test";
-import {expect, installPageErrorGuard, openApp, runAppSteps, test} from "./helpers";
+import {expect, openApp, runAppSteps, test} from "./helpers";
 import type {BootstrapPayload, DashboardActivation} from "../src/shared/model/bootstrap";
 
 async function showActivationState(page: Page, activation: DashboardActivation, {emptyLedger = false} = {}) {
@@ -32,7 +32,6 @@ const empty: DashboardActivation = {
 };
 
 test("instalación vacía ofrece una cuenta accesible por teclado", async ({page}, testInfo) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   await showActivationState(page, empty, {emptyLedger: true});
   await openApp(page, "/");
@@ -54,7 +53,6 @@ test("instalación vacía ofrece una cuenta accesible por teclado", async ({page
 
   await expect(page).toHaveURL(/tab=accounts/);
   await expect(page.getByRole("button", {name: /Añadir cuenta/})).toBeVisible();
-  assertNoPageErrors();
 });
 
 test("los recorridos de activación y preferencia Dashboard conservan foco y navegación @chromium-only", async ({browser}, testInfo) => {

@@ -10,7 +10,7 @@ import type {BootstrapPayload} from "../src/shared/model/bootstrap";
 import {defaultDashboardPreferences} from "../src/features/dashboard/dashboardModel";
 import {mockSnapshotRead, registerAppStepGroup, septemberSnapshot, type AppStep} from "./dashboard-helpers";
 import {expectBusyButtonFocused} from "./dialog-helpers";
-import {expect, expectStableVerticalPosition, focusMotionPairwiseStates, installPageErrorGuard, notifyOnline, openApp, openCreation, submitAgain, toggleAmounts} from "./helpers";
+import {expect, expectStableVerticalPosition, focusMotionPairwiseStates, notifyOnline, openApp, openCreation, submitAgain, toggleAmounts} from "./helpers";
 
 const evidenceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".e2e", "u6-global-closure");
 
@@ -376,7 +376,6 @@ function registerClosureGroup(scope: ClosureScope, title: string) {
 
 // DX-61 keeps the twelve pairs in the G5-G10 union; page cases are assigned by browser risk.
 addClosureStep("core-webkit", "G5 Resumen matriz pairwise global", async (page, testInfo) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const states = globalPairwiseMatrix.dashboard;
   const firstState = states[0];
   await page.setViewportSize({width: firstState.viewport.width, height: firstState.viewport.height});
@@ -417,11 +416,9 @@ addClosureStep("core-webkit", "G5 Resumen matriz pairwise global", async (page, 
   }
 
   await assertNoDocumentOverflow(page);
-  assertNoPageErrors();
 });
 
 addClosureStep("core-chromium", "G6 Movimientos matriz pairwise global", async (page, testInfo) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const states = globalPairwiseMatrix.transactions;
   const firstState = states[0];
   await page.setViewportSize({width: firstState.viewport.width, height: firstState.viewport.height});
@@ -441,11 +438,9 @@ addClosureStep("core-chromium", "G6 Movimientos matriz pairwise global", async (
     await screenshotEvidence(page, testInfo, `${state.viewport.slug}-${state.theme}-normal-transactions.png`);
   }
 
-  assertNoPageErrors();
 });
 
 addClosureStep("core-webkit", "G7 Revisión matriz pairwise Bank y CSV", async (page, testInfo) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const state = globalPairwiseMatrix.review[0];
   await page.setViewportSize({width: state.viewport.width, height: state.viewport.height});
   await setAppPreferences(page, state.theme, state.privacyMode);
@@ -481,11 +476,9 @@ addClosureStep("core-webkit", "G7 Revisión matriz pairwise Bank y CSV", async (
   await assertNoDocumentOverflow(page);
   await screenshotEvidence(page, testInfo, `${state.viewport.slug}-${state.theme}-privacy-review.png`);
 
-  assertNoPageErrors();
 }, 120_000);
 
 addClosureStep("core-chromium", "G8 Plan matriz pairwise global", async (page, testInfo) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const fixtureState = {activeDate: ""};
   const state = globalPairwiseMatrix.planning[0];
   await page.setViewportSize({width: state.viewport.width, height: state.viewport.height});
@@ -549,11 +542,9 @@ addClosureStep("core-chromium", "G8 Plan matriz pairwise global", async (page, t
   await assertNoDocumentOverflow(page);
   await screenshotEvidence(page, testInfo, `${state.viewport.slug}-${state.theme}-privacy-planning.png`);
 
-  assertNoPageErrors();
 }, 120_000);
 
 addClosureStep("core-webkit", "G12-A Ajustes guarda tema y privacidad al volver a Plan", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   await setAppPreferences(page, "mineral", false);
   await openApp(page, settingsIndexPath);
@@ -574,11 +565,9 @@ addClosureStep("core-webkit", "G12-A Ajustes guarda tema y privacidad al volver 
   await savingsGoal.getByRole("button", {name: "Editar objetivo de ahorro", exact: true}).click();
   await expect(page.getByLabel("Mínimo mensual")).toHaveCSS("-webkit-text-security", "disc");
   await assertNoVisibleEuroLeak(page);
-  assertNoPageErrors();
 });
 
 addClosureStep("core-chromium", "G9 Cuentas matriz pairwise registry y detalle", async (page, testInfo) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const state = globalPairwiseMatrix.accounts[0];
   await page.setViewportSize({width: state.viewport.width, height: state.viewport.height});
   await setAppPreferences(page, state.theme, state.privacyMode);
@@ -602,11 +591,9 @@ addClosureStep("core-chromium", "G9 Cuentas matriz pairwise registry y detalle",
 
   await assertNoDocumentOverflow(page);
   await screenshotEvidence(page, testInfo, `${state.viewport.slug}-${state.theme}-privacy-accounts-detail.png`);
-  assertNoPageErrors();
 }, 120_000);
 
 addClosureStep("core-webkit", "G10 Estadísticas pairwise matriz global", async (page, testInfo) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const {viewport, theme, privacyMode} = globalPairwiseMatrix.statistics[0];
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await setAppPreferences(page, theme, privacyMode);
@@ -697,12 +684,10 @@ addClosureStep("core-webkit", "G10 Estadísticas pairwise matriz global", async 
   await assertNoVisibleEuroLeak(page);
   await screenshotEvidence(page, testInfo, `${viewport.slug}-${theme}-privacy-statistics.png`);
 
-  assertNoPageErrors();
 }, 180_000);
 
 addClosureStep("core-webkit", "G11 Reglas de categoría conserva privacidad y foco en móvil", async (page) => {
   const viewport = viewports[1];
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.route("**/api/category-rules/", (route) => route.fulfill({
@@ -768,12 +753,10 @@ addClosureStep("core-webkit", "G11 Reglas de categoría conserva privacidad y fo
   await expect(page.getByRole("dialog", {name: "Nueva regla"}).getByRole("button", {name: "Guardar regla"}))
     .toHaveCSS("background-color", "rgb(21, 91, 143)");
   await page.keyboard.press("Escape");
-  assertNoPageErrors();
 });
 
 addClosureStep("core-webkit", "G12-C2 Ajustes móvil conserva el ancla al vaciar búsqueda", async (page) => {
   const viewport = viewports[1];
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await installCategoryCatalogFixture(page);
   await setAppPreferences(page, "mineral", false);
@@ -800,13 +783,11 @@ addClosureStep("core-webkit", "G12-C2 Ajustes móvil conserva el ancla al vaciar
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollBeforeEmpty);
   expect((await search.boundingBox())?.y).toBeCloseTo(searchTopBeforeEmpty!, 0);
   await assertNoDocumentOverflow(page);
-  assertNoPageErrors();
 });
 
 for (const viewport of viewports) {
   const scope: ClosureScope = assignedBrowser(viewport) === "@chromium-only" ? "core-chromium" : "core-webkit";
   addClosureStep(scope, `U6 offline conserva lectura y foco de la shell en ${viewport.slug}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await setAppPreferences(page, "mineral", false);
 
@@ -836,7 +817,6 @@ for (const viewport of viewports) {
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
     expect((await heading.boundingBox())?.y).toBeCloseTo(headingTopBefore!, 0);
 
-    assertNoPageErrors();
   });
 }
 
@@ -857,7 +837,6 @@ async function openStableTransactions(page: Page) {
 for (const reducedMotion of [false, true] as const) {
   const scope: ClosureScope = reducedMotion ? "core-webkit" : "core-chromium";
   addClosureStep(scope, `U6 fallo de actualización al reconectar conserva la lectura ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: 390, height: 844});
     await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
     await setAppPreferences(page, "mineral", false);
@@ -901,7 +880,6 @@ for (const reducedMotion of [false, true] as const) {
       expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
       expect((await heading.boundingBox())?.y).toBeCloseTo(headingTopBefore!, 0);
       await expect(main).toBeFocused();
-      assertNoPageErrors();
     } finally {
       releaseRefresh();
     }
@@ -919,7 +897,6 @@ const motionStates = viewports.flatMap((viewport) => [false, true].map((reducedM
 
 for (const {viewport, reducedMotion, coreScope: scope} of motionStates) {
   addClosureStep(scope, `U6 fallback 5xx conserva la vista ${viewport.slug} ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
     await setAppPreferences(page, "mineral", false);
@@ -959,13 +936,11 @@ for (const {viewport, reducedMotion, coreScope: scope} of motionStates) {
     await expect(page.locator("#main-content > .message.error")).toHaveCount(0);
     await assertNoDocumentOverflow(page);
 
-    assertNoPageErrors();
   }, 120_000);
 }
 
 for (const {viewport, reducedMotion, coreScope: scope} of motionStates) {
   addClosureStep(scope, `U6 aviso PWA conserva lectura y foco ${viewport.slug} ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
     await installPwaUpdateFixture(page);
@@ -1005,13 +980,11 @@ for (const {viewport, reducedMotion, coreScope: scope} of motionStates) {
     expect((await heading.boundingBox())?.y).toBeCloseTo(headingTopBefore!, 0);
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
     await expect(applying).toBeFocused();
-    assertNoPageErrors();
   });
 }
 
 for (const {viewport, reducedMotion, coreScope: scope} of motionStates) {
   addClosureStep(scope, `U6 borrador bloquea la aplicación PWA sin mover la vista ${viewport.slug} ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
     await installPwaUpdateFixture(page);
@@ -1046,13 +1019,11 @@ for (const {viewport, reducedMotion, coreScope: scope} of motionStates) {
     expect(Math.abs((await page.evaluate(() => window.scrollY)) - scrollBefore)).toBeLessThanOrEqual(2);
     await expect(concept).toBeFocused();
     await expect(page.locator(".app-update-banner")).toHaveCount(0);
-    assertNoPageErrors();
   });
 }
 
 for (const {viewport, reducedMotion, coreScope: scope} of motionStates) {
   addClosureStep(scope, `U6 error global conserva lectura en Movimientos ${viewport.slug} ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
     await setAppPreferences(page, "mineral", false);
@@ -1087,7 +1058,6 @@ for (const {viewport, reducedMotion, coreScope: scope} of motionStates) {
     await expect(page.locator("#main-content > .message.error")).toHaveCount(0);
     await assertNoDocumentOverflow(page);
 
-    assertNoPageErrors();
   }, 120_000);
 }
 
@@ -1127,7 +1097,6 @@ async function startHeightSamples(page: Page, selector: string, reducedMotion: b
 
 for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
   addClosureStep(scope, `G12-B Ajustes ${viewport.slug} perfiles CSV ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     const fixtureState: {profileCreated?: boolean} = {profileCreated: false};
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
@@ -1198,13 +1167,11 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
     await expect(populatedPanel.getByRole("button", {name: "Nuevo perfil"})).toBeVisible();
     await expect(populatedPanel.getByText("Perfil creado E2E")).toBeVisible();
     await assertNoDocumentOverflow(page);
-    assertNoPageErrors();
   });
 }
 
 for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
   addClosureStep(scope, `G12-C4 Ajustes ${viewport.slug} preview de desactivación conserva foco ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
     await installCategoryCatalogFixture(page);
@@ -1260,7 +1227,6 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
       await expect(actionTrigger).toBeFocused();
       await expect(actionTrigger).toBeInViewport();
       expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
-      assertNoPageErrors();
     } finally {
       releasePreview();
     }
@@ -1269,7 +1235,6 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
 
 for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
   addClosureStep(scope, `G12-C5 Ajustes ${viewport.slug} confirmación de desactivación conserva foco ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
     await installCategoryCatalogFixture(page);
@@ -1328,7 +1293,6 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
       await expect(tree).toBeFocused();
       await expect(tree).toBeInViewport();
       await expect(tree.getByRole("status")).toHaveText("Categoría desactivada; el histórico se conserva.");
-      assertNoPageErrors();
     } finally {
       releaseDeactivation();
     }
@@ -1337,7 +1301,6 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
 
 for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
   addClosureStep(scope, `G12-C6 Ajustes ${viewport.slug} favorita y mantenimiento conservan foco al reintentar ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
     const {categories} = await installCategoryCatalogFixture(page);
@@ -1454,7 +1417,6 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
       await expect(duplicatesButton).toBeFocused();
       expect(duplicateRequests).toBe(2);
       expect(unusedRequests).toBe(0);
-      assertNoPageErrors();
     } finally {
       releaseFavorite();
       releaseDuplicates();
@@ -1464,7 +1426,6 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
 
 for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
   addClosureStep(scope, `G12-C6b Ajustes al retirar la última favorita conserva destino de foco ${viewport.slug} ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
     const fixture = await installCategoryCatalogFixture(page);
@@ -1500,13 +1461,11 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
     await expect(tree).toContainText("No hay categorías para este filtro.");
     expect(await tree.evaluate((node) => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(treeHeight);
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
-    assertNoPageErrors();
   });
 }
 
 for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
   addClosureStep(scope, `G12-F Automatizaciones ${viewport.slug} vista previa y undo de regla conservan foco ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
     await installAutomationRuleFixture(page);
@@ -1606,7 +1565,6 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
       await expect(page.getByRole("status").filter({hasText: "Aplicación deshecha."})).toContainText("Aplicación deshecha.");
       await expect(previewButton).toBeFocused();
       await expect(previewButton).toBeInViewport();
-      assertNoPageErrors();
     } finally {
       releasePreview();
       releaseUndo();
@@ -1616,7 +1574,6 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
 
 for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
   addClosureStep(scope, `G12-I0 Automatizaciones ${viewport.slug} reglas vacías conservan foco y scroll ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
     await setAppPreferences(page, "mineral", false);
@@ -1642,13 +1599,11 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
     expect((await opener.boundingBox())!.y).toBeCloseTo(topBefore, 0);
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
     await assertNoDocumentOverflow(page);
-    assertNoPageErrors();
   });
 }
 
 for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
   addClosureStep(scope, `G12-I1 Automatizaciones crear y editar regla conserva foco ${viewport.slug} ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
     await setAppPreferences(page, "mineral", false);
@@ -1736,7 +1691,6 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
       await expect(page.getByRole("status")).toContainText("Regla de categoría actualizada.");
       await expect(form).toBeHidden();
       await expect(createdRow.getByRole("button", {name: "Editar", exact: true})).toBeFocused();
-      assertNoPageErrors();
     } finally {
       releaseCreate();
       releaseUpdate();
@@ -1746,7 +1700,6 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
 
 for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
   addClosureStep(scope, `G12-C3 Ajustes ${viewport.slug} reordenar conserva foco ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
     const {categories} = await installCategoryCatalogFixture(page, true);
@@ -1858,13 +1811,11 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
     } finally {
       releaseOrder();
     }
-    assertNoPageErrors();
   });
 }
 
 for (const {viewport, input, reducedMotion} of focusMotionPairwiseStates(viewports)) {
   addClosureStep("recovery-shared", `Crear copia conserva el foco ${viewport.slug} ${input} ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-        const assertNoPageErrors = installPageErrorGuard(page);
         await page.setViewportSize({width: viewport.width, height: viewport.height});
         await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
         const fixture = await installBackupFixture(page);
@@ -1910,14 +1861,12 @@ for (const {viewport, input, reducedMotion} of focusMotionPairwiseStates(viewpor
         await expect(panel.locator('input[type="file"]')).toHaveCount(0);
         await expect(panel.getByRole("link", {name: "Excel", exact: true})).toHaveAttribute("href", "/exportar/excel/");
         await expect(panel.getByRole("link", {name: "Exportación portable"})).toHaveAttribute("href", "/api/recovery/export/");
-        assertNoPageErrors();
   });
 }
 
 for (const viewport of viewports) {
   for (const input of ["teclado", "puntero"] as const) {
     addClosureStep("recovery-shared", `Reintentar consulta de copias conserva foco ${viewport.slug} ${input}`, async (page) => {
-        const assertNoPageErrors = installPageErrorGuard(page);
         await page.setViewportSize({width: viewport.width, height: viewport.height});
         const fixture = await installRecoveryStatusRetryFixture(page);
         await setAppPreferences(page, "mineral", false);
@@ -1957,7 +1906,6 @@ for (const viewport of viewports) {
         // The layout height rounds to an integer, while WebKit can clamp fractional scroll positions.
         expect(Math.abs((await page.evaluate(() => window.scrollY)) - expectedScrollAfterAlertExit)).toBeLessThanOrEqual(1);
         expect(fixture.requests).toBe(2);
-        assertNoPageErrors();
     });
   }
 }

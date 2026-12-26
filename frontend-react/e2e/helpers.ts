@@ -65,6 +65,9 @@ export const test = base.extend<{_workerIsolation: void}>({
   baseURL: async ({}, use, testInfo) => {
     await use(e2eFrontendOrigin(testInfo));
   },
+  page: async ({page}, use, testInfo) => {
+    await withPageErrorGuard(page, testInfo.title, use);
+  },
   _workerIsolation: [
     async ({}, use, testInfo) => {
       resetE2eDatabase(testInfo);
@@ -103,7 +106,7 @@ export async function runAppSteps<Step extends AppStepConfig>(
     try {
       await test.step(step.title, async () => {
         context = await browser.newContext({...step.contextOptions, baseURL});
-        await run(step, await context.newPage());
+        await withPageErrorGuard(await context.newPage(), step.title, (page) => run(step, page));
       }, {timeout: step.timeoutMs ?? defaultTimeoutMs});
     } catch (error) {
       failures.push(error);
@@ -114,11 +117,32 @@ export async function runAppSteps<Step extends AppStepConfig>(
   if (failures.length) throw new AggregateError(failures, `${failures.length} scenario(s) failed`);
 }
 
-export const installPageErrorGuard = (page: Page) => {
+export function installPageErrorGuard(page: Page, title = test.info().title) {
   const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  return () => expect(errors, "La página no debe emitir errores JavaScript").toEqual([]);
-};
+  const record = (error: Error) => errors.push(error.message || String(error));
+  page.on("pageerror", record);
+  return (failed = false) => {
+    page.off("pageerror", record);
+    if (!errors.length) return;
+    if (failed) {
+      test.info().attachments.push({name: `${title} · pageerror`, contentType: "text/plain", body: Buffer.from(errors.join("\n"))});
+      return;
+    }
+    expect(errors, `${title} · errores JavaScript en la página`).toEqual([]);
+  };
+}
+
+async function withPageErrorGuard(page: Page, title: string, run: (page: Page) => Promise<void>) {
+  const check = installPageErrorGuard(page, title);
+  let failed = true;
+  try {
+    await run(page);
+    // Fixture teardown can resume normally even if the test body failed.
+    failed = test.info().errors.length > 0;
+  } finally {
+    check(failed);
+  }
+}
 
 export const openApp = async (page: Page, path = "/") => {
   await page.goto(path);

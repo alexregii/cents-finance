@@ -1,5 +1,5 @@
 import type {Page} from "playwright/test";
-import {expect, installPageErrorGuard, openApp, runAppSteps, test} from "./helpers";
+import {expect, openApp, runAppSteps, test} from "./helpers";
 
 const account = (id: number, name: string) => ({
   id,
@@ -79,7 +79,6 @@ async function openTransferPanel(page: Page) {
 }
 
 async function verifyTransferPreview(page: Page, viewport: {name: string; width: number; height: number}) {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   const fixtures = await installTransferFixtures(page);
   await openApp(page, "/?tab=review");
@@ -93,7 +92,6 @@ async function verifyTransferPreview(page: Page, viewport: {name: string; width:
   await expect(page.locator('[data-review-item="bank:42"]')).toHaveCount(0);
   expect(fixtures.transferRequests).toBe(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
-  assertNoPageErrors();
 }
 
 test("M08 reintenta respuesta perdida, reabre el par y enlaza en escritorio @chromium-only", async ({browser}, testInfo) => {
@@ -101,7 +99,6 @@ test("M08 reintenta respuesta perdida, reabre el par y enlaza en escritorio @chr
     {
       title: "reintenta una respuesta perdida sin duplicar y reabre el par bancario",
       run: async (page) => {
-        const assertNoPageErrors = installPageErrorGuard(page);
         const fixtures = await installTransferFixtures(page, {applyFirstTransferBeforeFailure: true, includeFee: true});
         await openApp(page, "/?tab=review");
 
@@ -160,7 +157,6 @@ test("M08 reintenta respuesta perdida, reabre el par y enlaza en escritorio @chr
         await openApp(page, "/?tab=review");
         await expect(page.locator('[data-review-item="bank:41"]')).toContainText("Traspaso enviado");
         await expect(page.locator('[data-review-item="bank:42"]')).toContainText("Traspaso recibido");
-        assertNoPageErrors();
       },
     },
     {

@@ -1,7 +1,6 @@
-import {expect, installPageErrorGuard, openApp, replaceControlledInput, test} from "./helpers";
+import {expect, openApp, replaceControlledInput, test} from "./helpers";
 
 test("guarda, reabre, renombra y elimina vistas de movimientos sin mutar el ledger @chromium-only", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   // Isolate saved views from the bank check triggered by a full page reload.
   await page.route("**/api/bootstrap/", async (route) => {
@@ -93,11 +92,9 @@ test("guarda, reabre, renombra y elimina vistas de movimientos sin mutar el ledg
   await expect(page.getByText("Sin vistas guardadas.")).toBeVisible();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("miscuentas.session.transactions.saved-views.v1") || "{\"views\":[]}"))).toMatchObject({views: []});
   expect(mutations).toEqual([]);
-  assertNoPageErrors();
 });
 
 test("abrir una vista sin filtros limpia el estado anterior y reinicia la página @webkit-only", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await openApp(page, "/?tab=transactions&q=filtro-inicial&page=3");
   await expect(page.locator(".transactions-page")).toHaveAttribute("data-screen-ready", "true");
   const search = page.getByRole("searchbox", {name: "Búsqueda"});
@@ -135,5 +132,4 @@ test("abrir una vista sin filtros limpia el estado anterior y reinicia la págin
     await expect(page).toHaveURL((url) => !url.searchParams.has("q") && url.searchParams.get("page") === "1");
     await expect(search).toHaveValue("");
   }
-  assertNoPageErrors();
 });

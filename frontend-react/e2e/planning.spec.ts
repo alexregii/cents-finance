@@ -1,6 +1,6 @@
 import {readFileSync} from "node:fs";
 import type {Page, TestInfo} from "playwright/test";
-import {expect, installPageErrorGuard, openApp, openCreation, replaceControlledInput, appStep, test, toggleAmounts} from "./helpers";
+import {expect, openApp, openCreation, replaceControlledInput, appStep, test, toggleAmounts} from "./helpers";
 import {expectDialogDismissal, expectBusyButtonFocused} from "./dialog-helpers";
 
 const planningFixture = JSON.parse(readFileSync(new URL("./fixtures/planning-2026-09-08.json", import.meta.url), "utf8"));
@@ -232,7 +232,6 @@ addPlanningStep("@chromium-only", "La previsión permite revisar las cinco categ
 });
 
 test("el acceso a Añadir meta lleva al propósito y al guardar muestra la meta creada", async ({page}, testInfo) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize(testInfo.project.name === "webkit" ? {width: 320, height: 700} : {width: 1280, height: 840});
   await openApp(page, "/?tab=planning#planning-objective-create");
   const form = page.getByRole("dialog", {name: "Añadir meta"});
@@ -265,7 +264,6 @@ test("el acceso a Añadir meta lleva al propósito y al guardar muestra la meta 
   await expect(name).toBeFocused();
   await form.getByRole("button", {name: "Cerrar creación de meta"}).click();
   await expect(addGoal).toBeFocused();
-  assertNoPageErrors();
 });
 
 test("Plan muestra el límite del presupuesto preparado al entrar por enlace @webkit-only", appStep(scenarioTimeout, async (page) => {
@@ -314,7 +312,6 @@ test("Calendario de Plan mantiene los días y el detalle legibles con movimiento
 }));
 
 addPlanningStep("@webkit-only", "Plan conserva la geometría, previsión y teclado en anchos clave de la app", async (page, testInfo) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 320, height: 900});
   await openApp(page, "/?tab=planning");
   await expect(page.getByRole("heading", {name: "Plan", exact: true})).toBeVisible();
@@ -415,11 +412,9 @@ addPlanningStep("@webkit-only", "Plan conserva la geometría, previsión y tecla
     }
   }
 
-  assertNoPageErrors();
 });
 
 addPlanningStep("@chromium-only", "Plan conserva sus capturas completas en móvil y escritorio", async (page, testInfo) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 320, height: 900});
   await openApp(page, "/?tab=planning");
   await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
@@ -431,7 +426,6 @@ addPlanningStep("@chromium-only", "Plan conserva sus capturas completas en móvi
     await expect(page.locator('.planning-calendar-day[aria-current="date"]')).toHaveAttribute("data-date", planningFixture.period.as_of);
     await expect(page).toHaveScreenshot(planningSnapshot(width, testInfo), planningScreenshotOptions);
   }
-  assertNoPageErrors();
 });
 
 addPlanningStep("@chromium-only", "Plan conserva escenario y detalle en URL y enlaza a la regla sin filtrar datos sensibles", async (page) => {
@@ -538,7 +532,6 @@ addPlanningStep("@chromium-only", "Plan conserva escenario y detalle en URL y en
 
 for (const viewport of [{label: "móvil", width: 390, height: 844}, {label: "escritorio", width: 1440, height: 900}]) {
   addPlanningStep("@webkit-only", `Plan conserva objetivo, foco y posición al separar escritura y refresco en ${viewport.label}`, async (page, testInfo) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
 
     let marginReads = 0;
@@ -606,12 +599,10 @@ for (const viewport of [{label: "móvil", width: 390, height: 844}, {label: "esc
     expect(goalWrites).toBe(2);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await page.screenshot({path: testInfo.outputPath(`planning-savings-goal-${viewport.width}.png`), fullPage: true});
-    assertNoPageErrors();
   });
 }
 
 addPlanningStep("@webkit-only", "M20 prepara una reserva anual desde un gasto recurrente y adapta su cuota en móvil", async (page, testInfo) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const fixture = structuredClone(planningFixture);
   const annualRule = {
     id: 42,
@@ -716,11 +707,9 @@ addPlanningStep("@webkit-only", "M20 prepara una reserva anual desde un gasto re
     expect(geometry.overflow).toBe(0);
     expect(geometry.controls.every((height) => height >= 44)).toBe(true);
   }
-  assertNoPageErrors();
 });
 
 addPlanningStep("@webkit-only", "M19 conserva geometría móvil, teclado y privacidad en metas por propósito", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const fixture = structuredClone(planningFixture);
   fixture.margin = {expected_income: 1500, confirmed_expense: 600, pending_recurring: 150, savings_goal: 300, available: 450};
   fixture.savings_objectives.items = [{
@@ -814,11 +803,9 @@ addPlanningStep("@webkit-only", "M19 conserva geometría móvil, teclado y priva
   await manage.click();
   await expect(row.locator(".planning-objective-facts .money").first()).toHaveText("•••• €");
   await expect.poll(() => row.locator("input.money-input").evaluate((input) => getComputedStyle(input).getPropertyValue("-webkit-text-security"))).toBe("disc");
-  assertNoPageErrors();
 });
 
 addPlanningStep("@chromium-only", "el margen pendiente respeta el borrado del mismo mes sin guardar el plan en localStorage si falla la revalidación", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const beforeDelete = structuredClone(planningFixture);
   const afterDelete = structuredClone(planningFixture);
   const staleMargin = structuredClone(planningFixture);
@@ -908,14 +895,12 @@ addPlanningStep("@chromium-only", "el margen pendiente respeta el borrado del mi
       key.startsWith("miscuentas.api./api/planning/")))).toEqual([]);
     expect(goalWrites).toBe(1);
     expect(budgetDeletes).toBe(1);
-    assertNoPageErrors();
   } finally {
     marginRead.release();
   }
 });
 
 addPlanningStep("@chromium-only", "la confirmación de presupuesto retiene foco mientras espera en móvil", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const planningWithBudget = structuredClone(planningFixture);
   const category = planningWithBudget.categories.find((candidate: {id: number}) => candidate.id === 3)!;
   planningWithBudget.budgets = [{id: 42, month: planningWithBudget.period.month, category, limit: 300}];
@@ -973,7 +958,6 @@ addPlanningStep("@chromium-only", "la confirmación de presupuesto retiene foco 
     await expect(deleteBudget).toBeFocused();
     await expect(page.getByRole("status").filter({hasText: "Presupuesto eliminado."})).toBeVisible();
     await expect.poll(async () => Math.abs((await deleteBudget.boundingBox())!.y - deleteBudgetTop!)).toBeLessThanOrEqual(0.5);
-    assertNoPageErrors();
   } finally {
     deletion.release();
   }
@@ -986,7 +970,6 @@ for (const {viewport, reducedMotion, kind} of [
   {viewport: {label: "desktop", width: 1280, height: 480}, reducedMotion: false, kind: "occurrence"},
 ] as const) {
     addPlanningStep("@webkit-only", `G12-J4 Plan mantiene foco al eliminar la última ${kind} en ${viewport.label} ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-      const assertNoPageErrors = installPageErrorGuard(page);
       await page.setViewportSize({width: viewport.width, height: viewport.height});
       await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
 
@@ -1204,7 +1187,6 @@ for (const {viewport, reducedMotion, kind} of [
         await openApp(page, "/?tab=planning");
         await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
         await removeLastRow(kind);
-        assertNoPageErrors();
       } finally {
         budgetFailure.release();
         occurrenceFailure.release();
@@ -1219,7 +1201,6 @@ for (const {viewport, reducedMotion, kind} of [
   {viewport: {label: "desktop", width: 1280, height: 480}, reducedMotion: false, kind: "recurring"},
 ] as const) {
     addPlanningStep("@webkit-only", `G12-J2 Plan conserva el ${kind} y el viewport al guardar en ${viewport.label} ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-      const assertNoPageErrors = installPageErrorGuard(page);
       await page.setViewportSize({width: viewport.width, height: viewport.height});
       await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
 
@@ -1374,7 +1355,6 @@ for (const {viewport, reducedMotion, kind} of [
         await openApp(page, "/?tab=planning");
         await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
         await runComposer(kind);
-        assertNoPageErrors();
       } finally {
         budgetFailure.release();
         recurringFailure.release();
@@ -1383,7 +1363,6 @@ for (const {viewport, reducedMotion, kind} of [
 }
 
 addPlanningStep("@webkit-only", "el detalle de un día vacío conserva foco y scroll con movimiento reducido en móvil y escritorio", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.setViewportSize({width: 390, height: 700});
   await openApp(page, "/?tab=planning");
@@ -1412,12 +1391,10 @@ addPlanningStep("@webkit-only", "el detalle de un día vacío conserva foco y sc
     await expect(page.locator(".planning-calendar-detail")).toHaveCount(0);
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
     expect((await day.boundingBox())?.y).toBeCloseTo(dayTopBefore!, 0);
-    assertNoPageErrors();
   }
 });
 
 addPlanningStep("@webkit-only", "Plan aplica el mes del historial sin remount ni perder el borrador, foco o scroll", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const augustPlan = structuredClone(planningFixture);
   augustPlan.period.month = "2026-08";
   augustPlan.period.start = "2026-08-01";
@@ -1495,14 +1472,12 @@ addPlanningStep("@webkit-only", "Plan aplica el mes del historial sin remount ni
       await expect(limit).toHaveValue("240");
       await expect(month).toBeFocused();
     }
-    assertNoPageErrors();
   } finally {
     releaseAugust();
   }
 });
 
 addPlanningStep("@chromium-only", "Plan conserva datos actuales y cerrados ante fallos de refresh mensual", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const augustPlan = structuredClone(planningFixture);
   augustPlan.period = {...augustPlan.period, start: "2026-08-01", end: "2026-08-31", month: "2026-08", status: "past", partial: false};
   let augustRequests = 0;
@@ -1584,11 +1559,9 @@ addPlanningStep("@chromium-only", "Plan conserva datos actuales y cerrados ante 
   await page.getByRole("button", {name: "Descartar aviso"}).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(note).toHaveText("Datos de agosto de 2026 · cerrado");
-  assertNoPageErrors();
 });
 
 addPlanningStep("@webkit-only", "omitir una previsión devuelve el foco y el scroll por teclado y puntero", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const fixture = structuredClone(planningFixture);
   fixture.occurrences = [{
     id: 9031,
@@ -1613,7 +1586,6 @@ addPlanningStep("@webkit-only", "omitir una previsión devuelve el foco y el scr
   const skip = page.getByRole("button", {name: "Omitir", exact: true});
   const dialog = page.getByRole("dialog", {name: "¿Omitir la previsión «Previsión de foco E2E»?"});
   await expectDialogDismissal(page, skip, dialog);
-  assertNoPageErrors();
 });
 
 addPlanningStep("@webkit-only", "Plan oculta importes de lectura y protege inputs monetarios en privacidad", async (page) => {
@@ -1649,7 +1621,6 @@ for (const {viewport, reducedMotion, chromiumOnly = false} of [
   {viewport: {label: "móvil", width: 390, height: 700}, reducedMotion: true, chromiumOnly: true},
 ] as const) {
   addPlanningStep(chromiumOnly ? "@chromium-only" : "@webkit-only", `G12-J1 Plan conserva el borrador y el foco al guardar una regla sugerida en ${viewport.label} ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-      const assertNoPageErrors = installPageErrorGuard(page);
       await page.setViewportSize({width: viewport.width, height: viewport.height});
       await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
 
@@ -1743,7 +1714,6 @@ for (const {viewport, reducedMotion, chromiumOnly = false} of [
         await expect(saved.getByRole("button", {name: "Editar"})).toBeVisible();
         await expect(saved.getByRole("button", {name: "Probar"})).toBeEnabled();
         expect(subscriptionReviewPosts).toBe(0);
-        assertNoPageErrors();
       } finally {
         firstAttempt.release();
       }
@@ -1755,7 +1725,6 @@ for (const {viewport, reducedMotion, chromiumOnly = false} of [
   {viewport: {label: "desktop", width: 1280, height: 480}, reducedMotion: true, chromiumOnly: true},
 ] as const) {
   addPlanningStep(chromiumOnly ? "@chromium-only" : "@webkit-only", `G12-J3 Plan conserva foco al pausar un recurrente en ${viewport.label} ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-      const assertNoPageErrors = installPageErrorGuard(page);
       await page.setViewportSize({width: viewport.width, height: viewport.height});
       await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
 
@@ -1850,7 +1819,6 @@ for (const {viewport, reducedMotion, chromiumOnly = false} of [
         expect(motion.sampleCount).toBeGreaterThan(1);
         if (reducedMotion) expect(motion.intermediateRange).toBeLessThan(1);
         else expect(motion.intermediateRange).toBeGreaterThan(10);
-        assertNoPageErrors();
       } finally {
         firstAttempt.release();
       }

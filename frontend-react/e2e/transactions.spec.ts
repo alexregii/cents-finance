@@ -1,6 +1,6 @@
 import type {Locator, Page, TestInfo} from "playwright/test";
 import {expectBusyButtonFocused} from "./dialog-helpers";
-import {expect, installPageErrorGuard, openApp, openCreation, replaceControlledInput, appStep, test, toggleAmounts, waitForAppRefresh} from "./helpers";
+import {expect, openApp, openCreation, replaceControlledInput, appStep, test, toggleAmounts, waitForAppRefresh} from "./helpers";
 
 const scenarioTimeout = 45_000;
 
@@ -54,7 +54,6 @@ async function selectRows(page: Page) {
 }
 
 addTransactionStep("chromium", "guarda y restablece los filtros avanzados sin duplicar la limpieza", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 375, height: 667});
   await openApp(page, "/?tab=transactions");
   await expect(ledgerRows(page).first()).toBeVisible();
@@ -101,11 +100,9 @@ addTransactionStep("chromium", "guarda y restablece los filtros avanzados sin du
   await clear.click();
   await expect(ledgerRows(page).nth(1)).toBeVisible();
   expect([...new URL(page.url()).searchParams.keys()]).toEqual(["tab"]);
-  assertNoPageErrors();
 });
 
 addTransactionStep("chromium", "prepara una regla desde el detalle sin exponer el concepto ni guardarla automáticamente", async (page) => {
-  const clean = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   const writes: string[] = [];
   page.on("request", (request) => {
@@ -121,11 +118,9 @@ addTransactionStep("chromium", "prepara una regla desde el detalle sin exponer e
   expect(new URL(page.url()).searchParams.get("focus")).toBe("new-rule");
   expect(decodeURIComponent(page.url())).not.toContain("Compra");
   expect(writes).toEqual([]);
-  clean();
 });
 
 addTransactionStep("critical-webkit", "valida los céntimos en el editor compacto y respeta la privacidad de las cuentas", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 375, height: 667});
   await openApp(page, "/?tab=transactions");
   const row = ledgerRows(page).filter({hasText: "Compra con adjuntos E2E"});
@@ -157,11 +152,9 @@ addTransactionStep("critical-webkit", "valida los céntimos en el editor compact
   await dialog.getByRole("button", {name: "Quitar partida 2"}).click();
   await expect(firstPart).toBeFocused();
   await page.keyboard.press("Escape");
-  assertNoPageErrors();
 });
 
 addTransactionStep("chromium", "crea y edita un movimiento manual", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await openApp(page, "/?tab=transactions");
 
   await openCreation(page, "Añadir movimiento");
@@ -203,11 +196,9 @@ addTransactionStep("chromium", "crea y edita un movimiento manual", async (page)
   await openRowActions(editedRow);
   await editedRow.getByRole("button", {name: "Ver adjuntos de Movimiento manual E2E editado"}).click();
   await expect(page.getByRole("link", {name: "ticket-editado.pdf"})).toBeVisible();
-  assertNoPageErrors();
 });
 
 addTransactionStep("chromium", "reabre y reconfirma una compra bancaria repartida conservando sus partidas", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const description = "Compra bancaria confirmable E2E";
   await openApp(page, "/?tab=review");
   const bankId = await page.evaluate(async (name) => {
@@ -273,7 +264,6 @@ addTransactionStep("chromium", "reabre y reconfirma una compra bancaria repartid
   expect(restored.results[0].allocations.map((part: {amount: number}) => part.amount)).toEqual([7.5, 5]);
   const balanceAfterReconfirm = await page.evaluate(async () => (await (await fetch("/api/bootstrap/", {cache: "no-store"})).json()).metrics.total_balance);
   expect(balanceAfterReconfirm).toBe(balanceBeforeReopen);
-  assertNoPageErrors();
 });
 
 const formFocusScenarios = [
@@ -284,7 +274,6 @@ const formFocusScenarios = [
 ] as const;
 for (const {viewport, reducedMotion} of formFocusScenarios) {
     addTransactionStep("webkit", `el formulario de traspaso conserva el foco pendiente en ${viewport.label} ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-      const assertNoPageErrors = installPageErrorGuard(page);
       await page.setViewportSize({width: viewport.width, height: viewport.height});
       await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
       let bootstrapPayloadPromise: Promise<{accounts: Array<Record<string, unknown>>; [key: string]: unknown}> | undefined;
@@ -352,7 +341,6 @@ for (const {viewport, reducedMotion} of formFocusScenarios) {
         await expect(page.getByRole("status").filter({hasText: "Traspaso registrado."})).toBeVisible();
         await expect(form).toHaveCount(0);
         await expect(trigger).toBeFocused();
-        assertNoPageErrors();
       } finally {
         releaseFirstTransfer();
       }
@@ -361,7 +349,6 @@ for (const {viewport, reducedMotion} of formFocusScenarios) {
 
 for (const {viewport, reducedMotion} of formFocusScenarios) {
     addTransactionStep("webkit", `el editor de movimiento conserva foco y scroll mientras guarda en ${viewport.label} ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-      const assertNoPageErrors = installPageErrorGuard(page);
       await page.setViewportSize({width: viewport.width, height: viewport.height});
       await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
       const {promise: saveGate, resolve: releaseSave} = Promise.withResolvers<void>();
@@ -406,7 +393,6 @@ for (const {viewport, reducedMotion} of formFocusScenarios) {
         const submitTopAfter = (await submit.boundingBox())?.y;
         expect(submitTopAfter).not.toBeUndefined();
         expect(Math.abs(submitTopAfter! - submitTop!)).toBeLessThan(1);
-        assertNoPageErrors();
       } finally {
         releaseSave();
       }
@@ -414,7 +400,6 @@ for (const {viewport, reducedMotion} of formFocusScenarios) {
 }
 
 addTransactionStep("webkit", "mantiene filas, scroll y foco mientras llega una nueva búsqueda", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const {promise: heldRequest, resolve: releaseRequest} = Promise.withResolvers<void>();
   const {promise: requestStarted, resolve: markRequestStarted} = Promise.withResolvers<void>();
   await page.route("**/api/transactions/**", async (route) => {
@@ -448,12 +433,10 @@ addTransactionStep("webkit", "mantiene filas, scroll y foco mientras llega una n
 
   await expect(page.getByRole("region", {name: "No hay movimientos para mostrar."})).toBeVisible();
   await expect(page.getByRole("searchbox", {name: "Búsqueda"})).toBeFocused();
-  assertNoPageErrors();
 });
 
 for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "desktop", width: 1280, height: 480}]) {
   addTransactionStep("webkit", `Movimientos conserva lectura y foco si falla una búsqueda sin conexión en ${viewport.label}`, async (page, testInfo) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await openApp(page, "/?tab=transactions&q=Movimiento%20manual%20editable%20E2E");
   const row = ledgerRows(page).first();
@@ -481,13 +464,11 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
   await expect(row).toBeVisible();
   await expect(row).toHaveAttribute("data-e2e-identity", "retained");
   await expect(search).toBeFocused();
-  assertNoPageErrors();
   });
 }
 
 for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "desktop", width: 1280, height: 480}]) {
 addTransactionStep("webkit", `Movimientos conserva la fila y el ancla si falla una nueva búsqueda en ${viewport.label}`, async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await page.emulateMedia({reducedMotion: viewport.width === 390 ? "reduce" : "no-preference"});
   await page.route("**/api/transactions/**", (route) => {
@@ -522,13 +503,11 @@ addTransactionStep("webkit", `Movimientos conserva la fila y el ancla si falla u
   await expect(search).toBeFocused();
   expect(await row.evaluate((element) => element.getBoundingClientRect().top)).toBeCloseTo(rowTopBefore, 0);
   expect(Math.abs((await page.evaluate(() => window.scrollY)) - scrollBefore)).toBeLessThanOrEqual(24);
-  assertNoPageErrors();
 });
 }
 
 for (const reducedMotion of ["reduce", "no-preference"] as const) {
 addTransactionStep("webkit", `reordena resultados sin reemplazar filas y respeta reduced motion (${reducedMotion})`, async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 1280, height: 480});
   await page.emulateMedia({reducedMotion});
   let initialPayload: {results: Array<Record<string, unknown>>; [key: string]: unknown} | undefined;
@@ -590,12 +569,10 @@ addTransactionStep("webkit", `reordena resultados sin reemplazar filas y respeta
   const original = page.locator(`[data-ledger-item-id="${before.id}"]`);
   await expect.poll(async () => (await original.boundingBox())?.y).toBeCloseTo(before.y, 0);
   expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(reducedMotion === "reduce");
-  assertNoPageErrors();
 });
 }
 
 addTransactionStep("chromium", "reabre un movimiento CSV y lo devuelve a revisión", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   await page.emulateMedia({reducedMotion: "reduce"});
   await openApp(page, "/?tab=transactions&q=Compra%20CSV%20reabrible%20E2E");
@@ -668,11 +645,9 @@ addTransactionStep("chromium", "reabre un movimiento CSV y lo devuelve a revisi�
   const pending = await page.request.get("/api/imports/1/rows/?page=1&status=pending");
   expect(pending.ok()).toBe(true);
   expect((await pending.json()).results).toMatchObject([{id: 1, batch_id: 1, status: "pending", transaction_id: 45}]);
-  assertNoPageErrors();
 });
 
 addTransactionStep("critical-webkit", "privacidad en Movimientos conserva máscara, foco y scroll entre móvil y escritorio", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   await openApp(page, "/?tab=transactions&q=Ocio%20directo%20E2E");
   await expect(page.locator(".ui-statement-ledger__row")).toHaveCount(1);
@@ -691,11 +666,9 @@ addTransactionStep("critical-webkit", "privacidad en Movimientos conserva másca
   await page.setViewportSize({width: 1280, height: 900});
   await expect(page.locator(".ui-statement-ledger__row")).toHaveCount(1);
   await togglePrivacyPreservingPageAnchor(page, heading, heading, assertTransactionAmounts);
-  assertNoPageErrors();
 });
 
 test("Encuentra un gasto por importe en el móvil, corrige su categoría y la deshace", {tag: "@app-critical"}, async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 375, height: 667});
   await openApp(page, "/?tab=transactions");
   await page.getByRole("button", {name: "Buscar movimientos"}).click();
@@ -726,11 +699,9 @@ test("Encuentra un gasto por importe en el móvil, corrige su categoría y la de
   await expect(rows).toHaveCount(1);
   await openRowActions(purchase);
   await expect(category).toHaveValue(original);
-  assertNoPageErrors();
 });
 
 test("Movimientos consume el arquetipo estable sin Panel y conserva su geometría @chromium-only", {tag: "@app-critical"}, async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   for (const width of [320, 393, 1280]) {
     await page.setViewportSize({width, height: 900});
     await openApp(page, "/?tab=transactions");
@@ -788,11 +759,9 @@ test("Movimientos consume el arquetipo estable sin Panel y conserva su geometrí
     await page.keyboard.press("Escape");
     await expect(width < 400 ? menuButton : views).toBeFocused();
   }
-  assertNoPageErrors();
 });
 
 addTransactionStep("critical-webkit", "la selección productiva mantiene rango y cancelación", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await openApp(page, "/?tab=transactions");
   await selectRows(page);
   const checkboxes = page.getByRole("checkbox", {name: /^Seleccionar /});
@@ -807,12 +776,10 @@ addTransactionStep("critical-webkit", "la selección productiva mantiene rango y
   await expect(page.getByRole("button", {name: "Acciones", exact: true})).toBeEnabled();
   await page.getByRole("button", {name: "Cancelar selección"}).click();
   await expect(ledgerMenu(page)).toBeFocused();
-  assertNoPageErrors();
 });
 
 for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "desktop", width: 1280, height: 480}]) {
 addTransactionStep("webkit", `la búsqueda vacía conserva el foco y devuelve la posición al cancelar en ${viewport.label}`, async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await openApp(page, "/?tab=transactions&q=E2E");
   await page.waitForLoadState("networkidle");
@@ -839,13 +806,11 @@ addTransactionStep("webkit", `la búsqueda vacía conserva el foco y devuelve la
     await page.keyboard.press("Escape");
     await page.getByRole("button", {name: "Limpiar búsqueda"}).click();
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBefore);
-  assertNoPageErrors();
 });
 }
 
 for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "desktop", width: 1280, height: 480}]) {
 addTransactionStep("webkit", `la paginación conserva lectura durante la carga y enfoca la página nueva en ${viewport.label}`, async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await page.emulateMedia({reducedMotion: "reduce"});
   let firstTransaction: Record<string, unknown> | null = null;
@@ -908,7 +873,6 @@ addTransactionStep("webkit", `la paginación conserva lectura durante la carga y
     await expect(page.getByRole("button", {name: "Ir a página 2"})).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
     await expect(page.locator(".view-stack")).not.toHaveAttribute("aria-busy", "true");
-    assertNoPageErrors();
   } finally {
     releaseSecondPage();
   }
@@ -916,7 +880,6 @@ addTransactionStep("webkit", `la paginación conserva lectura durante la carga y
 }
 
 addTransactionStep("critical-webkit", "los adjuntos se abren desde un modal nativo y restauran el foco", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await openApp(page, "/?tab=transactions&q=Compra%20con%20adjuntos%20E2E");
   const row = ledgerRows(page).filter({hasText: "Compra con adjuntos E2E"});
   await expect(row).toBeVisible();
@@ -944,11 +907,9 @@ addTransactionStep("critical-webkit", "los adjuntos se abren desde un modal nati
   await dialog.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(menuTrigger).toBeFocused();
-  assertNoPageErrors();
 });
 
 addTransactionStep("webkit", "Movimientos aplica la categoría elegida y cierra la selección", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   let submittedRows: number[] = [];
   let submittedCategory = 0;
   await page.route("**/api/transactions/bulk-category/", async (route) => {
@@ -992,5 +953,4 @@ addTransactionStep("webkit", "Movimientos aplica la categoría elegida y cierra 
   await expect(toolbar.getByRole("status")).toHaveText("2 movimientos recategorizados.");
   await expect(ledgerMenu(page)).toBeFocused();
   await expect(page.getByRole("checkbox", {name: "Seleccionar Compra con adjuntos E2E"})).toHaveCount(0);
-  assertNoPageErrors();
 });

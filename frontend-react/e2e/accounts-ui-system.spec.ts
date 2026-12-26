@@ -1,6 +1,6 @@
 import type {Locator, Page} from "playwright/test";
 import {controlGeometry} from "./dashboard-helpers";
-import {expect, focusMotionPairwiseStates, installPageErrorGuard, openApp, appStep, submitAgain, test, toggleAmounts} from "./helpers";
+import {expect, focusMotionPairwiseStates, openApp, appStep, submitAgain, test, toggleAmounts} from "./helpers";
 
 const accountFocusViewports = [{label: "móvil", width: 390, height: 844}, {label: "desktop", width: 1280, height: 900}] as const;
 
@@ -71,7 +71,6 @@ function stableControlGeometry(page: Page) {
 }
 
 test("Cuentas consume controles estables en móvil y desktop @chromium-only", {tag: "@app-critical"}, async ({page}, testInfo) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
 
   for (const width of [320, 390, 1024]) {
     await page.setViewportSize({width, height: 900});
@@ -106,7 +105,6 @@ test("Cuentas consume controles estables en móvil y desktop @chromium-only", {t
     }
   }
 
-  assertNoPageErrors();
 });
 
 addAccountStep("@chromium-only", "separa la carga de otro archivo de la revisión de filas CSV pendientes", async (page) => {
@@ -122,7 +120,6 @@ addAccountStep("@chromium-only", "separa la carga de otro archivo de la revisió
 });
 
 test("una cuenta inactiva se puede recuperar sin mezclar su saldo con el total", async ({page}, testInfo) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize(testInfo.project.name === "webkit" ? {width: 375, height: 667} : {width: 1280, height: 800});
   await openApp(page, "/?tab=accounts");
   const name = "Reserva en pausa";
@@ -161,11 +158,9 @@ test("una cuenta inactiva se puede recuperar sin mezclar su saldo con el total",
   await expect(page.locator(".accounts-registry > .account-grid").getByRole("button", {name: `Abrir detalle de ${name}`})).toBeVisible();
   await expect(card).toHaveCount(0);
   await expect(total).not.toHaveText(original, {useInnerText: true});
-  assertNoPageErrors();
 });
 
 addAccountMatrix("Añadir cuenta traslada el foco al formulario", accountPairwiseScenarios, async ({input}, page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await openApp(page, "/?tab=accounts");
   const addAccount = page.getByRole("button", {name: "Añadir cuenta"});
   await addAccount.scrollIntoViewIfNeeded();
@@ -193,11 +188,9 @@ addAccountMatrix("Añadir cuenta traslada el foco al formulario", accountPairwis
   await expect(nameInput).toBeInViewport();
   await page.getByRole("button", {name: "Cerrar editor de cuenta"}).click();
   await expect(accountCard.getByRole("button", {name: "Acciones de Cuenta diaria E2E"})).toBeFocused();
-  assertNoPageErrors();
 });
 
 addAccountMatrix("Sincronización bancaria conserva foco y ancla", accountMotionScenarios, async (_, page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   let serverSyncStatus = "idle";
   let bootstrapPayload: Promise<Record<string, unknown>> | null = null;
   await page.route("**/api/bootstrap/", async (route) => {
@@ -281,11 +274,9 @@ addAccountMatrix("Sincronización bancaria conserva foco y ancla", accountMotion
   await expect(sync).toBeFocused();
   await sync.evaluate((element) => element.dispatchEvent(new MouseEvent("click", {bubbles: true})));
   expect(requestCount).toBe(2);
-  assertNoPageErrors();
 });
 
 addAccountMatrix("Desconectar banco conserva el diálogo y permite reintentar", accountPairwiseScenarios, async ({input}, page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   let connectionPresent = true;
   let bootstrapPayload: Promise<Record<string, unknown>> | null = null;
   await page.route("**/api/bootstrap/", async (route) => {
@@ -372,11 +363,9 @@ addAccountMatrix("Desconectar banco conserva el diálogo y permite reintentar", 
   const finalMetrics = await page.evaluate(() => ({scrollY: window.scrollY, panelTop: document.getElementById("bank-connections")?.getBoundingClientRect().top}));
   expect(finalMetrics.scrollY, JSON.stringify({scrollBefore, panelTopBefore, finalMetrics})).toBe(scrollBefore);
   expect(finalMetrics.panelTop).toBeCloseTo(panelTopBefore, 1);
-  assertNoPageErrors();
 });
 
 addAccountMatrix("Autorización bancaria conserva foco y permite reintentar", accountPairwiseScenarios, async ({input}, page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.route("**/api/bootstrap/", async (route) => {
     const response = await route.fetch();
     const payload = await response.json() as {review: {has_banking_configured: boolean}};
@@ -500,11 +489,9 @@ addAccountMatrix("Autorización bancaria conserva foco y permite reintentar", ac
   authorizationSuccess.release();
   await page.waitForURL("https://bank.example.test/authorize?state=e2e");
   await expect(page).toHaveTitle("Bank authorization");
-  assertNoPageErrors();
 });
 
 addAccountMatrix("Alta de cuenta conserva foco y borrador", accountMotionScenarios, async ({reducedMotion}, page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.clock.install();
   let accountTemplate: Record<string, unknown> | null = null;
   let createdAccount: Record<string, unknown> | null = null;
@@ -628,11 +615,9 @@ addAccountMatrix("Alta de cuenta conserva foco y borrador", accountMotionScenari
     await Promise.allSettled(card.getAnimations().map((animation) => animation.finished));
   });
   await expect(layout).toHaveCSS("opacity", "1");
-  assertNoPageErrors();
 });
 
 addAccountMatrix("Edición de cuenta conserva foco y borrador", accountMotionScenarios, async (_, page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   let accountTemplate: Record<string, unknown> | null = null;
   let updatedAccount: Record<string, unknown> | null = null;
   await page.route("**/api/bootstrap/", async (route) => {
@@ -702,7 +687,6 @@ addAccountMatrix("Edición de cuenta conserva foco y borrador", accountMotionSce
   await expect(page.getByText("Cuenta actualizada.", {exact: true})).toBeVisible();
   await expect(page.getByRole("dialog", {name: "Editar cuenta"})).toHaveCount(0);
   await expect(accountCard.getByRole("button", {name: "Acciones de Cuenta diaria E2E editada"})).toBeFocused();
-  assertNoPageErrors();
 });
 
 test("los saldos largos del detalle caben en su columna y la privacidad oculta su longitud", async ({page}) => {
@@ -728,7 +712,6 @@ test("los saldos largos del detalle caben en su columna y la privacidad oculta s
 });
 
 test("el detalle recupera las comprobaciones por fecha sin recortar los importes ni mostrarlos en privado", async ({page}, testInfo) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const mobile = testInfo.project.name === "webkit";
   await page.setViewportSize(mobile ? {width: 320, height: 700} : {width: 1280, height: 900});
   await openApp(page, "/?tab=accounts#bank-connections");
@@ -768,11 +751,9 @@ test("el detalle recupera las comprobaciones por fecha sin recortar los importes
   await history.getByRole("button", {name: "Cerrar historial de comprobaciones"}).click();
   await page.getByRole("button", {name: "Volver a cuentas"}).click();
   await expect(card).toBeFocused();
-  assertNoPageErrors();
 });
 
 addAccountStep("@webkit-only", "Detalle de cuenta conserva su workbench y usa acciones estables", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 1024, height: 900});
   await openApp(page, "/?tab=accounts");
 
@@ -793,11 +774,9 @@ addAccountStep("@webkit-only", "Detalle de cuenta conserva su workbench y usa ac
   await expect(page.getByRole("region", {name: "Resumen de cuentas"})).toBeVisible();
   await expect(page.getByLabel("Nombre")).toHaveValue(accountName || "");
   await expect(page.getByLabel("Nombre")).toBeFocused();
-  assertNoPageErrors();
 });
 
 addAccountStep("@chromium-only", "los diagnósticos de conciliación abren las colas bancarias y CSV correctas", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   await page.route("**/api/accounts/1/", async (route) => {
     if (route.request().method() !== "GET") return route.continue();
@@ -851,11 +830,9 @@ addAccountStep("@chromium-only", "los diagnósticos de conciliación abren las c
   await expect(page.locator("[data-review-item]")).toHaveCount(2);
   await expect(page.getByText("Compra bancaria con señal E2E")).toBeVisible();
   await expect(page.getByText("Compra CSV duplicada E2E")).toBeVisible();
-  assertNoPageErrors();
 });
 
 addAccountStep("@webkit-only", "el detalle conserva estructura, borrador, foco y scroll durante el refresh bancario", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 700});
 
   const gates = [requestGate(), requestGate()];
@@ -915,11 +892,9 @@ addAccountStep("@webkit-only", "el detalle conserva estructura, borrador, foco y
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
   }
 
-  assertNoPageErrors();
 });
 
 addAccountMatrix("G12-H1 Cuentas conciliación conserva foco", motionScenarios([{label: "móvil", width: 390, height: 700}, accountFocusViewports[1]]), async ({reducedMotion}, page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const save = requestGate();
   let saveRequests = 0;
   await openApp(page, "/?tab=accounts");
@@ -984,14 +959,12 @@ addAccountMatrix("G12-H1 Cuentas conciliación conserva foco", motionScenarios([
     await expect(submit).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
     expect((await submit.boundingBox())?.y).toBeCloseTo(submitTop!, 0);
-    assertNoPageErrors();
   } finally {
     save.release();
   }
 });
 
 test("las tarjetas mantienen abrir detalle y agrupan el resto en un menú accesible @webkit-only", {tag: "@app-critical"}, async ({page}, testInfo) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.route("**/api/bootstrap/", async (route) => {
     if (page.viewportSize()?.width !== 320) return route.continue();
     const response = await route.fetch();
@@ -1031,11 +1004,9 @@ test("las tarjetas mantienen abrir detalle y agrupan el resto en un menú accesi
     await expect(menu).toHaveAttribute("aria-expanded", "false");
   }
 
-  assertNoPageErrors();
 });
 
 addAccountStep("@chromium-only", "la confirmación de eliminar cuenta devuelve el foco al menú y conserva el scroll", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 700});
   await openApp(page, "/?tab=accounts");
 
@@ -1063,11 +1034,9 @@ addAccountStep("@chromium-only", "la confirmación de eliminar cuenta devuelve e
   await expect(dialog).toHaveCount(0);
   await expect(menu).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(pointerScroll);
-  assertNoPageErrors();
 });
 
 addAccountStep("@webkit-only", "eliminar una cuenta mueve el foco a la tarjeta vecina sin sacar su lectura de vista", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 700});
   await openApp(page, "/?tab=accounts");
 
@@ -1099,13 +1068,11 @@ addAccountStep("@webkit-only", "eliminar una cuenta mueve el foco a la tarjeta v
   expect(neighborBoxAfter!.y + scrollAfterDelete).toBeCloseTo(neighborBoxBefore!.y + scrollBeforeDelete, 0);
   expect(neighborBoxAfter!.y).toBeGreaterThanOrEqual(0);
   expect(neighborBoxAfter!.y + neighborBoxAfter!.height).toBeLessThanOrEqual(700);
-  assertNoPageErrors();
 });
 
 for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "desktop", width: 1280, height: 480}]) {
   const browserTag = viewport.width <= 480 ? "@chromium-only" : "@webkit-only";
   addAccountStep(browserTag, `eliminar la última cuenta conserva la lectura del estado vacío en ${viewport.label}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: "reduce"});
     let accountId = 0;
@@ -1156,6 +1123,5 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
     await expect(addAccount, `Active element after removing the last account: ${JSON.stringify(focusedElement)}`).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
     await expect(page.getByText("Cuenta eliminada.", {exact: true})).toBeVisible();
-    assertNoPageErrors();
   });
 }

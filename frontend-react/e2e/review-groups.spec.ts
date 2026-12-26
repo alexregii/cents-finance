@@ -1,5 +1,5 @@
 import type {Page} from "playwright/test";
-import {expect, installPageErrorGuard, openApp, appStep, test} from "./helpers";
+import {expect, openApp, appStep, test} from "./helpers";
 
 type TestBankRow = Record<string, any>;
 type TestBankPayload = {rows: TestBankRow[]; categories: TestBankRow[]; [key: string]: any};
@@ -72,7 +72,6 @@ test.describe("M14 agrupación de reglas en la cola y conflictos parciales @chro
     {
       title: "la cola y el preview muestran las filas compatibles, incluidas las que necesitan la categoría de la regla",
       run: async (page) => {
-        const assertNoPageErrors = installPageErrorGuard(page);
         const mock = await mockBankGroupApi(page, (payload) => groupedRuleRows(payload, 4, 14000).map((row, index) =>
           index < 2 ? row : {...row, category: null, suggested_category: null},
         ));
@@ -102,13 +101,11 @@ test.describe("M14 agrupación de reglas en la cola y conflictos parciales @chro
         expect(mock.bulkRequests).toEqual([{action: "confirm", rows: [14000], categories: {14000: "3"}}]);
         await expect(preview).toHaveCount(0);
         await expect(bank.locator('[data-review-item="bank:14001"]')).toBeVisible();
-        assertNoPageErrors();
       },
     },
     {
       title: "conflictos aplica solo filas compatibles y deja el resultado parcial en la cola",
       run: async (page) => {
-        const assertNoPageErrors = installPageErrorGuard(page);
         const mock = await mockBankGroupApi(page, (payload) => {
           const rows: TestBankRow[] = groupedRuleRows(payload, 6, 11000);
           const food = rows[0].category;
@@ -173,7 +170,6 @@ test.describe("M14 agrupación de reglas en la cola y conflictos parciales @chro
         await expect(bank.locator('[data-review-item="bank:11004"]')).toBeVisible();
         await expect(bank.locator('[data-review-item="bank:11005"]')).toBeVisible();
         await expect(bank).toBeFocused();
-        assertNoPageErrors();
       },
     },
   ];

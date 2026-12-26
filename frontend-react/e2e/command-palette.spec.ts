@@ -1,5 +1,5 @@
 import type {Page} from "playwright/test";
-import {apiContext, expect, installPageErrorGuard, openApp, runAppSteps, test} from "./helpers";
+import {apiContext, expect, openApp, runAppSteps, test} from "./helpers";
 
 async function findCategory(page: Page, term: string) {
   const response = await page.request.get(`/api/search/?q=${encodeURIComponent(term)}`);
@@ -20,7 +20,6 @@ function addChromiumStep(title: string, run: (page: Page) => Promise<void>) {
 }
 
 addChromiumStep("Ctrl+K busca un movimiento y abre su deep link canónico", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 1280, height: 900});
   await openApp(page, "/?tab=transactions&q=hola+caracola");
 
@@ -43,7 +42,6 @@ addChromiumStep("Ctrl+K busca un movimiento y abre su deep link canónico", asyn
   ));
   await expect(page.getByRole("heading", {name: "Movimientos", exact: true})).toBeVisible();
   await expect(transactionsSearch).toHaveValue("Compra supermercado E2E");
-  assertNoPageErrors();
 });
 
 test("Ctrl+K abre Añadir al plan en la primera visita desde Resumen", async ({page}) => {
@@ -56,7 +54,6 @@ test("Ctrl+K abre Añadir al plan en la primera visita desde Resumen", async ({p
 });
 
 test("Ctrl+K abre la categoría exacta y atrás/adelante restauran origen, consulta y foco", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const sourceUrl = "/?tab=transactions&kind=expense&month=2026-07";
   const searchTerm = "Comida E2E";
   await openApp(page, sourceUrl);
@@ -93,11 +90,9 @@ test("Ctrl+K abre la categoría exacta y atrás/adelante restauran origen, consu
   await expect(page).toHaveURL((url) => url.searchParams.get("category") === String(categoryId));
   await expect(dialog).toBeHidden();
   await expect(row).toBeFocused();
-  assertNoPageErrors();
 });
 
 addChromiumStep("el historial conserva cada búsqueda al encadenar categorías y volver a avanzar", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const sourceUrl = "/?tab=transactions&kind=expense&month=2026-07";
   await openApp(page, sourceUrl);
 
@@ -151,11 +146,9 @@ addChromiumStep("el historial conserva cada búsqueda al encadenar categorías y
   await expect(page).toHaveURL((url) => url.searchParams.get("category") === String(categoryC.id));
   await expect(dialog).toBeHidden();
   await expect(rowC).toBeFocused();
-  assertNoPageErrors();
 });
 
 addChromiumStep("buscar la categoría abierta conserva entradas distintas aunque la URL se repita", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const term = "Comida E2E";
   const {id: categoryId, title} = await findCategory(page, term);
   const categoryUrl = `/?settings_section=classification&category=${categoryId}&tab=settings`;
@@ -187,11 +180,9 @@ addChromiumStep("buscar la categoría abierta conserva entradas distintas aunque
   await expect(page).toHaveURL(isCategoryUrl);
   await expect(dialog).toBeHidden();
   await expect(row).toBeFocused();
-  assertNoPageErrors();
 });
 
 addChromiumStep("el deep link de categoría inactiva preserva borradores y filtro del catálogo", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const sourceUrl = "/?tab=settings&settings_section=classification";
   const categoryName = `Archivada E2E ${Date.now()}`;
   await openApp(page, sourceUrl);
@@ -262,11 +253,9 @@ addChromiumStep("el deep link de categoría inactiva preserva borradores y filtr
   await expect(row).toBeFocused();
   await verifyDraft();
   await expect(catalogSearch).toHaveValue("Vivienda E2E");
-  assertNoPageErrors();
 });
 
 addChromiumStep("un ID de categoría inexistente ofrece una salida accionable", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await openApp(page, "/?tab=settings&settings_section=classification&category=999999");
   await expect(page.getByText("No se encontró esa categoría.")).toBeVisible();
   await page.getByRole("button", {name: "Volver al catálogo"}).click();
@@ -274,7 +263,6 @@ addChromiumStep("un ID de categoría inexistente ofrece una salida accionable", 
     && url.searchParams.get("settings_section") === "classification"
     && !url.searchParams.has("category"));
   await expect(page.getByLabel("Buscar categorías")).toBeVisible();
-  assertNoPageErrors();
 });
 
 test("Ctrl+K conserva deep links, historial y estados de catálogo @chromium-only", async ({browser}, testInfo) => {

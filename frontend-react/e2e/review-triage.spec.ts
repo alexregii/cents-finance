@@ -1,5 +1,5 @@
 import type {Page} from "playwright/test";
-import {expect, expectStableVerticalPosition, installPageErrorGuard, openApp, appStep, test} from "./helpers";
+import {expect, expectStableVerticalPosition, openApp, appStep, test} from "./helpers";
 import {expectBusyButtonFocused} from "./dialog-helpers";
 
 const mobile = {label: "móvil", width: 390, height: 700};
@@ -44,7 +44,6 @@ function addReviewMotion(
 const reviewMenu = (page: Page) => page.getByRole("button", {name: "Más opciones de revisión"});
 
 test("Al recargar sin conexión, la cola CSV no recupera categorías antiguas del disco", async ({page}) => {
-  const clean = installPageErrorGuard(page);
   await openApp(page);
   const csrf = (await page.context().cookies()).find(({name}) => name === "csrftoken")!.value;
   const changeCategory = async (category: number) => {
@@ -66,7 +65,6 @@ test("Al recargar sin conexión, la cola CSV no recupera categorías antiguas de
   const confirm = card.getByRole("button", {name: "Importar", exact: true});
   await expect(card.getByRole("button", {name: "Categoría: Vivienda E2E"})).toBeVisible();
   await expect(confirm).toBeEnabled();
-  clean();
 });
 
 async function reviewAction(page: Page, name: string) {
@@ -82,7 +80,6 @@ async function origin(page: Page, source: "Banco" | "CSV") {
 
 for (const [browser, viewport] of [["@chromium-only", mobile], ["@webkit-only", desktop]] as const) {
   addReviewStep(browser, "crear una regla desde la operación, aplicarla solo a pendientes y deshacerla", async (page) => {
-    const clean = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: 760});
     await openApp(page, "/?tab=review");
     const description = "Compra bancaria confirmable E2E";
@@ -126,12 +123,10 @@ for (const [browser, viewport] of [["@chromium-only", mobile], ["@webkit-only", 
     await sheet.getByRole("button", {name: "Listo"}).click();
     expect((await rows()).find(({id}) => id === previous.id)).toMatchObject({status: "pending", category: previous.category});
     await expect(card).toBeVisible();
-    clean();
   });
 }
 
 addReviewStep("@webkit-only", "el menú de reglas en Revisión conserva foco/scroll y abre las rutas de Ajustes", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 700});
   await openApp(page, "/?tab=review");
   const trigger = page.getByRole("button", {name: "Reglas", exact: true});
@@ -215,11 +210,9 @@ addReviewStep("@webkit-only", "el menú de reglas en Revisión conserva foco/scr
   await expect(page.getByRole("heading", {name: "Ajustes", exact: true})).toBeVisible();
   await expect(page).toHaveURL((url) => url.searchParams.get("tab") === "settings" && url.searchParams.get("focus") === "rules");
   await expect(page.getByRole("region", {name: "Reglas", exact: true})).toBeFocused();
-  assertNoPageErrors();
 });
 
 addReviewStep("@chromium-only", "la revisión bancaria confirma un preparado sin ocultar una señal de traspaso", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 320, height: 900});
   await openApp(page, "/?tab=review");
   await expect(page.locator("[data-review-item]")).toHaveCount(4);
@@ -279,11 +272,9 @@ addReviewStep("@chromium-only", "la revisión bancaria confirma un preparado sin
   await expect(bankWorkspace.getByText("Todo revisado.")).toBeVisible();
   const review = await page.request.get("/api/bank-review/");
   expect((await review.json()).rows).toHaveLength(0);
-  assertNoPageErrors();
 });
 
 addReviewMotion("La acción bancaria conserva el foco pendiente en", "@chromium-only", allMotion, async ({viewport, reducedMotion}, page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
   let actionId = 0;
@@ -341,14 +332,12 @@ addReviewMotion("La acción bancaria conserva el foco pendiente en", "@chromium-
     }));
     expect(Math.abs(scrollAfter.top - Math.min(scrollBefore, scrollAfter.max))).toBeLessThanOrEqual(10);
     await expect(actionFeedback.getByRole("status")).toHaveText("Movimiento bancario importado igualmente.");
-    assertNoPageErrors();
   } finally {
     action.release();
   }
 });
 
 async function prepareBankSync(page: Page) {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 700});
   await openApp(page, "/?tab=review");
   const bankWorkspace = page.locator("#review-workspace");
@@ -365,11 +354,11 @@ async function prepareBankSync(page: Page) {
     contentType: "application/json",
     body: JSON.stringify({ok: true}),
   }));
-  return {assertNoPageErrors, firstRow, rowBefore, syncButton, scrollBefore};
+  return {firstRow, rowBefore, syncButton, scrollBefore};
 }
 
 addReviewStep("@webkit-only", "la sincronización bancaria conserva cola, foco y scroll durante el refresh", async (page) => {
-  const {assertNoPageErrors, firstRow, rowBefore, syncButton, scrollBefore} = await prepareBankSync(page);
+  const {firstRow, rowBefore, syncButton, scrollBefore} = await prepareBankSync(page);
   let releaseRefresh!: () => void;
   const allowRefresh = new Promise<void>((resolve) => {releaseRefresh = resolve;});
   await page.route("**/api/bank-review/", async (route) => {
@@ -394,14 +383,13 @@ addReviewStep("@webkit-only", "la sincronización bancaria conserva cola, foco y
     await expect(syncButton).not.toHaveAttribute("aria-busy", "true");
     await expect(syncButton).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
-    assertNoPageErrors();
   } finally {
     releaseRefresh();
   }
 });
 
 addReviewStep("@webkit-only", "Revisión conserva la cola y anuncia si falla el refresh bancario", async (page) => {
-  const {assertNoPageErrors, firstRow, rowBefore, syncButton, scrollBefore} = await prepareBankSync(page);
+  const {firstRow, rowBefore, syncButton, scrollBefore} = await prepareBankSync(page);
   await page.route("**/api/bank-review/", (route) => route.fulfill({
     status: 403,
     contentType: "application/json",
@@ -417,11 +405,9 @@ addReviewStep("@webkit-only", "Revisión conserva la cola y anuncia si falla el 
   expect(await firstRow.innerText()).toBe(rowBefore);
   await expect(syncButton).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
-  assertNoPageErrors();
 });
 
 addReviewStep("@chromium-only", "la revisión CSV usa el draft preparado, la API actual y el foco compartido", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 320, height: 900});
   await openApp(page, "/?tab=review");
   await origin(page, "CSV");
@@ -519,13 +505,11 @@ addReviewStep("@chromium-only", "la revisión CSV usa el draft preparado, la API
   await expect(nextCard.getByRole("button", {name: "Importar igualmente"})).toBeEnabled();
   await expect(nextCard.getByRole("button", {name: "Omitir esta fila"})).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-  assertNoPageErrors();
 });
 
 for (const width of [390, 1440]) {
   const browserTag = width === 390 ? "@webkit-only" : "@chromium-only";
   addReviewStep(browserTag, `Resumen abre la carga CSV en Revisión y separa carga de lectura a ${width}px`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width, height: width < 500 ? 844 : 900});
 
     const importsResponse = await page.request.get("/api/imports/");
@@ -646,12 +630,10 @@ for (const width of [390, 1440]) {
     expect(rowReadRequests).toBe(2);
     expect(confirmationRequests).toBe(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-    assertNoPageErrors();
   });
 }
 
 addReviewMotion("Revisión CSV sin filas pendientes conserva lectura al mostrar las procesadas en", "@webkit-only", mobileMotion, async ({viewport, reducedMotion}, page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
   let processedDescription = "";
@@ -708,14 +690,12 @@ addReviewMotion("Revisión CSV sin filas pendientes conserva lectura al mostrar 
     await expect(csv.getByText("Lote vacío.")).toHaveCount(0);
     await expect(menu).toBeFocused();
     expect((await menu.boundingBox())!.y).toBeCloseTo(menuTop, 0);
-    assertNoPageErrors();
   } finally {
     allRowsRequest.release();
   }
 });
 
 addReviewMotion("Omitir CSV mantiene foco mientras sale la última fila", "@webkit-only", mobileReducedMotion, async ({viewport, reducedMotion}, page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
   let rowId = 0;
@@ -801,14 +781,12 @@ addReviewMotion("Omitir CSV mantiene foco mientras sale la última fila", "@webk
       return detailBounds ? Math.abs(detailBounds.y - detailTopBefore!) : Number.POSITIVE_INFINITY;
     }, {timeout: 1000}).toBeLessThanOrEqual(10);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-    assertNoPageErrors();
   } finally {
     skipRequest.release();
   }
 });
 
 addReviewMotion("Omitir CSV seleccionadas conserva el foco pendiente en", "@webkit-only", mobileMotion, async ({viewport, reducedMotion}, page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
   let actionRequests = 0;
@@ -870,14 +848,12 @@ addReviewMotion("Omitir CSV seleccionadas conserva el foco pendiente en", "@webk
     const nextRow = csv.locator('[data-review-item^="csv:"]').filter({hasText: "Compra CSV duplicada E2E"});
     await expect(nextRow).toBeVisible();
     await expect.poll(() => nextRow.evaluate((element) => document.activeElement?.closest("[data-review-item]") === element)).toBe(true);
-    assertNoPageErrors();
   } finally {
     action.release();
   }
 });
 
 addReviewMotion("Importar filas sin avisos conserva feedback y foco en", "@webkit-only", mobileReducedMotion, async ({viewport, reducedMotion}, page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
   let rowId = 0;
@@ -936,14 +912,12 @@ addReviewMotion("Importar filas sin avisos conserva feedback y foco en", "@webki
     const nextRow = csv.locator('[data-review-item^="csv:"]').filter({hasText: "Compra CSV duplicada E2E"});
     await expect(nextRow).toBeVisible();
     await expect.poll(() => nextRow.evaluate((element) => document.activeElement?.closest("[data-review-item]") === element)).toBe(true);
-    assertNoPageErrors();
   } finally {
     confirmation.release();
   }
 });
 
 addReviewMotion("Revisión CSV vacía conserva foco y scroll en", "@webkit-only", mobileMotion, async ({viewport, reducedMotion}, page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
   await page.route("**/api/imports/", async (route) => {
@@ -972,5 +946,4 @@ addReviewMotion("Revisión CSV vacía conserva foco y scroll en", "@webkit-only"
   expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
   await expect(page.locator('[data-review-item^="bank:"]')).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-  assertNoPageErrors();
 });

@@ -1,5 +1,5 @@
 import type {Page} from "playwright/test";
-import {apiContext, expect, installPageErrorGuard, openApp, replaceControlledInput, test} from "./helpers";
+import {apiContext, expect, openApp, replaceControlledInput, test} from "./helpers";
 
 const MONTH = "2026-01";
 const reportStart = "2025-12-01";
@@ -72,7 +72,6 @@ function budgetForm(page: Page) {
 }
 
 test("M16 un pico abre el presupuesto del mes y categoría exactos; solo guardar escribe @webkit-only", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   const spike = await createSpike(page, String(Date.now()));
   const budgetWrites = trackBudgetWrites(page);
@@ -110,11 +109,9 @@ test("M16 un pico abre el presupuesto del mes y categoría exactos; solo guardar
   await expect.poll(() => new URL(page.url()).searchParams.has("budget_category")).toBe(false);
   const saved = await page.request.get(`${new URL(page.url()).origin}/api/planning/?month=${spike.month}`).then((result) => result.json());
   expect(saved.budgets.find((item: {category: {id: number}}) => item.category.id === spike.categoryId)?.limit).toBe(245.5);
-  assertNoPageErrors();
 });
 
 test("M16 conserva un borrador de Plan al volver desde Statistics y recorrer atrás/adelante @chromium-only", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   const spike = await createSpike(page, String(Date.now()));
   const draftCategoryId = await createExpenseCategory(page, `Borrador M16 ${Date.now()}`);
@@ -161,7 +158,6 @@ test("M16 conserva un borrador de Plan al volver desde Statistics y recorrer atr
   await expect(form.locator('input[name="limit"]')).toHaveValue("333.33");
   await expect(form.locator('select[name="category"]')).toHaveValue(String(draftCategoryId));
   expect(budgetWrites).toEqual([]);
-  assertNoPageErrors();
 });
 
 test("consultar otro mes en la gráfica no desplaza Preparar presupuesto ni cambia la categoría", async ({page}) => {

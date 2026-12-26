@@ -1,9 +1,8 @@
 import type {Page, TestInfo} from "playwright/test";
-import {expect, installPageErrorGuard, openApp, runAppSteps, test, toggleAmounts} from "./helpers";
+import {expect, openApp, runAppSteps, test, toggleAmounts} from "./helpers";
 import {expectDailyBalanceControl} from "./dashboard-helpers";
 
 async function verifyMoneySemantics(page: Page, testInfo: TestInfo, width: number) {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width, height: 900});
   const days: Array<{date: string; balance: number}> = [];
   const metrics = {
@@ -115,7 +114,6 @@ async function verifyMoneySemantics(page: Page, testInfo: TestInfo, width: numbe
     expect(accessibleCopy).not.toMatch(/\d[\d.,]*\s*€/);
   }
 
-  assertNoPageErrors();
 }
 
 test("M03 separa saldo, resultado y margen previsto en móvil @webkit-only", async ({browser}, testInfo) => {

@@ -2,7 +2,7 @@ import {randomUUID} from "node:crypto";
 import {readFileSync} from "node:fs";
 import type {Page, TestInfo} from "playwright/test";
 import {expectBusyButtonFocused} from "./dialog-helpers";
-import {apiContext, expect, installPageErrorGuard, openApp, replaceControlledInput, appStep, test, toggleAmounts} from "./helpers";
+import {apiContext, expect, openApp, replaceControlledInput, appStep, test, toggleAmounts} from "./helpers";
 import type {MonthlyCloseState, MonthStatisticsPayload, StatisticsPayload} from "../src/features/statistics/types";
 
 const scenarioTimeout = 45_000;
@@ -177,7 +177,6 @@ addStatisticsStep("chromium", "separa colores de serie y categorías y conserva 
 });
 
 addStatisticsStep("chromium", "la shell anuncia datos estadísticos guardados al perder conexión", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   await openApp(page, seededStatistics);
   await waitForStatistics(page);
@@ -190,11 +189,9 @@ addStatisticsStep("chromium", "la shell anuncia datos estadísticos guardados al
   })), seededReport);
   await expect(offlineStatus).toHaveAttribute("aria-label", /Mostrando datos guardados del/);
   await expect(page.locator(".stats-connectivity-status").filter({hasText: "Sin conexión."})).toHaveCount(0);
-  assertNoPageErrors();
 });
 
 addStatisticsStep("webkit", "consultar un mes es de solo lectura y su cierre explícito queda disponible en la API", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   const requests: string[] = [];
   page.on("request", (request) => {
@@ -232,7 +229,6 @@ addStatisticsStep("webkit", "consultar un mes es de solo lectura y su cierre exp
     month, version: 1, source_verification: "current", accounts: preview.accounts, issues: preview.issues, report: preview.report,
   });
   expect(Object.fromEntries(history.versions[0].declarations.map(({issue_key, reason}) => [issue_key, reason]))).toEqual(declarations);
-  assertNoPageErrors();
 });
 
 addStatisticsStep("shared", "un mes sigue bajo el puntero al consultar y pulsar la parte alta de su barra", async (page) => {
@@ -252,7 +248,6 @@ addStatisticsStep("shared", "un mes sigue bajo el puntero al consultar y pulsar 
 });
 
 addStatisticsStep("webkit", "la selección mensual conserva la geometría del gráfico y el selector", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 1280, height: 900});
   await openApp(page, seededStatistics);
   await waitForStatistics(page);
@@ -284,11 +279,9 @@ addStatisticsStep("webkit", "la selección mensual conserva la geometría del gr
   expect(after.selector).toEqual(stableBefore.selector);
   expect(after.summary).not.toBeNull();
   expect(after.summary!).toBeGreaterThan(after.selector.y + after.selector.height);
-  assertNoPageErrors();
 });
 
 addStatisticsStep("shared", "la tabla lleva al detalle mensual y los patrones a las suscripciones de Plan", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 375, height: 812});
   await openApp(page, seededStatistics);
   await waitForStatistics(page);
@@ -316,11 +309,9 @@ addStatisticsStep("shared", "la tabla lleva al detalle mensual y los patrones a 
   await expect(page.locator("#planning-candidates-heading")).toBeFocused();
   await expect(page.locator("#planning-candidates-heading")).toBeInViewport();
   await expect(page).toHaveURL(/\?tab=planning#planning-candidates-heading$/);
-  assertNoPageErrors();
 });
 
 addStatisticsStep("shared", "el periodo visible abre los controles y permite volver al resultado en una pantalla estrecha", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 320, height: 667});
   await openPresetStatistics(page);
   await waitForStatistics(page);
@@ -341,11 +332,9 @@ addStatisticsStep("shared", "el periodo visible abre los controles y permite vol
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await expect(page.getByRole("region", {name: "Resultado del periodo"})).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  assertNoPageErrors();
 });
 
 addStatisticsStep("webkit", "el editor de filtros conserva foco y scroll con movimiento reducido", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   await page.emulateMedia({reducedMotion: "reduce"});
   await openPresetStatistics(page);
@@ -368,11 +357,9 @@ addStatisticsStep("webkit", "el editor de filtros conserva foco y scroll con mov
   await expect(filterSheet(page)).toHaveCount(0);
   expect((await trigger.boundingBox())!.y).toBeCloseTo(triggerBefore!.y, 0);
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
-  assertNoPageErrors();
 });
 
 addStatisticsStep("webkit", "Estadísticas conserva el informe visible, foco y geometría mientras aplica un filtro", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   await page.emulateMedia({reducedMotion: "reduce"});
   await openApp(page, seededStatistics);
@@ -443,14 +430,12 @@ addStatisticsStep("webkit", "Estadísticas conserva el informe visible, foco y g
     await expect(page.locator('.stats-view [role="alert"]')).toHaveCount(0);
     await expect(allCategories).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
-    assertNoPageErrors();
   } finally {
     releaseReport();
   }
 });
 
 addStatisticsStep("webkit", "Estadísticas conserva el informe y su punto de lectura si falla el refresh", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   await page.emulateMedia({reducedMotion: "reduce"});
   await openApp(page, seededStatistics);
@@ -484,11 +469,9 @@ addStatisticsStep("webkit", "Estadísticas conserva el informe y su punto de lec
   await expect(page.locator(".stats-category-panel")).toBeVisible();
   await expect(allCategories).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
-  assertNoPageErrors();
 });
 
 test("Movimientos conserva el reembolso posterior al editar y guardar los filtros de un concepto", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 320, height: 844});
   await openApp(page, "/?tab=transactions&date_from=2026-06-01&date_to=2026-06-30&analytics=included&description=Compra+con+reembolso+parcial+E2E&statistics_attribution=purchase");
   const refund = page.getByText("Reembolso parcial posterior E2E", {exact: true});
@@ -521,11 +504,9 @@ test("Movimientos conserva el reembolso posterior al editar y guardar los filtro
   await page.getByRole("button", {name: "Compra y reembolso", exact: true}).click();
   await expect(refund).toBeVisible();
   await expect(refundFilter).toBeVisible();
-  assertNoPageErrors();
 });
 
 test("la gráfica mensual abre un mes exacto con la interacción de su motor", {tag: "@app-critical"}, async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await openApp(page, seededStatistics);
   await waitForStatistics(page);
   await expectStatisticsCharts(page);
@@ -571,11 +552,9 @@ test("la gráfica mensual abre un mes exacto con la interacción de su motor", {
   await expect(page).toHaveURL((url) => !url.searchParams.has("statistics_attribution")
     && url.searchParams.get("date_from") === monthPayload.scope.date_from
     && url.searchParams.get("date_to") === monthPayload.scope.date_to);
-  assertNoPageErrors();
 });
 
 addStatisticsStep("shared", "alterna ingresos y gastos sin recargar y abre la familia con la base y fechas del informe", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 375, height: 844});
   const requests: string[] = [];
   page.on("request", (request) => {
@@ -623,7 +602,6 @@ addStatisticsStep("shared", "alterna ingresos y gastos sin recargar y abre la fa
   await page.getByRole("button", {name: "Más opciones de movimientos"}).click();
   await page.getByRole("button", {name: "Totales de esta vista"}).click();
   await expect(page.getByRole("group", {name: "Desglose del cálculo"})).toContainText("Ingresos atribuidos");
-  assertNoPageErrors();
 });
 
 addStatisticsStep("shared", "los gastos pequeños no invaden el sector de otra categoría", async (page) => {
@@ -651,7 +629,6 @@ addStatisticsStep("shared", "los gastos pequeños no invaden el sector de otra c
 });
 
 addStatisticsStep("shared", "las categorías conservan colores únicos y el drill-down semántico", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await openApp(page, seededStatistics);
   await waitForStatistics(page);
   await expectStatisticsCharts(page);
@@ -714,11 +691,9 @@ addStatisticsStep("shared", "las categorías conservan colores únicos y el dril
   expect(requestParams.get("date_to")).toBeTruthy();
   await expect(page.getByRole("button", {name: /^Quitar filtro Categoría:/})).toBeVisible();
   await expect(page.getByRole("button", {name: "Quitar filtro Reembolsos: Por fecha de compra"})).toBeVisible();
-  assertNoPageErrors();
 });
 
 addStatisticsStep("shared", "los informes a 320px conservan privacidad, vínculos y foco al ver más resultados", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 320, height: 667});
   await openPresetStatistics(page);
   await waitForStatistics(page);
@@ -768,11 +743,9 @@ addStatisticsStep("shared", "los informes a 320px conservan privacidad, vínculo
   await checkSheet();
   await page.keyboard.press("Escape");
   await expect(monthlyTableTrigger(page)).toBeFocused();
-  assertNoPageErrors();
 });
 
 addStatisticsStep("webkit", "la matriz de categorías conserva su lectura y navegación en desktop y móvil", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 1280, height: 900});
   await openApp(page, seededStatistics);
   await waitForStatistics(page);
@@ -845,13 +818,11 @@ addStatisticsStep("webkit", "la matriz de categorías conserva su lectura y nave
   await page.keyboard.press("Escape");
   await expect(advancedAnalysis).toHaveCount(0);
   await expect(analysisButton).toBeFocused();
-  assertNoPageErrors();
 });
 
 for (const viewport of [{label: "móvil", width: 390, height: 844}, {label: "desktop", width: 1280, height: 900}]) {
   for (const reducedMotion of [false, true] as const) {
     addStatisticsStep("webkit", `G12-G1 Estadísticas ${viewport.label} aplica rango personalizado conservando foco ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
-      const assertNoPageErrors = installPageErrorGuard(page);
       await page.setViewportSize({width: viewport.width, height: viewport.height});
       await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
       const {promise: customGate, resolve: releaseCustom} = Promise.withResolvers<void>();
@@ -899,7 +870,6 @@ for (const viewport of [{label: "móvil", width: 390, height: 844}, {label: "des
         await expect(summaryPanel).toBeVisible();
         await expect(filterSheet(page).getByRole("alert")).toHaveCount(0);
         expect(customRequests).toBe(1);
-        assertNoPageErrors();
       } finally {
         releaseCustom();
       }
@@ -909,7 +879,6 @@ for (const viewport of [{label: "móvil", width: 390, height: 844}, {label: "des
 
 for (const viewport of [{label: "estrecho", width: 320, height: 667}, {label: "móvil", width: 390, height: 700}, {label: "desktop", width: 1280, height: 480}]) {
   addStatisticsStep("webkit", `el detalle mensual vacío conserva selector y scroll en ${viewport.label}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: "reduce"});
     await openApp(page, seededStatistics);
@@ -939,13 +908,11 @@ for (const viewport of [{label: "estrecho", width: 320, height: 667}, {label: "m
     // WebKit may adjust document scroll as the summary below the focused control appears;
     // the user-visible invariant is that the focused selector stays at the same viewport position.
     expect((await selector.boundingBox())?.y).toBeCloseTo(selectorTopBefore!, 0);
-    assertNoPageErrors();
   });
 }
 
 for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "desktop", width: 1280, height: 480}]) {
   addStatisticsStep("webkit", `el informe conserva foco y scroll cuando el resultado pasa a vacío en ${viewport.label}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: "reduce"});
     const {promise: emptyReportGate, resolve: releaseEmptyReport} = Promise.withResolvers<void>();
@@ -1001,7 +968,6 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
       await expect(page.getByRole("region", {name: "Resumen complementario"})).toHaveCount(0);
       await expect(emptySummary).not.toContainText("0,00 €");
       await expect(page.locator(".stats-previous-label")).toHaveCount(0);
-      assertNoPageErrors();
     } finally {
       releaseEmptyReport();
     }
@@ -1009,7 +975,6 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
 }
 
 addStatisticsStep("chromium", "un error inicial ofrece reintento y recupera el informe", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   let failStatistics = true;
   await page.route("**/api/statistics/?**", async (route) => {
     if (failStatistics) {
@@ -1026,13 +991,11 @@ addStatisticsStep("chromium", "un error inicial ofrece reintento y recupera el i
   await page.getByRole("button", {name: "Reintentar"}).click();
   await recovered;
   await waitForStatistics(page);
-  assertNoPageErrors();
 });
 
 for (const viewport of [320, 390, 768, 1280]) {
   const scope: StatisticsScope = viewport === 320 || viewport === 768 ? "webkit" : "chromium";
   addStatisticsStep(scope, `no desborda y mantiene objetivos táctiles a ${viewport}px`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport, height: 900});
     await openApp(page, seededStatistics);
     await waitForStatistics(page);
@@ -1095,7 +1058,6 @@ for (const viewport of [320, 390, 768, 1280]) {
       await page.keyboard.press("Escape");
       await expect(monthlyTableTrigger(page)).toBeVisible();
     }
-    assertNoPageErrors();
   });
 }
 
@@ -1104,7 +1066,6 @@ for (const viewport of [
   {width: 1280, height: 900},
 ]) {
   addStatisticsStep("shared", `captura la pantalla estadística completa a ${viewport.width}px`, async (page, testInfo) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize(viewport);
     await page.clock.setFixedTime("2026-11-03T12:00:00+01:00");
     await openPresetStatistics(page);
@@ -1194,6 +1155,5 @@ for (const viewport of [
       // geometry, copy, colors and the whole report still remain under snapshot control.
       maxDiffPixelRatio: 0.015,
     });
-    assertNoPageErrors();
   });
 }

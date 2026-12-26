@@ -1,5 +1,5 @@
 import type {Page, TestInfo} from "playwright/test";
-import {expect, installPageErrorGuard, openApp, runAppSteps, test} from "./helpers";
+import {expect, openApp, runAppSteps, test} from "./helpers";
 
 const visiblePrimaryLabels = ["Resumen", "Movimientos", "Revisión", "Estadísticas"] as const;
 
@@ -8,7 +8,6 @@ test("la navegación móvil compartida conserva labels, temas y movimiento reduc
     {
       title: "la navegación móvil conserva labels legibles, nombres completos y targets táctiles",
       run: async (page, info) => {
-        const assertNoPageErrors = installPageErrorGuard(page);
         const nav = page.locator(".bottom-nav");
 
         for (const width of [320, 390, 448, 449]) {
@@ -64,13 +63,11 @@ test("la navegación móvil compartida conserva labels, temas y movimiento reduc
         await openApp(page);
         await page.screenshot({path: info.outputPath("desktop-1280.png"), animations: "disabled"});
 
-        assertNoPageErrors();
       },
     },
     {
       title: "la navegación respeta Mineral, Basalt y movimiento reducido",
       run: async (page, info) => {
-        const assertNoPageErrors = installPageErrorGuard(page);
         await page.setViewportSize({width: 390, height: 844});
 
         for (const theme of ["mineral", "basalt"] as const) {
@@ -123,7 +120,6 @@ test("la navegación móvil compartida conserva labels, temas y movimiento reduc
           }
         }
 
-        assertNoPageErrors();
       },
     },
   ];
@@ -133,7 +129,6 @@ test("la navegación móvil compartida conserva labels, temas y movimiento reduc
 
 test("las rutas secundarias tardan dos pulsaciones como máximo y la hoja anuncia la activa @chromium-only", async ({page}) => {
   test.setTimeout(60_000);
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 320, height: 844});
   await openApp(page);
 
@@ -176,11 +171,9 @@ test("las rutas secundarias tardan dos pulsaciones como máximo y la hoja anunci
     await expect(page).toHaveURL((url) => !url.searchParams.has("tab"));
   }
 
-  assertNoPageErrors();
 });
 
 test("abrir y cerrar Más conserva el scroll tras recibir la evolución del saldo @webkit-only", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   let resume!: () => void;
   const pending = new Promise<void>((resolve) => {resume = resolve;});
@@ -209,11 +202,9 @@ test("abrir y cerrar Más conserva el scroll tras recibir la evolución del sald
   await expect(sheet).toBeHidden();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBefore);
   await expect(more).toBeFocused();
-  assertNoPageErrors();
 });
 
 test("Movimientos y Revisión conservan filtros, detalle y fila de lectura al cambiar de pestaña", {tag: "@app-critical"}, async ({page, browserName}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 375, height: 535});
   await page.emulateMedia({reducedMotion: browserName === "webkit" ? "no-preference" : "reduce"});
   let insert = false;
@@ -265,11 +256,9 @@ test("Movimientos y Revisión conservan filtros, detalle y fila de lectura al ca
   await review.click();
   await expectReviewDetail();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(reviewTop);
-  assertNoPageErrors();
 });
 
 test("los accesos móviles de la cabecera y las opciones conservan su función @chromium-only", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 320, height: 640});
   await openApp(page);
   const add = page.getByRole("button", {name: "Añadir movimiento", exact: true});
@@ -298,5 +287,4 @@ test("los accesos móviles de la cabecera y las opciones conservan su función @
   await page.setViewportSize({width: 1024, height: 640});
   await expect(page.locator("#more-sheet")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.body.style.position)).toBe("");
-  assertNoPageErrors();
 });

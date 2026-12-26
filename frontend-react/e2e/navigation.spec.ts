@@ -1,5 +1,5 @@
 import type {Page} from "playwright/test";
-import {expect, installPageErrorGuard, openApp, openCreation, replaceControlledInput, runAppSteps, test} from "./helpers";
+import {expect, openApp, openCreation, replaceControlledInput, runAppSteps, test} from "./helpers";
 
 const authTestMode = process.env.E2E_AUTH_MODE === "1" || process.env.E2E_AUTH_TEST_MODE === "1";
 
@@ -18,7 +18,6 @@ test("la navegación compartida conserva foco, historial y confirmaciones", asyn
     {
       title: "la hoja Más navega en móvil y devuelve el foco al cerrarse",
       run: async (page: Page) => {
-        const assertNoPageErrors = installPageErrorGuard(page);
         await page.setViewportSize({width: 390, height: 844});
         await loginAsE2eOperator(page);
         await openApp(page);
@@ -54,13 +53,11 @@ test("la navegación compartida conserva foco, historial y confirmaciones", asyn
         await expect(rail.locator('a[href="/exportar/excel/"]')).toHaveCount(0);
         await page.getByRole("button", {name: /^Datos y copias/}).click();
         await expect(page.getByRole("link", {name: "Excel", exact: true})).toHaveAttribute("href", "/exportar/excel/");
-        assertNoPageErrors();
       },
     },
     {
       title: "el historial del navegador recorre las secciones operativas",
       run: async (page: Page) => {
-        const assertNoPageErrors = installPageErrorGuard(page);
         await page.setViewportSize({width: 1280, height: 900});
         await loginAsE2eOperator(page);
         await openApp(page);
@@ -74,13 +71,11 @@ test("la navegación compartida conserva foco, historial y confirmaciones", asyn
         await page.goForward();
         await expect(page.getByRole("heading", {name: "Movimientos", exact: true})).toBeVisible();
         await expect(page.getByRole("heading", {name: "Añadir ingreso o gasto"})).toBeHidden();
-        assertNoPageErrors();
       },
     },
     {
       title: "la confirmación de datos sin conexión devuelve el foco a su disparador",
       run: async (page: Page) => {
-        const assertNoPageErrors = installPageErrorGuard(page);
         await loginAsE2eOperator(page);
         await openApp(page, "/?tab=settings");
         await page.getByRole("button", {name: /^Datos y copias/}).click();
@@ -91,14 +86,12 @@ test("la navegación compartida conserva foco, historial y confirmaciones", asyn
         await dialog.getByRole("button", {name: "Cancelar"}).click();
         await expect(dialog).toBeHidden();
         await expect(trigger).toBeFocused();
-        assertNoPageErrors();
       },
     },
   ], (step, page) => step.run(page));
 });
 
 test("el alias de Automatizaciones conserva focus y rule al abrir Ajustes @webkit-only", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 1280, height: 900});
   await loginAsE2eOperator(page);
   await page.route("**/api/category-rules/", async (route) => {
@@ -128,11 +121,9 @@ test("el alias de Automatizaciones conserva focus y rule al abrir Ajustes @webki
   const description = editor.getByRole("textbox", {name: "Texto a reconocer", exact: true});
   await expect(description).toBeFocused();
   await expect(description).toHaveValue("SUPERMERCADO E2E");
-  assertNoPageErrors();
 });
 
 test("el detalle de cuenta reconcilia un extracto y conserva su salto al ledger @chromium-only", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await loginAsE2eOperator(page);
   const bootstrap = await page.request.get("/api/bootstrap/");
   const account = (await bootstrap.json()).accounts.find((item: {name: string}) => item.name === "Cuenta diaria E2E");
@@ -149,11 +140,9 @@ test("el detalle de cuenta reconcilia un extracto y conserva su salto al ledger 
   await expect(page).toHaveURL((url) => url.searchParams.get("account") === String(account.id));
   await page.goBack();
   await expect(page.getByRole("heading", {name: "Cuenta diaria E2E", exact: true})).toBeVisible();
-  assertNoPageErrors();
 });
 
 test("la diferencia de cierre bancario abre los movimientos de la cuenta y del día", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await loginAsE2eOperator(page);
   const bootstrap = await page.request.get("/api/bootstrap/");
   const account = (await bootstrap.json()).accounts.find((item: {name: string}) => item.name === "Cuenta diaria E2E");
@@ -178,11 +167,9 @@ test("la diferencia de cierre bancario abre los movimientos de la cuenta y del d
     url.searchParams.get("date_to") === discrepancy.date,
   );
   expect((await ledgerResponse).ok()).toBeTruthy();
-  assertNoPageErrors();
 });
 
 test("el menú permanece en su sitio y las ayudas del lateral se pueden descartar", async ({page}, info) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 1280, height: 720});
   await openApp(page);
   const rail = page.locator(".desktop-rail");
@@ -226,7 +213,6 @@ test("el menú permanece en su sitio y las ayudas del lateral se pueden descarta
   await toggle.click();
   await expect(rail).toHaveCSS("width", "208px");
   await expect(toggle).toBeFocused();
-  assertNoPageErrors();
 });
 
 test("Añadir al plan muestra las opciones aunque se esté leyendo el calendario", async ({page}) => {

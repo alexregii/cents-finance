@@ -1,10 +1,9 @@
-import {expect, installPageErrorGuard, openApp, test} from "./helpers";
+import {expect, openApp, test} from "./helpers";
 
 type BootstrapMetrics = {metrics: {start: string; end: string; total_balance: number; income: number; expense: number}};
 type TransactionList = {count: number; results: Array<{date: string; kind: string; signed_amount: number}>};
 
 test("el traspaso crea dos apuntes y no altera saldo total, ingresos ni gastos", {tag: ["@app-critical", "@chromium-only"]}, async ({page, request}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const before = await (await request.get("/api/bootstrap/")).json() as BootstrapMetrics;
   await openApp(page, "/?tab=transactions");
 
@@ -35,5 +34,4 @@ test("el traspaso crea dos apuntes y no altera saldo total, ingresos ni gastos",
   expect(movements.results.map((item) => item.date)).toEqual([before.metrics.start, before.metrics.start]);
   expect(movements.results.map((item) => item.kind).sort()).toEqual(["transfer_in", "transfer_out"]);
   expect(movements.results.reduce((total, item) => total + item.signed_amount, 0)).toBe(0);
-  assertNoPageErrors();
 });

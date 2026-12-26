@@ -1,5 +1,5 @@
 import type {Locator, Page} from "playwright/test";
-import {expect, installPageErrorGuard, openApp, test, toggleAmounts} from "./helpers";
+import {expect, openApp, test, toggleAmounts} from "./helpers";
 
 // Every case starts with a fresh worker database. Always cover the December rollover.
 const sourceMonth = "2098-12";
@@ -72,7 +72,6 @@ async function expectCopyPanelGeometry(panel: Locator, rowCount: number) {
 }
 
 test("M15 la vista previa muestra nuevos, existentes e inactivos sin escribir y copia solo el valor seleccionado por defecto", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 900});
   expect((await page.request.get("/api/auth/session/")).status()).toBe(200);
   const {headers, createExpenseCategory, createBudget} = await budgetSetup(page);
@@ -135,11 +134,9 @@ test("M15 la vista previa muestra nuevos, existentes e inactivos sin escribir y 
   const copiedRow = page.locator(".budget-row").filter({hasText: "ZZZ Nueva M15"}).first();
   await expect(copiedRow).toBeFocused();
   await expect(copiedRow).toBeInViewport();
-  assertNoPageErrors();
 });
 
 test("M15 el overwrite existente requiere selección expresa y respeta la privacidad", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 320, height: 900});
   await openApp(page, `/?tab=planning&plan_month=${targetMonth}`);
   await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
@@ -171,11 +168,9 @@ test("M15 el overwrite existente requiere selección expresa y respeta la privac
   await expect(page.getByRole("button", {name: "Copiar de otro mes", exact: true})).toBeEnabled();
   expect((await getBudgets(page, targetMonth)).get(categoryId)?.limit).toBe(245.5);
   await expect(page.locator(".app-frame")).toHaveClass(/is-privacy-mode/);
-  assertNoPageErrors();
 });
 
 test("M15 una vista previa obsoleta no aplica parcialmente y permite regenerarla @chromium-only", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 1280, height: 900});
   await openApp(page, `/?tab=planning&plan_month=${targetMonth}`);
   await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
@@ -209,5 +204,4 @@ test("M15 una vista previa obsoleta no aplica parcialmente y permite regenerarla
 
   await panel.getByRole("button", {name: "Ver vista previa"}).click();
   await expectPreview(panel, "Vista previa: 1 presupuesto nuevo, 1 presupuesto existente y 0 categorías inactivas.");
-  assertNoPageErrors();
 });

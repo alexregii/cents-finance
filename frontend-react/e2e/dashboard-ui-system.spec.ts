@@ -3,7 +3,7 @@ import type {BootstrapPayload} from "../src/shared/model/bootstrap";
 import type {DashboardOverview} from "../src/shared/model/dashboard";
 import {controlGeometry, expectDailyBalanceControl, mockSnapshotRead, registerAppStepGroup, septemberSnapshot, type AppStep} from "./dashboard-helpers";
 import {expectDialogDismissal} from "./dialog-helpers";
-import {e2eApiOrigin, expect, focusMotionPairwiseStates, installPageErrorGuard, notifyOnline, openApp, resetE2eDatabase, runAppSteps, test, toggleAmounts} from "./helpers";
+import {e2eApiOrigin, expect, focusMotionPairwiseStates, notifyOnline, openApp, resetE2eDatabase, runAppSteps, test, toggleAmounts} from "./helpers";
 
 function assignedBrowser(viewport: {width: number}, reducedMotion: boolean) {
   return (viewport.width <= 480) !== reducedMotion ? "@chromium-only" : "@webkit-only";
@@ -18,7 +18,6 @@ const dashboardMotionScenarios = dashboardViewports.flatMap((viewport) =>
 );
 
 test("Resumen carga una sola serie al entrar, la recorre por teclado y abre el movimiento correcto", {tag: "@app-critical"}, async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const endpoint = "/api/dashboard/overview/";
   const requests: string[] = [];
   page.on("request", (request) => {if (request.url().endsWith(endpoint)) requests.push(request.url());});
@@ -58,7 +57,6 @@ test("Resumen carga una sola serie al entrar, la recorre por teclado y abre el m
   expect(new URL(page.url()).searchParams.get("exact_description")).toBe(latest.description);
   await expect(page.locator(`[data-ledger-item-id="${latest.id}"]`)).toBeVisible();
   expect(requests).toHaveLength(1);
-  assertNoPageErrors();
 });
 
 test("Resumen mantiene la densidad guardada al cambiar de sección y al recargar", async ({page}) => {
@@ -97,7 +95,6 @@ test("La privacidad retira los importes y la evolución también de la vista de 
 });
 
 test("Resumen lleva del aviso de patrones al apartado de suscripciones de Plan", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 320, height: 720});
   await page.route("**/api/bootstrap/", async (route) => {
     const response = await route.fetch();
@@ -116,7 +113,6 @@ test("Resumen lleva del aviso de patrones al apartado de suscripciones de Plan",
   await expect(page.locator("#planning-candidates-heading")).toBeFocused();
   await expect(page.locator("#planning-candidates-heading")).toBeInViewport();
   await expect(page).toHaveURL(/\?tab=planning#planning-candidates-heading$/);
-  assertNoPageErrors();
 });
 
 test("Los avisos de Resumen abren el gasto pendiente de categorizar y las colas correctas", {tag: "@app-critical"}, async ({page}) => {
@@ -230,7 +226,6 @@ async function openDashboardMore(page: Page) {
 
 for (const width of [320, 375, 390, 1024, 1280]) {
   test(`Resumen consume controles estables a ${width}px ${width <= 480 ? "@chromium-only" : "@webkit-only"}`, {tag: "@app-critical"}, async ({page}, testInfo) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width, height: 900});
     await openApp(page, "/");
     const main = page.locator("#main-content");
@@ -275,7 +270,6 @@ for (const width of [320, 375, 390, 1024, 1280]) {
     await page.keyboard.press("Escape");
     await expect(customize).toBeFocused();
 
-    assertNoPageErrors();
   });
 }
 
@@ -287,7 +281,6 @@ function signal() {
 }
 
 addDashboardStep("@chromium-only", "el dashboard conserva el resumen y el foco mientras se actualiza el bootstrap", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   await openApp(page, "/");
 
@@ -330,14 +323,12 @@ addDashboardStep("@chromium-only", "el dashboard conserva el resumen y el foco m
     await expect(total.locator("number-flow-react")).toBeVisible();
     await expect(accounts).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
-    assertNoPageErrors();
   } finally {
     releaseBootstrap();
   }
 });
 
 addDashboardStep("@webkit-only", "Inicio conserva el resumen tras un fallo temporal y retira los datos si se deniega el acceso", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   await openApp(page, "/");
   const reading = page.getByRole("region", {name: "Estado del mes"});
@@ -371,13 +362,11 @@ addDashboardStep("@webkit-only", "Inicio conserva el resumen tras un fallo tempo
   await page.getByRole("button", {name: "Reintentar", exact: true}).click();
   await expect(reading).toBeVisible();
   await expect(page.getByText("Acceso denegado.", {exact: true})).toHaveCount(0);
-  assertNoPageErrors();
 });
 
 for (const reducedMotion of [false, true] as const) {
   const browserTag = reducedMotion ? "@chromium-only" : "@webkit-only";
   addDashboardStep(browserTag, `volver a la aplicación actualiza en segundo plano y mantiene la geometría móvil${reducedMotion ? " con movimiento reducido" : ""}`, async (page, testInfo) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     resetE2eDatabase(testInfo);
     const apiOrigin = e2eApiOrigin(testInfo);
     await page.setViewportSize({width: 390, height: 844});
@@ -426,13 +415,11 @@ for (const reducedMotion of [false, true] as const) {
     await (await response).finished();
     await expect(main).toBeFocused();
     expect(await layout()).toEqual(before);
-    assertNoPageErrors();
   });
 }
 
 
 addDashboardStep("@webkit-only", "reemplazar el snapshot devuelve el foco al disparador por teclado y puntero", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   await page.route("**/api/bootstrap/", async (route) => {
     const response = await route.fetch();
@@ -446,7 +433,6 @@ addDashboardStep("@webkit-only", "reemplazar el snapshot devuelve el foco al dis
   const saveSnapshot = page.getByRole("button", {name: "Guardar cierre"});
   const dialog = page.getByRole("dialog", {name: "¿Reemplazar el cierre mensual?"});
   await expectDialogDismissal(page, saveSnapshot, dialog);
-  assertNoPageErrors();
 });
 
 async function setLastSnapshotMonth(page: Page, month: string) {
@@ -483,7 +469,6 @@ async function trackPreviewMotion(page: Page, reducedMotion: boolean) {
 }
 
 addDashboardMotion("Guardar snapshot conserva foco, lectura y reintento", async ({viewport, reducedMotion}, page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
   await setLastSnapshotMonth(page, "");
@@ -553,13 +538,11 @@ addDashboardMotion("Guardar snapshot conserva foco, lectura y reintento", async 
   await expect(saveSnapshot).toBeFocused();
   await expect(page.getByRole("button", {name: "Ver cierre"})).toBeVisible();
   await expectFocusTargetVisible(saveSnapshot);
-  assertNoPageErrors();
 });
 
 for (const viewport of dashboardViewports) {
   const browserTag = viewport.width <= 480 ? "@webkit-only" : "@chromium-only";
   addDashboardStep(browserTag, `cerrar snapshot restaura el foco visible en ${viewport.label} con teclado y puntero`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await setLastSnapshotMonth(page, septemberSnapshot.month);
     await mockSnapshotRead(page);
@@ -586,13 +569,11 @@ for (const viewport of dashboardViewports) {
     await expect(viewSnapshot).toBeFocused();
     await expectFocusTargetVisible(viewSnapshot);
     await expect(page.locator(".snapshot-widget").getByText("Guardado · septiembre de 2026")).toBeVisible();
-    assertNoPageErrors();
   });
 }
 
 
 addDashboardMotion("Ver cierre conserva foco y lectura", async ({viewport, reducedMotion}, page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
   await setLastSnapshotMonth(page, septemberSnapshot.month);
@@ -657,13 +638,11 @@ addDashboardMotion("Ver cierre conserva foco y lectura", async ({viewport, reduc
   expect(Math.abs(buttonTopAfterSuccess - buttonTopBefore)).toBeLessThan(1);
   await checkPreviewMotion();
   await expect(page.locator(".snapshot-widget").getByText("Guardado · septiembre de 2026")).toBeVisible();
-  assertNoPageErrors();
 });
 
 for (const viewport of dashboardViewports) {
   const browserTag = viewport.width <= 480 ? "@webkit-only" : "@chromium-only";
   addDashboardStep(browserTag, `Ver cierre conserva el preview anterior si falla la recarga en ${viewport.label}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await setLastSnapshotMonth(page, septemberSnapshot.month);
     let requestCount = 0;
@@ -704,7 +683,6 @@ for (const viewport of dashboardViewports) {
     await expect(page.locator(".snapshot-widget").getByText("Guardado · septiembre de 2026")).toBeVisible();
     const buttonTopAfterError = await viewSnapshot.evaluate((element) => element.getBoundingClientRect().top);
     expect(Math.abs(buttonTopAfterError - buttonTopBefore)).toBeLessThan(1);
-    assertNoPageErrors();
   });
 }
 
@@ -726,7 +704,6 @@ test("Dashboard Más información conserva el foco y devuelve a la posición ini
   const steps = focusMotionPairwiseStates(dashboardViewports).map(({viewport, input, reducedMotion}) => ({
     title: `Dashboard Más información conserva foco con ${input} en ${viewport.label} (movimiento ${reducedMotion ? "reducido" : "normal"})`,
     run: async (page: Page) => {
-      const assertNoPageErrors = installPageErrorGuard(page);
       await page.setViewportSize({width: viewport.width, height: viewport.height});
       await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
       await openApp(page, "/");
@@ -752,7 +729,6 @@ test("Dashboard Más información conserva el foco y devuelve a la posición ini
       await expectFocusTargetVisible(trigger);
       const top = await trigger.evaluate((element) => element.getBoundingClientRect().top);
       expect(Math.abs(top - triggerTopBefore)).toBeLessThan(2);
-      assertNoPageErrors();
     },
   }));
   await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page));
@@ -761,7 +737,6 @@ test("Dashboard Más información conserva el foco y devuelve a la posición ini
 for (const viewport of dashboardViewports) {
   const browserTag = viewport.width <= 480 ? "@webkit-only" : "@chromium-only";
   addDashboardStep(browserTag, `Dashboard mantiene el estado adicional al cerrar y reabrir en ${viewport.label}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await setLastSnapshotMonth(page, septemberSnapshot.month);
     await mockSnapshotRead(page);
@@ -782,13 +757,11 @@ for (const viewport of dashboardViewports) {
     await expect(preview).toBeVisible();
     expect(await preview.evaluate((element) => element.textContent)).toBe(savedPreview);
     await expect(trigger).toBeFocused();
-    assertNoPageErrors();
   });
 }
 
 
 addDashboardStep("@webkit-only", "cambiar la densidad y reordenar módulos conserva foco y scroll con movimiento reducido", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 1280, height: 900});
   await page.emulateMedia({reducedMotion: "reduce"});
   await openApp(page, "/");
@@ -841,11 +814,9 @@ addDashboardStep("@webkit-only", "cambiar la densidad y reordenar módulos conse
   const activityTitles = await main.locator(".dashboard-more-content :is(.activity-accounts-widget, .dashboard-recent) h2").allTextContents();
   expect(activityTitlesBefore).toHaveLength(2);
   expect(activityTitles).toEqual([...activityTitlesBefore].reverse());
-  assertNoPageErrors();
 });
 
 addDashboardStep("@chromium-only", "anima el cambio de tamaño de las regiones cuando el usuario permite movimiento", async (page) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 1280, height: 900});
   await page.emulateMedia({reducedMotion: "no-preference"});
   await openApp(page, "/");
@@ -887,13 +858,11 @@ addDashboardStep("@chromium-only", "anima el cambio de tamaño de las regiones c
   expect(frames.some(({height, transform}) =>
     transform !== "none" && height < initial - 1 && height > final + 1,
   )).toBe(true);
-  assertNoPageErrors();
 });
 
 for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "desktop", width: 1280, height: 480}]) {
   const browserTag = viewport.width <= 480 ? "@webkit-only" : "@chromium-only";
   addDashboardStep(browserTag, `Resumen conserva lectura al entrar en el estado vacío de actividad en ${viewport.label}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: "reduce"});
     await page.route("**/api/bootstrap/", async (route) => {
@@ -921,7 +890,6 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
     expect((await compact.boundingBox())!.y).toBeCloseTo(buttonTopBefore, 0);
     const geometry = await dashboardGeometry(page);
     expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth);
-    assertNoPageErrors();
   });
 }
 
@@ -929,7 +897,6 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
 for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "desktop", width: 1280, height: 480}]) {
   const browserTag = viewport.width <= 480 ? "@chromium-only" : "@webkit-only";
   addDashboardStep(browserTag, `ocultar el módulo de cuentas conserva foco y lectura en ${viewport.label}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: "reduce"});
     let preferences: Record<string, unknown> = {};
@@ -985,7 +952,6 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
     await main.getByRole("button", {name: "Volver al resumen"}).press("Enter");
     await expect(main.getByRole("button", {name: "Más información"})).toBeFocused();
     await expect(main.getByRole("heading", {name: "Saldo total", exact: true})).toBeVisible();
-    assertNoPageErrors();
   });
 }
 

@@ -1,7 +1,6 @@
-import {expect, installPageErrorGuard, openApp, test} from "./helpers";
+import {expect, openApp, test} from "./helpers";
 
 test("el historial de reglas conserva aplicación y undo tras navegar y volver a entrar @webkit-only", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   let status: "completed" | "undone" = "completed";
   const application = () => ({
     id: 17,
@@ -63,5 +62,4 @@ test("el historial de reglas conserva aplicación y undo tras navegar y volver a
   await expect(targetRow.getByText("2 movimientos · 1 operación bancaria", {exact: true})).toBeVisible();
   await expect(targetRow.getByRole("button", {name: "Deshecha"})).toBeVisible();
   await expect(targetRow.getByRole("button", {name: "Deshacer aplicación"})).toHaveCount(0);
-  assertNoPageErrors();
 });

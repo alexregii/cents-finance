@@ -1,5 +1,5 @@
 import type {Page} from "playwright/test";
-import {expect, installPageErrorGuard, openApp, runAppSteps, test} from "./helpers";
+import {expect, openApp, runAppSteps, test} from "./helpers";
 
 const boundaryGroups = [
   {
@@ -152,7 +152,6 @@ const inspectResponsiveSurface = (page: Page) => page.evaluate(() => {
 
 test("los puntos de corte críticos mantienen layout y controles accesibles", {tag: "@app-critical"}, async ({page}) => {
   test.setTimeout(90_000);
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: boundaryGroups[0].widths[0], height: 900});
   await openApp(page);
 
@@ -176,11 +175,9 @@ test("los puntos de corte críticos mantienen layout y controles accesibles", {t
     }
   }
 
-  assertNoPageErrors();
 });
 
 test("las barras dejan sitio a cinco movimientos y tres propuestas completas en móvil", {tag: "@app-critical"}, async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 375, height: 667});
   await openApp(page, "/?tab=transactions");
   for (const [section, title, selector, minimum] of [
@@ -215,11 +212,9 @@ test("las barras dejan sitio a cinco movimientos y tres propuestas completas en 
       || (amount.bottom > date.top && amount.top < date.bottom && amount.left < date.right && amount.right > date.left);
   }).map((row) => row.getAttribute("data-review-item")));
   expect(invalidCards).toEqual([]);
-  assertNoPageErrors();
 });
 
 test("Movimientos no agranda el título al bajar de 23rem @chromium-only", async ({page}) => {
-  const assertNoPageErrors = installPageErrorGuard(page);
   const titleSizes: number[] = [];
   await page.setViewportSize({width: 320, height: 900});
   await openApp(page, "/?tab=transactions");
@@ -241,7 +236,6 @@ test("Movimientos no agranda el título al bajar de 23rem @chromium-only", async
 
   expect(titleSizes[0]).toBeLessThanOrEqual(titleSizes[2]);
   expect(titleSizes[1]).toBeLessThanOrEqual(titleSizes[2]);
-  assertNoPageErrors();
 });
 
 test("el catálogo y el rail desktop conservan geometría, teclado y persistencia @webkit-only", async ({browser}, testInfo) => {
@@ -249,7 +243,6 @@ test("el catálogo y el rail desktop conservan geometría, teclado y persistenci
     {
       title: "el catálogo de categorías conserva acciones táctiles ordenadas en móvil",
       run: async (page) => {
-        const assertNoPageErrors = installPageErrorGuard(page);
         await page.setViewportSize({width: 320, height: 900});
         await openApp(page, "/?tab=settings&settings_section=classification");
         await waitForSettledView(page, "Ajustes");
@@ -281,13 +274,11 @@ test("el catálogo y el rail desktop conservan geometría, teclado y persistenci
             .map((button) => button.getBoundingClientRect().height);
           return heights.length ? Math.min(...heights) : 0;
         })).toBeGreaterThanOrEqual(44);
-        assertNoPageErrors();
       },
     },
     {
       title: "el catálogo no recorta contenido en una web app de iPhone 16",
       run: async (page) => {
-        const assertNoPageErrors = installPageErrorGuard(page);
         await page.setViewportSize({width: 393, height: 852});
         await openApp(page, "/?tab=settings&settings_section=classification");
         await waitForSettledView(page, "Ajustes");
@@ -304,14 +295,12 @@ test("el catálogo y el rail desktop conservan geometría, teclado y persistenci
         });
 
         expect(overflow).toEqual({panel: 0, manager: 0, filters: 0});
-        assertNoPageErrors();
       },
     },
     {
       title: "el rail desktop se contrae con teclado, conserva accesibilidad y persiste la preferencia",
       timeoutMs: 90_000,
       run: async (page) => {
-        const assertNoPageErrors = installPageErrorGuard(page);
         await page.setViewportSize({width: 1024, height: 900});
         await openApp(page, "/");
 
@@ -379,7 +368,6 @@ test("el catálogo y el rail desktop conservan geometría, teclado y persistenci
           await expect(page.locator("#desktop-rail, aside.desktop-rail")).toBeHidden();
           await expect(page.getByRole("button", {name: /barra lateral/i})).toBeHidden();
 
-        assertNoPageErrors();
       },
     },
   ];

@@ -1,10 +1,9 @@
 import type {Page, TestInfo} from "playwright/test";
-import {expect, installPageErrorGuard, openApp, runAppSteps, test} from "./helpers";
+import {expect, openApp, runAppSteps, test} from "./helpers";
 
 const scenarioTimeout = 30_000;
 
 async function verifySettingsDestinations(page: Page, testInfo: TestInfo, width: number) {
-  const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width, height: 900});
   await openApp(page, "/?tab=settings");
 
@@ -166,7 +165,6 @@ async function verifySettingsDestinations(page: Page, testInfo: TestInfo, width:
   await importSection.getByRole("button", {name: "Nuevo perfil"}).click();
   await expect(profileName).toHaveValue("Perfil borrador E2E");
 
-  assertNoPageErrors();
 }
 
 for (const [browserTag, widths] of [["@chromium-only", [320, 1024]], ["@webkit-only", [390, 1440]]] as const) {
@@ -238,7 +236,6 @@ test("la preview de desactivación conserva el foco con click de puntero @webkit
 });
 
 test("Editar categorías conserva las favoritas y la jerarquía tras recargar", async ({page}) => {
-  const clean = installPageErrorGuard(page);
   await openApp(page, "/?tab=settings&settings_section=classification");
   await page.getByRole("button", {name: "Marcar Ocio E2E como favorita"}).click();
   await expect(page.getByRole("button", {name: "Quitar Ocio E2E de favoritas"})).toBeVisible();
@@ -254,11 +251,9 @@ test("Editar categorías conserva las favoritas y la jerarquía tras recargar", 
   await expect(page.getByRole("button", {name: "Quitar Ocio familiar de favoritas"})).toBeVisible();
   const child = page.locator('.catalog-group > [data-category-id="5"] + .catalog-group-children > [data-category-id="6"]');
   await expect(child.getByRole("button", {name: "Acciones de Salidas E2E"})).toBeVisible();
-  clean();
 });
 
 test("Fusionar categorías muestra el impacto y permite deshacerlo sin salir de Ajustes", async ({page}, testInfo) => {
-  const clean = installPageErrorGuard(page);
   await page.setViewportSize({width: testInfo.project.name === "webkit" ? 375 : 1180, height: 800});
   await openApp(page, "/?tab=settings&settings_section=classification");
   const category = page.getByRole("button", {name: "Acciones de Salidas E2E"});
@@ -280,5 +275,4 @@ test("Fusionar categorías muestra el impacto y permite deshacerlo sin salir de 
   await category.click();
   await page.getByRole("button", {name: "Ver movimientos", exact: true}).click();
   await expect(page).toHaveURL((url) => url.searchParams.get("tab") === "transactions" && url.searchParams.get("category") === "6");
-  clean();
 });
