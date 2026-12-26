@@ -12,6 +12,8 @@ export type ReviewComparison = Readonly<{
 // Older cached pages don't carry the decision policy. Only those pages
 // need the compatibility paths in the adapters.
 export interface ReviewEvidence {
+  /** An explicit opt-in reference to a versioned rule match, never a draft category. */
+  category_suggestion?: Readonly<{source: "rule"; rule_id: number}> | null;
   reopened_refund?: {id: number; date: string; description: string} | null;
   reopened_split?: {
     transaction_id: number;
