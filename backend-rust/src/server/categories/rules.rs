@@ -703,7 +703,7 @@ pub fn apply_review(db: &mut Connection, id: i64, body: &[u8]) -> Outcome {
     }
     super::write(db, |tx| {
         let (rule, edits) = review_selection(tx, id, rows)?;
-        apply_records(tx, &rule, edits.into_iter())
+        apply_records(tx, &rule, edits.iter().copied())
     })
 }
 
@@ -725,7 +725,7 @@ fn apply_suggestion(
         if version(tx)? != before {
             return Err(Error::ReviewChanged);
         }
-        apply_records(tx, &rule, edits.into_iter())
+        apply_records(tx, &rule, edits.iter().copied())
     })
 }
 
