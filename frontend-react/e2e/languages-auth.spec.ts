@@ -132,3 +132,42 @@ test("a missing language chunk cannot lock out the owner or replace a stored cho
   await page.reload();
   await expect(page.getByRole("heading", {name: "Connexion"})).toBeVisible();
 });
+
+test.describe("installed languages", () => {
+  test.use({serviceWorkers: "allow"});
+
+  test("a stopped server leaves both new languages available without exposing the ledger", async ({page}, testInfo) => {
+    testInfo.setTimeout(60_000);
+    await page.setViewportSize({width: 390, height: 844});
+    await withStandaloneLedger(testInfo, "owner", async origin => {
+      await page.goto(origin + "/?tab=accounts");
+      await page.getByLabel(es["auth.username"], {exact: true}).fill("e2e-operator");
+      const password = page.getByLabel(es["auth.password"], {exact: true});
+      await password.fill("E2E-only-test-password-2026!");
+      await password.press("Enter");
+      await expect(page.locator(".accounts-view")).toBeVisible();
+      await page.waitForFunction(() => navigator.serviceWorker.controller?.state === "activated");
+      const paths = await page.evaluate(async () => {
+        const names = (await caches.keys()).filter(name => name.startsWith("mis-cuentas-shell-"));
+        return (await Promise.all(names.map(async name => (await (await caches.open(name)).keys())
+          .map(request => new URL(request.url).pathname)))).flat();
+      });
+      expect(paths).toEqual(expect.arrayContaining(["/", "/manifest.webmanifest", "/manifest.es.webmanifest",
+        "/manifest.fr.webmanifest", "/manifest.de.webmanifest"]));
+      expect(paths.some(path => path.startsWith("/api/"))).toBe(false);
+    });
+
+    // The fixture has stopped its own server. Neither catalog was requested
+    // by the Spanish login, so each reload must use the installed app shell.
+    for (const locale of ["fr", "de"] as const) {
+      const text = languages[locale];
+      await page.evaluate(code => localStorage.setItem("app.locale.v1", code), locale);
+      await page.reload({waitUntil: "domcontentloaded"});
+      await expect(page.getByRole("heading", {name: text["auth.loginTitle"], exact: true})).toBeVisible();
+      await expect(page.getByRole("button", {name: text["auth.retryConnection"]})).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute("lang", locale);
+      await expect(page.locator(".accounts-view")).toHaveCount(0);
+      await checkWidth(page);
+    }
+  });
+});
