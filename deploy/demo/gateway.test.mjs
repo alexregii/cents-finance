@@ -1,9 +1,19 @@
 import assert from "node:assert/strict";
 import {once} from "node:events";
+import {readFileSync} from "node:fs";
 import test from "node:test";
+import {runInNewContext} from "node:vm";
 import {server} from "./gateway.mjs";
 
-test("the public tour keeps the demo login and bootstrap tokens on the server", async t => {
+const notices = [
+  ["fr", "Démo en lecture seule"],
+  ["es", "Demo de solo lectura"],
+  ["it", "Read-only demo"],
+  ["de", "Demo im Lesemodus"],
+  ["en", "Read-only demo"],
+];
+
+test("the public tour keeps tokens private and serves only the four supported manifests", async t => {
   const visit = globalThis.fetch;
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -11,6 +21,7 @@ test("the public tour keeps the demo login and bootstrap tokens on the server", 
     calls.push([pathname, options.headers?.cookie]);
     const headers = new Headers();
     headers.append("set-cookie", "csrftoken=internal; Path=/");
+    if (pathname.endsWith(".webmanifest")) return new Response(pathname, {headers});
     if (pathname === "/api/auth/login/") {
       headers.append("set-cookie", "sessionid=server-only; HttpOnly; Path=/");
       return Response.json({
@@ -41,11 +52,62 @@ test("the public tour keeps the demo login and bootstrap tokens on the server", 
     if (path.includes("bootstrap")) assert.equal(data.accounts[0].name, "Example");
     else assert.equal(data.authenticated && data.demo_mode, true);
   }
-  assert.equal((await visit(base + "/api/transactions/", {method: "POST"})).status, 405);
+  const manifests = ["/manifest.webmanifest", "/manifest.es.webmanifest", "/manifest.fr.webmanifest", "/manifest.de.webmanifest"];
+  for (const path of manifests) {
+    const response = await visit(base + path, {headers: {cookie: "sessionid=visitor"}});
+    assert.equal(response.status, 200, path);
+    assert.equal(response.headers.has("set-cookie"), false);
+    assert.equal(await response.text(), path);
+  }
+  assert.equal((await visit(base + "/manifest.it.webmanifest")).status, 404);
+  for (const [lang, text] of notices) {
+    const response = await visit(base + "/api/transactions/", {
+      method: "POST", headers: {"accept-language": lang === "fr" ? "fr-CA,en;q=0.8" : lang},
+    });
+    assert.equal(response.status, 405);
+    assert.deepEqual(await response.json(), {error: text});
+  }
   assert.equal((await visit(base + "/exportar/excel/")).status, 404);
   assert.deepEqual(calls, [
     ["/api/auth/session/", undefined],
     ["/api/auth/login/", "csrftoken=internal"],
     ["/api/bootstrap/", "sessionid=server-only"],
+    ...manifests.map(path => [path, undefined]),
   ]);
+});
+
+test("the tour mounts immediately and follows the app language for its banner and blocked writes", async () => {
+  let update, bar;
+  const file = {disabled: false};
+  const document = {
+    documentElement: {lang: "fr"},
+    createElement: () => ({style: {}, append(...children) { this.children = children; }}),
+    querySelector: selector => selector === ".app-shell",
+    querySelectorAll: selector => selector === "input[type=file]:not(:disabled)" && !file.disabled ? [file] : [],
+    body: {prepend(node) { assert.equal(bar, undefined); bar = node; node.isConnected = true; }},
+  };
+  class MutationObserver {
+    constructor(callback) { update = callback; }
+    observe(target, options) {
+      assert.equal(target, document.documentElement);
+      assert.ok(options.attributes && options.attributeFilter.includes("lang"));
+    }
+  }
+  const window = {fetch: assert.fail};
+  runInNewContext(readFileSync(new URL("./public.js", import.meta.url), "utf8"), {document, window, MutationObserver, Response});
+  assert.ok(bar, "the app shell already exists");
+  assert.ok(file.disabled);
+  const [message, source] = bar.children;
+  const repo = "https://github.com/alexregii/cents-finance";
+  for (const [lang, text] of notices) {
+    if (document.documentElement.lang !== lang) {
+      document.documentElement.lang = lang;
+      update();
+    }
+    assert.equal(message.textContent, text);
+    assert.equal(source.href, lang === "es" ? repo + "/blob/main/README.es.md" : repo);
+    const response = await window.fetch("/api/transactions/", {method: "POST"});
+    assert.equal(response.status, 405);
+    assert.deepEqual(await response.json(), {error: text});
+  }
 });

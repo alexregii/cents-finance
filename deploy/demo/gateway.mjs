@@ -3,13 +3,18 @@ import http from "node:http";
 import {readFileSync} from "node:fs";
 
 const boot = readFileSync(new URL("./public.js", import.meta.url));
+const readOnly = new Map([
+  ["es", "Demo de solo lectura"],
+  ["fr", "Démo en lecture seule"],
+  ["de", "Demo im Lesemodus"],
+]);
 const api = new Set([
   "bootstrap", "options", "dashboard/overview", "dashboard/preferences", "dashboard/snapshot",
   "transactions", "accounts", "bank-review", "imports", "statistics", "monthly-closes", "planning",
   "planning/calendar", "planning/liquidity", "categories", "category-rules", "category-rule-applications",
   "category-rules/conflicts", "categories/unused", "categories/duplicates", "import-profiles", "saved-views", "recovery",
 ]);
-const file = /^\/(?:assets\/[\w.-]+\.(?:css|js|svg)|fonts\/[\w.-]+\.woff2|(?:brand\/)?[\w-]+\.(?:png|svg)|manifest(?:\.es)?\.webmanifest|sw\.js)?$/;
+const file = /^\/(?:assets\/[\w.-]+\.(?:css|js|svg)|fonts\/[\w.-]+\.woff2|(?:brand\/)?[\w-]+\.(?:png|svg)|manifest(?:\.(?:es|fr|de))?\.webmanifest|sw\.js)?$/;
 const details = /^\/api\/(?:accounts\/\d+(?:\/reconciliations)?|transactions\/\d+|statistics\/\d{4}\/\d{1,2})\/$/;
 const upstream = "http://app:8080";
 const call = (path, init) => fetch(upstream + path, {...init, redirect: "error", signal: AbortSignal.timeout(8000)});
@@ -67,7 +72,10 @@ export const server = http.createServer({maxHeaderSize: 16384, headersTimeout: 8
     res.writeHead(code, {...headers, "content-type": type});
     res.end(body);
   }
-  const deny = code => send(code, JSON.stringify({error: "Read-only demo. Solo lectura."}));
+  function deny(code) {
+    const language = req.headers["accept-language"]?.split(/[-,;]/, 1)[0].toLowerCase();
+    send(code, JSON.stringify({error: readOnly.get(language) ?? "Read-only demo"}));
+  }
   if (--allowance < 0 || active >= 32) return deny(429);
   const search = req.method === "POST" && req.url === "/api/search/";
   if (!search && !["GET", "HEAD"].includes(req.method)) return deny(405);
