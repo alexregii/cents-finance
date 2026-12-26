@@ -1,0 +1,13 @@
+# "allLinkedInactive" contains "LinkedIn". The German word for synchronization
+# is UI copy. Keep the built-in checks for every other line, file and rule.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "linkedin-client-secret"
+[[rules.allowlists]]
+description = "Exact inactive-accounts message in the German catalog"
+condition = "AND"
+paths = ['''^frontend-react/src/shared/i18n/de\.ts$''']
+regexTarget = "line"
+regexes = ['''^\s*"accounts\.allLinkedInactive": "Synchronisierung pausiert\. Alle verknüpften Konten sind inaktiv\.",\s*$''']
