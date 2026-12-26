@@ -248,6 +248,9 @@ export function AuthGate({children}: {children: (logout: () => Promise<void>, me
       onPasskeyLogin={authenticatePasskey}
       onSetup={(username, password, setup) => authenticate({username, password}, setup)}
       onRetry={() => authenticate()}
+      onDismissFeedback={() => setGate((prev) => prev.status === "anonymous"
+        ? {...prev, error: "", notice: ""}
+        : prev)}
     />
   );
 }

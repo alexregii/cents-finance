@@ -23,6 +23,7 @@ export function LoginScreen({
   onPasskeyLogin,
   onSetup,
   onRetry,
+  onDismissFeedback,
 }: {
   codeRequired?: boolean;
   mode?: "login" | "setup";
@@ -36,13 +37,16 @@ export function LoginScreen({
   onPasskeyLogin?: (username: string, remember: boolean) => void;
   onSetup?: React.ComponentProps<typeof SetupWizard>["onSetup"];
   onRetry: () => void;
+  onDismissFeedback: () => void;
 }) {
   const {t} = useI18n();
   const [username, setUsername] = useState("");
   const [remember, setRemember] = useState(false);
   const [passkeyPending, setPasskeyPending] = useState(false);
-  const [localError, setLocalError] = useState("");
+  const [localError, setLocalError] = useState<"auth.usernameRequired" | "auth.passwordRequired">();
   const usernameRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const submitting = useRef(false);
   const isSetup = mode === "setup";
   const usingPasskey = busy && passkeyPending;
 
@@ -51,30 +55,40 @@ export function LoginScreen({
   }, []);
 
   useLayoutEffect(() => {
-    setLocalError("");
+    setLocalError(undefined);
   }, [mode, error, notice]);
+
+  useLayoutEffect(() => {
+    // Two submissions can arrive before React disables the controls.
+    submitting.current = busy;
+    if (busy || !passkeyPending) return;
+    setPasskeyPending(false);
+    const active = document.activeElement;
+    if (active !== document.body && !usernameRef.current?.form?.contains(active)) return;
+    (username.trim() ? passwordRef : usernameRef).current?.focus();
+  }, [busy, passkeyPending, username]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy) return;
-    setLocalError("");
-    setPasskeyPending(false);
+    if (submitting.current) return;
     const trimmed = username.trim();
     if (!trimmed) {
-      setLocalError(t("auth.usernameRequired"));
+      setLocalError("auth.usernameRequired");
       usernameRef.current?.focus();
       return;
     }
     const values = new FormData(event.currentTarget);
     const password = String(values.get("password") ?? "");
     if (!password) {
-      setLocalError(t("auth.passwordRequired"));
+      setLocalError("auth.passwordRequired");
+      passwordRef.current?.focus();
       return;
     }
+    submitting.current = true;
     onLogin(trimmed, password, remember);
   };
 
-  const displayError = localError || error;
+  const displayError = localError ? t(localError) : error;
   const displayNotice = displayError ? "" : notice;
   if (isSetup && onSetup && !unavailable) return <SetupWizard {...{busy, error, onSetup, codeRequired}} />;
 
@@ -111,7 +125,11 @@ export function LoginScreen({
                   <dd><code>{DEMO_PASSWORD}</code></dd>
                 </div>
               </dl>
-              <Button variant="primary" fullWidth disabled={busy} onClick={() => onLogin(DEMO_USERNAME, DEMO_PASSWORD)}>
+              <Button variant="primary" fullWidth disabled={busy} onClick={() => {
+                if (submitting.current) return;
+                submitting.current = true;
+                onLogin(DEMO_USERNAME, DEMO_PASSWORD);
+              }}>
                 {t("api.demo_enter")}
               </Button>
             </div>
@@ -125,7 +143,10 @@ export function LoginScreen({
               </Button>
             </div>
           ) : (
-            <form className="auth-form" onSubmit={handleSubmit}>
+            <form className="auth-form" onSubmit={handleSubmit} onChange={() => {
+              setLocalError(undefined);
+              if (error || notice) onDismissFeedback();
+            }}>
               <label className="ui-field">
                 <span className="ui-field__label">{t("auth.username")}</span>
                 <input
@@ -135,6 +156,10 @@ export function LoginScreen({
                   value={username}
                   onChange={(event) => setUsername(event.target.value)}
                   autoComplete={passkeysEnabled ? "username webauthn" : "username"}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint="next"
                   required
                   disabled={busy}
                 />
@@ -142,10 +167,12 @@ export function LoginScreen({
               <label className="ui-field">
                 <span className="ui-field__label">{t("auth.password")}</span>
                 <input
+                  ref={passwordRef}
                   className="ui-input"
                   name="password"
                   type="password"
                   autoComplete="current-password"
+                  enterKeyHint="go"
                   required
                   disabled={busy}
                 />
@@ -159,7 +186,9 @@ export function LoginScreen({
               {passkeysEnabled && onPasskeyLogin && (
                 <Button type="button" variant="primary" fullWidth disabled={busy} loading={usingPasskey}
                   loadingLabel={t("auth.passkeyWaiting")} onClick={() => {
-                    setLocalError("");
+                    if (submitting.current) return;
+                    submitting.current = true;
+                    setLocalError(undefined);
                     setPasskeyPending(true);
                     onPasskeyLogin(username.trim(), remember);
                   }}>
