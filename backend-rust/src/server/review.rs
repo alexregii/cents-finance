@@ -1171,6 +1171,129 @@ mod tests {
     }
 
     #[test]
+    fn ambiguous_csv_paths_survive_reload_force_rules_and_safe_import_until_chosen() {
+        let (dir, mut db) = ledger();
+        ledger_sqlite_migrations::drop_native_indexes(&mut db).unwrap();
+        db.execute_batch("INSERT INTO ledger_importprofile
+            (name, delimiter, date_format, date_column, description_column, amount_column, category_column, subcategory_column)
+            VALUES ('CSV', ';', '%Y-%m-%d', 'date', 'description', 'amount', 'category', 'subcategory');
+            INSERT INTO ledger_category(id,name,parent_id,kind,color,icon,active,exclude_from_analytics,sort_order,is_favorite) VALUES
+            (1,'Comida',NULL,'expense','#bbb','',1,0,1,0),
+            (2,'COMIDA',NULL,'expense','#bbb','',1,0,2,0),
+            (3,'Óptica',NULL,'expense','#bbb','',1,0,3,0),
+            (4,'Sol',3,'expense','#bbb','',1,0,4,0),
+            (5,'SOL',3,'expense','#bbb','',1,0,5,0),
+            (6,'óptica',NULL,'expense','#bbb','',0,0,6,0),
+            (7,'Comida',NULL,'income','#bbb','',1,0,7,0);").unwrap();
+        ledger_sqlite_migrations::migrate(&mut db).unwrap();
+        let profile = csv_import::load_profile(&db, 1).unwrap();
+        let upload = |db: &mut Connection| {
+            csv_import::parse_csv_upload(
+                db,
+                1,
+                &profile,
+                "comidas.csv",
+                "date;description;amount;category;subcategory\n\
+             2026-03-01;Cuota A;-15;Comida;\n\
+             2026-03-02;Cuota B;-10;o\u{301}ptica;\n\
+             2026-03-03;C;-11;óptica;sol\n\
+             2026-03-04;D;10;comida;\n\
+             2026-03-05;E;-15;Comida;Pan\n"
+                    .as_bytes(),
+            )
+            .unwrap()
+        };
+        let first = upload(&mut db);
+        assert_eq!(
+            first.rows.iter().map(|r| r.category_id).collect::<Vec<_>>(),
+            [None, Some(3), None, Some(7), None]
+        );
+        assert_eq!(count(&db, "SELECT count(*) FROM ledger_category"), 7);
+        drop(db);
+        let mut db = cents_storage::open(dir.path().join("review.sqlite3")).unwrap();
+        ledger_sqlite_migrations::migrate(&mut db).unwrap();
+        use crate::server::categories::rules;
+        let rule=br#"{"description":"Cuota","match_mode":"starts_with","kind":"expense","category":4,"active":true}"#;
+        let id = rules::save(&db, rule, None).unwrap()["rule"]["id"]
+            .as_i64()
+            .unwrap();
+        assert_eq!(
+            rules::preview(&db, id, b"").unwrap()["result"]["csv_rows"],
+            1
+        );
+        let list = csv::rows(&db, first.id, "pending", 1, true).unwrap();
+        assert_eq!(list["results"][0]["category_rule_matches"], json!([]));
+        assert_eq!(list["results"][0]["review"]["can_select"], false);
+        assert_eq!(list["results"][0]["review"]["requires_category"], true);
+        assert_eq!(list["results"][1]["category_rule_matches"][0]["id"], id);
+        backend_rust::restore::verify(&db).unwrap();
+        db.execute_batch(
+            "SAVEPOINT inconsistent;UPDATE ledger_importrow SET status='skipped' WHERE id=1;",
+        )
+        .unwrap();
+        assert!(
+            backend_rust::restore::verify(&db)
+                .unwrap_err()
+                .contains("CSV")
+        );
+        db.execute_batch("ROLLBACK TO inconsistent;RELEASE inconsistent;")
+            .unwrap();
+        assert_eq!(
+            list["results"][0]["category_choice"],
+            json!({"parent":"Comida","child":"","ids":[1,2]})
+        );
+        assert_eq!(list["results"][2]["category_choice"]["ids"], json!([4, 5]));
+        assert_eq!(list["results"][4]["category_choice"]["child"], "Pan");
+        assert!(list["results"][0]["category_suggestion"].is_null());
+        assert_eq!(
+            csv::confirm_safe_batch(&mut db, first.id).unwrap()["removed"],
+            json!([2, 4])
+        );
+        assert_eq!(count(&db, "SELECT count(*) FROM ledger_transaction"), 2);
+        for payload in [
+            json!({}),
+            json!({"category":null}),
+            json!({"new_category":"comida"}),
+            json!({"category":7}),
+        ] {
+            assert!(csv::row_action(&mut db, 1, "force", payload.as_object().unwrap()).is_err());
+        }
+        let bulk = json!({"action":"force","rows":[1,3],"categories":{"3":5}});
+        let result = csv::bulk_action(&mut db, first.id, bulk.as_object().unwrap()).unwrap();
+        assert_eq!(result["removed"], json!([3]));
+        assert_eq!(result["failed"], json!([1]));
+        csv::row_action(
+            &mut db,
+            1,
+            "category",
+            json!({"category":2}).as_object().unwrap(),
+        )
+        .unwrap();
+        csv::row_action(&mut db, 1, "confirm", &Default::default()).unwrap();
+        csv::row_action(&mut db, 5, "skip", &Default::default()).unwrap();
+        assert_eq!(
+            count(
+                &db,
+                "SELECT count(*) FROM ledger_transaction WHERE (description='Cuota A' AND category_id=2) OR (description='C' AND category_id=5)"
+            ),
+            2
+        );
+        let again = upload(&mut db);
+        assert_eq!(again.rows[0].category_id, None);
+        assert_eq!(
+            count(&db, "SELECT count(*) FROM cents_csv_category_choice"),
+            3
+        );
+        assert!(ledger_sqlite_migrations::drop_native_indexes(&mut db).is_err());
+        csv::delete_batch(&mut db, again.id).unwrap();
+        assert_eq!(
+            count(&db, "SELECT count(*) FROM cents_csv_category_choice"),
+            0
+        );
+        ledger_sqlite_migrations::drop_native_indexes(&mut db).unwrap();
+    }
+
+    #[test]
     fn csv_reupload_requires_review_and_unwritten_rows_cannot_disappear() {
         let (_dir, mut db) = ledger();
         db.execute_batch("INSERT INTO ledger_importprofile

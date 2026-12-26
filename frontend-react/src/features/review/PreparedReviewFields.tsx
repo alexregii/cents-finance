@@ -41,7 +41,9 @@ export function ReviewCategory({prepared, categoriesByKind, onCategoryChange, di
   const label = preservedAllocationLabels?.length ? t("review.split") : item.category?.name;
   if (!editable) return <span className="review-category-label">{label || t("tx.uncategorized")}</span>;
   if (choosing) return <div id={editorId} className="review-category-editor">
-    <TransactionCategoryEditor placeholder={t("review.searchCategory")} categories={draft.kind === "transfer" ? [] : categoriesByKind[draft.kind]}
+    <TransactionCategoryEditor placeholder={t("review.searchCategory")}
+      categories={prepared.categoryOptions ?? (draft.kind === "transfer" ? [] : categoriesByKind[draft.kind])}
+      allowUncategorized={!prepared.categoryOptions}
       value={draft.category} onChange={(next) => {
         if (!disabled && next !== draft.category) onCategoryChange(next);
         toggleEditor(false);

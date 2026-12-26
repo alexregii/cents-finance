@@ -920,6 +920,10 @@ fn validate_current_schema(
         ("cents_preferences", cents_storage::schema::PREFERENCES),
         ("cents_write_receipt", cents_storage::schema::WRITE_RECEIPT),
         ("cents_passkeys", cents_storage::schema::PASSKEYS),
+        (
+            "cents_csv_category_choice",
+            cents_storage::schema::CSV_CHOICES,
+        ),
     ] {
         let sql: Option<String> = connection
             .query_row(

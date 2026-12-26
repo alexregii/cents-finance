@@ -1435,6 +1435,7 @@ export const de: Record<MessageKey, string> = {
   "review.warn.possibleTransfer": "Diese Buchung könnte eine Umbuchung sein.",
   "review.warn.balanceAfterConflicted": "Die Bank hat für den Kontostand nach dieser Buchung widersprüchliche Werte gemeldet. Prüfe die Buchung manuell.",
   "review.warn.default": "Prüfe diese Buchung vor dem Import.",
+  "review.warn.csvChoice": "Mehrere Kategorien passen zu „{path}“. Wähle vor dem Import eine aus.",
   "review.warn.csvDuplicate": "Diese Zeile ist als mögliches Duplikat markiert.",
   "review.confirmChanges": "Änderungen bestätigen",
   "review.checkAlert": "Warnung prüfen",

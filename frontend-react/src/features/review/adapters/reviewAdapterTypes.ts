@@ -9,7 +9,7 @@ import type {
   ReviewPreparation,
   ReviewDecision,
 } from "../../../ui/finance/ReviewItem";
-import type {TransactionEditorInput} from "../../../ui/finance/TransactionEditor";
+import type {TransactionEditorCategory, TransactionEditorInput} from "../../../ui/finance/TransactionEditor";
 import type {CsvImportBulkRequest, CsvImportMutationPayload} from "../../../shared/model/imports";
 import type {ReviewCategoryRuleMatch} from "../types";
 
@@ -90,6 +90,7 @@ export type PreparedReview = Readonly<{
   categoryRuleMatches?: readonly ReviewCategoryRuleMatch[];
   requiresRuleSelection?: boolean;
   ruleSuggestion?: ReviewCategoryRuleMatch & {review_version: string};
+  categoryOptions?: readonly TransactionEditorCategory[];
   savedCategory?: {id: number; display_name: string} | null;
   draftIsDirty: boolean;
   item: ReviewItem;

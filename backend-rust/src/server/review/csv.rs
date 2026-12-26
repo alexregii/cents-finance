@@ -308,8 +308,9 @@ pub fn rows(
     let page = if pages == 0 { 1 } else { requested.min(pages) };
     let mut review = Review::new(connection, Source::Csv);
     let categories = review.active_categories()?;
+    let query = row_select(connection)?;
     let sql = format!(
-        "{ROW_SELECT}
+        "{query}
         WHERE row.batch_id = ?1 AND (?2 = '' OR row.status = ?2)
         ORDER BY row.row_number LIMIT 100 OFFSET ?3"
     );
@@ -374,7 +375,7 @@ fn row_json(
         "skipped" => "Omitida",
         _ => "",
     };
-    let (matches, category_suggestion) = if pending && !reopened.split() {
+    let (matches, category_suggestion) = if pending && row.choice.is_none() && !reopened.split() {
         review.matching_rules(row.rule_target(cents, !duplicate), include_review)?
     } else {
         Default::default()
@@ -397,6 +398,26 @@ fn row_json(
             warnings,
             false,
         );
+    }
+    if let Some((parent, child)) = &row.choice {
+        let roots = cents_storage::category::matches(review.db, &row.kind, None, parent)?.active;
+        let mut ids = Vec::new();
+        if !child.is_empty() {
+            for root in &roots {
+                ids.extend(
+                    cents_storage::category::matches(review.db, &row.kind, Some(*root), child)?
+                        .active,
+                );
+            }
+        }
+        if ids.is_empty() {
+            ids = roots;
+        }
+        payload["category_choice"] = json!({"parent":parent,"child":child,"ids":ids});
+        if include_review {
+            payload["review"]["requires_category"] = true.into();
+            payload["review"]["can_select"] = false.into();
+        }
     }
     Ok(reopened.apply(row.transaction_id, payload))
 }
@@ -421,6 +442,9 @@ pub fn delete_batch(connection: &mut Connection, id: i64) -> Result<Value, Error
             "No se puede eliminar un lote CSV que ya creó movimientos.".into(),
         ));
     }
+    if cents_storage::schema::has_csv_choices(&tx)? {
+        tx.execute("DELETE FROM cents_csv_category_choice WHERE row_id IN (SELECT id FROM ledger_importrow WHERE batch_id=?1)",[id])?;
+    }
     tx.execute("DELETE FROM ledger_importrow WHERE batch_id=?1", [id])?;
     write_one(&tx, "DELETE FROM ledger_importbatch WHERE id=?1", [id])?;
     tx.commit()?;
@@ -432,15 +456,16 @@ fn safe_row_ids(
     batch_id: i64,
     duplicates: &mut ReviewDuplicates,
 ) -> Result<Vec<i64>, Error> {
+    let query = row_select(db)?;
     let mut stmt = db.prepare(&format!(
-        "{ROW_SELECT} WHERE row.batch_id=?1 AND row.status='pending' AND row.possible_duplicate=0
+        "{query} WHERE row.batch_id=?1 AND row.status='pending' AND row.possible_duplicate=0
          ORDER BY row.row_number"
     ))?;
     let mut ids = Vec::new();
     for row in stmt.query_map([batch_id], read_row)? {
         let row = row?;
         let canonical = row.canonical(cents_from_sqlite_text(&row.amount)?);
-        if !row.duplicate(db, duplicates, &canonical)? {
+        if row.choice.is_none() && !row.duplicate(db, duplicates, &canonical)? {
             ids.push(row.id);
         }
     }
@@ -532,6 +557,9 @@ pub fn row_action(
         row.select_category(&tx, category)?;
     }
     if action == "category" {
+        if row.choice.is_some() {
+            return Err(Error::Invalid(CATEGORY_REQUIRED.into()));
+        }
         let value = row_json(&mut review, &row, reopened, false)?;
         tx.commit()?;
         return Ok(
@@ -539,7 +567,7 @@ pub fn row_action(
         );
     }
     if action == "skip" {
-        skip_row(&tx, row_id)?;
+        skip_row(&tx, &row)?;
     } else {
         confirm_one(
             &tx,
@@ -553,11 +581,12 @@ pub fn row_action(
     Ok(processed)
 }
 
-fn skip_row(db: &Connection, id: i64) -> rusqlite::Result<()> {
+fn skip_row(db: &Connection, row: &Row) -> rusqlite::Result<()> {
+    row.clear_choice(db)?;
     write_one(
         db,
         "UPDATE ledger_importrow SET status='skipped' WHERE id=?1 AND status='pending'",
-        [id],
+        [row.id],
     )
 }
 
@@ -641,7 +670,7 @@ pub fn bulk_action(
                 row.select_category(&savepoint, Some(category))?;
             }
             if action == "skip" {
-                skip_row(&savepoint, id)?;
+                skip_row(&savepoint, &row)?;
             } else {
                 confirm_one(&savepoint, &row, action == "force", &mut duplicates)?;
             }
@@ -671,6 +700,7 @@ pub fn bulk_action(
 
 struct Row {
     id: i64,
+    choice: Option<(String, String)>,
     batch_id: i64,
     batch_in_review: bool,
     row_number: i64,
@@ -730,6 +760,17 @@ impl Row {
         Ok(())
     }
 
+    fn clear_choice(&self, db: &Connection) -> rusqlite::Result<()> {
+        if self.choice.is_some() {
+            write_one(
+                db,
+                "DELETE FROM cents_csv_category_choice WHERE row_id=?1",
+                [self.id],
+            )?;
+        }
+        Ok(())
+    }
+
     fn select_category(&mut self, db: &Connection, category: Option<i64>) -> Result<(), Error> {
         self.validate_category(db, category)?;
         write_one(
@@ -737,20 +778,34 @@ impl Row {
             "UPDATE ledger_importrow SET category_id=?1 WHERE id=?2 AND status='pending'",
             params![category, self.id],
         )?;
+        if category.is_some() {
+            self.clear_choice(db)?;
+            self.choice = None;
+        }
         self.category_id = category;
         Ok(())
     }
 }
 
-const ROW_SELECT: &str = "
+fn row_select(db: &Connection) -> rusqlite::Result<String> {
+    let (columns, join) = if cents_storage::schema::has_csv_choices(db)? {
+        (
+            "choice.parent,choice.child",
+            "LEFT JOIN cents_csv_category_choice choice ON choice.row_id=row.id",
+        )
+    } else {
+        ("NULL,NULL", "")
+    };
+    Ok(format!("
     SELECT row.id, row.batch_id, row.row_number, row.date, row.description, CAST(row.amount AS TEXT),
            row.kind, row.fingerprint, row.possible_duplicate, row.status, batch.account_id,
            row.category_id, row.transaction_id, edited.description, edited.fingerprint,
-           batch.status='review'
+           batch.status='review', {columns}
     FROM ledger_importrow row JOIN ledger_importbatch batch ON batch.id = row.batch_id
     LEFT JOIN ledger_transaction edited ON edited.id=row.transaction_id AND row.status='pending'
         AND edited.source='csv' AND edited.archived=1 AND edited.description<>row.description
-        AND (SELECT COUNT(*) FROM ledger_transactionallocation WHERE transaction_id=edited.id)>1";
+        AND (SELECT COUNT(*) FROM ledger_transactionallocation WHERE transaction_id=edited.id)>1 {join}"))
+}
 
 fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
     let mut row = Row {
@@ -768,6 +823,7 @@ fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
         category_id: r.get(11)?,
         transaction_id: r.get(12)?,
         batch_in_review: r.get(15)?,
+        choice: r.get::<_, Option<String>>(16)?.zip(r.get(17)?),
     };
     // A real split edit updates the movement fingerprint, leaving the original CSV intact.
     if let Some(edited) = r.get::<_, Option<String>>(13)?
@@ -810,6 +866,9 @@ pub fn check_rule_target(
     let Some(row) = load_row(connection, id)? else {
         return Ok(None);
     };
+    if row.choice.is_some() {
+        return Ok(None);
+    }
     let Ok(amount) = cents_from_sqlite_text(&row.amount) else {
         return Ok(None);
     };
@@ -831,9 +890,15 @@ pub fn check_rule_target(
 
 fn load_row(connection: &Connection, id: i64) -> rusqlite::Result<Option<Row>> {
     connection
-        .query_row(&format!("{ROW_SELECT} WHERE row.id = ?1"), [id], read_row)
+        .query_row(
+            &format!("{} WHERE row.id = ?1", row_select(connection)?),
+            [id],
+            read_row,
+        )
         .optional()
 }
+
+const CATEGORY_REQUIRED: &str = "Hay varias categorías con ese nombre. Elige una de la lista.";
 
 fn confirm_one(
     tx: &Connection,
@@ -842,6 +907,9 @@ fn confirm_one(
     duplicates: &mut ReviewDuplicates,
 ) -> Result<(), Error> {
     let id = row.id;
+    if row.choice.is_some() {
+        return Err(Error::Invalid(CATEGORY_REQUIRED.into()));
+    }
     if backend_rust::ledger::calendar::complete_date(&row.date).is_none() {
         return Err(Error::Invalid(
             "La fecha de la fila CSV no es válida.".into(),

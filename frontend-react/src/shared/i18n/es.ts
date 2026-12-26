@@ -1433,6 +1433,7 @@ export const es = {
   "review.warn.possibleTransfer": "El movimiento podría ser un traspaso.",
   "review.warn.balanceAfterConflicted": "El banco informó saldos posteriores incompatibles. Revisa el movimiento manualmente.",
   "review.warn.default": "Revisa este movimiento antes de importarlo.",
+  "review.warn.csvChoice": "Varias categorías coinciden con «{path}». Elige una antes de importar.",
   "review.warn.csvDuplicate": "La fila está marcada como posible duplicado.",
   "review.confirmChanges": "Confirmar cambios",
   "review.checkAlert": "Revisar aviso",

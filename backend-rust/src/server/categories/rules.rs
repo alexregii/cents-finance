@@ -533,6 +533,17 @@ struct MatchRecord {
 
 fn matching_records(db: &Connection, rule: &Rule) -> Result<Vec<MatchRecord>, rusqlite::Error> {
     // Reopened rows retain a link. As in restore_record, only unlinked pending rows can be changed.
+    let exclude_choices = if cents_storage::schema::has_csv_choices(db)? {
+        "AND NOT EXISTS(SELECT 1 FROM cents_csv_category_choice WHERE row_id=r.id)"
+    } else {
+        ""
+    };
+    let csv = format!(
+        "SELECT r.id, r.description, CAST(r.amount AS TEXT), r.category_id, b.account_id, r.date
+             FROM ledger_importrow r JOIN ledger_importbatch b ON b.id=r.batch_id
+             WHERE r.status='pending' AND r.kind=?1 AND r.transaction_id IS NULL {exclude_choices}
+             ORDER BY r.row_number"
+    );
     let queries = [
         ("transaction",
             "SELECT t.id, t.description, CAST(t.amount AS TEXT), t.category_id, t.account_id, t.date
@@ -545,11 +556,7 @@ fn matching_records(db: &Connection, rule: &Rule) -> Result<Vec<MatchRecord>, ru
              FROM ledger_banktransaction b JOIN ledger_bankaccount a ON a.id=b.bank_account_id
              WHERE b.status='pending' AND b.kind=?1 AND b.transaction_id IS NULL AND b.fee_transaction_id IS NULL
              ORDER BY b.booking_date DESC, b.created_at DESC"),
-        ("csv",
-            "SELECT r.id, r.description, CAST(r.amount AS TEXT), r.category_id, b.account_id, r.date
-             FROM ledger_importrow r JOIN ledger_importbatch b ON b.id=r.batch_id
-             WHERE r.status='pending' AND r.kind=?1 AND r.transaction_id IS NULL
-             ORDER BY r.row_number"),
+        ("csv",csv.as_str()),
     ];
     let mut matching = Vec::new();
     for (kind, query) in queries {

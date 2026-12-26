@@ -10,3 +10,15 @@ pub const PASSKEYS: &str = "CREATE TABLE IF NOT EXISTS cents_passkeys(
  id INTEGER PRIMARY KEY AUTOINCREMENT, owner INTEGER NOT NULL REFERENCES auth_user(id) ON DELETE CASCADE,
  rp TEXT NOT NULL, binding TEXT NOT NULL, handle TEXT NOT NULL,
  name TEXT NOT NULL, created_at TEXT NOT NULL, credential TEXT NOT NULL)";
+
+// Only historical ledgers with ambiguous CSV paths need this companion table.
+// Never encode a category choice in the description or duplicate fingerprint.
+pub const CSV_CHOICES: &str = "CREATE TABLE IF NOT EXISTS cents_csv_category_choice(
+    row_id INTEGER PRIMARY KEY REFERENCES ledger_importrow(id) ON DELETE CASCADE,
+    parent TEXT NOT NULL CHECK(length(parent) BETWEEN 1 AND 80),
+    child TEXT NOT NULL CHECK(length(child)<=80)) STRICT";
+
+pub fn has_csv_choices(db: &rusqlite::Connection) -> rusqlite::Result<bool> {
+    db.prepare("SELECT 1 FROM sqlite_schema WHERE name='cents_csv_category_choice' COLLATE NOCASE")?
+        .exists([])
+}

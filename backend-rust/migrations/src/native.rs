@@ -180,6 +180,17 @@ pub fn drop_native_indexes(db: &mut Connection) -> Result<(), String> {
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sqlite_error)?;
     super::verify_snapshot(&tx)?;
+    if cents_storage::schema::has_csv_choices(&tx).map_err(sqlite_error)? {
+        if tx
+            .prepare("SELECT 1 FROM cents_csv_category_choice")
+            .and_then(|mut q| q.exists([]))
+            .map_err(sqlite_error)?
+        {
+            return Err("Selecciona u omite las categorías ambiguas del CSV antes de volver a la versión anterior.".into());
+        }
+        tx.execute("DROP TABLE cents_csv_category_choice", [])
+            .map_err(sqlite_error)?;
+    }
     for index in indexes() {
         index.remove(&tx)?;
     }

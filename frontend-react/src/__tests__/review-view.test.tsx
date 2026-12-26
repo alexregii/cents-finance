@@ -261,6 +261,32 @@ describe("ReviewView", () => {
 
   beforeEach(resetReviewApi);
 
+  it("keeps ambiguous CSV paths out of automatic decisions and lets the user choose by history", async () => {
+    apiMock.imports.mockResolvedValue(csvImports);
+    const twins = [8, 9].map((id) => ({...category, id, name: "Comida", display_name: "Comida", transaction_count: id === 8 ? 12 : 1}));
+    apiMock.importRows.mockResolvedValue({...csvRows, categories: [ocio, ...twins], results: [
+      {...csvRows.results[0], category_choice: {parent: "Comida", child: "", ids: [8, 9]}},
+    ]});
+    render(<ReviewView connections={[]} />);
+    const card = within((await screen.findByText("Compra CSV")).closest<HTMLElement>("[data-review-item]")!);
+    expect(card.getByText(/Varias categorías coinciden con «Comida»/)).toBeVisible();
+    expect(card.getByRole("button", {name: "Importar"})).toBeDisabled();
+    fireEvent.click(card.getByRole("button", {name: "Elegir categoría"}));
+    const input = card.getByRole("combobox");
+    expect(card.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "#8 · Comida · 12 movimientos", "#9 · Comida · 1 movimiento", "Ocio",
+    ]);
+    fireEvent.keyDown(input, {key: "ArrowDown"});
+    fireEvent.keyDown(input, {key: "ArrowDown"});
+    fireEvent.keyDown(input, {key: "Enter"});
+    expect(card.getByText("#9 · Comida")).toBeVisible();
+    expect(card.queryByText(/Varias categorías/)).not.toBeInTheDocument();
+    fireEvent.click(card.getByRole("button", {name: "Importar"}));
+    await waitFor(() => expect(apiMock.importRowAction).toHaveBeenCalledWith(71, {
+      action: "confirm", input: {category: "9", new_category: "", new_subcategory: ""},
+    }));
+  });
+
   it.each(["csv", "bank"])("keeps a cached %s queue read-only until its categories are live", async (source) => {
     const csv = source === "csv";
     const bank = {...preparedPayload, rows: [{...preparedPayload.rows[0], category, comparison: null}]};

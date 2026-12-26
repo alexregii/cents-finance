@@ -1435,6 +1435,7 @@ export const en: Record<MessageKey, string> = {
   "review.warn.possibleTransfer": "This transaction may be a transfer.",
   "review.warn.balanceAfterConflicted": "The bank reported conflicting balances after this transaction. Review it manually.",
   "review.warn.default": "Review this transaction before importing it.",
+  "review.warn.csvChoice": "Several categories match “{path}”. Choose one before importing.",
   "review.warn.csvDuplicate": "This row is flagged as a possible duplicate.",
   "review.confirmChanges": "Confirm changes",
   "review.checkAlert": "Review alert",

@@ -3,12 +3,12 @@ use chrono::{Datelike, NaiveDate, NaiveDateTime};
 mod reader;
 use reader::CsvReader;
 pub use reader::{Preview, PreviewRow, preview_csv};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, TransactionBehavior, params};
 #[path = "../../src/legacy_duplicates.rs"]
 mod legacy_duplicates;
 #[path = "../../src/transaction_fingerprint.rs"]
 mod transaction_fingerprint;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use transaction_fingerprint::{is_python_whitespace, transaction_fingerprint};
 use unicode_casefold::UnicodeCaseFold;
 
@@ -152,6 +152,8 @@ fn persist(
         .insert(params![filename, account_id, profile_id])?;
     let mut imported = Vec::new();
     let mut seen = HashSet::new();
+    let mut paths = HashMap::new();
+    let mut choices_started = false;
     let legacy = legacy_duplicates::by_account(&tx, account_id, |s| {
         parse_amount(s, 0).ok().map(|(value, _)| value)
     })?;
@@ -165,13 +167,30 @@ fn persist(
         } = row.data;
         let kind = if amount < 0 { "expense" } else { "income" };
         let abs_text = row.amount_text;
+        let mut choice = None;
         let category_id = if let Some((category, subcategory)) = row.categories {
-            get_or_create_import_category(&tx, kind, &category, &subcategory).map_err(|error| {
-                match error {
-                    ImportError::Invalid(message) => fail(format!("Fila {row_number}: {message}")),
-                    database => database,
+            let path = (kind, category, subcategory);
+            let resolution = match paths.get(&path) {
+                Some(found) => *found,
+                None => {
+                    let found =
+                        resolve(&tx, kind, &path.1, &path.2).map_err(|error| match error {
+                            ImportError::Invalid(message) => {
+                                fail(format!("Fila {row_number}: {message}"))
+                            }
+                            database => database,
+                        })?;
+                    paths.insert(path.clone(), found);
+                    found
                 }
-            })?
+            };
+            match resolution {
+                Resolution::Category(id) => id,
+                Resolution::Ambiguous => {
+                    choice = Some((normalized_name(&path.1)?, normalized_name(&path.2)?));
+                    None
+                }
+            }
         } else {
             None
         };
@@ -182,7 +201,7 @@ fn persist(
             [&fingerprint], |r| r.get(0))?;
         let duplicate =
             existing || !seen.insert(fingerprint.clone()) || legacy.contains_key(&fingerprint);
-        tx.prepare(
+        let row_id = tx.prepare(
             "INSERT INTO ledger_importrow (row_number, date, description, amount, kind, fingerprint,
                 possible_duplicate, status, batch_id, category_id, transaction_id)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9, NULL)",
@@ -190,6 +209,16 @@ fn persist(
         .insert(params![
             row_number as i64, date, description, abs_text, kind, fingerprint, duplicate, batch_id, category_id,
         ])?;
+        if let Some((parent, child)) = choice {
+            if !choices_started {
+                tx.execute(cents_storage::schema::CSV_CHOICES, [])?;
+                choices_started = true;
+            }
+            tx.prepare(
+                "INSERT INTO cents_csv_category_choice(row_id,parent,child) VALUES(?1,?2,?3)",
+            )?
+            .insert(params![row_id, parent, child])?;
+        }
         imported.push(ImportedRow {
             row_number,
             date,
@@ -306,6 +335,9 @@ fn prepare_csv(text: &str, delimiter: &str) -> Result<(Vec<u8>, u8), ImportError
 }
 fn normalized_name(s: &str) -> Result<String, ImportError> {
     let v = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if v.contains('\0') {
+        return Err(fail("el nombre de categoría no es válido."));
+    }
     if v.chars().count() > 80 {
         return Err(fail(
             "el nombre de categoría supera los 80 caracteres permitidos.",
@@ -319,6 +351,26 @@ pub fn get_or_create_import_category(
     parent_name: &str,
     child_name: &str,
 ) -> Result<Option<i64>, ImportError> {
+    match resolve(tx, kind, parent_name, child_name)? {
+        Resolution::Category(id) => Ok(id),
+        Resolution::Ambiguous => Err(fail(
+            "Hay varias categorías con ese nombre. Elige una de la lista.",
+        )),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Resolution {
+    Category(Option<i64>),
+    Ambiguous,
+}
+
+fn resolve(
+    tx: &rusqlite::Transaction<'_>,
+    kind: &str,
+    parent_name: &str,
+    child_name: &str,
+) -> Result<Resolution, ImportError> {
     let parent_name = normalized_name(parent_name)?;
     let child_name = normalized_name(child_name)?;
     if !child_name.is_empty() && parent_name.is_empty() {
@@ -327,39 +379,33 @@ pub fn get_or_create_import_category(
         ));
     }
     let parent = category_id(tx, &parent_name, kind, None)?;
-    let Some(parent_id) = parent else {
-        return Ok(None);
-    };
-    if child_name.is_empty() {
-        return Ok(Some(parent_id));
+    match parent {
+        Resolution::Category(Some(id)) if !child_name.is_empty() => {
+            category_id(tx, &child_name, kind, Some(id))
+        }
+        _ => Ok(parent),
     }
-    category_id(tx, &child_name, kind, Some(parent_id))
 }
+
 fn category_id(
     tx: &rusqlite::Transaction<'_>,
     name: &str,
     kind: &str,
     parent: Option<i64>,
-) -> Result<Option<i64>, ImportError> {
+) -> Result<Resolution, ImportError> {
     if name.is_empty() {
-        return Ok(None);
+        return Ok(Resolution::Category(None));
     }
-    let found = tx
-        .query_row(
-            "SELECT id, active FROM ledger_category
-         WHERE lower(name)=lower(?1) AND kind=?2 AND parent_id IS ?3
-         ORDER BY active DESC,id LIMIT 1",
-            params![name, kind, parent],
-            |r| Ok((r.get(0)?, r.get::<_, bool>(1)?)),
-        )
-        .optional()?;
-    if let Some((id, active)) = found {
-        if !active {
+    let matches = cents_storage::category::matches(tx, kind, parent, name)?;
+    match matches.active.as_slice() {
+        [id] => return Ok(Resolution::Category(Some(*id))),
+        [] if matches.inactive => {
             return Err(fail(
                 "La categoría seleccionada no está disponible para esta fila.",
             ));
         }
-        return Ok(Some(id));
+        [] => {}
+        _ => return Ok(Resolution::Ambiguous),
     }
     let color = match parent {
         Some(id) => tx.query_row("SELECT color FROM ledger_category WHERE id=?1", [id], |r| {
@@ -373,7 +419,7 @@ fn category_id(
          VALUES (?1,?2,?3,?4,'',1,0,0,0,NULL,NULL)",
     )?
     .insert(params![name, kind, parent, color])?;
-    Ok(Some(id))
+    Ok(Resolution::Category(Some(id)))
 }
 
 fn parse_date(value: &str, format: &str) -> Result<String, ImportError> {
@@ -629,6 +675,7 @@ mod tests {
     #[test]
     fn disabled_categories_cannot_be_reused_by_name() {
         let mut db = Connection::open_in_memory().unwrap();
+        cents_storage::category::register(&db).unwrap();
         let tx = db.transaction().unwrap();
         tx.execute_batch("CREATE TABLE ledger_category (id INTEGER PRIMARY KEY, name, kind, parent_id, active, color, icon, exclude_from_analytics, sort_order, is_favorite, merged_into_id, deactivated_at);
             INSERT INTO ledger_category(id,name,kind,parent_id,active,color) VALUES

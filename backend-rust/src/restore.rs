@@ -22,6 +22,13 @@ pub fn verify(db: &Connection) -> Result<usize, String> {
     if present("cents_write_receipt")? && !receipts_valid(db).unwrap_or(false) {
         return Err("La copia contiene un recibo de escritura inválido.".into());
     }
+    if present("cents_csv_category_choice")? && db.prepare(
+        "SELECT 1 FROM cents_csv_category_choice c LEFT JOIN ledger_importrow r ON r.id=c.row_id
+         WHERE r.id IS NULL OR r.status<>'pending' OR r.category_id IS NOT NULL OR r.transaction_id IS NOT NULL
+            OR trim(c.parent)='' OR instr(c.parent,char(0)) OR instr(c.child,char(0))"
+        ).and_then(|mut q|q.exists([])).map_err(|_|"No se pudo leer la revisión del CSV.")? {
+        return Err("La copia contiene una elección de categoría CSV incoherente.".into());
+    }
     if present("cents_passkeys")? && !passkeys_valid(db).unwrap_or(false) {
         return Err("La copia contiene una llave de acceso ilegible.".into());
     }
@@ -275,7 +282,12 @@ mod tests {
             "DELETE FROM django_migrations WHERE app='ledger' AND name LIKE '0002%'",
             "Historial",
         );
-        for name in ["cents_preferences", "cents_write_receipt", "cents_passkeys"] {
+        for name in [
+            "cents_preferences",
+            "cents_write_receipt",
+            "cents_passkeys",
+            "cents_csv_category_choice",
+        ] {
             reject(&db, &format!("CREATE TABLE {name}(id)"), name);
         }
         db.execute_batch(schema::PREFERENCES).unwrap();

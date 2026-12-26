@@ -541,6 +541,7 @@
 }
 
 .review-blocker {
+  overflow-wrap: anywhere;
   color: var(--danger);
   font-size: 0.875rem;
 }

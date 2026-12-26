@@ -62,6 +62,7 @@ export interface ImportRow extends ReviewEvidence {
   amount: number;
   kind: BasicKind;
   category: Category | null;
+  category_choice?: {parent: string; child: string; ids: number[]};
   possible_duplicate: boolean;
   status: string;
   status_display: string;

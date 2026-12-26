@@ -52,6 +52,7 @@ export function ReviewActions({prepared, queue, transfer, detailsId, open, onTog
   const link = actions.transfer && transfer;
   const linking = link?.id === id;
   const {category, skip, confirm, force} = actions;
+  const needsChoice = prepared.blockingIssues.some(({code}) => code === "csv-choice");
   const balanceConflict = attentionIssues.some(({code}) => code === "balance-after-conflicted");
   const label = preservedAllocationLabels?.length ? t("review.reconfirmSplit")
     : prepared.history === "reopened" ? t("review.confirmChanges") : t(csv ? "common.import" : "review.incorporate");
@@ -73,7 +74,7 @@ export function ReviewActions({prepared, queue, transfer, detailsId, open, onTog
       onClick={(event) => run(skip, event.currentTarget)}>{t(duplicate ? "review.skipThisRow" : "review.skip")}</Button>}
     {force && !queue.comparisonsStale && <Button aria-disabled={disabled} aria-busy={busy || undefined}
       onClick={(event) => run(force, event.currentTarget)}>{t("review.anyway", {label})}</Button>}
-    {!comparing && category && <Button variant="secondary" aria-disabled={disabled} aria-busy={busy || undefined}
+    {!comparing && category && !needsChoice && <Button variant="secondary" aria-disabled={disabled} aria-busy={busy || undefined}
       onClick={(event) => run(category, event.currentTarget)}>{t("review.saveCategory")}</Button>}
   </div>;
 
@@ -86,7 +87,7 @@ export function ReviewActions({prepared, queue, transfer, detailsId, open, onTog
     {open && <X aria-hidden="true" />}
   </Button>;
 
-  if (!confirm && prepared.blockingIssues.some(({code}) => code !== "category-missing")) return null;
+  if (!confirm && !needsChoice && prepared.blockingIssues.some(({code}) => code !== "category-missing")) return null;
   return <Button variant="primary" data-review-decision-action className="review-confirm"
     disabled={!confirm} aria-disabled={disabled} aria-busy={busy || undefined}
     onClick={(event) => confirm && run(confirm, event.currentTarget)}>

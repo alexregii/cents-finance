@@ -16,6 +16,7 @@ const USAGE: &str = "Uso: reset-finance --confirm [--backup-destination RUTA]";
 const DELETE_STATEMENTS: &[&str] = &[
     "DROP TABLE IF EXISTS cents_write_receipt",
     "DELETE FROM ledger_attachment",
+    "DROP TABLE IF EXISTS cents_csv_category_choice",
     "DELETE FROM ledger_importrow",
     "DELETE FROM ledger_importbatch",
     "DELETE FROM ledger_categoryprediction",

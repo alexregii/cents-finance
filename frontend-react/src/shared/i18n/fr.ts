@@ -1435,6 +1435,7 @@ export const fr: Record<MessageKey, string> = {
   "review.warn.possibleTransfer": "Cette opération est peut-être un virement entre vos comptes.",
   "review.warn.balanceAfterConflicted": "La banque indique des soldes contradictoires après cette opération. Vérifiez l’opération manuellement.",
   "review.warn.default": "Vérifiez cette opération avant de l’importer.",
+  "review.warn.csvChoice": "Plusieurs catégories correspondent à « {path} ». Choisissez-en une avant l’import.",
   "review.warn.csvDuplicate": "Cette ligne est signalée comme un doublon possible.",
   "review.confirmChanges": "Confirmer les modifications",
   "review.checkAlert": "Vérifier l’alerte",
