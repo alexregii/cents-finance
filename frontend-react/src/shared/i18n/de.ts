@@ -90,7 +90,7 @@ export const de: Record<MessageKey, string> = {
   "accounts.return.currency": "Die Bank hat nur Konten in anderen Währungen übermittelt. Cents unterstützt nur Konten und Auszüge in Euro.",
   "accounts.return.unidentified": "Die Angaben der Bank reichen nicht aus, um die Konten eindeutig zuzuordnen.",
   "accounts.return.duplicate": "Die Bank hat doppelte oder bereits verknüpfte Daten übermittelt. Prüfe vor einem neuen Versuch die bestehenden Verbindungen.",
-  "accounts.return.changed": "Die Verlängerung passt nicht zur aktuellen Verbindung. Prüfe vor einem neuen Versuch die Bank und die verknüpften Konten.",
+  "accounts.return.changed": "Die Angaben der Bank passen nicht zur angeforderten Verbindung. Prüfe vor einem neuen Versuch die Bank und die verknüpften Konten.",
   "accounts.return.failed": "Die Bankverbindung konnte nicht hergestellt werden. Prüfe vor einem neuen Versuch deine Konten.",
   "accounts.return.csv": "CSV in Euro importieren",
   "language.frName": "Français",

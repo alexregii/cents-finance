@@ -134,7 +134,7 @@ describe("Bank return to Accounts", () => {
     ["currency", "El banco solo ha enviado cuentas en otras divisas."],
     ["unidentified", "El banco no ha enviado identificadores suficientes"],
     ["duplicate", "datos repetidos o ya vinculados"],
-    ["changed", "La renovación no coincide con la conexión actual."],
+    ["changed", "Los datos recibidos no coinciden con la conexión solicitada."],
     ["failed", "No se pudo completar la conexión bancaria."],
   ])("explains %s without trusting the message or counts", (result, expected) => {
     visit(`bank_notice=error&bank_result=${result}&bank_message=URL-EXTERNA&${counts}`);

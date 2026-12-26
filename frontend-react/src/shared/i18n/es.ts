@@ -88,7 +88,7 @@ export const es = {
   "accounts.return.currency": "El banco solo ha enviado cuentas en otras divisas. Cents solo admite cuentas y extractos en euros.",
   "accounts.return.unidentified": "El banco no ha enviado identificadores suficientes para vincular las cuentas.",
   "accounts.return.duplicate": "La respuesta del banco contiene datos repetidos o ya vinculados. Revisa las conexiones existentes antes de volver a intentarlo.",
-  "accounts.return.changed": "La renovación no coincide con la conexión actual. Revisa el banco y las cuentas vinculadas antes de volver a intentarlo.",
+  "accounts.return.changed": "Los datos recibidos no coinciden con la conexión solicitada. Revisa el banco y las cuentas vinculadas antes de volver a intentarlo.",
   "accounts.return.failed": "No se pudo completar la conexión bancaria. Revisa tus cuentas antes de volver a intentarlo.",
   "accounts.return.csv": "Importar CSV en euros",
   "language.frName": "Français",

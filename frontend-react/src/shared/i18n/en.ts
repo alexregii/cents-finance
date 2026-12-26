@@ -90,7 +90,7 @@ export const en: Record<MessageKey, string> = {
   "accounts.return.currency": "The bank only sent accounts in other currencies. Cents only supports accounts and statements in euros.",
   "accounts.return.unidentified": "The bank did not send enough identifying information to link the accounts.",
   "accounts.return.duplicate": "The bank returned duplicate or already linked details. Check your existing connections before trying again.",
-  "accounts.return.changed": "The renewal does not match the current connection. Check the bank and linked accounts before trying again.",
+  "accounts.return.changed": "The details received do not match the requested connection. Check the bank and linked accounts before trying again.",
   "accounts.return.failed": "Could not complete the bank connection. Check your accounts before trying again.",
   "accounts.return.csv": "Import a CSV in euros",
   "language.frName": "Français",

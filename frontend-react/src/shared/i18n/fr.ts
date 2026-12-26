@@ -90,7 +90,7 @@ export const fr: Record<MessageKey, string> = {
   "accounts.return.currency": "La banque n’a transmis que des comptes dans d’autres devises. Cents accepte uniquement les comptes et les relevés en euros.",
   "accounts.return.unidentified": "La banque n’a pas fourni les identifiants nécessaires pour associer les comptes.",
   "accounts.return.duplicate": "La banque a renvoyé des données en double ou déjà associées. Vérifiez vos connexions avant de réessayer.",
-  "accounts.return.changed": "Le renouvellement ne correspond pas à la connexion actuelle. Vérifiez la banque et les comptes associés avant de réessayer.",
+  "accounts.return.changed": "Les informations reçues ne correspondent pas à la connexion demandée. Vérifiez la banque et les comptes associés avant de réessayer.",
   "accounts.return.failed": "La connexion bancaire n’a pas abouti. Vérifiez vos comptes avant de réessayer.",
   "accounts.return.csv": "Importer un CSV en euros",
   "language.frName": "Français",

@@ -989,6 +989,52 @@ fn a_second_callback_cannot_commit_a_session_being_revoked() {
 }
 
 #[test]
+fn a_delayed_exchange_cannot_save_a_session_compensated_while_it_waited() {
+    let (mut db, mut other) = support::shared_connections("delayed-exchange-revocation");
+    install_schema(&db);
+    let state = Authorization::new("Bank", "PT").unwrap().state("");
+    let mut compensate = || {
+        other
+            .execute_batch(
+                "CREATE TRIGGER reject_link BEFORE INSERT ON ledger_bankaccount
+            BEGIN SELECT RAISE(FAIL,'synthetic link failure'); END;",
+            )
+            .unwrap();
+        let mut rejected = Sessions {
+            issued: Some(replacement("already-revoked")),
+            ..Default::default()
+        };
+        assert_eq!(
+            rejected.finish(&mut other, &state).unwrap_err().0,
+            Reason::Failed
+        );
+        assert_eq!(rejected.revoked, ["already-revoked"]);
+        other.execute_batch("DROP TRIGGER reject_link").unwrap();
+    };
+    let mut late = Sessions {
+        issued: Some(replacement("already-revoked")),
+        during_exchange: Some(&mut compensate),
+        ..Default::default()
+    };
+    assert_eq!(
+        late.finish(&mut db, &state).unwrap_err().0,
+        Reason::Duplicate
+    );
+    assert!(late.revoked.is_empty());
+    assert!(scalar::<bool>(&db, "SELECT NOT EXISTS(SELECT 1 FROM ledger_bankconnection)
+        AND NOT EXISTS(SELECT 1 FROM ledger_account) AND NOT EXISTS(SELECT 1 FROM ledger_banksyncrun)"));
+    let mut unrelated = Sessions {
+        issued: Some(replacement("other-consent")),
+        during_exchange: Some(&mut compensate),
+        ..Default::default()
+    };
+    assert_eq!(
+        unrelated.finish(&mut db, &state).unwrap().0,
+        Authorized::Connected
+    );
+}
+
+#[test]
 fn legacy_spaced_ids_match_on_initial_link_and_renewal() {
     let mut db = Connection::open_in_memory().unwrap();
     setup(&mut db);

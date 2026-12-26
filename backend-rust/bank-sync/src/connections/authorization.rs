@@ -10,7 +10,10 @@ use chrono::{Datelike, TimeDelta, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeSet, sync::Mutex};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Mutex,
+};
 
 pub const DEFAULT_COUNTRY: &str = "ES";
 const CONNECTION_FAILURE: &str =
@@ -148,27 +151,73 @@ pub enum Reason {
 /// Only a committed authorization with a queued sync carries account counts.
 pub type Completion = Result<(Authorized, AccountCounts), (Reason, &'static str)>;
 
-// A rejected exchange may need a remote revoke. The HTTP server is the sole
-// callback receiver for this ledger. Reserve only the returned session, never
-// a database transaction or the mutex, while contacting the provider.
-static FINISHING: Mutex<BTreeSet<[u8; 32]>> = Mutex::new(BTreeSet::new());
+// The HTTP server is the sole callback receiver for this ledger. Track each
+// exchange from before the network call. Its response may already be in flight
+// when a different callback revokes that very session. Never hold a mutex or
+// database transaction across provider I/O.
+type SessionKey = [u8; 32];
+enum Callback {
+    Exchanging { revoked: BTreeSet<SessionKey> },
+    Finishing(SessionKey),
+}
+static CALLBACKS: Mutex<BTreeMap<usize, Callback>> = Mutex::new(BTreeMap::new());
 
-struct SessionClaim([u8; 32]);
+struct SessionClaim {
+    slot: usize,
+    revoking: bool,
+}
 
 impl SessionClaim {
-    fn acquire(session_id: &str) -> Option<Self> {
-        let key = Sha256::digest(session_id).into();
-        if !FINISHING.lock().ok()?.insert(key) {
+    fn begin() -> Option<Self> {
+        let mut callbacks = CALLBACKS.lock().ok()?;
+        let slot = (0..=callbacks.len()).find(|i| !callbacks.contains_key(i))?;
+        callbacks.insert(
+            slot,
+            Callback::Exchanging {
+                revoked: BTreeSet::new(),
+            },
+        );
+        Some(Self {
+            slot,
+            revoking: false,
+        })
+    }
+
+    fn acquire(&self, session_id: &str) -> Option<()> {
+        let key: SessionKey = Sha256::digest(session_id).into();
+        let mut callbacks = CALLBACKS.lock().ok()?;
+        if callbacks
+            .values()
+            .any(|c| matches!(c, Callback::Finishing(k) if k == &key))
+        {
             return None;
         }
-        Some(Self(key))
+        let Callback::Exchanging { revoked } = callbacks.get(&self.slot)? else {
+            return None;
+        };
+        if revoked.contains(&key) {
+            return None;
+        }
+        callbacks.insert(self.slot, Callback::Finishing(key));
+        Some(())
     }
 }
 
 impl Drop for SessionClaim {
     fn drop(&mut self) {
-        if let Ok(mut finishing) = FINISHING.lock() {
-            finishing.remove(&self.0);
+        let Ok(mut callbacks) = CALLBACKS.lock() else {
+            return;
+        };
+        if let Some(Callback::Finishing(key)) = callbacks.remove(&self.slot)
+            && self.revoking
+        {
+            // Even a lost revoke response may mean success. Only exchanges
+            // overlapping this attempt need to remember the rejected key.
+            for callback in callbacks.values_mut() {
+                if let Callback::Exchanging { revoked } = callback {
+                    revoked.insert(key);
+                }
+            }
         }
     }
 }
@@ -227,13 +276,15 @@ pub fn complete_detailed<A: SessionApi>(
         }
     };
     let mut client = client().map_err(|_| failed)?;
+    let mut claim = SessionClaim::begin().ok_or(failed)?;
     let session = client.exchange(code).map_err(|_| failed)?;
     let session_id = super::text(&session["session_id"]).trim();
     if session_id.is_empty() {
         return Err(failed);
     }
-    let _claim =
-        SessionClaim::acquire(session_id).ok_or((Reason::Duplicate, super::DUPLICATE_SESSION))?;
+    claim
+        .acquire(session_id)
+        .ok_or((Reason::Duplicate, super::DUPLICATE_SESSION))?;
     let saved = match previous {
         Some((_, previous)) if session_id == previous.id => {
             return Err((
@@ -252,6 +303,7 @@ pub fn complete_detailed<A: SessionApi>(
     let (id, counts) = saved.map_err(|error| {
         // A rejected exchange may reference another connection. Require proof of absence.
         if matches!(session_assigned(db, session_id), Ok(false)) {
+            claim.revoking = true;
             let _ = client.revoke(session_id);
         }
         match error {
