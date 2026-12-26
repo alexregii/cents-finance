@@ -423,26 +423,7 @@ fn inspect_archive(
     let connection =
         cents_storage::open_with_flags(temporary.path(), OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(|_| BAD_DATABASE)?;
-    let check: String = connection
-        .query_row("PRAGMA quick_check", [], |row| row.get(0))
-        .map_err(|_| BAD_DATABASE)?;
-    if check != "ok" {
-        return Err("La base de datos de la copia está dañada.".into());
-    }
-    let mut statement = connection
-        .prepare("SELECT name FROM sqlite_master WHERE type='table'")
-        .map_err(|_| BAD_DATABASE)?;
-    let tables: std::collections::HashSet<String> = statement
-        .query_map([], |row| row.get(0))
-        .map_err(|_| BAD_DATABASE)?
-        .filter_map(Result::ok)
-        .collect();
-    if !["django_migrations", "ledger_account", "ledger_transaction"]
-        .iter()
-        .all(|table| tables.contains(*table))
-    {
-        return Err("La copia no corresponde a una instalación compatible de Cents.".into());
-    }
+    backend_rust::restore::verify(&connection)?;
     backup_rust::verify_archive_media(&connection, &mut archive)
         .map_err(|_| "Restauración incompleta. Falta un adjunto o no se puede leer.".to_owned())?;
     let impact = json!({"files":names.len(),"media_files":names.iter().filter(|name| name.starts_with("media/")).count(),"size":size});
@@ -1078,13 +1059,7 @@ mod tests {
         let staged = recovery.join("staged");
         fs::create_dir_all(&staged).unwrap();
         let database = base.join("db.sqlite3");
-        rusqlite::Connection::open(&database)
-            .unwrap()
-            .execute_batch(
-                "CREATE TABLE django_migrations(id); CREATE TABLE ledger_account(id);
-             CREATE TABLE ledger_transaction(id); CREATE TABLE ledger_attachment(file);",
-            )
-            .unwrap();
+        ledger_sqlite_migrations::migrate_path(&database).unwrap();
         let archive = base.join("backup.zip");
         backup_rust::create_archive(&archive, &database, &base.join("media"), "manual", "")
             .unwrap();
@@ -1154,21 +1129,48 @@ mod tests {
     }
 
     #[test]
+    fn confirmation_and_preview_reject_the_same_incompatible_snapshot() {
+        let recovery = tempfile::tempdir().unwrap();
+        let staged = recovery.path().join("staged");
+        fs::create_dir(&staged).unwrap();
+        let path = staged.join("old-token.zip");
+        let database = recovery.path().join("snapshot");
+        ledger_sqlite_migrations::migrate_path(&database).unwrap();
+        cents_storage::open(&database)
+            .unwrap()
+            .execute_batch("CREATE TABLE cents_write_receipt(key TEXT)")
+            .unwrap();
+        backup_rust::create_archive(
+            &path,
+            &database,
+            &recovery.path().join("media"),
+            "manual",
+            "",
+        )
+        .unwrap();
+        let mut input = File::open(&path).unwrap();
+        let size = input.metadata().unwrap().len();
+        let error = inspect_archive(&mut input, size).unwrap_err();
+        assert!(error.contains("cents_write_receipt"), "{error}");
+        assert_eq!(
+            publish_restore_request(recovery.path(), &staged, &path),
+            Err((400, error))
+        );
+        assert!(!recovery.path().join("operation.lock").exists());
+        assert!(!recovery.path().join("restore-request.json").exists());
+    }
+
+    #[test]
     fn incomplete_preview_cannot_request_a_restore_or_start_maintenance() {
         let recovery = tempfile::tempdir().unwrap();
         let staged = recovery.path().join("staged");
         fs::create_dir(&staged).unwrap();
         let path = staged.join("preview.zip");
         let database = recovery.path().join("snapshot");
-        rusqlite::Connection::open(&database)
+        ledger_sqlite_migrations::migrate_path(&database).unwrap();
+        cents_storage::open(&database)
             .unwrap()
-            .execute_batch(
-                "CREATE TABLE django_migrations(id);
-             CREATE TABLE ledger_account(id);
-             CREATE TABLE ledger_transaction(id);
-             CREATE TABLE ledger_attachment(file);
-             INSERT INTO ledger_attachment VALUES('missing.pdf');",
-            )
+            .execute_batch(include_str!("../../tests/fixtures/restore-attachment.sql"))
             .unwrap();
         let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
         zip.start_file(

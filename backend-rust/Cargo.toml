@@ -41,6 +41,7 @@ subtle = "=2.6.1"
 tempfile = "=3.27.0"
 unicode-casefold = "=0.2.0"
 unicode-general-category = "=0.6.0"
+webauthn-rs = { version = "=0.6.3", default-features = false }
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
 
 [package]
@@ -79,8 +80,10 @@ sha1.workspace = true
 sha2.workspace = true
 unicode-general-category.workspace = true
 
-[dev-dependencies]
 ledger-sqlite-migrations.workspace = true
+webauthn-rs.workspace = true
+
+[dev-dependencies]
 tempfile.workspace = true
 
 # Only the password routines need release speed to meet HTTP test deadlines.

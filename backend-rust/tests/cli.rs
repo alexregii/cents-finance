@@ -1,14 +1,7 @@
 use rusqlite::{Connection, OpenFlags};
-use serde::Deserialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-
-#[derive(Deserialize)]
-struct ModelSchema {
-    table: String,
-    columns: Vec<String>,
-}
 
 fn temp_dir() -> PathBuf {
     let path = tempfile::tempdir().unwrap().keep();
@@ -32,24 +25,6 @@ fn command(base: &Path, args: &[&str]) -> Output {
     restore_command(base).args(args).output().unwrap()
 }
 
-fn create_complete_schema(path: &Path, models: &[ModelSchema]) {
-    let database = Connection::open(path).unwrap();
-    for model in models {
-        let columns = model
-            .columns
-            .iter()
-            .map(|column| format!("\"{}\" TEXT", column.replace('"', "\"\"")))
-            .collect::<Vec<_>>()
-            .join(", ");
-        database
-            .execute_batch(&format!(
-                "CREATE TABLE \"{}\" ({columns});",
-                model.table.replace('"', "\"\"")
-            ))
-            .unwrap();
-    }
-}
-
 fn start_restore(base: &Path) {
     let lock = base.join("data/recovery/operation.lock");
     fs::create_dir_all(&lock).unwrap();
@@ -64,9 +39,7 @@ fn start_restore(base: &Path) {
 fn cli_modes_keep_outputs_and_checkpoint_requires_restore_lock() {
     let base = temp_dir();
     let database = base.join("data/db.sqlite3");
-    let models: Vec<ModelSchema> =
-        serde_json::from_str(include_str!("../src/schema.json")).unwrap();
-    create_complete_schema(&database, &models);
+    ledger_sqlite_migrations::migrate_path(&database).unwrap();
 
     let layout = command(&base, &["--layout-only"]);
     assert!(layout.status.success());
@@ -79,10 +52,7 @@ fn cli_modes_keep_outputs_and_checkpoint_requires_restore_lock() {
     assert!(schema.status.success());
     assert_eq!(
         String::from_utf8(schema.stdout).unwrap(),
-        format!(
-            "Esquema financiero SQLite verificado ({} modelos).\n",
-            models.len()
-        )
+        "Esquema financiero SQLite verificado (39 modelos).\n"
     );
 
     let rejected_checkpoint = command(&base, &["--checkpoint"]);
@@ -234,7 +204,8 @@ fn cli_rejects_corrupt_database_and_orphaned_foreign_key() {
 
     let foreign_key_base = temp_dir();
     let database = foreign_key_base.join("data/db.sqlite3");
-    let connection = Connection::open(&database).unwrap();
+    ledger_sqlite_migrations::migrate_path(&database).unwrap();
+    let connection = cents_storage::open(&database).unwrap();
     connection
         .execute_batch(
             "PRAGMA foreign_keys=OFF; CREATE TABLE parent(id INTEGER PRIMARY KEY); CREATE TABLE child(parent_id INTEGER REFERENCES parent(id)); INSERT INTO child VALUES (404);",
@@ -246,7 +217,7 @@ fn cli_rejects_corrupt_database_and_orphaned_foreign_key() {
     assert!(
         String::from_utf8(output.stderr)
             .unwrap()
-            .contains("referencias financieras inconsistentes")
+            .contains("referencias foráneas inválidas")
     );
     let connection =
         Connection::open_with_flags(&database, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();

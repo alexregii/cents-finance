@@ -1,5 +1,4 @@
 use rusqlite::OpenFlags;
-use serde::Deserialize;
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
@@ -7,20 +6,10 @@ use std::path::{Component, Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
-const SCHEMA: &str = include_str!("schema.json");
-
 mod seed_defaults;
 mod seed_fixtures;
 
 const USAGE: &str = "Uso: backend-rust <comando> [opciones]\nComandos:\n  verify_restore_database [--layout-only | --checkpoint]\n  seed_defaults\n  seed_demo\n  seed_e2e [--mobile-review]\n  reset_e2e_database DATABASE SEED\n  seed_performance_data --dataset S|M|L\n  rebuild_financial_read_model [--dirty] [--limit N] [--start YYYY-MM-DD] [--end YYYY-MM-DD]\n  rebuild_financial_read_model --invalidate-legacy";
-
-#[derive(Deserialize)]
-struct ModelSchema {
-    #[serde(rename = "model")]
-    _model: String,
-    table: String,
-    columns: Vec<String>,
-}
 
 enum Mode {
     Check,
@@ -302,75 +291,10 @@ fn validate_financial_sqlite_schema(database: &Path, media: &Path) -> Result<usi
     connection
         .busy_timeout(Duration::from_secs(20))
         .map_err(sqlite_error)?;
-    let quick_check: String = connection
-        .query_row("PRAGMA quick_check", [], |row| row.get(0))
-        .map_err(sqlite_error)?;
-    if quick_check != "ok" {
-        return Err("La integridad SQLite no es válida.".into());
-    }
-    let mut foreign_keys = connection
-        .prepare("PRAGMA foreign_key_check")
-        .map_err(sqlite_error)?;
-    if foreign_keys.exists([]).map_err(sqlite_error)? {
-        return Err("La base de datos contiene referencias financieras inconsistentes.".into());
-    }
-
-    let models: Vec<ModelSchema> =
-        serde_json::from_str(SCHEMA).map_err(|error| error.to_string())?;
-    for model in &models {
-        let table_exists: bool = connection
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-                [&model.table],
-                |row| row.get(0),
-            )
-            .map_err(sqlite_error)?;
-        if !table_exists {
-            return Err(
-                "El esquema restaurado no contiene todas las tablas de esta versión.".into(),
-            );
-        }
-        let mut statement = connection
-            .prepare(&format!(
-                "PRAGMA table_info({})",
-                quote_identifier(&model.table)
-            ))
-            .map_err(sqlite_error)?;
-        let actual: Vec<String> = statement
-            .query_map([], |row| row.get(1))
-            .map_err(sqlite_error)?
-            .collect::<Result<_, _>>()
-            .map_err(sqlite_error)?;
-        if model.columns.iter().any(|column| !actual.contains(column)) {
-            return Err(
-                "El esquema restaurado no contiene todas las columnas de esta versión.".into(),
-            );
-        }
-        let columns = model
-            .columns
-            .iter()
-            .map(|column| quote_identifier(column))
-            .collect::<Vec<_>>()
-            .join(", ");
-        connection
-            .prepare(&format!(
-                "SELECT {columns} FROM {} LIMIT 0",
-                quote_identifier(&model.table)
-            ))
-            .map_err(sqlite_error)?;
-    }
-    for table in ["ledger_account", "ledger_transaction"] {
-        connection
-            .query_row(
-                &format!("SELECT COUNT(*) FROM {}", quote_identifier(table)),
-                [],
-                |row| row.get::<_, i64>(0),
-            )
-            .map_err(sqlite_error)?;
-    }
+    let count = backend_rust::restore::verify(&connection)?;
     cents_storage::verify_media(&connection, media)
         .map_err(|_| "Restauración incompleta. Falta un adjunto o no se puede leer.")?;
-    Ok(models.len())
+    Ok(count)
 }
 
 fn checkpoint_sqlite_wal(database: &Path) -> Result<(), String> {
@@ -433,10 +357,6 @@ fn operation_lock_status(base: &Path) -> Result<Option<String>, String> {
     }
 }
 
-fn quote_identifier(value: &str) -> String {
-    format!("\"{}\"", value.replace('"', "\"\""))
-}
-
 fn sqlite_error(error: rusqlite::Error) -> String {
     error.to_string()
 }
@@ -446,33 +366,6 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::tempdir;
-
-    fn create_schema(path: &Path, omit: Option<(&str, Option<&str>)>) {
-        let connection = rusqlite::Connection::open(path).unwrap();
-        let models: Vec<ModelSchema> = serde_json::from_str(SCHEMA).unwrap();
-        for model in models {
-            if omit.is_some_and(|(table, missing)| model.table == table && missing.is_none()) {
-                continue;
-            }
-            let columns = model
-                .columns
-                .iter()
-                .filter(|column| {
-                    !omit.is_some_and(|(table, missing)| {
-                        table == model.table && missing == Some(column.as_str())
-                    })
-                })
-                .map(|column| format!("{} TEXT", quote_identifier(column)))
-                .collect::<Vec<_>>()
-                .join(", ");
-            connection
-                .execute_batch(&format!(
-                    "CREATE TABLE {} ({columns});",
-                    quote_identifier(&model.table)
-                ))
-                .unwrap();
-        }
-    }
 
     #[test]
     fn layout_rejects_nonstandard_paths_and_engines() {
@@ -557,77 +450,41 @@ mod tests {
     #[test]
     fn schema_validation_distinguishes_missing_tables_and_columns_read_only() {
         let dir = tempdir().unwrap();
-        let base = dir.path();
-        let missing_table = base.join("missing-table.sqlite3");
-        create_schema(&missing_table, Some(("django_admin_log", None)));
-        let error =
-            validate_financial_sqlite_schema(&missing_table, &base.join("media")).unwrap_err();
-        assert_eq!(
-            error,
-            "El esquema restaurado no contiene todas las tablas de esta versión."
-        );
-
-        let missing_column = base.join("missing-column.sqlite3");
-        create_schema(
-            &missing_column,
-            Some(("ledger_transaction", Some("amount"))),
-        );
-        let error =
-            validate_financial_sqlite_schema(&missing_column, &base.join("media")).unwrap_err();
-        assert_eq!(
-            error,
-            "El esquema restaurado no contiene todas las columnas de esta versión."
-        );
-    }
-
-    #[test]
-    fn restore_manifest_matches_all_migrated_model_columns() {
-        let dir = tempdir().unwrap();
-        let path = dir.path().join("migrated.sqlite3");
-        ledger_sqlite_migrations::migrate_path(&path).unwrap();
-        let db = cents_storage::open(&path).unwrap();
-        let actual = db
-            .prepare(
-                "SELECT t.name, c.name FROM sqlite_master t JOIN pragma_table_info(t.name) c
-             WHERE t.type='table' AND t.name NOT GLOB 'sqlite_*' AND t.name != 'django_migrations'
-             ORDER BY t.name, c.name",
-            )
-            .unwrap()
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-            .unwrap()
-            .collect::<rusqlite::Result<Vec<(String, String)>>>()
-            .unwrap();
-        let models: Vec<ModelSchema> = serde_json::from_str(SCHEMA).unwrap();
-        let mut expected = Vec::new();
-        for model in models {
-            for column in model.columns {
-                expected.push((model.table.clone(), column));
-            }
+        for (sql, name) in [
+            ("DROP TABLE django_admin_log", "django_admin_log"),
+            (
+                "ALTER TABLE ledger_transaction DROP COLUMN notes",
+                "ledger_transaction",
+            ),
+        ] {
+            let path = dir.path().join(name);
+            ledger_sqlite_migrations::migrate_path(&path).unwrap();
+            cents_storage::open(&path)
+                .unwrap()
+                .execute_batch(sql)
+                .unwrap();
+            let bytes = fs::read(&path).unwrap();
+            let error = validate_financial_sqlite_schema(&path, dir.path()).unwrap_err();
+            assert!(error.contains(name), "{error}");
+            assert_eq!(fs::read(&path).unwrap(), bytes);
         }
-        expected.sort();
-        assert_eq!(actual, expected);
     }
 
     #[test]
-    fn complete_synthetic_schema_matches_model_count() {
+    fn complete_database_requires_the_original_media() {
         let dir = tempdir().unwrap();
-        let base = dir.path();
-        let path = base.join("complete.sqlite3");
-        create_schema(&path, None);
-        let models: Vec<ModelSchema> = serde_json::from_str(SCHEMA).unwrap();
+        let path = dir.path().join("complete.sqlite3");
+        ledger_sqlite_migrations::migrate_path(&path).unwrap();
         assert_eq!(
-            validate_financial_sqlite_schema(&path, &base.join("media")).unwrap(),
-            models.len()
+            validate_financial_sqlite_schema(&path, dir.path()).unwrap(),
+            39
         );
-        rusqlite::Connection::open(&path)
+        cents_storage::open(&path)
             .unwrap()
-            .execute(
-                "INSERT INTO ledger_attachment(file) VALUES ('missing.pdf')",
-                [],
-            )
+            .execute_batch(include_str!("../tests/fixtures/restore-attachment.sql"))
             .unwrap();
         assert!(
-            validate_financial_sqlite_schema(&path, &base.join("media"))
+            validate_financial_sqlite_schema(&path, dir.path())
                 .unwrap_err()
                 .contains("adjunto")
         );

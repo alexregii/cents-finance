@@ -32,10 +32,6 @@ pub(super) const ROUTES: &[Route] = &[
 ];
 
 const MAX_KEYS: usize = 12;
-const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS cents_passkeys(
- id INTEGER PRIMARY KEY AUTOINCREMENT, owner INTEGER NOT NULL REFERENCES auth_user(id) ON DELETE CASCADE,
- rp TEXT NOT NULL, binding TEXT NOT NULL, handle TEXT NOT NULL,
- name TEXT NOT NULL, created_at TEXT NOT NULL, credential TEXT NOT NULL)";
 enum Ceremony {
     Register {
         state: PasskeyRegistration,
@@ -326,7 +322,7 @@ fn finish_registration(
     if auth_routes::active_owner_hash(&tx, owner)? != hash {
         return None;
     }
-    tx.execute_batch(SCHEMA).ok()?;
+    tx.execute_batch(cents_storage::schema::PASSKEYS).ok()?;
     tx.execute(
         "DELETE FROM cents_passkeys WHERE owner=?1 AND binding<>?2",
         params![owner, binding],

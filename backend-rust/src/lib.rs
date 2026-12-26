@@ -13,6 +13,7 @@ pub mod monthly_close;
 pub mod planning;
 pub mod query;
 pub mod recurrence_schedule;
+pub mod restore;
 pub mod signed_json;
 pub mod statistics;
 pub mod subscriptions;

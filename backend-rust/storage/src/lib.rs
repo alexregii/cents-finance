@@ -1,5 +1,6 @@
 //! SQLCipher for the ledger, and authenticated encryption for files outside it.
 //! The operator keeps the key volume separate from snapshots of the data volume.
+pub mod schema;
 use ring::{
     aead,
     rand::{SecureRandom, SystemRandom},

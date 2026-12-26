@@ -1,4 +1,4 @@
-use rusqlite::{Connection, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -135,10 +135,7 @@ pub fn migrate(connection: &mut Connection) -> Result<MigrationOutcome, String> 
     migrate_with_policy(connection, &ConnectionPolicy::from_env())
 }
 
-fn migrate_with_policy(
-    connection: &mut Connection,
-    policy: &ConnectionPolicy,
-) -> Result<MigrationOutcome, String> {
+fn catalogs() -> Result<(History, LatestSchema, InitialData, FrameworkCatalog), String> {
     let history: History = serde_json::from_str(HISTORY).map_err(|error| error.to_string())?;
     let latest: LatestSchema =
         serde_json::from_str(LATEST_SCHEMA).map_err(|error| error.to_string())?;
@@ -162,6 +159,30 @@ fn migrate_with_policy(
         }
     }
 
+    validate_catalog(&history, &initial, &framework)?;
+    Ok((history, latest, initial, framework))
+}
+
+/// Verify a current snapshot without creating objects, migrating it or changing its journal.
+pub fn verify_snapshot(connection: &Connection) -> Result<usize, String> {
+    let (history, latest, _, framework) = catalogs()?;
+    ensure_migration_recorder(connection)?;
+    let applied = read_applied_migrations(connection, &framework)?;
+    let version = ledger_version(&applied, &history)?;
+    if version != TARGET_VERSION || applied.len() != framework.plan.len() {
+        return Err("El historial de migraciones está incompleto. Usa la versión de Cents que creó la copia para actualizarla.".into());
+    }
+    validate_current_schema(connection, version, &applied, &history, &framework, &latest)?;
+    ensure_integrity(connection)?;
+    // The recorder itself is not a model.
+    Ok(latest.tables.len() - 1)
+}
+
+fn migrate_with_policy(
+    connection: &mut Connection,
+    policy: &ConnectionPolicy,
+) -> Result<MigrationOutcome, String> {
+    let (history, latest, initial, framework) = catalogs()?;
     let caller_pragmas = CallerPragmas {
         foreign_keys: pragma_i64(connection, "foreign_keys")?,
         synchronous: pragma_i64(connection, "synchronous")?,
@@ -285,7 +306,14 @@ fn initialize_empty(
         record_migration(transaction, key)?;
     }
     let applied = framework.plan.iter().cloned().collect();
-    validate_current_schema(transaction, 26, &applied, history, framework, latest)?;
+    validate_current_schema(
+        transaction,
+        TARGET_VERSION,
+        &applied,
+        history,
+        framework,
+        latest,
+    )?;
     ensure_integrity(transaction)
 }
 
@@ -296,7 +324,6 @@ fn migrate_locked(
     initial: &InitialData,
     framework: &FrameworkCatalog,
 ) -> Result<MigrationOutcome, String> {
-    validate_catalog(history, initial, framework)?;
     if is_empty_database(transaction)? {
         initialize_empty(transaction, history, latest, initial, framework)?;
         return Ok(MigrationOutcome::Initialized);
@@ -678,7 +705,7 @@ fn record_migration(
     Ok(())
 }
 
-fn ensure_migration_recorder(tx: &Transaction<'_>) -> Result<(), String> {
+fn ensure_migration_recorder(tx: &Connection) -> Result<(), String> {
     let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='django_migrations')", [], |row| row.get(0)).map_err(sqlite_error)?;
     if exists {
         Ok(())
@@ -784,7 +811,7 @@ fn validate_catalog(
 }
 
 fn read_applied_migrations(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     framework: &FrameworkCatalog,
 ) -> Result<BTreeSet<MigrationKey>, String> {
     let nodes = framework
@@ -879,6 +906,28 @@ fn validate_current_schema(
     framework: &FrameworkCatalog,
     latest: &LatestSchema,
 ) -> Result<(), String> {
+    for (name, ddl) in [
+        ("cents_preferences", cents_storage::schema::PREFERENCES),
+        ("cents_write_receipt", cents_storage::schema::WRITE_RECEIPT),
+        ("cents_passkeys", cents_storage::schema::PASSKEYS),
+    ] {
+        let sql: Option<String> = connection
+            .query_row(
+                "SELECT sql FROM sqlite_schema WHERE name=?1 COLLATE NOCASE",
+                [name],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(sqlite_error)?;
+        if let Some(sql) = sql
+            && normalize_sql(&sql) != normalize_sql(&ddl.replacen("IF NOT EXISTS ", "", 1))
+        {
+            return Err(format!(
+                "La estructura de {name} está incompleta o es incompatible."
+            ));
+        }
+    }
+
     let mut expected = Vec::new();
     let (name, sql) = latest
         .tables
@@ -936,8 +985,9 @@ fn validate_current_schema(
         )
     };
     for (name, (kind, table, sql)) in &expected {
-        let (actual_kind, actual_table, actual_sql) =
-            actual.get(name).ok_or_else(incompatible_schema)?;
+        let (actual_kind, actual_table, actual_sql) = actual
+            .get(name)
+            .ok_or_else(|| format!("Falta {name} en el esquema SQLite de la copia."))?;
         if actual_kind != kind
             || actual_table != table
             || normalize_sql(actual_sql) != normalize_sql(sql)

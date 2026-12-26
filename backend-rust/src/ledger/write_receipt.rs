@@ -160,12 +160,7 @@ pub(crate) fn begin(
         .collect::<std::collections::BTreeMap<_, _>>();
     let signature = digest(&json!([owner, kind, target, fields, attachment]));
     // First use on an existing ledger needs no rewrite of its history.
-    tx.execute_batch(
-        "CREATE TABLE IF NOT EXISTS cents_write_receipt (
-          key TEXT PRIMARY KEY NOT NULL, signature TEXT NOT NULL,
-          first_id INTEGER NOT NULL, second_id INTEGER, reopened INTEGER NOT NULL
-        )",
-    )?;
+    tx.execute_batch(cents_storage::schema::WRITE_RECEIPT)?;
     let previous = tx
         .query_row(
             "SELECT signature,first_id,second_id,reopened FROM cents_write_receipt WHERE key=?1",

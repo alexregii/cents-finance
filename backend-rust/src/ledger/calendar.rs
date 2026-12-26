@@ -3,6 +3,7 @@ use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
 
 #[path = "ledger_zone.rs"]
 mod ledger_zone;
+pub(crate) use ledger_zone::read as read_ledger_zone;
 pub use ledger_zone::save as save_ledger_zone;
 
 // Set at each request boundary. A worker thread can serve different ledgers in tests.

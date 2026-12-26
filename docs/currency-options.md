@@ -33,7 +33,7 @@ with other decimal scales also need separate study.
   [`transactionToInput`](../frontend-react/src/features/transactions/transactionModel.ts)
   formats entries and splits with `toFixed(2)`.
   [`AmountSearch::parse`](../backend-rust/src/transaction_queries.rs) accepts a trailing €.
-- **Storage and reads.** The [schema](../backend-rust/src/schema.json) has no
+- **Storage and reads.** The [schema](../backend-rust/migrations/django-5.2.15-latest-schema.json) has no
   currency on `ledger_account`, `ledger_transaction` or `ledger_budget`.
   The [ledger](../backend-rust/src/ledger.rs) computes in `Cents` (`i128`).
   `format_cents` writes two decimal places. [Movement reads](../backend-rust/src/ledger/transactions.rs)

@@ -1,6 +1,6 @@
 //! Shared by the HTTP application, portable archives and the bank worker.
 pub fn save(db: &rusqlite::Connection, zone: chrono_tz::Tz) -> rusqlite::Result<()> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS cents_preferences (id INTEGER PRIMARY KEY CHECK(id=1), time_zone TEXT NOT NULL)")?;
+    db.execute_batch(cents_storage::schema::PREFERENCES)?;
     db.execute(
         "INSERT INTO cents_preferences(id,time_zone) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET time_zone=excluded.time_zone",
         [zone.name()],

@@ -102,7 +102,7 @@ fn invalid_archive(input: &Path, output: &Path) -> Result<()> {
         &mut File::create(&database)?,
     )?;
     let db = Connection::open(&database)?;
-    db.execute("ALTER TABLE ledger_transaction DROP COLUMN amount", [])?;
+    db.execute("ALTER TABLE ledger_transaction DROP COLUMN notes", [])?;
     let checkpoint: i64 = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
     let quick_check: String = db.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
     if checkpoint != 0 || quick_check != "ok" {
@@ -116,10 +116,10 @@ fn invalid_archive(input: &Path, output: &Path) -> Result<()> {
         .env("MEDIA_ROOT", data.join("media"))
         .output()?;
     if status.status.success()
-        || !String::from_utf8_lossy(&status.stderr).contains("no contiene todas las columnas")
+        || !String::from_utf8_lossy(&status.stderr).contains("ledger_transaction")
     {
         return Err(format!(
-            "Native readiness must reject the missing amount column: {}{}",
+            "Native readiness must reject the missing notes column: {}{}",
             String::from_utf8_lossy(&status.stdout),
             String::from_utf8_lossy(&status.stderr),
         )

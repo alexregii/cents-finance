@@ -13,7 +13,7 @@ path = "../src/bin/restore_test_fixture.rs"
 
 [dependencies]
 cents-storage.workspace = true
-webauthn-rs = { version = "=0.6.3", default-features = false }
+webauthn-rs.workspace = true
 backend-rust.workspace = true
 backend-rust-admin = { path = "../admin" }
 backend-rust-auth = { path = "../auth" }
