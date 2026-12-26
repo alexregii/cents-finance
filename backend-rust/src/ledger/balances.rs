@@ -240,9 +240,12 @@ fn balance_on(db: &Connection, account_id: i64, day: &str) -> BalanceResult<Cent
 }
 
 fn add_movement(balance: Cents, row: &rusqlite::Row<'_>) -> BalanceResult<Cents> {
-    let kind: String = row.get(0)?;
-    let amount = parse_stored_cents(&row.get::<_, String>(1)?)?;
-    let amount = signed_amount(&kind, amount).map_err(|_| BalanceError::Overflow)?;
+    let kind = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+    let amount = row
+        .get::<_, super::SqlCents>(1)
+        .map_err(|_| BalanceError::InvalidStoredMoney)?
+        .0;
+    let amount = signed_amount(kind, amount).map_err(|_| BalanceError::Overflow)?;
     balance.checked_add(amount).ok_or(BalanceError::Overflow)
 }
 

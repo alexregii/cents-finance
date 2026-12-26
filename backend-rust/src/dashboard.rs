@@ -231,8 +231,9 @@ pub fn bootstrap_with_overview(
             .collect(),
     );
     payload["preferences"] = serde_json::to_value(get_preferences(db, user_id, format_timestamp)?)?;
-    payload["review_queue"] = serde_json::to_value(panel.review.queue(db, &today.to_string())?)?;
-    payload["activation"] = serde_json::to_value(activation_summary(db, &panel.review.summary)?)?;
+    let (tasks, activation) = panel.review.queue_and_activation(db, &today.to_string())?;
+    payload["review_queue"] = serde_json::to_value(tasks)?;
+    payload["activation"] = serde_json::to_value(activation)?;
     payload["recent"] = Value::Array(
         recent_transactions(db, None, &format_timestamp)
             .map_err(|error| DashboardError::Internal(error.to_string()))?,

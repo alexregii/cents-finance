@@ -91,18 +91,21 @@ pub(super) struct Review {
 }
 
 impl Review {
-    pub fn queue(
+    pub fn queue_and_activation(
         &self,
         db: &Connection,
         today: &str,
-    ) -> Result<Vec<DashboardReviewTask>, DashboardError> {
-        queue(
+    ) -> Result<(Vec<DashboardReviewTask>, DashboardActivationSummary), DashboardError> {
+        let (activation, uncategorized) = activity(db, &self.summary, true)?;
+        let tasks = queue(
             db,
             today,
             (self.bank.count, self.bank.duplicates),
             (self.csv.count, self.csv.duplicates),
             self.connection_issues,
-        )
+            uncategorized,
+        )?;
+        Ok((tasks, activation))
     }
 
     pub fn api_json(&self) -> Result<Value, DashboardError> {
@@ -212,24 +215,52 @@ pub fn activation_summary(
     connection: &Connection,
     review: &DashboardReviewSummary,
 ) -> Result<DashboardActivationSummary, DashboardError> {
-    let (has_active_account, has_savings_objective, first_account, first_movement, distinct_months) =
-        connection.query_row(
+    Ok(activity(connection, review, false)?.0)
+}
+
+fn uncategorized_expense() -> String {
+    format!("t.kind='expense' AND t.transfer_group IS NULL AND {UNCATEGORIZED_MOVEMENT_SQL}")
+}
+
+// Bootstrap can count uncategorized expenses during the same ledger scan.
+// The standalone activation API does not depend on allocation rows.
+fn activity(
+    connection: &Connection,
+    review: &DashboardReviewSummary,
+    include_queue: bool,
+) -> Result<(DashboardActivationSummary, i64), DashboardError> {
+    let count = if include_queue {
+        format!("COUNT(*) FILTER (WHERE {})", uncategorized_expense())
+    } else {
+        "0".into()
+    };
+    let (
+        has_active_account,
+        has_savings_objective,
+        first_account,
+        first_movement,
+        distinct_months,
+        uncategorized,
+    ) = connection.query_row(
+        &format!(
             "SELECT EXISTS(SELECT 1 FROM ledger_account WHERE active = 1),
                     EXISTS(SELECT 1 FROM ledger_savingsobjective),
                     (SELECT MIN(created_at) FROM ledger_account),
-                    MIN(created_at), COUNT(DISTINCT substr(date, 1, 7))
-             FROM ledger_transaction WHERE archived = 0 AND kind IN ('income', 'expense')",
-            [],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                    row.get::<_, Option<String>>(3)?,
-                    row.get::<_, i64>(4)?,
-                ))
-            },
-        )?;
+                    MIN(created_at), COUNT(DISTINCT substr(date, 1, 7)), {count}
+             FROM ledger_transaction t WHERE archived = 0 AND kind IN ('income', 'expense')"
+        ),
+        [],
+        |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, i64>(4)?,
+                row.get(5)?,
+            ))
+        },
+    )?;
     // Older SQLite ledgers may store the creation date alone at midnight.
     let created = |raw: &str| {
         timestamp_utc(raw).or_else(|| {
@@ -241,15 +272,18 @@ pub fn activation_summary(
         .and_then(created)
         .zip(first_movement.as_deref().and_then(created))
         .map(|(start, end)| (end - start).num_seconds().max(0));
-    Ok(DashboardActivationSummary {
-        has_active_account,
-        has_reviewed_movement: first_movement.is_some(),
-        pending_review_count: review.total_pending_count,
-        has_savings_objective,
-        distinct_activity_months: distinct_months,
-        is_mature: distinct_months >= 3,
-        time_to_first_reviewed_movement_seconds: elapsed,
-    })
+    Ok((
+        DashboardActivationSummary {
+            has_active_account,
+            has_reviewed_movement: first_movement.is_some(),
+            pending_review_count: review.total_pending_count,
+            has_savings_objective,
+            distinct_activity_months: distinct_months,
+            is_mature: distinct_months >= 3,
+            time_to_first_reviewed_movement_seconds: elapsed,
+        },
+        uncategorized,
+    ))
 }
 
 /// Returns the same actionable queue and stable priority ordering as Django.
@@ -275,7 +309,15 @@ pub fn review_queue(
         [],
         |row| row.get(0),
     )?;
-    queue(connection, today, bank, csv, issues)
+    let uncategorized = connection.query_row(
+        &format!(
+            "SELECT COUNT(*) FROM ledger_transaction t WHERE t.archived=0 AND {}",
+            uncategorized_expense()
+        ),
+        [],
+        |row| row.get(0),
+    )?;
+    queue(connection, today, bank, csv, issues, uncategorized)
 }
 
 fn queue(
@@ -284,15 +326,13 @@ fn queue(
     (pending_bank, duplicate_bank): (i64, i64),
     (pending_csv, duplicate_csv): (i64, i64),
     connections: i64,
+    uncategorized: i64,
 ) -> Result<Vec<DashboardReviewTask>, DashboardError> {
-    let counts = format!(
-        "SELECT (SELECT COUNT(*) FROM ledger_transaction t
-                 WHERE t.archived = 0 AND t.transfer_group IS NULL AND t.kind = 'expense'
-                   AND {UNCATEGORIZED_MOVEMENT_SQL}),
-                (SELECT COUNT(*) FROM ledger_recurringrule WHERE active = 1 AND end_date < ?1)"
-    );
-    let (uncategorized, expired): (i64, i64) =
-        connection.query_row(&counts, [today], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let expired: i64 = connection.query_row(
+        "SELECT COUNT(*) FROM ledger_recurringrule WHERE active = 1 AND end_date < ?1",
+        [today],
+        |row| row.get(0),
+    )?;
     // Bank duplicates take precedence. Only a CSV-only link needs a batch id.
     let batch_id: Option<i64> = if duplicate_bank == 0 && duplicate_csv > 0 {
         connection

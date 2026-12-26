@@ -39,6 +39,7 @@ pub fn movements(
     read(
         connection,
         range,
+        "t.date,t.id,a.position,a.id",
         params![from.map(|date| date.to_string()), before.to_string(), kind],
         visit,
     )
@@ -61,6 +62,9 @@ pub(super) fn signal_history(
         connection,
         "t.date<?1 AND ((t.kind='income' AND t.date>=?2)
                      OR ledger_lower(t.description) IN (SELECT value FROM json_each(?3)))",
+        // Medians only need parts of one movement to be adjacent. Walk by
+        // rowid rather than sorting the entire ledger by booking date.
+        "t.id",
         params![
             month.to_string(),
             income_start.to_string(),
@@ -73,6 +77,7 @@ pub(super) fn signal_history(
 fn read(
     connection: &Connection,
     predicate: &str,
+    order: &str,
     params: impl rusqlite::Params,
     mut visit: impl FnMut(Movement),
 ) -> rusqlite::Result<()> {
@@ -84,7 +89,7 @@ fn read(
          LEFT JOIN ledger_category c ON c.id=CASE WHEN a.id IS NULL THEN t.category_id ELSE a.category_id END
          WHERE t.archived=0 AND (t.kind='expense' OR (t.kind='income' AND t.refund_for_id IS NULL))
            AND {predicate} AND COALESCE(c.exclude_from_analytics,0)=0
-         ORDER BY t.date,t.id,a.position,a.id",
+         ORDER BY {order}",
     ))?;
     let mut rows = statement.query(params)?;
     let mut current: Option<Movement> = None;

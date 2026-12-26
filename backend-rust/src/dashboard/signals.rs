@@ -95,6 +95,7 @@ fn price_increase(charge: &SubscriptionCharge, month: NaiveDate) -> Option<i128>
 
 #[derive(Default)]
 struct Income {
+    first: (NaiveDate, i64),
     description: String,
     months: HashSet<NaiveDate>,
     day_sum: i128,
@@ -121,12 +122,17 @@ fn movement_signals(
         let concept = rule_concept(&row.description);
         let index = *indices.entry(concept).or_insert_with(|| {
             incomes.push(Income {
+                first: (row.date, row.id),
                 description: row.description.clone(),
                 ..Income::default()
             });
             incomes.len() - 1
         });
         let income = &mut incomes[index];
+        if (row.date, row.id) < income.first {
+            income.first = (row.date, row.id);
+            income.description.clone_from(&row.description);
+        }
         income.months.insert(month_start(row.date));
         income.day_sum += i128::from(row.date.day());
         income.count += 1;
@@ -149,6 +155,8 @@ fn movement_signals(
     for row in current.iter().filter(|row| row.kind == "income") {
         record_income(row);
     }
+    // Match the first booking's spelling and rule order, including backdated imports.
+    incomes.sort_unstable_by_key(|item| item.first);
     let mut missing = Vec::new();
     for income in incomes {
         if income.months.len() < 4 || income.months.contains(&month) {
@@ -414,8 +422,8 @@ mod tests {
         db.execute_batch(
             "INSERT INTO ledger_transaction(date,kind,description,amount,category_id,refund_for_id) VALUES
               ('2023-12-01','income','Nómina','unreadable',1,NULL),
-              ('2024-01-02','income','Nómina','8',1,NULL),
               ('2024-02-03','income','NÓMINA','8',1,NULL),
+              ('2024-01-02','income','Nómina','8',1,NULL),
               ('2024-03-02','income','nómina','8',1,NULL),
               ('2024-04-03','income','Nómina','8',1,NULL),
               ('2024-06-03','income','Nómina','8',1,1),

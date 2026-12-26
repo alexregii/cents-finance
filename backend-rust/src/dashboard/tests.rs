@@ -346,8 +346,10 @@ fn review_activation_and_queue_are_derived_from_current_sqlite_rows() {
     let panel_review =
         review::load(&connection, "2026-09-10 08:00:00", true, api_timestamp).unwrap();
     assert_eq!(
-        panel_review.queue(&connection, "2026-09-10").unwrap(),
-        tasks
+        panel_review
+            .queue_and_activation(&connection, "2026-09-10")
+            .unwrap(),
+        (tasks.clone(), activation)
     );
     let ids = tasks
         .iter()

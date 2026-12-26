@@ -25,7 +25,7 @@ pub(crate) fn register_ledger_lower(conn: &rusqlite::Connection) -> rusqlite::Re
         | FunctionFlags::SQLITE_DETERMINISTIC
         | FunctionFlags::SQLITE_DIRECTONLY;
     conn.create_scalar_function("ledger_lower", 1, flags, |ctx| {
-        Ok(ctx.get::<String>(0)?.to_lowercase())
+        Ok(ctx.get_raw(0).as_str()?.to_lowercase())
     })
 }
 
