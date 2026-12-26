@@ -114,9 +114,10 @@ To build from source, see [local development](CONTRIBUTING.md#local-development)
 Cents is designed for **one owner and one euro ledger**. You can track EUR
 accounts from any country. Cents does not convert currencies.
 
-Choose English or Spanish at setup. The ten starter categories and CSV profile
-use that language. You can rename them. Changing the interface language leaves
-your records alone.
+Version 0.1.0 offers English and Spanish. A build from this branch also offers
+French and German. Your setup language determines the names of the ten starter
+categories and the CSV profile. You can rename them. Changing the interface
+language later leaves your records and the ledger time zone alone.
 
 - **Sign in** with your password or a [passkey](docs/operations.md#passkeys).
   With a discoverable passkey, leave the username blank. On your own device,

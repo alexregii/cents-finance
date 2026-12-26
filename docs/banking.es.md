@@ -56,6 +56,26 @@ efectiva. Las autorizaciones vigentes mantienen su fecha hasta que las renueves.
 La renovación conserva el banco y el país originales. Solo se vinculan las
 cuentas identificadas en EUR. Si ninguna está en euros, no se crea la conexión.
 
+### Al volver a Cuentas en la versión de desarrollo
+
+- **Alta interrumpida.** Abre de nuevo el asistente de Enable Banking. Puedes
+  descargar el mismo certificado público y continuar el registro. Escribe la
+  contraseña cuando te la pida. Si el último paso perdió la respuesta, comprueba
+  primero si ya aparece la conexión.
+- **Falta una cuenta.** El recuento incluye solo las cuentas enviadas por el
+  banco. Cents distingue las de otras divisas de aquellas que llegaron con
+  datos insuficientes. Si el banco omitió una cuenta, comprueba cuáles
+  autorizaste. También puedes importar un extracto en euros.
+- **Sincronización en cola.** El permiso se ha guardado. Comprueba el estado
+  en Cuentas antes de buscar los movimientos en Revisión. Si la sincronización
+  no pudo empezar, elige **Reintentar sincronización**. Si tienes varias
+  conexiones, elige primero el banco correspondiente.
+- **La renovación ha cambiado.** Comprueba la conexión actual y su vigencia.
+  Una respuesta tardía, repetida o incompleta debe conservar los vínculos
+  anteriores. Si aún necesitas renovar, hazlo desde la conexión existente.
+
+### Registrar la aplicación
+
 El asistente utiliza una aplicación de Enable Banking registrada por ti para
 tus propias cuentas en euros. El proveedor permite el
 [uso individual no comercial en modo restringido](https://enablebanking.com/docs/api/linked-accounts/)

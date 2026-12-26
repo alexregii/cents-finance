@@ -36,7 +36,7 @@ independent of application services.
 ## Mobile demo check
 
 With frontend dependencies installed, start the disposable demo and exercise
-the English and Spanish UI on Chromium and WebKit. Run from the repository root.
+the English, Spanish, French and German UI on Chromium and WebKit. Run from the repository root.
 
 ```sh
 docker build -t cents-finance:local .
@@ -46,7 +46,7 @@ docker compose -f docker-compose.demo.yml down
 ```
 
 This checks navigation, manifest shortcuts, failed requests and horizontal
-overflow at 375, 390 and 430 pixels. Check installation, the software keyboard
+overflow at 360, 375, 390 and 430 pixels. Check installation, the software keyboard
 and touch targets separately on physical phones.
 
 ## Before opening a pull request
@@ -72,7 +72,7 @@ Apache and MPL texts in `/usr/share/common-licenses`.
 
 Include the reason, the smallest reproduction and the checks you ran.
 Test a money change at cent precision, including a refund and both sides of
-a transfer. For interface changes check a narrow phone and desktop in both
+a transfer. For interface changes check a narrow phone and desktop in all four
 languages. For a new CSV format, add a fictional sample with a decimal,
 quoted text, a duplicate and a date boundary. Document expected amounts,
 delimiter and date order. Never contribute a redacted real statement.
@@ -80,6 +80,8 @@ delimiter and date order. Never contribute a redacted real statement.
 Keep translation keys in sync. Preserve placeholders, accessible labels and
 shortcut intent. User-created category names, notes and merchant names are data.
 Leave them unchanged. New translations should include a native speaker review.
+Use the [language and device checklist](docs/language-review.md) to record
+which flows someone has checked on a physical phone.
 
 Contributions are distributed under [AGPL-3.0-only](LICENSE).
 
@@ -95,8 +97,8 @@ cd frontend-react
 npx playwright install chromium webkit
 npm run test:e2e:chromium
 npm run test:e2e:webkit
-E2E_AUTH_MODE=1 npm run test:e2e:chromium -- e2e/auth.spec.ts
-E2E_AUTH_MODE=1 npm run test:e2e:webkit -- e2e/auth.spec.ts
+E2E_AUTH_MODE=1 npm run test:e2e:chromium -- e2e/*auth.spec.ts
+E2E_AUTH_MODE=1 npm run test:e2e:webkit -- e2e/*auth.spec.ts
 npm run test:e2e:charts
 ```
 
@@ -118,4 +120,4 @@ The [favicon](frontend-react/public/brand/favicon.svg) has wider gaps for small 
 After changing the SVG sources, run `node scripts/render-brand-icons.mjs` from
 `frontend-react` with Playwright Chromium installed. Keep the opaque background
 and check the circular crop on home screens. Update the asset query strings
-together in the app, both manifests, HTML, service worker and cache test.
+together in the app, all four manifests, HTML, service worker and cache test.

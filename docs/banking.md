@@ -68,6 +68,25 @@ The bank confirms the actual expiry. Existing authorizations keep their current
 expiry until renewal. Renewal keeps the original bank and country. Cents only
 links accounts reported in EUR. If there are none, it does not create a connection.
 
+### Returning to Accounts in a development build
+
+- **Setup interrupted.** Reopen **Set up Enable Banking** to download the
+  same public certificate and continue registration. Enter the password again
+  when prompted. If the last step lost its response, check the connection first.
+- **Account missing.** The count covers only accounts the bank returned.
+  Cents distinguishes known non-euro accounts from incomplete details. If
+  the bank omitted an account, check the accounts you authorized with it.
+  You can also import a statement in euros.
+- **Sync queued.** The connection is saved. Check its status in Accounts
+  before looking for transactions to review. If the queue failed, use
+  **Retry sync**. With multiple connections, select the right bank first.
+- **Renewal changed.** Check the current connection and its expiry. A stale
+  renewal, a repeated account or an incomplete replacement must leave the
+  previous links intact. Start a new renewal from the existing connection
+  if it still needs one.
+
+### Register your application
+
 The guided flow in the Docker image uses
 [restricted personal access](https://enablebanking.com/docs/api/linked-accounts/)
 for individual, non-commercial use with your own EUR accounts. Each owner

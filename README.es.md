@@ -118,9 +118,10 @@ Para compilar la aplicación desde el código fuente, consulta
 Cents está pensado para **una persona y un libro en euros**. Puedes llevar
 cuentas de cualquier país en EUR. Cents no convierte divisas.
 
-Elige español o inglés al empezar. Las diez categorías iniciales y el perfil CSV
-se crean en ese idioma y puedes cambiarles el nombre. Si después cambias el
-idioma de la interfaz, tus datos se mantienen tal cual.
+La versión 0.1.0 ofrece español e inglés. Al compilar esta rama también puedes
+elegir francés o alemán. El idioma del alta da nombre a las diez categorías
+iniciales y al perfil CSV. Puedes cambiarles el nombre. Cambiar el idioma de la
+interfaz conserva tus datos y la zona horaria del libro.
 
 - **Entra** con contraseña o con una [passkey](docs/operations.md#passkeys).
   Si tu dispositivo reconoce la passkey, deja el usuario en blanco. Con ambos
