@@ -32,7 +32,18 @@ pub fn by_account(
     account: i64,
     cents: impl Fn(&str) -> Option<i128>,
 ) -> rusqlite::Result<LegacyDuplicates> {
-    let mut query = db.prepare(
+    by_account_matching(db, account, None, cents)
+}
+
+/// One booking can only match a reconstructed fingerprint with the same date and kind.
+/// Whole-queue reads still build the index once for the entire account.
+pub fn by_account_matching(
+    db: &Connection,
+    account: i64,
+    date_kind: Option<(&str, &str)>,
+    cents: impl Fn(&str) -> Option<i128>,
+) -> rusqlite::Result<LegacyDuplicates> {
+    const CANDIDATES: &str =
         "SELECT date,description,CAST(amount AS TEXT),kind,fingerprint,'active',id,NULL
          FROM ledger_transaction
          WHERE account_id=?1 AND archived=0
@@ -54,9 +65,17 @@ pub fn by_account(
          JOIN ledger_transaction t ON t.id=r.transaction_id
          WHERE b.account_id=?1 AND t.account_id=?1 AND t.archived=0 AND t.source='enable_banking'
          AND t.date=r.booking_date AND t.kind=r.kind AND t.amount=r.amount
-         AND r.description GLOB '*[' || char(28,29,30,31) || ']*'",
-    )?;
-    let mut rows = query.query([account])?;
+         AND r.description GLOB '*[' || char(28,29,30,31) || ']*'";
+    let mut query;
+    let mut rows = if let Some((date, kind)) = date_kind {
+        query = db.prepare(&format!(
+            "SELECT * FROM ({CANDIDATES}) WHERE date=?2 AND kind=?3"
+        ))?;
+        query.query(rusqlite::params![account, date, kind])?
+    } else {
+        query = db.prepare(CANDIDATES)?;
+        query.query([account])?
+    };
     let mut legacy = LegacyDuplicates::new();
     while let Some(row) = rows.next()? {
         let Some(amount) = cents(&row.get::<_, String>(2)?) else {

@@ -374,10 +374,10 @@ fn row_json(
         "skipped" => "Omitida",
         _ => "",
     };
-    let matches = if row.status == "pending" && !reopened.split() {
-        review.matching_rules(row.rule_target(cents), include_review)?
+    let (matches, category_suggestion) = if pending && !reopened.split() {
+        review.matching_rules(row.rule_target(cents, !duplicate), include_review)?
     } else {
-        Vec::new()
+        Default::default()
     };
     let mut payload = json!({
         "id": row.id, "batch_id": row.batch_id, "row_number": row.row_number,
@@ -387,6 +387,7 @@ fn row_json(
         "status_display": status_display, "transaction_id": row.transaction_id,
     });
     if include_review {
+        payload["category_suggestion"] = category_suggestion;
         payload["comparison"] = comparison.unwrap_or(Value::Null);
         payload["review"] = super::policy(
             Source::Csv,
@@ -671,6 +672,7 @@ pub fn bulk_action(
 struct Row {
     id: i64,
     batch_id: i64,
+    batch_in_review: bool,
     row_number: i64,
     date: String,
     description: String,
@@ -743,7 +745,8 @@ impl Row {
 const ROW_SELECT: &str = "
     SELECT row.id, row.batch_id, row.row_number, row.date, row.description, CAST(row.amount AS TEXT),
            row.kind, row.fingerprint, row.possible_duplicate, row.status, batch.account_id,
-           row.category_id, row.transaction_id, edited.description, edited.fingerprint
+           row.category_id, row.transaction_id, edited.description, edited.fingerprint,
+           batch.status='review'
     FROM ledger_importrow row JOIN ledger_importbatch batch ON batch.id = row.batch_id
     LEFT JOIN ledger_transaction edited ON edited.id=row.transaction_id AND row.status='pending'
         AND edited.source='csv' AND edited.archived=1 AND edited.description<>row.description
@@ -764,6 +767,7 @@ fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
         account_id: r.get(10)?,
         category_id: r.get(11)?,
         transaction_id: r.get(12)?,
+        batch_in_review: r.get(15)?,
     };
     // A real split edit updates the movement fingerprint, leaving the original CSV intact.
     if let Some(edited) = r.get::<_, Option<String>>(13)?
@@ -777,7 +781,7 @@ fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
 }
 
 impl Row {
-    fn rule_target(&self, amount: Cents) -> super::rules::RuleTarget<'_> {
+    fn rule_target(&self, amount: Cents, no_warnings: bool) -> super::rules::RuleTarget<'_> {
         super::rules::RuleTarget {
             source: "csv",
             id: self.id,
@@ -789,6 +793,8 @@ impl Row {
             kind: &self.kind,
             category: self.category_id,
             pending_unlinked: self.status == "pending" && self.transaction_id.is_none(),
+            can_suggest: no_warnings && self.batch_in_review,
+            predicted_category: None,
         }
     }
 }
@@ -797,12 +803,30 @@ pub fn check_rule_target(
     connection: &Connection,
     id: i64,
     rule: &super::rules::Rule,
+    destination: &Value,
     version: &str,
+    suggestion_rules: Option<&[super::rules::Rule]>,
 ) -> rusqlite::Result<Option<super::rules::RuleEdit>> {
-    Ok(load_row(connection, id)?.and_then(|row| {
-        let amount = cents_from_sqlite_text(&row.amount).ok()?;
-        row.rule_target(amount).check(rule, version)
-    }))
+    let Some(row) = load_row(connection, id)? else {
+        return Ok(None);
+    };
+    let Ok(amount) = cents_from_sqlite_text(&row.amount) else {
+        return Ok(None);
+    };
+    let no_warnings = suggestion_rules.is_some()
+        && !row.possible_duplicate
+        && !ReviewDuplicates::matches_one(
+            connection,
+            row.account_id,
+            Pending::Csv(row.id),
+            &row.fingerprint,
+            &row.canonical(amount),
+            &row.date,
+            &row.kind,
+        )?;
+    Ok(row
+        .rule_target(amount, no_warnings)
+        .check(rule, destination, version, suggestion_rules))
 }
 
 fn load_row(connection: &Connection, id: i64) -> rusqlite::Result<Option<Row>> {

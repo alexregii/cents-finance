@@ -5,7 +5,7 @@ use backend_rust::json_body::body_json;
 use backend_rust::ledger::{
     accounts::{account_reference_json, category_json},
     django_form_integer, django_money_field, format_cents as amount_text, money_json,
-    read_snapshot, timestamp_utc,
+    read_snapshot, timestamp_utc, write_one,
 };
 use chrono::{NaiveDateTime, Utc};
 use django_form::{INVALID_CHOICE, REQUIRED};
@@ -678,7 +678,10 @@ pub fn apply(tx: &Connection, id: i64, body: &[u8]) -> Outcome {
 /// A distinct route keeps older servers from treating a pending-only request
 /// as an unrestricted historical application. The caller holds the write lock.
 pub fn apply_review(tx: &Connection, id: i64, body: &[u8]) -> Outcome {
-    use crate::server::review::{bank, csv, rules::applicable_queue_rule};
+    use crate::server::review::{
+        bank, csv,
+        rules::{applicable_queue_rule, queue_rules},
+    };
 
     let invalid =
         || Error::Invalid("Selecciona filas pendientes de banco o CSV sin repetirlas.".into());
@@ -687,7 +690,20 @@ pub fn apply_review(tx: &Connection, id: i64, body: &[u8]) -> Outcome {
         .as_array()
         .filter(|v| !v.is_empty())
         .ok_or_else(invalid)?;
+    if input.get("suggestion").is_some()
+        || rows.iter().any(|row| match row.get("suggestion") {
+            None | Some(Value::Bool(false)) => false,
+            Some(Value::Bool(true)) => rows.len() != 1,
+            _ => true,
+        })
+    {
+        return Err(invalid());
+    }
     let rule = applicable_queue_rule(tx, id)?.ok_or(Error::ReviewChanged)?;
+    let destination = api_category(tx, rule.category_id)?;
+    let queue = (rows[0]["suggestion"] == true)
+        .then(|| queue_rules(tx))
+        .transpose()?;
     let mut visible =
         tx.prepare("SELECT EXISTS(SELECT 1 FROM ledger_account WHERE id=?1 AND active=1)")?;
     let mut edits = Vec::with_capacity(rows.len());
@@ -699,8 +715,21 @@ pub fn apply_review(tx: &Connection, id: i64, body: &[u8]) -> Outcome {
             .filter(|v| v.len() == 64)
             .ok_or_else(invalid)?;
         let (source, edit) = match row["source"].as_str() {
-            Some("bank") => ("bank", bank::check_rule_target(tx, row_id, &rule, version)?),
-            Some("csv") => ("csv", csv::check_rule_target(tx, row_id, &rule, version)?),
+            Some("bank") => (
+                "bank",
+                bank::check_rule_target(
+                    tx,
+                    row_id,
+                    &rule,
+                    &destination,
+                    version,
+                    queue.as_deref(),
+                )?,
+            ),
+            Some("csv") => (
+                "csv",
+                csv::check_rule_target(tx, row_id, &rule, &destination, version, queue.as_deref())?,
+            ),
             _ => return Err(invalid()),
         };
         if !seen.insert((source, row_id)) {
@@ -736,21 +765,23 @@ fn apply_records(
     let now = now_db();
     let changes = affected.len();
     let affected = Value::Array(affected).to_string();
-    tx.execute(
-            "INSERT INTO ledger_categoryruleapplication
-                (rule_id, applied_at, filters_used, affected_records, previous_values, new_values, status, reversible)
-             VALUES (?1, ?2, ?3, ?4, ?4, ?4, 'completed', 1)",
-            params![
-                id, now,
-                json!({"match_mode":rule.match_mode,"description":rule.description}).to_string(),
-                affected
-            ],
-        )?;
+    write_one(
+        tx,
+        "INSERT INTO ledger_categoryruleapplication
+            (rule_id, applied_at, filters_used, affected_records, previous_values, new_values, status, reversible)
+         VALUES (?1, ?2, ?3, ?4, ?4, ?4, 'completed', 1)",
+        params![
+            id, now,
+            json!({"match_mode":rule.match_mode,"description":rule.description}).to_string(),
+            affected
+        ],
+    )?;
     let application_id = tx.last_insert_rowid();
-    tx.execute(
-            "UPDATE ledger_categoryrule SET application_count=application_count+1, updated_at=?1 WHERE id=?2",
-            params![now, id],
-        )?;
+    write_one(
+        tx,
+        "UPDATE ledger_categoryrule SET application_count=application_count+1, updated_at=?1 WHERE id=?2",
+        params![now, id],
+    )?;
     result["application_id"] = json!(application_id);
     Ok(
         json!({"ok":true,"result":result,"message":format!("Regla aplicada. {changes} registros actualizados.")}),
@@ -779,18 +810,48 @@ pub fn undo(tx: &Connection, rule_id: i64, application_id: i64) -> Outcome {
             _ => Err(Error::NotReversible),
         };
     }
-    let records: Option<Vec<Value>> =
-        serde_json::from_str(&raw_records).map_err(|_| rusqlite::Error::InvalidQuery)?;
+    let records = application_records(&raw_records)?;
+    // A row can return to the same category after being cleared and accepted
+    // a second time. In that case the more recent receipt owns the decision.
+    let mut eligible: std::collections::HashSet<_> =
+        records.iter().filter_map(record_key).collect();
+    let mut later = tx.prepare(
+        "SELECT affected_records FROM ledger_categoryruleapplication
+         WHERE id>?1 AND status='completed' ORDER BY id DESC",
+    )?;
+    for raw in later.query_map([application_id], |row| row.get::<_, String>(0))? {
+        for key in application_records(&raw?)?.iter().filter_map(record_key) {
+            eligible.remove(&key);
+        }
+        if eligible.is_empty() {
+            break;
+        }
+    }
     let mut partial = false;
-    for record in records.unwrap_or_default() {
-        partial |= !restore_record(tx, &record)?;
+    for record in &records {
+        partial |= !record_key(record).is_some_and(|key| eligible.contains(&key))
+            || !restore_record(tx, record)?;
     }
     let status = if partial { "partial" } else { "undone" };
-    tx.execute(
+    write_one(
+        tx,
         "UPDATE ledger_categoryruleapplication SET status=?1 WHERE id=?2",
         params![status, application_id],
     )?;
     Ok(json!({"ok":true,"partial":partial,"application_id":application_id}))
+}
+
+fn application_records(raw: &str) -> rusqlite::Result<Vec<Value>> {
+    serde_json::from_str::<Option<Vec<Value>>>(raw)
+        .map(Option::unwrap_or_default)
+        .map_err(|_| rusqlite::Error::InvalidQuery)
+}
+
+fn record_key(item: &Value) -> Option<(&'static str, i64)> {
+    let source = ["transaction", "bank", "csv"]
+        .into_iter()
+        .find(|source| item["type"] == *source)?;
+    Some((source, item["id"].as_i64()?))
 }
 
 fn restore_record(db: &Connection, item: &Value) -> Result<bool, rusqlite::Error> {
@@ -847,16 +908,19 @@ fn write_category(
     category: Option<i64>,
 ) -> Result<(), rusqlite::Error> {
     match kind {
-        "bank" => db.execute(
+        "bank" => write_one(
+            db,
             "UPDATE ledger_banktransaction SET category_id=?1 WHERE id=?2",
             params![category, id],
         )?,
-        "csv" => db.execute(
+        "csv" => write_one(
+            db,
             "UPDATE ledger_importrow SET category_id=?1 WHERE id=?2",
             params![category, id],
         )?,
         "transaction" => {
-            db.execute(
+            write_one(
+                db,
                 "UPDATE ledger_transaction SET category_id=?1, updated_at=?2 WHERE id=?3",
                 params![category, now_db(), id],
             )?;

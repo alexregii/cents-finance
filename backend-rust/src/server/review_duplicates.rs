@@ -1,6 +1,8 @@
 use backend_rust::ledger::cents_from_sqlite_text;
 use backend_rust::ledger::{SqlCents, money_json, signed_amount};
-use backend_rust::legacy_duplicates::{Candidate, LegacyDuplicates, Pending, by_account};
+use backend_rust::legacy_duplicates::{
+    Candidate, LegacyDuplicates, Pending, by_account, by_account_matching,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -33,6 +35,26 @@ impl ReviewDuplicates {
         Ok(self.find(db, account, origin, stored, canonical)?.is_some())
     }
 
+    /// Revalidate one pending suggestion under the write lock without building an
+    /// account-wide index. Stored fingerprints must be checked even across dates.
+    pub fn matches_one(
+        db: &Connection,
+        account: i64,
+        origin: Pending,
+        stored: &str,
+        canonical: &str,
+        date: &str,
+        kind: &str,
+    ) -> rusqlite::Result<bool> {
+        if Self::exact(db, account, origin, stored, canonical)?.is_some() {
+            return Ok(true);
+        }
+        let legacy = by_account_matching(db, account, Some((date, kind)), |text| {
+            cents_from_sqlite_text(text).ok()
+        })?;
+        Ok(Self::historical(&legacy, origin, canonical).is_some())
+    }
+
     fn find(
         &mut self,
         db: &Connection,
@@ -49,22 +71,40 @@ impl ReviewDuplicates {
                 })?)
             }
         };
-        let historical = legacy.get(canonical).and_then(|&(first, other)| {
+        let historical = Self::historical(legacy, origin, canonical);
+        if matches!(historical, Some(Candidate::Ledger(_))) {
+            return Ok(historical);
+        }
+        Ok(Self::exact(db, account, origin, stored, canonical)?.or(historical))
+    }
+
+    fn historical(
+        legacy: &LegacyDuplicates,
+        origin: Pending,
+        canonical: &str,
+    ) -> Option<Candidate> {
+        legacy.get(canonical).and_then(|&(first, other)| {
             if first == Candidate::Row(origin) {
                 other
             } else {
                 Some(first)
             }
-        });
-        if matches!(historical, Some(Candidate::Ledger(_))) {
-            return Ok(historical);
-        }
+        })
+    }
+
+    fn exact(
+        db: &Connection,
+        account: i64,
+        origin: Pending,
+        stored: &str,
+        canonical: &str,
+    ) -> rusqlite::Result<Option<Candidate>> {
         let (csv, bank) = match origin {
             Pending::Csv(id) => (Some(id), None),
             Pending::Bank(id) => (None, Some(id)),
         };
         // Keep the fingerprint indexes even for accounts without ANALYZE.
-        let exact = db.query_row(
+        db.query_row(
             "SELECT 'ledger', id FROM ledger_transaction
              WHERE +account_id=?1 AND NOT archived AND fingerprint IN (NULLIF(?2,''), ?3)
              UNION ALL
@@ -85,8 +125,7 @@ impl ReviewDuplicates {
                     _ => Candidate::Row(Pending::Bank(id)),
                 })
             },
-        ).optional()?;
-        Ok(exact.or(historical))
+        ).optional()
     }
 
     /// Read the same winner used by the detector inside the caller's snapshot.

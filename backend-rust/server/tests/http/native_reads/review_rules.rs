@@ -2,6 +2,8 @@ use super::{
     Connection, Server, Value, get, included, json, seed_review_queues, submit, with_ledger,
 };
 
+mod suggestions;
+
 const APPLY: &str = "/api/category-rules/1/review/";
 
 fn selection(server: &Server) -> Value {

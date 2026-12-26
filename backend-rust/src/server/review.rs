@@ -153,23 +153,23 @@ impl<'a> Review<'a> {
         &mut self,
         row: rules::RuleTarget<'_>,
         include_review: bool,
-    ) -> Result<Vec<Value>, Error> {
+    ) -> Result<(Vec<Value>, Value), Error> {
         // Split rows and completed imports never need rule metadata.
-        if self.rules.is_none() {
-            self.rules = Some(rules::queue_rules(self.db)?);
-        }
         let can_apply =
             include_review && row.pending_unlinked && self.account(row.account)?["active"] == true;
-        let normalized = backend_rust::ledger::rule_concept(row.description);
-        let mut matches = Vec::new();
-        for rule in self.rules.iter().flatten() {
-            if !rule.applies_to(&normalized, row.kind, Some(row.account)) {
-                continue;
-            }
-            let (min, max) = rule.bounds()?;
-            if !rules::in_range(row.amount, min, max) {
-                continue;
-            }
+        let rules = match &self.rules {
+            Some(rules) => rules,
+            None => self.rules.insert(rules::queue_rules(self.db)?),
+        };
+        let matches = row.matches(rules)?;
+        let suggested = if can_apply {
+            row.suggestion(&matches)
+        } else {
+            None
+        };
+        let mut suggestion = Value::Null;
+        let mut entries = Vec::with_capacity(matches.len());
+        for rules::RuleMatch { rule, min, max } in matches {
             // Rule suggestions have always kept a malformed date verbatim in both queues.
             let category = lookup(self.db, &mut self.categories, rule.category_id)?;
             let mut entry = json!({
@@ -185,11 +185,14 @@ impl<'a> Review<'a> {
                 && category.kind == row.kind
                 && row.category != Some(rule.category_id)
             {
-                entry["review_version"] = row.version(rule).into();
+                entry["review_version"] = row.version(rule, &entry["category"]).into();
+                if suggested == Some(rule.id) {
+                    suggestion = json!({"source":"rule", "rule_id":rule.id});
+                }
             }
-            matches.push(entry);
+            entries.push(entry);
         }
-        Ok(matches)
+        Ok((entries, suggestion))
     }
 
     pub fn reopened(
