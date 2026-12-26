@@ -56,10 +56,11 @@ export function suggestedRule(origin: ReviewEditorSource, categories: readonly C
 }
 
 // The ledger allows just one rule per normalized description and movement type.
-// Open the saved conditions for inspection, never replace them with a new draft.
+// Settings reloads the rule by ID for inspection. Only applying it needs a
+// review version, which the server omits when its category is already saved.
 export function existingConceptRule(row: PreparedReview) {
   return row.categoryRuleMatches?.find((rule) =>
-    positiveInteger(rule.id) && validVersion(rule.review_version) && rule.kind === row.draft.kind &&
+    positiveInteger(rule.id) && rule.kind === row.draft.kind &&
     (rule.account_id === null || rule.account_id === row.contextAccountId) &&
     (rule.match_mode === "exact" || rule.description === row.item.description));
 }

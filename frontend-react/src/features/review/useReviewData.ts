@@ -85,7 +85,9 @@ export function useReviewData(connections: Connection[], isActive = true, refres
     const current = bankReads.snapshot();
     await refreshConnections?.();
     if (!current()) return;
-    // A bank sync can create a duplicate of an item on the open CSV page.
+    // Either read may fail first and end polling. Each queue stays stale until
+    // its own read succeeds, including the final tick when sync becomes idle.
+    banking.setStale(true);
     if (page.rows) csv.setStale(true);
     if (syncReadError) await refreshAll();
     else await Promise.all([loadBank(), refreshAfterWrite(false)]);

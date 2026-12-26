@@ -54,12 +54,15 @@ export function useCsvPages(csv: ReturnType<typeof useReviewRows>, setStatus: (m
   const showError = (reason: unknown) => setError(errorMessage(reason, t("review.csvLoadError")));
 
   function applyRows(query: CsvQuery, rows: ImportRowsPayload, afterWrite = false) {
-    setError("");
-    // Removing the final pending item on the last page can shorten the list.
-    // Only follow the server's clamp, never an unrelated page or batch.
-    if (rows.batch.id === query.batchId && query.page > rows.num_pages && rows.page === rows.num_pages && rows.page >= 1) {
-      query = {...query, page: rows.page};
+    // The server clamps a page that emptied after import. A different batch,
+    // row owner or page must never reach reconciliation or bulk confirmation.
+    const page = Math.min(query.page, rows.num_pages);
+    if (!Number.isSafeInteger(rows.num_pages) || rows.num_pages < 1 || rows.page !== page ||
+        rows.batch?.id !== query.batchId || !Array.isArray(rows.results) || rows.results.some(row => row?.batch_id !== query.batchId)) {
+      throw new Error(t("review.csvLoadError"));
     }
+    if (page !== query.page) query = {...query, page};
+    setError("");
     show({status: "ready", page: {query, rows}});
     csv.reconcile(rows, afterWrite);
   }

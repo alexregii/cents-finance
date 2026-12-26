@@ -6,6 +6,7 @@ import type {BankReviewPayload} from "../features/review/types";
 import {useReviewData} from "../features/review/useReviewData";
 import {SettingsView} from "../features/settings/SettingsView";
 import {settingsApi} from "../features/settings/api";
+import {ApiError} from "../shared/api/client";
 import {importsApi} from "../shared/api/imports";
 import {discardPayload, readCachedGet, savePayload} from "../shared/api/offline";
 import {loadCatalog} from "../shared/i18n/catalog";
@@ -47,6 +48,9 @@ const csv: ImportRowsPayload = {
     category_rule_matches: [{...rule, review_version: versions.csv}]}],
 };
 const sources = ["bank", "csv"] as const;
+const connection = {id: 1, bank_name: "Banco local", bank_country: "ES", status: "linked", status_display: "",
+  sync_status: "syncing", sync_status_display: "", sync_started_at: "", sync_started_at_display: "", last_synced_at: "",
+  last_synced_at_display: "", last_error: "", authorized_until: "", accounts: [account]};
 type Source = typeof sources[number];
 const applied = {ok: true, result: {total: 1, application_id: 23}};
 const endpoint = "/api/category-rules/7/review/";
@@ -118,17 +122,22 @@ it("offers neither queue a suggestion for invalid versions or a warning that arr
   expect(writes()).toEqual([]);
 });
 
-it("withholds a CSV suggestion from a different page and a bank suggestion during synchronization", async () => {
+it("never displays a different CSV page or its ordinary import actions", async () => {
   vi.mocked(importsApi.importRows).mockResolvedValue({...csv, page: 2, num_pages: 2});
-  const connection = {id: 1, bank_name: "Banco local", bank_country: "ES", status: "linked", status_display: "",
-    sync_status: "syncing", sync_status_display: "", sync_started_at: "", sync_started_at_display: "", last_synced_at: "",
-    last_synced_at_display: "", last_error: "", authorized_until: "", accounts: [account]};
+  render(<ReviewView connections={[]} />);
+  await screen.findByText("No se pudo cargar el lote CSV.");
+  expect(screen.queryByText("Mercado semanal")).toBeNull();
+  expect(screen.queryByRole("button", {name: "Importar"})).toBeNull();
+  expect(screen.queryByRole("button", accept)).toBeNull();
+  expect(writes()).toEqual([]);
+});
+
+it("withholds both sources' suggestions during synchronization", async () => {
   const {rerender} = render(<ReviewView connections={[connection]} />);
   await screen.findByText("Mercado semanal");
   expect(screen.queryByRole("button", accept)).toBeNull();
   rerender(<ReviewView connections={[{...connection, sync_status: "idle"}]} />);
-  expect(card("bank").getByRole("button", accept)).toBeVisible();
-  expect(card("csv").queryByRole("button", accept)).toBeNull();
+  await ready();
   expect(writes()).toEqual([]);
 });
 
@@ -482,9 +491,6 @@ it("hides suggestions in selection mode and leaves the CSV category empty on exp
 });
 
 it("rechecks the CSV page after the last bank poll reveals a duplicate", async () => {
-  const connection = {id: 1, bank_name: "Banco local", bank_country: "ES", status: "linked", status_display: "",
-    sync_status: "syncing", sync_status_display: "", sync_started_at: "", sync_started_at_display: "", last_synced_at: "",
-    last_synced_at_display: "", last_error: "", authorized_until: "", accounts: [account]};
   const refresh = vi.fn(async () => undefined);
   vi.useFakeTimers();
   try {
@@ -505,6 +511,49 @@ it("rechecks the CSV page after the last bank poll reveals a duplicate", async (
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("keeps old bank suggestions locked when the CSV page disappears before the last bank poll resolves", async () => {
+  vi.useFakeTimers();
+  try {
+    const {result, rerender} = renderHook((status) => useReviewData([{...connection, sync_status: status}], true, async () => {}),
+      {initialProps: "syncing"});
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(result.current.rows).toBe(csv);
+    const pending = deferred<BankReviewPayload>();
+    vi.mocked(reviewApi.bankReview).mockReturnValueOnce(pending.promise);
+    vi.mocked(importsApi.importRows).mockRejectedValueOnce(new ApiError("Gone", 404));
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    rerender("idle");
+    expect(reviewApi.bankReview).toHaveBeenCalledTimes(2);
+    expect(result.current.canSuggest("bank", 41)).toBe(false);
+    expect(result.current.canSuggest("csv", 41)).toBe(false);
+    await act(async () => pending.resolve(bank));
+    expect(result.current.canSuggest("bank", 41)).toBe(true);
+    expect(result.current.canSuggest("csv", 41)).toBe(false);
+    expect(writes()).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([
+  ["wrong batch", {...csv, batch: {...batch, id: 62}, results: [{...csv.results[0], batch_id: 62}]}],
+  ["wrong page", {...csv, page: 2, num_pages: 2}],
+  ["row from another batch", {...csv, results: [{...csv.results[0], batch_id: 62}]}],
+] satisfies [string, ImportRowsPayload][])("rejects an inconsistent CSV response before displaying or confirming it (%s)", async (_, payload) => {
+  vi.mocked(importsApi.importRows).mockResolvedValueOnce(payload);
+  const {result} = renderHook(() => useReviewData([]));
+  await waitFor(() => expect(result.current.query?.batchId).toBe(batch.id));
+  await waitFor(() => expect(result.current.csvRowsPending).toBe(false));
+  expect(result.current.rows).toBeNull();
+  expect(result.current.error).toBe("No se pudo cargar el lote CSV.");
+  const request = {source: "csv", batchId: batch.id, bulk: {action: "import_safe"}} as const;
+  await act(async () => expect(await result.current.submit(request, vi.fn())).toBe(false));
+  expect(writes()).toHaveLength(0);
+  await act(async () => result.current.reload());
+  expect(result.current.rows).toBe(csv);
+  expect(result.current.error).toBe("");
 });
 
 it("uses the last available CSV page when the server clamps an empty page", async () => {
@@ -532,6 +581,28 @@ it.each(sources)("revalidates both queues when a rule disappears during %s accep
   await screen.findByRole("alert");
   await act(async () => fireEvent.click(screen.getByRole("button", {name: "Listo"})));
   expect(screen.queryAllByRole("button", accept)).toHaveLength(0);
+  expect(writes()).toHaveLength(1);
+});
+
+it("keeps the newer CSV decision after closing a receipt, leaving and returning during a delayed read", async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(applied));
+  const view = (isActive: boolean) => <ReviewView connections={[]} isActive={isActive} />;
+  const {rerender} = render(view(true));
+  await ready();
+  const delayed = deferred<ImportRowsPayload>();
+  vi.mocked(importsApi.importRows).mockReturnValueOnce(delayed.promise);
+  await act(async () => fireEvent.click(card("csv").getByRole("button", accept)));
+  fireEvent.click(screen.getByRole("button", {name: "Listo"}));
+  expect(card("csv").queryByRole("button", accept)).toBeNull();
+  rerender(view(false));
+  vi.mocked(importsApi.importRows).mockResolvedValueOnce({...csv, results: [{...csv.results[0], category: other, category_suggestion: null}]});
+  await act(async () => rerender(view(true)));
+  const choice = {name: "Categoría: Ocio"};
+  expect(card("csv").getByRole("button", choice)).toBeVisible();
+  await act(async () => delayed.resolve(csv));
+  expect(card("csv").getByRole("button", choice)).toBeVisible();
+  expect(card("csv").queryByRole("button", accept)).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(writes()).toHaveLength(1);
 });
 

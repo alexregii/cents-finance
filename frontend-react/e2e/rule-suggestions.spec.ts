@@ -207,6 +207,29 @@ for (const [source, account] of [["bank", 1], ["csv", null]] as const) {
   });
 }
 
+test("correcting a previously accepted rule opens the saved conditions even without another application version", async ({page}, testInfo) => {
+  const context = await prepare(page, testInfo, "csv", "es");
+  const {card, row, rule, history, snapshot, before} = context;
+  await apply(page, es, "csv", context);
+  const receipt = page.getByRole("dialog", {name: es["review.rulesResult"]});
+  await receipt.getByRole("button", {name: es["dashboard.done"]}).click();
+  expect((await row()).category_rule_matches[0].review_version).toBeUndefined();
+  await card.getByRole("button", {name: "Categoría: Vivienda E2E"}).click();
+  await card.getByRole("combobox").fill("Ocio E2E");
+  await page.keyboard.press("Enter");
+  await expect(card.getByRole("button", {name: "Categoría: Ocio E2E"})).toBeVisible();
+  await card.getByRole("button", {name: /Más detalles/}).click();
+  await expect(card.getByRole("button", {name: es["tx.createRuleButton"]})).toHaveCount(0);
+  await card.getByRole("button", {name: es["review.suggestion.editOne"]}).click();
+  const dialog = page.getByRole("dialog", {name: es["settings.rules.titleEdit"]});
+  await expect(dialog.getByLabel(es["settings.rules.textLabel"])).toHaveValue(rule.description);
+  await expect(dialog.getByLabel(es["settings.rules.accountOpt"])).toHaveValue("1");
+  await expect(dialog.getByRole("combobox", {name: es["planning.forms.category"], exact: true})).toHaveValue("4");
+  expect((await row()).category.id).toBe(4);
+  expect(await history()).toHaveLength(1);
+  expect(await snapshot()).toEqual(before);
+});
+
 test("correcting a broader match prepares a new rule limited to this description and account", async ({page}, testInfo) => {
   const {card, row, history, before, snapshot} = await prepare(page, testInfo, "csv", "es",
     {description: "Compra", match_mode: "starts_with", account: null});
