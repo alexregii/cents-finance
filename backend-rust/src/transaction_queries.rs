@@ -372,7 +372,25 @@ fn attributed_page(
     cats: &HashMap<i64, Category>,
     f: &Filters,
 ) -> Result<Page, TransactionQueryError> {
-    let all = movements(conn, None)?;
+    // A refund in the window needs its original purchase and every sibling,
+    // even outside the period. Purchases also include future returns. Keep
+    // eligibility, allocation order and the actual date filters in Rust.
+    let ids: String = conn.query_row(
+        "WITH window AS MATERIALIZED (
+            SELECT id,refund_for_id FROM ledger_transaction
+            WHERE archived=0 AND date BETWEEN ?1 AND ?2
+        ), targets AS MATERIALIZED (
+            SELECT id FROM window
+            UNION SELECT refund_for_id FROM window WHERE refund_for_id IS NOT NULL
+        ), selected AS (
+            SELECT id FROM targets
+            UNION SELECT id FROM ledger_transaction WHERE refund_for_id IN (SELECT id FROM targets)
+        )
+        SELECT json_group_array(id) FROM selected",
+        [&f.from, &f.to],
+        |r| r.get(0),
+    )?;
+    let all = movements(conn, &ids)?;
     let rows_by_id: HashMap<i64, &StoredTransaction> =
         all.iter().map(|t| (t.movement.id, t)).collect();
     let report = if f.attribution == "report" {

@@ -52,7 +52,7 @@ pub(super) fn page(conn: &Connection, f: &Filters) -> Result<Page, TransactionQu
         std::cmp::Reverse((&movement.date, &movement.created_at, *id))
     });
     let selected = &ids[offset..count.min(offset + 50)];
-    let mut rows = stored_rows(conn, Some(&json!(selected).to_string()))?;
+    let mut rows = stored_rows(conn, &json!(selected).to_string())?;
     rows.sort_unstable_by_key(|row| selected.iter().position(|&id| id == row.movement.id));
     Ok(Page {
         count,

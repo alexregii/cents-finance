@@ -151,6 +151,54 @@ fn list_returns_cents_backed_summary_and_filters() {
 }
 
 #[test]
+fn no_matches_keep_filters_and_empty_summary_even_on_a_late_page() {
+    let c = db();
+    let first = transaction_queries::transaction_list_get(&c, "").body;
+    let empty = transaction_queries::transaction_list_get(&c, "q=missing_unrelated_text&page=508");
+    assert_eq!(empty.status, 200);
+    let r = empty.body;
+    assert_eq!(r["count"], 0);
+    assert_eq!(r["page"], 1);
+    assert_eq!(r["results"], json!([]));
+    assert_eq!(
+        r["summary"],
+        json!({"income":0.0,"expense":0.0,"net":0.0,"excluded":0.0,"count":0})
+    );
+    assert_eq!(r["filters"], first["filters"]);
+}
+
+#[test]
+fn drilldown_loads_linked_history_without_reading_unrelated_payloads() {
+    let c = db();
+    native::refund(&c, 12, "9.34", "2025-06-07", Some(1), 10);
+    native::refund(&c, 13, "5", "2025-07-02", Some(1), 10);
+    native::refund(&c, 14, "7", "2025-09-10", Some(1), 10);
+    native::movement(&c, 15, "expense", "18", "2024-01-01", Some(1), "Unrelated");
+    c.execute_batch("UPDATE ledger_transaction SET notes=x'ff' WHERE id=15; ANALYZE;")
+        .unwrap();
+    let list = |mode: &str, day: &str| {
+        transaction_queries::transaction_list_get(
+            &c,
+            &format!("statistics_attribution={mode}&date_from={day}&date_to={day}&analytics=all"),
+        )
+    };
+    let purchase = list("purchase&category=1", "2025-06-02");
+    assert_eq!(purchase.status, 200);
+    assert_eq!(purchase.body["count"], 4);
+    assert_eq!(
+        purchase.body["statistics_attribution"]["refunds_applied"],
+        12.34
+    );
+    assert_eq!(purchase.body["statistics_attribution"]["extra_income"], 9.0);
+    let july = list("report", "2025-07-02");
+    assert_eq!(july.status, 200);
+    assert_eq!(july.body["count"], 1);
+    assert_eq!(july.body["results"][0]["id"], 13);
+    assert_eq!(july.body["statistics_attribution"]["extra_income"], 2.0);
+    assert_eq!(list("report", "2024-01-01").status, 500);
+}
+
+#[test]
 fn transaction_by_id_matches_list_dto_and_excludes_archived_rows() {
     let c = db();
     let listed = transaction_queries::transaction_list_json(&c, &HashMap::new()).unwrap();

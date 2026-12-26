@@ -45,21 +45,23 @@ fn period_ids(report: &Report) -> &'static str {
             UNION SELECT id FROM targets
             UNION SELECT id FROM ledger_transaction WHERE archived=0 AND kind='income'
                   AND refund_for_id IN (SELECT id FROM targets)",
-        // CROSS JOIN keeps the small set of targets on the outside of both
-        // lookups. Prefer the sparse refund link over scanning all active
-        // rows per purchase, even when most of the ledger is archived.
+        // Materialize the sparse links before looking up either side by id.
+        // Otherwise ANALYZE can produce a scan by kind for each purchase.
         Report::Statistics | Report::Monthly => "WITH window AS MATERIALIZED (
                 SELECT id,kind,refund_for_id FROM ledger_transaction
                 WHERE archived=0 AND kind IN ('income','expense') AND date BETWEEN ?1 AND ?2
             ), targets AS (
                 SELECT id FROM window WHERE kind='expense'
                 UNION SELECT refund_for_id FROM window WHERE kind='income' AND refund_for_id IS NOT NULL
+            ), links AS MATERIALIZED (
+                SELECT id,refund_for_id FROM ledger_transaction
+                WHERE refund_for_id IN (SELECT id FROM targets)
             )
             SELECT id FROM window
             UNION SELECT id FROM targets
-            UNION SELECT r.id FROM targets t
-                CROSS JOIN ledger_transaction e ON e.id=t.id AND e.kind='expense'
-                CROSS JOIN ledger_transaction r ON unlikely(r.refund_for_id=t.id)
+            UNION SELECT r.id FROM links l
+                CROSS JOIN ledger_transaction e ON e.id=l.refund_for_id AND e.kind='expense'
+                CROSS JOIN ledger_transaction r ON r.id=l.id
                 WHERE likely(r.archived=0) AND r.kind='income'
                   AND ((e.archived=0 AND e.date BETWEEN ?1 AND ?2)
                        OR (r.date>=e.date AND r.date<?1))",

@@ -183,7 +183,7 @@ pub(crate) fn transaction_snapshot(
 ) -> Result<Option<(StoredTransaction, Value)>, TransactionQueryError> {
     let _snapshot = read_snapshot(conn)?;
     let ids = json!([id]).to_string();
-    let Some(row) = movements(conn, Some(&ids))?
+    let Some(row) = movements(conn, &ids)?
         .pop()
         .filter(|row| !row.movement.archived)
     else {
@@ -217,7 +217,10 @@ pub fn recent_transactions(
                     ORDER BY date DESC, created_at DESC, id LIMIT 10"
         }
         None => {
+            // The inclusive lower bound lets SQLite seek by (archived, date)
+            // instead of sorting every active entry. Include old dates as stored.
             "SELECT id FROM ledger_transaction WHERE archived = 0
+                 AND date >= (SELECT MIN(date) FROM ledger_transaction)
                  ORDER BY date DESC, created_at DESC, id LIMIT 8"
         }
     };
@@ -247,9 +250,9 @@ fn transaction_payloads(
     let ids = json!(transaction_ids).to_string();
     let recent = matches!(projection, Projection::Recent(_));
     let rows = if recent {
-        stored_rows(conn, Some(&ids))?
+        stored_rows(conn, &ids)?
     } else {
-        movements(conn, Some(&ids))?
+        movements(conn, &ids)?
     };
     let rows_by_id: HashMap<_, _> = rows.into_iter().map(|row| (row.movement.id, row)).collect();
     let selected: Vec<_> = transaction_ids

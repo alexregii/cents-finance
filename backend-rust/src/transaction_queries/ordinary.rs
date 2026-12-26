@@ -220,6 +220,16 @@ pub(super) fn page(
         params_from_iter(&args),
         |row| row.get::<_, i64>(0),
     )? as usize;
+    if count == 0 {
+        return Ok(Page {
+            rows: Vec::new(),
+            count,
+            summary: Totals::default().json(0),
+            refund_stats: HashMap::new(),
+            contributions: HashMap::new(),
+            attribution: None,
+        });
+    }
     let offset = (pagination(count, f).0 - 1) * 50;
     // The open lower bound lets SQLite seek the archived/date index even
     // on the first unfiltered page and sort only ties within each day.
@@ -233,7 +243,7 @@ pub(super) fn page(
             |row| row.get::<_, i64>(0),
         )?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut rows = movements(conn, Some(&json!(ids).to_string()))?;
+    let mut rows = movements(conn, &json!(ids).to_string())?;
     rows.sort_unstable_by_key(|row| ids.iter().position(|&id| id == row.movement.id));
     let mut totals = refund_totals(conn, cats, f, &filter, &args)?;
     // A split counts once but contributes only the matching parts.
@@ -302,7 +312,7 @@ fn refund_totals(
                 .collect::<rusqlite::Result<HashSet<_>>>()?;
             ids.extend(targets);
             ids.extend(visible);
-            let linked = movements(conn, Some(&json!(ids).to_string()))?;
+            let linked = movements(conn, &json!(ids).to_string())?;
             let all = linked.iter().map(|t| (t.movement.id, t)).collect();
             let matched = linked
                 .iter()

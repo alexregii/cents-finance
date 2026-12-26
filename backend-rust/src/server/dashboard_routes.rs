@@ -42,6 +42,15 @@ fn respond(context: &RequestContext, result: Result<Value, DashboardError>) -> H
 }
 
 fn bootstrap(input: RouteInput<'_>) -> HttpResponse {
+    // Bootstrap revisits the ledger for the active month, balances and warnings.
+    // The server drops this connection at the end of the request.
+    if input
+        .connection
+        .pragma_update(None, "cache_size", -8192)
+        .is_err()
+    {
+        return internal_error();
+    }
     let context = input.context;
     let configured = bank_sync::BankingConfig::configured();
     let result = dashboard::bootstrap_with_overview(

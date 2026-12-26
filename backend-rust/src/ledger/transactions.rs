@@ -3,7 +3,7 @@
 //! also fetch allocations in the caller's snapshot, ordered by position and ID.
 
 use super::{AllocationPart, Cents, Movement, SqlCents};
-use rusqlite::{Connection, OptionalExtension, params_from_iter};
+use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashMap;
 
 #[derive(Debug)]
@@ -119,18 +119,14 @@ impl StoredTransaction {
 
 fn explicit_allocations(
     conn: &Connection,
-    ids: Option<&str>,
+    ids: &str,
 ) -> rusqlite::Result<HashMap<i64, Vec<StoredAllocation>>> {
-    let filter = if ids.is_some() {
-        " WHERE transaction_id IN (SELECT value FROM json_each(?1))"
-    } else {
-        ""
-    };
-    let mut statement = conn.prepare(&format!(
+    let mut statement = conn.prepare(
         "SELECT id, transaction_id, category_id, CAST(amount AS TEXT), position
-         FROM ledger_transactionallocation{filter} ORDER BY transaction_id, position, id"
-    ))?;
-    let mut rows = statement.query(params_from_iter(ids))?;
+         FROM ledger_transactionallocation WHERE transaction_id IN (SELECT value FROM json_each(?1))
+         ORDER BY transaction_id, position, id",
+    )?;
+    let mut rows = statement.query([ids])?;
     let mut allocations = HashMap::<i64, Vec<_>>::new();
     while let Some(row) = rows.next()? {
         allocations
@@ -148,17 +144,14 @@ fn explicit_allocations(
 
 pub(crate) fn stored_rows(
     conn: &Connection,
-    ids: Option<&str>,
+    ids: &str,
 ) -> rusqlite::Result<Vec<StoredTransaction>> {
-    let filter = if ids.is_some() {
-        " WHERE id IN (SELECT value FROM json_each(?1))"
-    } else {
-        ""
-    };
     let mut allocations = explicit_allocations(conn, ids)?;
-    let mut statement = conn.prepare(&stored_select(filter))?;
+    let mut statement = conn.prepare(&stored_select(
+        " WHERE id IN (SELECT value FROM json_each(?1))",
+    ))?;
     statement
-        .query_map(params_from_iter(ids), |row| {
+        .query_map([ids], |row| {
             let mut stored = StoredTransaction::read(row)?;
             stored.explicit_allocations =
                 allocations.remove(&stored.movement.id).unwrap_or_default();
@@ -167,10 +160,7 @@ pub(crate) fn stored_rows(
         .collect()
 }
 
-pub(crate) fn movements(
-    conn: &Connection,
-    ids: Option<&str>,
-) -> rusqlite::Result<Vec<StoredTransaction>> {
+pub(crate) fn movements(conn: &Connection, ids: &str) -> rusqlite::Result<Vec<StoredTransaction>> {
     let mut rows = stored_rows(conn, ids)?;
     for row in &mut rows {
         let movement = &mut row.movement;

@@ -25,7 +25,7 @@ fn indexed() -> String {
     )
 }
 
-// Full catalogs aggregate the ledger in one sequential pass, including archived
+// Full catalogs can use the covering category/date index, including archived
 // transactions. Only the transaction list ignores splits with a missing movement.
 pub enum CategoryList {
     Active(ParentName),
@@ -65,7 +65,7 @@ impl CategoryList {
             {CATEGORIES}
             LEFT JOIN (
                 SELECT category_id, COUNT(*) AS n, MAX(date) AS last
-                FROM ledger_transaction NOT INDEXED
+                FROM ledger_transaction
                 WHERE category_id IS NOT NULL GROUP BY category_id
             ) direct ON direct.category_id = c.id
             LEFT JOIN (
