@@ -873,9 +873,7 @@ impl Import<'_> {
             let source = text(&row["source_digest"], &message)?;
             let request = text(&row["request_digest"], &message)?;
             let key = text(&row["idempotency_key"], &message)?;
-            let canonical = history::canonical_uuid(key)
-                .filter(|uuid| key.eq_ignore_ascii_case(uuid) || key.len() == 32)
-                .ok_or_else(bad)?;
+            let canonical = history::close_key(key).ok_or_else(bad)?;
             if month.day() != 1 || !history::valid_digest(source) || !history::valid_digest(request)
             {
                 return Err(bad());
@@ -889,12 +887,7 @@ impl Import<'_> {
                     }
                     return Ok(if key == "report" { "{}" } else { "[]" }.to_string());
                 };
-                if (key == "report" && value.is_object())
-                    || (key != "report"
-                        && value
-                            .as_array()
-                            .is_some_and(|rows| rows.iter().all(Value::is_object)))
-                {
+                if history::close_document(key, value) {
                     Ok(value.to_string())
                 } else {
                     Err(bad())

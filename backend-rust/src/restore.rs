@@ -4,7 +4,15 @@ use rusqlite::Connection;
 use webauthn_rs::prelude::{Passkey, Uuid};
 
 pub fn verify(db: &Connection) -> Result<usize, String> {
+    let _snapshot = crate::ledger::read_snapshot(db).map_err(|_| "No se pudo leer la copia.")?;
     let count = ledger_sqlite_migrations::verify_snapshot(db)?;
+    validate_fields(db)?;
+    if !reconciliations_valid(db).unwrap_or(false) {
+        return Err("Hay una conciliación que no cuadra con sus saldos originales.".into());
+    }
+    if !closes_valid(db).unwrap_or(false) {
+        return Err("La copia contiene un cierre de mes ilegible.".into());
+    }
     read_ledger_zone(db).map_err(|_| "La zona horaria del libro no es válida.")?;
     let present = |name| {
         db.prepare("SELECT 1 FROM sqlite_schema WHERE name=?1")
@@ -18,6 +26,173 @@ pub fn verify(db: &Connection) -> Result<usize, String> {
         return Err("La copia contiene una llave de acceso ilegible.".into());
     }
     Ok(count)
+}
+
+// All identifiers come from the schema that verify_snapshot has just matched.
+// Do not change the stored representation or coerce imported text to a number.
+fn validate_fields(db: &Connection) -> Result<(), String> {
+    use crate::ledger::{MAX_TRANSACTION_CENTS, SqlCents, calendar::complete_date};
+    use rusqlite::types::ValueRef;
+    let catalog_error = |_: rusqlite::Error| "No se pudo leer el catálogo de campos.";
+    let mut statement = db.prepare(
+        "SELECT t.name, c.name, lower(c.type) FROM sqlite_schema t JOIN pragma_table_info(t.name) c
+         WHERE t.type='table' AND (t.name GLOB 'ledger_*' OR t.name='auth_user')
+         AND lower(c.type) IN ('bool','date','decimal')"
+    ).map_err(catalog_error)?;
+    let columns = statement
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(catalog_error)?;
+    for column in columns {
+        let (table, name, ty) = column.map_err(catalog_error)?;
+        let positive = matches!(
+            table.as_str(),
+            "ledger_transaction" | "ledger_transactionallocation"
+        );
+        if ty == "decimal" && !positive && table != "ledger_account" {
+            // Reconciliations are checked together below. Bank values, ratios and
+            // aggregates have their own units and ranges.
+            continue;
+        }
+        let invalid = || format!("Valor no válido en {table}.{name}.");
+        let field = format!("\"{name}\"");
+        let cast = if ty == "decimal" {
+            format!(", CAST({field} AS TEXT)")
+        } else {
+            String::new()
+        };
+        let mut stmt = db
+            .prepare(&format!(
+                "SELECT {field}{cast} FROM \"{table}\" WHERE {field} IS NOT NULL"
+            ))
+            .map_err(|_| invalid())?;
+        let mut rows = stmt.query([]).map_err(|_| invalid())?;
+        while let Some(row) = rows.next().map_err(|_| invalid())? {
+            let valid = match ty.as_str() {
+                "bool" => matches!(row.get_ref(0), Ok(ValueRef::Integer(0 | 1))),
+                "date" => row
+                    .get_ref(0)
+                    .ok()
+                    .and_then(|v| v.as_str().ok())
+                    .is_some_and(|v| {
+                        complete_date(v).is_some() && (name != "month" || v.ends_with("-01"))
+                    }),
+                _ => {
+                    matches!(row.get_ref(0), Ok(ValueRef::Integer(_) | ValueRef::Real(_)))
+                        && row.get::<_, SqlCents>(1).is_ok_and(|SqlCents(c)| {
+                            c.unsigned_abs() <= MAX_TRANSACTION_CENTS as u128
+                                && (!positive || c > 0)
+                        })
+                }
+            };
+            if !valid {
+                return Err(invalid());
+            }
+        }
+    }
+    for (table, invalid) in [
+        (
+            "transaction",
+            "kind NOT IN ('income','expense','transfer_in','transfer_out')",
+        ),
+        ("account", "kind NOT IN ('checking','savings')"),
+        (
+            "category",
+            "kind NOT IN ('income','expense') OR length(trim(name))=0",
+        ),
+        (
+            "recurringrule",
+            "kind NOT IN ('income','expense') OR frequency NOT IN ('monthly','yearly')",
+        ),
+        (
+            "recurringoccurrence",
+            "status NOT IN ('pending','confirmed','skipped')",
+        ),
+        ("importbatch", "status NOT IN ('review','completed')"),
+        (
+            "importrow",
+            "status NOT IN ('pending','imported','skipped')",
+        ),
+        (
+            "banktransaction",
+            "status NOT IN ('pending','imported','skipped')",
+        ),
+        (
+            "subscriptionreview",
+            "status NOT IN ('accepted','dismissed')",
+        ),
+        (
+            "categorymergeoperation",
+            "status NOT IN ('completed','partial','undone')",
+        ),
+        (
+            "categoryruleapplication",
+            "status NOT IN ('completed','partial','undone')",
+        ),
+        (
+            "monthlyfinancialaggregate",
+            "basis NOT IN ('all','analytics')",
+        ),
+    ] {
+        if db
+            .prepare(&format!("SELECT 1 FROM ledger_{table} WHERE {invalid}"))
+            .and_then(|mut s| s.exists([]))
+            .unwrap_or(true)
+        {
+            return Err(format!("Estado o tipo no válido en ledger_{table}."));
+        }
+    }
+    Ok(())
+}
+
+fn reconciliations_valid(db: &Connection) -> rusqlite::Result<bool> {
+    use crate::ledger::{SqlCents, history::reconciliation};
+    let mut stmt = db.prepare(
+        "SELECT CAST(statement_balance AS TEXT), CAST(ledger_balance AS TEXT),
+        CAST(difference AS TEXT),status FROM ledger_reconciliationsnapshot",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let cents = |i: usize| row.get::<_, SqlCents>(i).map(|amount| amount.0);
+        let status = row.get::<_, String>(3)?;
+        if reconciliation(cents(0)?, cents(1)?) != Some((cents(2)?, status.as_str())) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn closes_valid(db: &Connection) -> rusqlite::Result<bool> {
+    use crate::ledger::history::{close_document, close_key};
+    let mut stmt = db.prepare(
+        "SELECT basis,version,status_at_close,origin,source_digest,request_digest,
+        idempotency_key,report,accounts,issues,declarations FROM ledger_monthlyclose",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let text = |col: &str| row.get::<_, String>(col);
+        if !matches!(text("basis")?.as_str(), "all" | "analytics")
+            || row.get::<_, i64>("version")? <= 0
+            || !matches!(text("status_at_close")?.as_str(), "clean" | "declared")
+            || !matches!(text("origin")?.as_str(), "native" | "portable_archive")
+            || !valid_digest(&text("source_digest")?)
+            || !valid_digest(&text("request_digest")?)
+            || close_key(&text("idempotency_key")?).is_none()
+        {
+            return Ok(false);
+        }
+        for field in ["report", "accounts", "issues", "declarations"] {
+            if !serde_json::from_str(&text(field)?).is_ok_and(|v| close_document(field, &v)) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 // An archived or deleted movement must still have a receipt to prevent replay.
@@ -116,6 +291,41 @@ mod tests {
             "zona horaria",
         );
         assert_eq!(verify(&db), Ok(39));
+    }
+
+    #[test]
+    fn historical_balances_and_restored_fields_are_validated_without_recomputing_history() {
+        let (_dir, db) = snapshot();
+        db.execute_batch(include_str!("../tests/fixtures/restore-attachment.sql"))
+            .unwrap();
+        db.execute_batch("UPDATE ledger_account SET opening_balance=-10.23;
+          INSERT INTO ledger_reconciliationsnapshot(date,statement_balance,ledger_balance,difference,status,created_at,account_id)
+            VALUES('2024-02-29',-10,0,-10,'difference',datetime('now'),1)").unwrap();
+        assert_eq!(verify(&db), Ok(39));
+        for (change, name) in [
+            ("archived=2", "archived"),
+            ("date='2026-02-29'", "date"),
+            ("amount='bad'", "amount"),
+            ("amount=1.001", "amount"),
+            ("amount=-1", "amount"),
+            ("kind='other'", "transaction"),
+        ] {
+            reject(
+                &db,
+                &format!("UPDATE ledger_transaction SET {change}"),
+                name,
+            );
+        }
+        reject(
+            &db,
+            "UPDATE ledger_reconciliationsnapshot SET status='reconciled'",
+            "conciliación",
+        );
+        reject(
+            &db,
+            "UPDATE ledger_reconciliationsnapshot SET difference=10",
+            "conciliación",
+        );
     }
 
     #[test]

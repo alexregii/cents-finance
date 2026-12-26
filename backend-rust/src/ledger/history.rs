@@ -26,6 +26,20 @@ pub(crate) fn valid_digest(value: &str) -> bool {
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
+pub(crate) fn close_key(value: &str) -> Option<String> {
+    canonical_uuid(value).filter(|uuid| value.len() == 32 || value.eq_ignore_ascii_case(uuid))
+}
+
+pub(crate) fn close_document(name: &str, value: &serde_json::Value) -> bool {
+    if name == "report" {
+        value.is_object()
+    } else {
+        value
+            .as_array()
+            .is_some_and(|rows| rows.iter().all(serde_json::Value::is_object))
+    }
+}
+
 pub(crate) fn compact_uuid(value: &str) -> Option<String> {
     let compact = value.replace('-', "").to_ascii_lowercase();
     (compact.len() == 32 && compact.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(compact)
