@@ -1,4 +1,4 @@
-import {type ComponentProps, useCallback, useContext, useEffect, useRef, useState} from "react";
+import {type ComponentProps, type MouseEvent, useCallback, useContext, useEffect, useRef, useState} from "react";
 import {useReducedMotion} from "motion/react";
 import {Building2, ChevronRight, FileSpreadsheet, FileUp, Plus, Save} from "lucide-react";
 import {bankingApi} from "../../shared/api/banking";
@@ -8,6 +8,7 @@ import {accountsApi as api} from "./api";
 import {AccountDetailView} from "./AccountDetailView";
 import {AccountCard} from "./AccountCard";
 import {useAccountEditor} from "./useAccountEditor";
+import {BankReturnNotice, hasBankReturn} from "./BankReturnNotice";
 import {BankSetup} from "./BankSetup";
 import {BankConnectForm, useBankConnectionConnect} from "./BankConnectForm";
 import {useBankConnectionRemovalAnchor} from "./useBankConnectionRemovalAnchor";
@@ -77,12 +78,14 @@ export function AccountsView({
   const selectedAccountId = Number(searchParams.get("account")) || null;
   const returnToCard = useRef<number | null>(null);
   const bankForm = useBankConnectionConnect(bankingConfigured && showBankConnect && !selectedAccountId, returnToAccounts());
-  useEffect(() => {
-    if (hash !== "#bank-connections") return;
+  const focusConnections = () => {
     const section = document.getElementById("bank-connections");
     section?.focus({preventScroll: true});
     section?.scrollIntoView?.({block: "start", behavior: reduceMotion ? "auto" : "smooth"});
-  }, [hash, reduceMotion]);
+  };
+  useEffect(() => {
+    if (hash === "#bank-connections" && !hasBankReturn(searchParams)) focusConnections();
+  }, [hash, reduceMotion, selectedAccountId]);
   useEffect(() => {
     const previous = returnToCard.current;
     returnToCard.current = selectedAccountId;
@@ -90,27 +93,20 @@ export function AccountsView({
     const card = document.querySelector<HTMLElement>(`.account-card-detail[data-account-id="${previous}"]`);
     card?.focus();
   }, [selectedAccountId]);
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const notice = params.get("bank_notice");
-    const message = params.get("bank_message");
-    if (!notice && !message) return;
-    if (notice === "connected" || notice === "reconnected") {
-      setStatus(message || t("accounts.bankConnectedDefault"));
-    } else {
-      setError(message || t("accounts.bankConnectFailed"));
-    }
-    params.delete("bank_notice");
-    params.delete("bank_message");
-    navigateRoute({tab: "accounts", search: params, history: "replace"});
-  }, []);
-
   const statusAt = (target: NoticeArea) => notice.message && notice.area === target && <StatusBanner message={notice.message} />;
   const activeAccounts = accounts.filter((account) => account.active);
   const inactiveAccounts = accounts.filter((account) => !account.active);
   const openBankReview = () => onOpenReview(new URLSearchParams({focus: "bank-review"}));
   const hasCsvReview = Boolean(pendingCsvReviewCount);
   const openCsvImport = () => onOpenReview(new URLSearchParams({focus: "csv-import"}));
+  const addAccount = (event: MouseEvent<HTMLButtonElement>) => {event.currentTarget.focus({preventScroll: true}); editor.open();};
+  const bankReturn = !notice.message && <BankReturnNotice bank={bank}
+    onAddAccount={!activeAccounts.length && !selectedAccountId ? addAccount : undefined}
+    connections={selectedAccountId ? [] : connections} onImport={openCsvImport} onReview={() => {
+      if (!selectedAccountId) return focusConnections();
+      returnToCard.current = null;
+      navigateRoute({tab: "accounts", search: new URLSearchParams(), hash: "#bank-connections"});
+    }} />;
   const hasBalance = typeof totalBalance === "number" && Number.isFinite(totalBalance);
   const longBalance = !hideBalance && hasBalance && Math.abs(totalBalance) >= 100_000;
   const attentionConnections = connections.filter(connectionNeedsAttention);
@@ -154,7 +150,7 @@ export function AccountsView({
   });
 
   const selectedBank = selectedAccountId && connections.find((connection) => connection.accounts.some((item) => item.id === selectedAccountId));
-  if (selectedAccountId) return <AccountDetailView
+  if (selectedAccountId) return <>{bankReturn}<AccountDetailView
     accountId={selectedAccountId}
     privateAmounts={privateAmounts}
     syncing={selectedBank ? bank.isSyncing(selectedBank) : false}
@@ -165,7 +161,7 @@ export function AccountsView({
     onOpenReview={onOpenReview}
     onSync={bank.requestSync}
     onReconnect={reconnectBank}
-  />;
+  /></>;
   const card = (account: Account) => <AccountCard
     key={account.id}
     account={account}
@@ -178,6 +174,7 @@ export function AccountsView({
   />;
   return (
     <div className="view-stack accounts-view">
+      {bankReturn}
       {error ? <ErrorBanner message={error} /> : null}
       {statusAt("page")}
       <div className="accounts-overview">
@@ -191,7 +188,7 @@ export function AccountsView({
                   : hideBalance ? <span aria-label={tr("accounts.hiddenAmount")}>{maskedEuro}</span> : <span className="accounts-unavailable">{tr("common.unavailable")}</span>}
               </dd>
             </dl>
-            <IconButton aria-label={tr("accounts.addAccount")} title={tr("accounts.addAccount")} aria-haspopup="dialog" onClick={(event) => {event.currentTarget.focus({preventScroll: true}); editor.open();}}>
+            <IconButton aria-label={tr("accounts.addAccount")} title={tr("accounts.addAccount")} aria-haspopup="dialog" onClick={addAccount}>
               <Plus aria-hidden="true" />
             </IconButton>
           </section>

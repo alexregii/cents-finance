@@ -1359,7 +1359,7 @@ describe("AccountsView", () => {
     );
     expect(screen.getByRole("region", {name: "Resumen de cuentas"})).toBeInTheDocument();
     expect(screen.getByText("Cuenta diaria")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Conectada");
+    expect(screen.getByRole("status")).toHaveTextContent("Cuenta bancaria conectada. La sincronización está en cola.");
     expect(window.location.search).toBe("?tab=accounts");
     fireEvent.click(screen.getByRole("button", {name: "Revisar 2"}));
     expect(onOpenReview).toHaveBeenCalledOnce();

@@ -29,6 +29,46 @@
   container: accounts / inline-size;
 }
 
+.accounts-return {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.accounts-return:has(> :focus-visible) {
+  outline: var(--ui-focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--ui-focus-ring-offset);
+}
+
+.accounts-return:has(> :focus-visible) > :focus-visible {
+  --ui-focus-ring-width: 0px;
+}
+
+.accounts-return strong {
+  color: var(--ink);
+}
+
+.accounts-return p {
+  max-width: 75ch;
+  margin: var(--space-xs) 0 0;
+}
+
+.accounts-return .inline-actions {
+  margin-block-start: var(--space-sm);
+}
+
+.accounts-return .ui-button,
+.accounts-return .ui-text-button,
+.accounts-bank-setup .ui-button {
+  white-space: normal;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.accounts-return .ui-button svg {
+  flex: none;
+}
+
 .accounts-overview,
 .accounts-portfolio,
 .accounts-management-grid {
@@ -666,6 +706,11 @@
 .accounts-bank-setup p {
   margin: 0;
   text-wrap: pretty;
+}
+
+.accounts-bank-setup h3 {
+  --ui-focus-ring-offset: .35rem;
+  border-radius: var(--ui-radius-control);
 }
 
 .accounts-bank-setup p {
