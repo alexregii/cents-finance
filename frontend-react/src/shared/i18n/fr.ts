@@ -1251,6 +1251,7 @@ export const fr: Record<MessageKey, string> = {
   "review.confirmTransfer": "Confirmer l’association",
   "review.closeCsvUpload": "Fermer la fenêtre d’envoi du CSV",
   "review.csvUploadError": "Impossible d’envoyer le fichier CSV. Réessayez.",
+  "review.csvUploadUncertain": "L’envoi n’a pas pu être confirmé. Vérifiez les lots dans « À vérifier » avant de sélectionner à nouveau le fichier.",
   "review.noActiveAccountsImport": "Aucun compte actif disponible pour importer des opérations.",
   "review.profile": "Profil",
   "review.manageCsvProfiles": "Gérer les profils CSV",

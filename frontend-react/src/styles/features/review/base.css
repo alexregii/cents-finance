@@ -609,6 +609,29 @@
   gap: 0.875rem;
 }
 
+.review-csv-preview {
+  display: grid;
+  gap: var(--space-xs);
+  overflow-wrap: anywhere;
+}
+.review-csv-preview :is(h3, ol, p) { margin: 0; }
+.review-csv-preview h3 { font-size: 1.05rem; }
+.review-csv-preview > :is(span, p), .review-csv-preview small { color: var(--ink-2); font-size: .875rem; }
+.review-csv-preview > strong { margin-top: var(--space-sm); }
+.review-csv-preview ol { padding: 0; list-style: none; }
+.review-csv-preview li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2xs) var(--space-sm);
+  padding-block: var(--space-sm);
+  border-top: 1px solid var(--rule);
+}
+.review-csv-preview li > span:first-child { display: grid; flex: 1 1 11rem; min-width: 0; }
+.review-csv-preview li > span:last-child { margin-inline-start: auto; font-weight: 630; }
+.review-csv-upload input[type="checkbox"] { flex: none; }
+
 .review-new-category {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   gap: var(--space-sm);

@@ -1943,7 +1943,7 @@ describe("ReviewView", () => {
 
   it("returns to the file input when retrying a failed upload", async () => {
     apiMock.imports.mockResolvedValue(initialImports);
-    apiMock.uploadImport.mockRejectedValueOnce(new Error("CSV no válido")).mockResolvedValueOnce({ok: true, batch: csvImports.batches[0]});
+    apiMock.uploadImport.mockRejectedValueOnce(new ApiError("CSV no válido", 400)).mockResolvedValueOnce({ok: true, batch: csvImports.batches[0]});
     render(<ReviewView connections={[]} />);
     reviewAction("Importar CSV");
     const retryFile = await screen.findByLabelText("Archivo CSV") as HTMLInputElement;

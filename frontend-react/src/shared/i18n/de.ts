@@ -1251,6 +1251,7 @@ export const de: Record<MessageKey, string> = {
   "review.confirmTransfer": "Umbuchung bestätigen",
   "review.closeCsvUpload": "CSV-Upload schließen",
   "review.csvUploadError": "Die CSV-Datei konnte nicht hochgeladen werden. Versuche es erneut.",
+  "review.csvUploadUncertain": "Der Upload konnte nicht bestätigt werden. Prüfe die Stapel in der Übersicht „Prüfen“, bevor du die Datei erneut auswählst.",
   "review.noActiveAccountsImport": "Für den Import von Buchungen ist kein aktives Konto verfügbar.",
   "review.profile": "Profil",
   "review.manageCsvProfiles": "CSV-Profile verwalten",

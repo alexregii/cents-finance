@@ -1251,6 +1251,7 @@ export const en: Record<MessageKey, string> = {
   "review.confirmTransfer": "Confirm transfer",
   "review.closeCsvUpload": "Close CSV upload",
   "review.csvUploadError": "Could not upload the CSV. Try again.",
+  "review.csvUploadUncertain": "Could not confirm the upload. Check the batches in Review before selecting the file again.",
   "review.noActiveAccountsImport": "No active accounts available to import transactions.",
   "review.profile": "Profile",
   "review.manageCsvProfiles": "Manage CSV profiles",

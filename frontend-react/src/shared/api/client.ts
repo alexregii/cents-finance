@@ -125,7 +125,7 @@ export async function clearSession() {
 
 // Planning prepare and rule previews can write even with zero matches.
 const readOnlyPost = (path: string, result: {ok?: boolean; started?: number; challenge_id?: string} | null) =>
-  path === "/api/search/" || path === "/api/categories/merge-preview/"
+  path === "/api/search/" || path === "/api/categories/merge-preview/" || path === "/api/imports/preview/"
   || /^\/api\/categories\/\d+\/preview-deactivate\/$/.test(path)
   || (path === "/api/bank-connections/sync/auto/" && result?.ok === true && result.started === 0)
   || ((path === "/api/auth/passkeys/" || path === "/api/auth/passkeys/login/") && typeof result?.challenge_id === "string");

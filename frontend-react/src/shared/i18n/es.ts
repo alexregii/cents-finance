@@ -1249,6 +1249,7 @@ export const es = {
   "review.confirmTransfer": "Confirmar traspaso",
   "review.closeCsvUpload": "Cerrar carga CSV",
   "review.csvUploadError": "No se pudo subir el CSV. Inténtalo de nuevo.",
+  "review.csvUploadUncertain": "No se pudo confirmar la subida. Comprueba los lotes de Revisión antes de volver a elegir el archivo.",
   "review.noActiveAccountsImport": "No hay cuentas activas para importar movimientos.",
   "review.profile": "Perfil",
   "review.manageCsvProfiles": "Gestionar perfiles CSV",
