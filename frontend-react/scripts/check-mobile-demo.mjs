@@ -6,9 +6,27 @@ const port = process.env.CENTS_DEMO_PORT || "8081";
 assert.match(port, /^\d{1,5}$/);
 const base = `http://127.0.0.1:${port}/`;
 const routes = ["dashboard", "transactions", "review", "statistics", "planning", "accounts", "settings"];
-const titles = {
-  "en-GB": ["Overview", "Transactions", "Review", "Statistics", "Plan", "Accounts", "Settings"],
-  "es-ES": ["Resumen", "Movimientos", "Revisión", "Estadísticas", "Plan", "Cuentas", "Ajustes"],
+const screens = {
+  "en-GB": {
+    titles: ["Overview", "Transactions", "Review", "Statistics", "Plan", "Accounts", "Settings"],
+    enter: "Enter demo", manual: "Manual transaction", bank: "Bank queue",
+    shortcuts: ["Add expense", "Review bank activity", "Statistics"],
+  },
+  "es-ES": {
+    titles: ["Resumen", "Movimientos", "Revisión", "Estadísticas", "Plan", "Cuentas", "Ajustes"],
+    enter: "Entrar en la demo", manual: "Movimiento manual", bank: "Cola bancaria",
+    shortcuts: ["Añadir gasto", "Revisar movimientos bancarios", "Estadísticas"],
+  },
+  "fr-FR": {
+    titles: ["Synthèse", "Opérations", "À vérifier", "Statistiques", "Plan", "Comptes", "Paramètres"],
+    enter: "Accéder à la démo", manual: "Opération manuelle", bank: "Opérations bancaires en attente",
+    shortcuts: ["Ajouter une dépense", "Vérifier les opérations bancaires", "Statistiques"],
+  },
+  "de-DE": {
+    titles: ["Übersicht", "Buchungen", "Prüfen", "Statistik", "Plan", "Konten", "Einstellungen"],
+    enter: "Demo starten", manual: "Manuelle Buchung", bank: "Offene Bankumsätze",
+    shortcuts: ["Ausgabe hinzufügen", "Bankbuchungen prüfen", "Statistik"],
+  },
 };
 // The navigation title appears before the requested screen's data. Measure the
 // loaded view and let its requests finish before navigating to the next URL.
@@ -21,12 +39,12 @@ const ready = {
   accounts: ".accounts-view",
   settings: ".settings-index",
 };
-const widths = [375, 390, 430];
+const widths = [360, 375, 390, 430];
 
 for (const engine of [chromium, webkit]) {
   const browser = await engine.launch();
   try {
-    for (const locale of ["en-GB", "es-ES"]) {
+    for (const [locale, screen] of Object.entries(screens)) {
       const page = await browser.newPage({
         locale, viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true, reducedMotion: "reduce",
       });
@@ -39,15 +57,13 @@ for (const engine of [chromium, webkit]) {
       const session = await page.request.get(base + "api/auth/session/");
       assert.equal((await session.json()).demo_mode, true, "Start the disposable Cents demo first");
       await page.goto(base);
-      await page.getByRole("button", {name: locale === "es-ES" ? "Entrar en la demo" : "Enter demo"}).click();
+      await page.getByRole("button", {name: screen.enter}).click();
       await page.locator(".app-shell").waitFor();
       assert.equal(await page.locator("html").getAttribute("lang"), locale.split("-")[0]);
       const manifestUrl = await page.locator('link[rel="manifest"]').evaluate(link => link.href);
       const manifest = await (await page.request.get(manifestUrl)).json();
       assert.equal(manifest.lang, locale.split("-")[0]);
-      assert.deepEqual(manifest.shortcuts.map(item => item.name), locale === "es-ES"
-        ? ["Añadir gasto", "Revisar movimientos bancarios", "Estadísticas"]
-        : ["Add expense", "Review bank activity", "Statistics"]);
+      assert.deepEqual(manifest.shortcuts.map(item => item.name), screen.shortcuts);
       assert.deepEqual(manifest.shortcuts.map(item => {
         const params = new URL(item.url, base).searchParams;
         return [params.get("tab"), params.get("action"), params.get("focus")];
@@ -64,12 +80,12 @@ for (const engine of [chromium, webkit]) {
         assert.ok(routes.includes(tab));
         await page.goto(url.href);
         await page.locator(`.app-shell .motion-page:not([aria-hidden="true"]) ${ready[tab]}`).first().waitFor();
-        await page.getByText(titles[locale][routes.indexOf(tab)], {exact: true}).filter({visible: true}).first().waitFor();
+        await page.getByText(screen.titles[routes.indexOf(tab)], {exact: true}).filter({visible: true}).first().waitFor();
         if (url.searchParams.get("action") === "new-expense") {
-          await page.getByText(locale === "es-ES" ? "Movimiento manual" : "Manual transaction", {exact: true}).filter({visible: true}).first().waitFor();
+          await page.getByText(screen.manual, {exact: true}).filter({visible: true}).first().waitFor();
         }
         if (url.searchParams.get("focus") === "bank") {
-          await page.getByRole("region", {name: locale === "es-ES" ? "Cola bancaria" : "Bank queue", exact: true}).waitFor();
+          await page.getByRole("region", {name: screen.bank, exact: true}).waitFor();
         }
         await page.evaluate(() => document.fonts.ready);
         for (const width of widths) {

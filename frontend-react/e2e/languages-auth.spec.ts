@@ -1,0 +1,91 @@
+import type {Page} from "playwright/test";
+import {expect, test} from "./helpers";
+import {es} from "../src/shared/i18n/es";
+import {en} from "../src/shared/i18n/en";
+import {fr} from "../src/shared/i18n/fr";
+import {de} from "../src/shared/i18n/de";
+
+const languages = {es, en, fr, de};
+
+async function checkWidth(page: Page) {
+  await page.evaluate(() => document.fonts.ready);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+    .toBeLessThanOrEqual(1);
+}
+
+test("login keeps language, focus and shortcuts in sync on small screens", async ({page}, testInfo) => {
+  testInfo.setTimeout(60_000);
+  await page.goto("/");
+  for (const [code, messages] of Object.entries(languages)) {
+    const button = page.locator('button[lang="' + code + '"]');
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect(button).toBeFocused();
+    await expect(page.getByRole("heading", {name: messages["auth.loginTitle"], exact: true})).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", code);
+    const manifest = await page.locator('link[rel="manifest"]').getAttribute("href");
+    expect(manifest).toBe(code === "en" ? "/manifest.webmanifest" : "/manifest." + code + ".webmanifest");
+    expect((await (await page.request.get(manifest!)).json()).lang).toBe(code);
+    for (const width of [320, 360, 390, 1280]) {
+      await page.setViewportSize({width, height: 844});
+      await checkWidth(page);
+      const box = await button.boundingBox();
+      expect(box?.width).toBeGreaterThanOrEqual(44);
+      expect(box?.height).toBeGreaterThanOrEqual(44);
+    }
+    await page.reload();
+    await expect(page.getByLabel(messages["auth.username"], {exact: true})).toBeVisible();
+  }
+});
+
+test("setup adapts to longer labels without renaming the draft or creating a user", async ({page}, testInfo) => {
+  testInfo.setTimeout(60_000);
+  await page.route("**/api/auth/session/", async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, json: {...await response.json(), setup_required: true}});
+  });
+  const submissions: string[] = [];
+  await page.route("**/api/auth/setup/", route => {
+    submissions.push(route.request().method());
+    return route.abort();
+  });
+  await page.setViewportSize({width: 360, height: 800});
+  await page.goto("/");
+  await page.evaluate(() => { document.documentElement.style.fontSize = "125%"; });
+  for (const [code, messages] of Object.entries(languages)) {
+    await page.locator('button[lang="' + code + '"]').click();
+    await expect(page.getByRole("heading", {name: messages["auth.setupTitle"]})).toBeVisible();
+    await checkWidth(page);
+  }
+  await page.getByRole("button", {name: de["setup.next"]}).click();
+  await page.locator('input[name="account_name"]').fill("Compte épargne");
+  await page.locator('input[name="opening_balance"]').fill("1.234,56");
+  await page.getByRole("button", {name: "Français"}).click();
+  await expect(page.getByRole("heading", {name: fr["setup.accountTitle"]})).toBeVisible();
+  await expect(page.locator('input[name="account_name"]')).toHaveValue("Compte épargne");
+  await expect(page.locator('input[name="opening_balance"]')).toHaveValue("1.234,56");
+  await checkWidth(page);
+  await page.getByRole("button", {name: fr["setup.next"]}).click();
+  for (const [code, messages] of Object.entries(languages)) {
+    await page.locator('button[lang="' + code + '"]').click();
+    await expect(page.getByRole("heading", {name: messages["setup.securityTitle"]})).toBeVisible();
+    await checkWidth(page);
+  }
+  expect(submissions).toEqual([]);
+});
+
+test("a missing language chunk cannot lock out the owner or replace a stored choice", async ({page}) => {
+  await page.route("**/assets/fr-*.js", route => route.abort());
+  await page.goto("/");
+  await page.getByRole("button", {name: "Français"}).click();
+  await expect(page.getByRole("alert")).toHaveText(es["language.loadFailed"]);
+  await expect(page.getByRole("button", {name: "Español"})).toHaveAttribute("aria-pressed", "true");
+  await page.evaluate(() => localStorage.setItem("app.locale.v1", "fr"));
+  await page.reload();
+  await expect(page.getByRole("heading", {name: "Sign in"})).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("app.locale.v1"))).toBe("fr");
+  await page.unroute("**/assets/fr-*.js");
+  await page.reload();
+  await expect(page.getByRole("heading", {name: "Connexion"})).toBeVisible();
+});
