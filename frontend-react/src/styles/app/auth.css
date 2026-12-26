@@ -11,6 +11,7 @@
   display: grid;
   gap: 1.25rem;
   width: min(100%, 28rem);
+  overflow-wrap: anywhere;
 }
 
 .auth-topbar {
@@ -37,7 +38,7 @@
 .auth-language .ui-segmented__item {
   min-width: 44px;
   min-height: 44px;
-  padding-inline: .5rem;
+  padding-inline: min(0.5rem, 10px);
 }
 
 .auth-demo {
@@ -96,7 +97,7 @@
 .auth-panel {
   display: grid;
   gap: 1.4rem;
-  padding: clamp(1.25rem, 5vw, 2rem);
+  padding: clamp(20px, 5vw, 2rem);
   border: 1px solid var(--rule);
   border-radius: var(--ui-radius-surface);
   background: var(--surface-strong);
@@ -105,8 +106,13 @@
 
 .auth-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 0.85rem;
+}
+
+.auth-heading > div {
+  flex: 1 1 10rem;
 }
 
 .auth-heading-icon {
@@ -154,6 +160,10 @@
 
 .auth-form .ui-button {
   min-height: var(--control-height-lg);
+  padding: 0.4rem min(1rem, 4vw);
+  white-space: normal;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .auth-error,

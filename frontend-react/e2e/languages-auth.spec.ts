@@ -40,6 +40,27 @@ test("login keeps language, focus and shortcuts in sync on small screens", async
   }
 });
 
+test("passkey and password actions fit a narrow login with enlarged text", async ({page}) => {
+  await page.route("**/api/auth/session/", async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, json: {...await response.json(), passkeys_enabled: true}});
+  });
+  await page.setViewportSize({width: 320, height: 844});
+  await page.goto("/");
+  for (const [code, messages] of Object.entries(languages)) {
+    await page.locator('button[lang="' + code + '"]').click();
+    for (const size of ["100%", "125%", "200%"]) {
+      await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size);
+      for (const name of [messages["auth.signInWithPasskey"], messages["auth.usePasswordInstead"]]) {
+        const action = page.getByRole("button", {name, exact: true});
+        await expect(action).toBeVisible();
+        expect(await action.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      }
+      await checkWidth(page);
+    }
+  }
+});
+
 test("setup adapts to longer labels without renaming the draft or creating a user", async ({page}, testInfo) => {
   testInfo.setTimeout(60_000);
   await page.route("**/api/auth/session/", async route => {
