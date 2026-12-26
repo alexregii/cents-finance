@@ -1171,18 +1171,24 @@ for (const [locale, text] of Object.entries({es, en, fr, de})) {
     await expect(picker).toBeVisible();
     await expect(table).toBeVisible();
     for (const size of ["100%", "125%"]) {
-      await page.evaluate(async fontSize => {
-        document.documentElement.style.fontSize = fontSize;
-        await document.fonts.ready;
-      }, size);
+      await page.evaluate(fontSize => { document.documentElement.style.fontSize = fontSize; }, size);
       for (const width of [320, 360, 361, 375, 430, 480, 390]) {
         await page.setViewportSize({width, height: 844});
-        // Both controls can stay inside the viewport while one covers the other.
-        const [month, trigger] = await Promise.all([picker.boundingBox(), table.boundingBox()]);
-        if (!month || !trigger) throw new Error("Faltan los controles de evolución mensual.");
+        await waitForStableStatisticsLayout(page);
+        // Read both boxes in the same frame. The chart above them also resizes.
+        const bounds = await picker.evaluate(select => {
+          const button = select.closest(".stats-month-controls")?.querySelector(".stats-month-table-trigger");
+          if (!button) throw new Error("Falta el botón de la tabla mensual.");
+          const month = select.getBoundingClientRect();
+          const trigger = button.getBoundingClientRect();
+          return {
+            right: Math.max(month.right, trigger.right),
+            gap: Math.max(trigger.left - month.right, trigger.top - month.bottom),
+          };
+        });
         const context = locale + " · " + size + " · " + width + "px";
-        expect(Math.max(month.x + month.width, trigger.x + trigger.width), context).toBeLessThanOrEqual(width + 1);
-        expect(month.x + month.width <= trigger.x || month.y + month.height <= trigger.y, context).toBe(true);
+        expect(bounds.right, context).toBeLessThanOrEqual(width + 1);
+        expect(bounds.gap, context).toBeGreaterThanOrEqual(0);
       }
     }
     await picker.focus();
