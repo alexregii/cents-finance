@@ -88,14 +88,20 @@ pub(super) fn upload_boundary(request: &Request, limit: usize) -> Option<String>
     content_type(request).and_then(boundary)
 }
 
-pub(super) fn csv(request: &mut Request, limit: usize) -> Result<Form, String> {
+pub(super) fn csv(request: &mut Request, limit: usize, preview: bool) -> Result<Form, String> {
     let boundary = upload_boundary(request, limit).ok_or_else(|| INVALID.to_owned())?;
-    read_form(request.as_reader(), &boundary, limit, FormKind::Csv).map_err(|_| INVALID.to_owned())
+    read_form(
+        request.as_reader(),
+        &boundary,
+        limit,
+        FormKind::Csv { preview },
+    )
+    .map_err(|_| INVALID.to_owned())
 }
 
 enum FormKind<'a> {
     Buffered(Option<&'a str>),
-    Csv,
+    Csv { preview: bool },
 }
 
 fn read_form(
@@ -106,16 +112,19 @@ fn read_form(
 ) -> io::Result<Form> {
     let mut fields = Map::new();
     let mut attachment = None;
+    let mut repeated_csv_part = false;
     read_parts(input, boundary, body_limit, |part| {
         let headers = std::str::from_utf8(part.headers).map_err(|_| invalid())?;
         let header = |name| headers.lines().find_map(|line| header_value(line, name));
         let disposition = header("Content-Disposition").ok_or_else(invalid)?;
         let name = header_parameter(disposition, "name").ok_or_else(invalid)?;
         let Some(filename) = header_parameter(disposition, "filename") else {
-            if matches!(form, FormKind::Csv) {
+            if matches!(form, FormKind::Csv { .. }) {
                 let (text, end) = part.csv_text()?;
-                if matches!(name, "account" | "profile") {
-                    fields.insert(name.to_owned(), Value::String(text));
+                if matches!(name, "account" | "profile" | "template" | "confirmed") {
+                    repeated_csv_part |= fields
+                        .insert(name.to_owned(), Value::String(text))
+                        .is_some();
                 }
                 return Ok(end);
             }
@@ -129,9 +138,13 @@ fn read_form(
                 return part.skip();
             }
             FormKind::Buffered(_) => body_limit,
+            FormKind::Csv { .. } if name != "file" => return Err(invalid()),
             // One extra byte preserves the domain-specific size error. Drain
             // the rest so a later account, profile or replacement file wins.
-            FormKind::Csv => csv_import::MAX_UPLOAD_BYTES + 1,
+            FormKind::Csv { .. } => {
+                repeated_csv_part |= attachment.is_some();
+                csv_import::MAX_UPLOAD_BYTES + 1
+            }
         };
         let (bytes, end) = part.collect(limit)?;
         attachment = Some(UploadedAttachment {
@@ -147,6 +160,16 @@ fn read_form(
         });
         Ok(end)
     })?;
+    // The manual upload contract keeps the last value. A preview or confirmed
+    // template must identify exactly one file and an unambiguous destination,
+    // even if the template fields appeared at the end of the form.
+    if repeated_csv_part
+        && (matches!(form, FormKind::Csv { preview: true })
+            || fields.contains_key("template")
+            || fields.contains_key("confirmed"))
+    {
+        return Err(invalid());
+    }
     Ok((fields, attachment))
 }
 
@@ -295,7 +318,7 @@ impl Part<'_> {
         self.consume(|_| Ok(()))
     }
 
-    // CSV metadata consists solely of signed integer IDs. Validate all text,
+    // CSV metadata is either an integer ID or a short literal. Validate all text,
     // including discarded and superseded fields, without buffering their full
     // contents. One leading zero and 21 significant bytes suffice for i64::from_str.
     fn csv_text(self) -> io::Result<(String, Delimiter)> {
@@ -396,7 +419,12 @@ mod tests {
     fn csv_preserves_the_final_id_and_rejects_malformed_text_even_in_ignored_fields() {
         let form = |mut body: Vec<u8>| {
             body.extend_from_slice(b"\r\n--b--\r\n");
-            read_form(&body[..], "--b", body.len(), FormKind::Csv)
+            read_form(
+                &body[..],
+                "--b",
+                body.len(),
+                FormKind::Csv { preview: false },
+            )
         };
         let mut body = b"--b\r\nContent-Disposition: form-data; name=extra\r\n\r\n".to_vec();
         body.extend(std::iter::repeat_n(b'a', 32 * 1024 - 1));
@@ -441,11 +469,12 @@ mod tests {
                 .chain(tail.as_slice())
         };
         let limit = header.len() + length + tail.len();
-        let (fields, file) = read_form(body(), "--b", limit, FormKind::Csv).unwrap();
+        let (fields, file) =
+            read_form(body(), "--b", limit, FormKind::Csv { preview: false }).unwrap();
         assert_eq!(fields.len(), 1);
         assert_eq!(fields["profile"], "1");
         assert_eq!(file.unwrap().bytes.len(), csv_import::MAX_UPLOAD_BYTES + 1);
-        assert!(read_form(body(), "--b", limit - 1, FormKind::Csv).is_err());
+        assert!(read_form(body(), "--b", limit - 1, FormKind::Csv { preview: false }).is_err());
     }
 
     #[test]

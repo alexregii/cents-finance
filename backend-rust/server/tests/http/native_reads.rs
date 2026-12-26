@@ -104,6 +104,7 @@ fn seed_review_queues(db: &Connection) {
 
 mod accounts;
 mod budgets;
+mod csv_statements;
 mod movement_writes;
 mod purchase_detail;
 mod review_rules;

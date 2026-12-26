@@ -1,12 +1,14 @@
 //! CSV upload parsing and review-queue persistence for Django's SQLite schema.
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
-use csv::ReaderBuilder;
+mod reader;
+use reader::CsvReader;
+pub use reader::{Preview, PreviewRow, preview_csv};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 #[path = "../../src/legacy_duplicates.rs"]
 mod legacy_duplicates;
 #[path = "../../src/transaction_fingerprint.rs"]
 mod transaction_fingerprint;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use transaction_fingerprint::{is_python_whitespace, transaction_fingerprint};
 use unicode_casefold::UnicodeCaseFold;
 
@@ -43,8 +45,16 @@ pub struct ImportedBatch {
 }
 
 #[derive(Debug)]
+pub struct CsvIssue {
+    pub reason: &'static str,
+    pub row: Option<usize>,
+    pub message: String,
+}
+
+#[derive(Debug)]
 pub enum ImportError {
     Invalid(String),
+    Csv(CsvIssue),
     Database(rusqlite::Error),
 }
 
@@ -56,6 +66,7 @@ impl std::fmt::Display for ImportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Invalid(message) => f.write_str(message),
+            Self::Csv(issue) => f.write_str(&issue.message),
             Self::Database(error) => error.fmt(f),
         }
     }
@@ -65,6 +76,14 @@ impl From<rusqlite::Error> for ImportError {
     fn from(value: rusqlite::Error) -> Self {
         Self::Database(value)
     }
+}
+
+fn issue(reason: &'static str, row: Option<usize>, message: impl Into<String>) -> ImportError {
+    ImportError::Csv(CsvIssue {
+        reason,
+        row,
+        message: message.into(),
+    })
 }
 
 fn fail(message: impl Into<String>) -> ImportError {
@@ -89,66 +108,32 @@ pub fn parse_csv_upload(
     filename: &str,
     content: &[u8],
 ) -> Result<ImportedBatch, ImportError> {
-    if !filename.to_lowercase().ends_with(".csv") {
-        return Err(fail("Selecciona un archivo CSV."));
-    }
-    if content.len() > MAX_UPLOAD_BYTES {
-        return Err(fail("El CSV no puede superar 5 MB."));
-    }
-    let text = std::str::from_utf8(content)
-        .map_err(|_| fail("El archivo debe estar codificado en UTF-8."))?
-        .trim_start_matches('\u{feff}');
-    let (csv_bytes, delimiter) = prepare_csv(text, &profile.delimiter)?;
-    let mut records = ReaderBuilder::new()
-        .delimiter(delimiter)
-        .has_headers(false)
-        .quoting(true)
-        .double_quote(true)
-        .flexible(true)
-        .from_reader(csv_bytes.as_slice())
-        .into_records();
-    let headers = records
-        .next()
-        .transpose()
-        .map_err(|_| fail("La fila de encabezados del CSV no es válida."))?
-        .unwrap_or_default();
-    if headers
-        .iter()
-        .any(|field| field.chars().count() > MAX_CSV_FIELD_CHARS)
-    {
-        return Err(fail(MALFORMED));
-    }
-    let normalized: Vec<_> = headers.iter().map(normalize_header).collect();
-    if headers.is_empty() || normalized.iter().any(String::is_empty) {
-        return Err(fail(
-            "El CSV debe incluir una fila de encabezados no vacía.",
-        ));
-    }
-    if normalized.iter().collect::<HashSet<_>>().len() != normalized.len() {
-        return Err(fail(
-            "El CSV contiene encabezados repetidos; renómbralos para que cada columna sea inequívoca.",
-        ));
-    }
-    let header_index: HashMap<_, _> = headers.iter().enumerate().map(|(i, h)| (h, i)).collect();
-    let mut required = vec![
-        profile.amount_column.as_str(),
-        profile.date_column.as_str(),
-        profile.description_column.as_str(),
-    ];
-    required.sort_unstable();
-    required.dedup();
-    let missing: Vec<_> = required
-        .iter()
-        .filter(|c| !header_index.contains_key(**c))
-        .copied()
-        .collect();
-    if !missing.is_empty() {
-        return Err(fail(format!(
-            "Faltan columnas del perfil: {}.",
-            missing.join(", ")
-        )));
-    }
+    let reader = CsvReader::open(filename, content, Some(profile))?;
+    persist(conn, account_id, Some(profile.id), filename, reader)
+}
 
+/// Re-read the original statement, checking the chosen template before starting a batch.
+pub fn parse_template_upload(
+    conn: &mut Connection,
+    account_id: i64,
+    template: &str,
+    filename: &str,
+    content: &[u8],
+) -> Result<ImportedBatch, ImportError> {
+    let reader = CsvReader::open(filename, content, None)?;
+    if reader.template() != Some(template) {
+        return Err(issue("confirmation", None, "Confirma el formato del CSV."));
+    }
+    persist(conn, account_id, None, filename, reader)
+}
+
+fn persist(
+    conn: &mut Connection,
+    account_id: i64,
+    profile_id: Option<i64>,
+    filename: &str,
+    reader: CsvReader<'_>,
+) -> Result<ImportedBatch, ImportError> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let account_exists: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM ledger_account WHERE id=?1 AND active=1)",
@@ -164,61 +149,32 @@ pub fn parse_csv_upload(
             "INSERT INTO ledger_importbatch (filename, account_id, profile_id, status, created_at)
              VALUES (?1, ?2, ?3, 'review', CURRENT_TIMESTAMP)",
         )?
-        .insert(params![filename, account_id, profile.id])?;
+        .insert(params![filename, account_id, profile_id])?;
     let mut imported = Vec::new();
     let mut seen = HashSet::new();
     let legacy = legacy_duplicates::by_account(&tx, account_id, |s| {
         parse_amount(s, 0).ok().map(|(value, _)| value)
     })?;
-    for (index, record) in records.enumerate() {
-        let row_number = index + 2;
-        let record = record.map_err(|_| fail(MALFORMED))?;
-        if record
-            .iter()
-            .any(|field| field.chars().count() > MAX_CSV_FIELD_CHARS)
-        {
-            return Err(fail(MALFORMED));
-        }
-        if record.len() > headers.len() {
-            return Err(fail(format!(
-                "La fila {row_number} contiene más columnas que el encabezado."
-            )));
-        }
-        let optional_cell = |column: &str| header_index.get(column).and_then(|i| record.get(*i));
-        let cell = |column: &str| {
-            optional_cell(column)
-                .map(|s| s.trim_matches(is_python_whitespace))
-                .ok_or_else(|| {
-                    fail(format!(
-                        "La fila {row_number} no contiene el valor de “{column}”."
-                    ))
-                })
-        };
-        let raw_amount = cell(&profile.amount_column)?;
-        let (amount, amount_text) = parse_amount(raw_amount, row_number)?;
-        if amount.unsigned_abs() > 99_999_999_999_999 {
-            return Err(fail(format!(
-                "La fila {row_number} tiene un importe fuera del rango permitido."
-            )));
-        }
-        if amount == 0 {
-            return Err(fail(format!("La fila {row_number} tiene un importe cero.")));
-        }
+    for row in reader.rows() {
+        let row = row?;
+        let PreviewRow {
+            row: row_number,
+            date,
+            description,
+            amount_cents: amount,
+        } = row.data;
         let kind = if amount < 0 { "expense" } else { "income" };
-        let abs_text = amount_text.trim_start_matches(['-', '+']).to_owned();
-        let date_value = cell(&profile.date_column)?;
-        let date = parse_date(date_value, &profile.date_format)?;
-        let description: String = cell(&profile.description_column)?
-            .chars()
-            .take(180)
-            .collect();
-        let category_name = optional_cell(&profile.category_column).unwrap_or_default();
-        let subcategory_name = optional_cell(&profile.subcategory_column).unwrap_or_default();
-        let category_id = get_or_create_import_category(&tx, kind, category_name, subcategory_name)
-            .map_err(|error| match error {
-                ImportError::Invalid(message) => fail(format!("Fila {row_number}: {message}")),
-                database => database,
-            })?;
+        let abs_text = row.amount_text;
+        let category_id = if let Some((category, subcategory)) = row.categories {
+            get_or_create_import_category(&tx, kind, &category, &subcategory).map_err(|error| {
+                match error {
+                    ImportError::Invalid(message) => fail(format!("Fila {row_number}: {message}")),
+                    database => database,
+                }
+            })?
+        } else {
+            None
+        };
         let fingerprint =
             transaction_fingerprint(account_id, &date, &description, amount.abs(), kind);
         let existing: bool = tx.query_row(
@@ -245,9 +201,6 @@ pub fn parse_csv_upload(
             possible_duplicate: duplicate,
         });
     }
-    if imported.is_empty() {
-        return Err(fail("El CSV no contiene movimientos para importar."));
-    }
     tx.commit()?;
     Ok(ImportedBatch {
         id: batch_id,
@@ -258,11 +211,24 @@ pub fn parse_csv_upload(
 }
 
 fn normalize_header(s: &str) -> String {
-    s.split_whitespace()
+    let name: String = s
+        .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .case_fold()
-        .collect()
+        .collect();
+    // Cover both Unicode spellings of every accented header in our three
+    // templates. Do this before checking duplicates and before currency lookup,
+    // including for manual profiles. Preserve the exact user profile mapping.
+    match name.as_str() {
+        "wa\u{0308}hrung" => "währung".into(),
+        "gebu\u{0308}hr" => "gebühr".into(),
+        "libelle\u{0301}" => "libellé".into(),
+        "de\u{0301}bit" => "débit".into(),
+        "cre\u{0301}dit" => "crédit".into(),
+        "comisio\u{0301}n" => "comisión".into(),
+        _ => name,
+    }
 }
 
 fn prepare_csv(text: &str, delimiter: &str) -> Result<(Vec<u8>, u8), ImportError> {
@@ -282,6 +248,8 @@ fn prepare_csv(text: &str, delimiter: &str) -> Result<(Vec<u8>, u8), ImportError
     let delimiter = delimiter.to_string();
     let mut output = Vec::with_capacity(text.len());
     let mut index = 0;
+    let mut row = 1;
+    let mut record_start = 0;
     let mut field_start = true;
     let mut quoted = false;
     let mut after_quote = false;
@@ -316,18 +284,23 @@ fn prepare_csv(text: &str, delimiter: &str) -> Result<(Vec<u8>, u8), ImportError
             output.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
             index += ch.len_utf8();
             if ch == '\r' || ch == '\n' {
+                // Like the CSV reader, skip blank lines and count a CRLF only once.
+                if index > record_start + 1 {
+                    row += 1;
+                }
+                record_start = index;
                 field_start = true;
                 after_quote = false;
             } else {
                 field_start = false;
                 if after_quote {
-                    return Err(fail(MALFORMED));
+                    return Err(issue("malformed", Some(row), MALFORMED));
                 }
             }
         }
     }
     if quoted {
-        return Err(fail(MALFORMED));
+        return Err(issue("malformed", Some(row), MALFORMED));
     }
     Ok((output, marker))
 }
@@ -411,11 +384,7 @@ fn parse_date(value: &str, format: &str) -> Result<String, ImportError> {
         .ok()
         .filter(|date| (1..=9999).contains(&date.year()))
         .map(|date| date.to_string())
-        .ok_or_else(|| {
-            fail(format!(
-                "time data '{value}' does not match format '{format}'"
-            ))
-        })
+        .ok_or_else(|| fail("La fecha no coincide con el formato del perfil."))
 }
 
 fn apply_python_date_defaults(
@@ -637,6 +606,7 @@ fn parse_amount(raw: &str, row: usize) -> Result<(i128, String), ImportError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use csv::ReaderBuilder;
     #[test]
     fn spanish_and_us_money_formats_keep_decimal_precision() {
         assert_eq!(parse_amount("-1.234,56", 2).unwrap().0, -123456);
