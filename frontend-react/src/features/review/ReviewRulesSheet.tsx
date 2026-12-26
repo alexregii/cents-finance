@@ -16,7 +16,7 @@ import {pendingRules} from "./reviewRuleModel";
 import type {ReviewData} from "./useReviewData";
 import {t, useI18n} from "../../shared/i18n/catalog";
 
-type Selection = {id: number; versions: Set<string>; notice: string};
+type Selection = {id: number; versions: Set<string>; notice: ReturnType<typeof ruleSelectionNotice>};
 type Applied = {id: number; rows: PendingRuleRow[]; applicationId: number};
 
 function selectionFor({rule, candidates}: ReturnType<typeof pendingRules>[number], replacement?: number, linked = false): Selection {
@@ -119,7 +119,7 @@ export function ReviewRulesSheet({review, rows, requestedRule, scope, privateAmo
         <p role="alert">{tr("review.rulesStale")}</p>
         <Button variant="secondary" onClick={retry}>{tr("review.refreshReview")}</Button>
       </> : choice && <>
-        {selection.notice && <p role="status">{selection.notice}</p>}
+        {selection.notice && <p role="status">{tr(selection.notice)}</p>}
         {review.replacement && choice.candidates.some(({prepared}) => prepared.source === "csv") &&
           <p role="status">{tr("review.batchReplaced", {id: review.replacement})}</p>}
         <div className="review-rule-rows">
@@ -144,7 +144,7 @@ export function ReviewRulesSheet({review, rows, requestedRule, scope, privateAmo
         </div>
         {choice.candidates.some(({version}) => version) ? <div className="review-rule-submit">
           <Button variant="primary" fullWidth disabled={disabled || !selected.length}
-            loading={busy} loadingLabel={tr("review.applying")} onClick={submit}>
+            loading={busy} loadingLabel={tr("shared.applying")} onClick={submit}>
             {selected.length ? tr(selected.length === 1 ? "review.applyToPendingOne" : "review.applyToPendingMany", {count: selected.length}) : tr("review.selectOperations")}
           </Button>
         </div> : <Button variant="secondary" onClick={back}>{tr("review.backToRules")}</Button>}
@@ -171,7 +171,7 @@ export function ReviewRulesSheet({review, rows, requestedRule, scope, privateAmo
       </div>}
       {target && choices.length > visible.length && <TextButton onClick={() => setTarget(undefined)}>{tr("review.viewAllMatches")}</TextButton>}
       <div className="ui-sheet__menu">
-        <Button onClick={() => settings("new-rule")}><Plus aria-hidden="true" />{tr("palette.shortcutNewRule")}</Button>
+        <Button onClick={() => settings("new-rule")}><Plus aria-hidden="true" />{tr("settings.rules.titleNew")}</Button>
         <Button onClick={() => settings("rules")}><List aria-hidden="true" />{tr("palette.shortcutRules")}</Button>
         {onGroups && <Button onClick={onGroups}><Layers aria-hidden="true" />{tr(groupsOpen ? "review.hideGroups" : "review.groupsTitle")}</Button>}
       </div>

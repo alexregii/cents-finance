@@ -36,17 +36,8 @@ fn run() -> Result<(), ExportError> {
     let connection = cents_storage::open_with_flags(
         &database,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(|error| ExportError {
-        code: "DATABASE_ERROR",
-        message: error.to_string(),
-    })?;
-    let transaction = connection
-        .unchecked_transaction()
-        .map_err(|error| ExportError {
-            code: "DATABASE_ERROR",
-            message: error.to_string(),
-        })?;
+    )?;
+    let transaction = connection.unchecked_transaction()?;
     let bytes = export_xlsx(&transaction, &request)?;
     io::stdout().write_all(&bytes).map_err(|error| ExportError {
         code: "OUTPUT_ERROR",

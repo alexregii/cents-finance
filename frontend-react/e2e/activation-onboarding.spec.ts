@@ -1,53 +1,27 @@
 import type {Page, TestInfo} from "playwright/test";
 import {expect, installPageErrorGuard, openApp, runAppSteps, test} from "./helpers";
+import type {BootstrapPayload, DashboardActivation} from "../src/shared/model/bootstrap";
 
-type ActivationState = {
-  has_active_account: boolean;
-  has_reviewed_movement: boolean;
-  pending_review_count: number;
-  has_savings_objective: boolean;
-  distinct_activity_months: number;
-  is_mature: boolean;
-  time_to_first_reviewed_movement_seconds: number | null;
-};
-
-type BootstrapFixture = {
-  activation?: ActivationState;
-  accounts: unknown[];
-  recent: unknown[];
-  review_queue: unknown[];
-  dashboard: Record<string, unknown>;
-  metrics: Record<string, unknown>;
-  review: Record<string, unknown>;
-  [key: string]: unknown;
-};
-
-async function showActivationState(page: Page, activation: ActivationState, options: {emptyLedger?: boolean} = {}) {
-  const {emptyLedger = false} = options;
-  const original = await page.request.get("/api/bootstrap/");
-  const source = await original.json() as BootstrapFixture;
-  const dashboard = source.dashboard || {};
-  const payload = emptyLedger ? {
-    ...source,
-    activation,
-    accounts: [],
-    recent: [],
-    review_queue: [],
-    dashboard: {...dashboard, account_balances: [], priority_tasks: [], bank_errors: []},
-    metrics: {...source.metrics, total_balance: 0, income: 0, expense: 0, net_savings: 0},
-    review: {...source.review, has_pending_review: false, total_pending_count: 0},
-  } : {...source, activation};
-  const headers: Record<string, string> = {"content-type": "application/json"};
-  const csrfCookie = original.headers()["set-cookie"];
-  if (csrfCookie) headers["set-cookie"] = csrfCookie;
-  await page.route("**/api/bootstrap/", (route) => route.fulfill({
-    status: 200,
-    headers,
-    body: JSON.stringify(payload),
-  }));
+async function showActivationState(page: Page, activation: DashboardActivation, {emptyLedger = false} = {}) {
+  await page.route("**/api/bootstrap/", async (route) => {
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    const source = await response.json() as BootstrapPayload;
+    const payload: BootstrapPayload = emptyLedger ? {
+      ...source,
+      activation,
+      accounts: [],
+      recent: [],
+      review_queue: [],
+      dashboard: {...source.dashboard, account_balances: [], priority_tasks: [], bank_errors: []},
+      metrics: {...source.metrics, total_balance: 0, income: 0, expense: 0, net_savings: 0},
+      review: {...source.review, has_pending_review: false, total_pending_count: 0},
+    } : {...source, activation};
+    await route.fulfill({response, json: payload});
+  });
 }
 
-const empty: ActivationState = {
+const empty: DashboardActivation = {
   has_active_account: false,
   has_reviewed_movement: false,
   pending_review_count: 0,
@@ -84,7 +58,6 @@ test("instalación vacía ofrece una cuenta accesible por teclado", async ({page
 });
 
 test("los recorridos de activación y preferencia Dashboard conservan foco y navegación @chromium-only", async ({browser}, testInfo) => {
-  const scenarioTimeout = 30_000;
   const steps: ReadonlyArray<{title: string; run: (page: Page, info: TestInfo) => Promise<void>}> = [
     {
       title: "el primer movimiento abre el formulario manual desde el resumen",
@@ -142,9 +115,9 @@ test("los recorridos de activación y preferencia Dashboard conservan foco y nav
         await expect(editor).toBeVisible();
         await expect(editor.getByLabel("Nombre de la meta")).toBeFocused();
 
-        await page.goto("/");
         await showActivationState(page, {...withMovement, is_mature: true, distinct_activity_months: 3});
-        await page.reload();
+        await page.goto("/");
+        await expect(page.getByRole("button", {name: "Personalizar"})).toBeVisible();
         await expect(page.getByRole("heading", {name: "Primeros pasos"})).toHaveCount(0);
         await expect(page.getByRole("dialog")).toHaveCount(0);
       },
@@ -160,9 +133,19 @@ test("los recorridos de activación y preferencia Dashboard conservan foco y nav
         }));
         await page.goto("/");
 
-        await expect(page.getByRole("heading", {name: "Sin conexión y sin datos recientes"})).toBeVisible();
-        await expect(page.getByRole("button", {name: "Reintentar"})).toBeVisible();
-        await expect(page.getByRole("heading", {name: "Primeros pasos"})).toHaveCount(0);
+        const offline = page.getByRole("heading", {name: "Sin conexión y sin datos recientes"});
+        await expect(offline).toBeVisible();
+        const retry = page.getByRole("button", {name: "Reintentar"});
+        await expect(retry).toBeVisible();
+        const guide = page.getByRole("heading", {name: "Primeros pasos"});
+        await expect(guide).toHaveCount(0);
+        await showActivationState(page, {...empty, has_active_account: true});
+        const recovered = page.waitForResponse((response) => response.url().endsWith("/api/bootstrap/") && response.ok());
+        await retry.click();
+        await recovered;
+        await expect(guide).toBeVisible();
+        await expect(offline).toHaveCount(0);
+        await expect(page.getByText("Bootstrap temporalmente no disponible.")).toHaveCount(0);
       },
     },
     {
@@ -181,14 +164,14 @@ test("los recorridos de activación y preferencia Dashboard conservan foco y nav
         await expect(page.getByRole("heading", {name: "Primeros pasos"})).toHaveCount(0);
         const saved = await page.request.get("/api/dashboard/preferences/");
         expect((await saved.json()).preferences.hidden_widgets).toContain("activation");
-        await page.unroute("**/api/bootstrap/");
         const refreshedBootstrap = page.waitForResponse((response) => response.url().includes("/api/bootstrap/") && response.ok());
         await page.reload();
         await refreshedBootstrap;
+        await expect(page.getByRole("button", {name: "Personalizar"})).toBeVisible();
         await expect(page.getByRole("heading", {name: "Primeros pasos"})).toHaveCount(0);
       },
     },
   ];
 
-  await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page, testInfo), {defaultTimeoutMs: scenarioTimeout});
+  await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page, testInfo));
 });

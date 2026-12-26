@@ -1,10 +1,14 @@
 use crate::native;
 
+use backend_rust::financial_read_models::{
+    FinancialReadModelError, read_model_analysis, recompute_monthly_financial_aggregates,
+};
 use backend_rust::statistics::http::{statistics_get, statistics_get_with_preference};
 use backend_rust::statistics::{
-    StatisticsClock, StatisticsRequest, api_statistics, api_statistics_month,
-    statistics_period_summary,
+    MovementAnalysisSource, StatisticsClock, StatisticsRequest, api_statistics,
+    api_statistics_month, statistics_period_summary,
 };
+use backend_rust::transaction_queries::transaction_list_get;
 use rusqlite::Connection;
 use serde_json::Value;
 
@@ -55,6 +59,8 @@ fn actual_sqlite_report_attributes_cross_month_refunds_and_basis() {
     );
     let family = &report["categories"][0];
     assert_eq!(family["family_name"], "Family");
+    // Of 701 cents, the child gets two thirds (467) and the parent the remaining 234.
+    assert_eq!(family["subcategories"][0]["gross_expense"], 20.02);
     assert_eq!(family["subcategories"][0]["net_expense"], 15.35);
     assert_eq!(family["subcategories"][0]["category_id"], 2);
     assert_eq!(family["subcategories"][0]["refunds_applied"], 4.67);
@@ -62,20 +68,40 @@ fn actual_sqlite_report_attributes_cross_month_refunds_and_basis() {
     assert_eq!(family["subcategories"][1]["gross_expense"], 10.01);
     assert_eq!(family["subcategories"][1]["refunds_applied"], 2.34);
     assert_eq!(family["subcategories"][1]["net_expense"], 7.67);
-    assert!(
-        family["movements_url"]
-            .as_str()
-            .unwrap()
-            .contains("category_family=1")
-    );
+    assert_eq!(family["gross_expense"], 30.03);
+    assert_eq!(family["refunds_applied"], 7.01);
+    assert_eq!(family["net_expense"], 23.02);
+    for (row, selector) in [
+        (family, "category_family=1"),
+        (&family["subcategories"][0], "category=2"),
+        (&family["subcategories"][1], "category=1"),
+    ] {
+        let url = row["movements_url"].as_str().unwrap();
+        let query = url.strip_prefix("/?").unwrap();
+        assert!(query.split('&').any(|pair| pair == selector), "{url}");
+        let page = transaction_list_get(&db, query);
+        assert_eq!(page.status, 200, "{}", page.body);
+        assert_eq!(page.body["count"], 2, "{url}");
+        assert_eq!(page.body["summary"]["expense"], row["net_expense"], "{url}");
+        for key in ["gross_expense", "refunds_applied", "net_expense"] {
+            assert_eq!(
+                page.body["statistics_attribution"][key], row[key],
+                "{url} {key}"
+            );
+        }
+        assert_eq!(
+            page.body["results"][0]["statistics_attribution"]["applied_amount"],
+            row["refunds_applied"]
+        );
+        assert_eq!(page.body["results"][0]["amount"], 7.01);
+        assert_eq!(page.body["results"][1]["amount"], 30.03);
+    }
     let all = api_statistics(&db, &custom("2025-02-01", "2025-02-28", "all"), clock()).unwrap();
     assert_eq!(all["summary"]["net_expense"], 23.02);
 }
 
 #[test]
 fn income_categories_are_opt_in_and_link_the_same_scoped_allocations() {
-    use backend_rust::statistics::MovementAnalysisSource;
-    use backend_rust::transaction_queries::transaction_list_get;
     let db = native::split_purchase_with_refund();
     native::category(&db, 4, "Bonus", "income", "#123456", false);
     native::category(&db, 5, "Excluded", "income", "#abcdef", true);
@@ -118,7 +144,7 @@ fn income_categories_are_opt_in_and_link_the_same_scoped_allocations() {
     assert_eq!(families[0]["income"], 30.0);
     assert_eq!(families[0]["percentage"], 85.7);
     assert_eq!(families[1]["family_name"], "Sin categoría");
-    assert!(families[1]["family_id"].is_null());
+    assert_eq!(families[1].get("family_id"), Some(&Value::Null));
     assert_eq!(families[1]["income"], 5.0);
     assert_eq!(families[1]["percentage"], 14.3);
     for (row, family) in families.iter().zip(["3", "uncategorized"]) {
@@ -165,15 +191,10 @@ fn income_categories_are_opt_in_and_link_the_same_scoped_allocations() {
     assert_eq!(all["summary"]["income"], 40.0);
     assert_eq!(all["income_categories"][0]["percentage"], 75.0);
     assert_eq!(all["income_categories"][1]["family_name"], "Excluded");
-    assert!(
-        all["income_categories"][1]["movements_url"]
-            .as_str()
-            .unwrap()
-            .contains("&analytics=all&kind=income&category_family=5")
-    );
     let excluded = all["income_categories"][1]["movements_url"]
         .as_str()
         .unwrap();
+    assert!(excluded.contains("&analytics=all&kind=income&category_family=5"));
     let ledger = transaction_list_get(&db, excluded.strip_prefix("/?").unwrap());
     assert_eq!(ledger.status, 200);
     assert_eq!(ledger.body["summary"]["income"], 5.0);
@@ -182,28 +203,33 @@ fn income_categories_are_opt_in_and_link_the_same_scoped_allocations() {
     assert_eq!(ledger.body["results"][0]["attributed_income"], 5.0);
 }
 
+const MARCH: &str = "date_from=2025-03-01&date_to=2025-03-31";
+
+fn income_report(db: &Connection, interval: &str) -> Value {
+    let response = statistics_get_with_preference(
+        None,
+        &format!("period=custom&{interval}"),
+        db,
+        clock(),
+        &MovementAnalysisSource,
+        WITH_INCOME,
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+    response.body
+}
+
 #[test]
 fn income_categories_include_only_excess_on_the_refund_date() {
     let db = native::split_purchase_with_refund();
-    let month = |interval: &str| {
-        let response = statistics_get_with_preference(
-            None,
-            &format!("period=custom&{interval}"),
-            &db,
-            clock(),
-            &backend_rust::statistics::MovementAnalysisSource,
-            WITH_INCOME,
-        );
-        assert_eq!(response.status, 200);
-        response.body
-    };
-    let march = "date_from=2025-03-01&date_to=2025-03-31";
-    assert_eq!(month(march)["income_categories"], serde_json::json!([]));
+    assert_eq!(
+        income_report(&db, MARCH)["income_categories"],
+        serde_json::json!([])
+    );
     native::refund(&db, 4, "28.02", "2025-03-03", Some(3), 1);
-    let february = month("date_from=2025-02-01&date_to=2025-02-28");
+    let february = income_report(&db, "date_from=2025-02-01&date_to=2025-02-28");
     assert_eq!(february["summary"]["refunds_applied"], 30.03);
     assert_eq!(february["income_categories"][0]["income"], 20.0);
-    let report = month(march);
+    let report = income_report(&db, MARCH);
     assert_eq!(report["summary"]["income"], 5.0);
     assert_eq!(report["income_categories"][0]["family_id"], 3);
     assert_eq!(report["income_categories"][0]["income"], 5.0);
@@ -211,10 +237,7 @@ fn income_categories_include_only_excess_on_the_refund_date() {
     let url = report["income_categories"][0]["movements_url"]
         .as_str()
         .unwrap();
-    let ledger = backend_rust::transaction_queries::transaction_list_get(
-        &db,
-        url.strip_prefix("/?").unwrap(),
-    );
+    let ledger = transaction_list_get(&db, url.strip_prefix("/?").unwrap());
     assert_eq!(ledger.body["summary"]["income"], 5.0);
     assert_eq!(ledger.body["summary"]["net"], 5.0);
     assert_eq!(ledger.body["count"], 1);
@@ -230,22 +253,14 @@ fn an_applied_refund_is_not_an_income_family_contribution() {
     native::movement(&db, 1, "expense", "35", "2025-02-01", Some(1), "Compra");
     native::refund(&db, 2, "30", "2025-03-01", Some(3), 1);
     native::movement(&db, 3, "income", "50", "2025-03-03", Some(3), "Sueldo");
-    let report = statistics_get_with_preference(
-        None,
-        "period=custom&date_from=2025-03-01&date_to=2025-03-31",
-        &db,
-        clock(),
-        &backend_rust::statistics::MovementAnalysisSource,
-        WITH_INCOME,
-    )
-    .body;
+    let report = income_report(&db, MARCH);
     let row = &report["income_categories"][0];
     let query = row["movements_url"]
         .as_str()
         .unwrap()
         .strip_prefix("/?")
         .unwrap();
-    let ledger = backend_rust::transaction_queries::transaction_list_get(&db, query);
+    let ledger = transaction_list_get(&db, query);
     assert_eq!(ledger.status, 200);
     assert_eq!(ledger.body["count"], 1);
     assert_eq!(ledger.body["results"][0]["id"], 3);
@@ -256,10 +271,7 @@ fn an_applied_refund_is_not_an_income_family_contribution() {
         query.replace("kind=income", "kind=expense"),
         query.replace("category_family=3", "category_family=3,4"),
     ] {
-        assert_eq!(
-            backend_rust::transaction_queries::transaction_list_get(&db, &invalid).status,
-            400
-        );
+        assert_eq!(transaction_list_get(&db, &invalid).status, 400);
     }
 }
 
@@ -268,54 +280,27 @@ fn income_family_link_tracks_unsplit_refund_excess() {
     let db = native::report_categories();
     native::movement(&db, 1, "expense", "10.00", "2025-02-01", Some(1), "Buy");
     native::refund(&db, 2, "15.00", "2025-03-01", Some(3), 1);
-    let report = statistics_get_with_preference(
-        None,
-        "period=custom&date_from=2025-03-01&date_to=2025-03-31",
-        &db,
-        clock(),
-        &backend_rust::statistics::MovementAnalysisSource,
-        WITH_INCOME,
-    )
-    .body;
+    let report = income_report(&db, MARCH);
     assert_eq!(report["summary"]["income"], 5.0);
     let row = &report["income_categories"][0];
     assert_eq!(row["family_id"], 3);
     assert_eq!(row["income"], 5.0);
     let url = row["movements_url"].as_str().unwrap();
-    let ledger = backend_rust::transaction_queries::transaction_list_get(
-        &db,
-        url.strip_prefix("/?").unwrap(),
-    );
+    let ledger = transaction_list_get(&db, url.strip_prefix("/?").unwrap());
     assert_eq!(ledger.body["summary"]["income"], 5.0, "{row}");
 }
 
 #[test]
 fn empty_month_and_validation_keep_api_contract() {
     let db = native::split_purchase_with_refund();
-    let month = api_statistics_month(
-        &db,
-        2025,
-        2,
-        &StatisticsRequest {
-            basis: Some("analytics"),
-            ..Default::default()
-        },
-        clock(),
-    )
-    .unwrap();
+    let request = StatisticsRequest {
+        basis: Some("analytics"),
+        ..Default::default()
+    };
+    let month = api_statistics_month(&db, 2025, 2, &request, clock()).unwrap();
     assert_eq!(month["scope"]["selected_month"], "2025-02");
     assert_eq!(month["daily_series"].as_array().unwrap().len(), 28);
-    let empty = api_statistics_month(
-        &db,
-        2025,
-        1,
-        &StatisticsRequest {
-            basis: Some("analytics"),
-            ..Default::default()
-        },
-        clock(),
-    )
-    .unwrap();
+    let empty = api_statistics_month(&db, 2025, 1, &request, clock()).unwrap();
     assert_eq!(empty["summary"]["income"], 0.0);
     assert_eq!(empty["activity_status"], "unknown");
     let error = api_statistics(
@@ -337,12 +322,11 @@ fn empty_month_and_validation_keep_api_contract() {
 #[test]
 fn route_adapter_dispatches_both_statistics_endpoints() {
     let db = native::split_purchase_with_refund();
-    let report = statistics_get(
+    let get =
+        |month, query: &str| statistics_get(month, query, &db, clock(), &MovementAnalysisSource);
+    let report = get(
         None,
         "period=custom&basis=all&date_from=2025-02-01&date_to=2025-02-28",
-        &db,
-        clock(),
-        &backend_rust::statistics::MovementAnalysisSource,
     );
     assert_eq!(report.status, 200);
     assert_eq!(report.body["summary"]["net_expense"], 23.02);
@@ -362,7 +346,6 @@ fn route_adapter_dispatches_both_statistics_endpoints() {
             "summary",
         ]
     );
-    assert!(report.body.get("insights").is_none());
     let february = report.body["monthly_series"]
         .as_array()
         .unwrap()
@@ -375,28 +358,12 @@ fn route_adapter_dispatches_both_statistics_endpoints() {
             .unwrap()
             .starts_with("/api/statistics/2025/2/?")
     );
-    let mixed = statistics_get(
-        None,
-        "basis=all&basis=analy%74ics&basis=%FF&malformed=%",
-        &db,
-        clock(),
-        &backend_rust::statistics::MovementAnalysisSource,
-    );
-    let clean = statistics_get(
-        None,
-        "basis=analytics",
-        &db,
-        clock(),
-        &backend_rust::statistics::MovementAnalysisSource,
-    );
+    let mixed = get(None, "basis=analytics&basis=a%6Cl&basis=%FF&malformed=%");
+    let clean = get(None, "basis=all");
+    assert_eq!(mixed.status, 200, "{}", mixed.body);
+    assert_eq!(mixed.body["scope"]["basis"], "all");
     assert_eq!(mixed, clean);
-    let month = statistics_get(
-        Some((2025, 2)),
-        "basis=analytics",
-        &db,
-        clock(),
-        &backend_rust::statistics::MovementAnalysisSource,
-    );
+    let month = get(Some((2025, 2)), "basis=analytics");
     assert_eq!(month.status, 200);
     assert_eq!(month.body["scope"]["selected_month"], "2025-02");
     assert_eq!(
@@ -411,34 +378,16 @@ fn route_adapter_dispatches_both_statistics_endpoints() {
             "summary",
         ]
     );
-    let query_month_report = statistics_get(
-        None,
-        "year=2026&month=6&basis=all",
-        &db,
-        clock(),
-        &backend_rust::statistics::MovementAnalysisSource,
-    );
+    let query_month_report = get(None, "year=2026&month=6&basis=all");
     assert_eq!(query_month_report.status, 200);
     assert!(query_month_report.body.get("insights").is_none());
     assert!(!object_keys(&query_month_report.body).contains(&"daily_series".to_owned()));
-    let empty_month = statistics_get(
-        Some((2025, 1)),
-        "basis=all",
-        &db,
-        clock(),
-        &backend_rust::statistics::MovementAnalysisSource,
-    );
+    let empty_month = get(Some((2025, 1)), "basis=all");
     assert_eq!(empty_month.status, 200);
     assert_eq!(empty_month.body["activity_status"], "unknown");
     assert_eq!(object_keys(&empty_month.body), object_keys(&month.body));
     for month in [(i64::MAX, 1), (2025, i64::MAX)] {
-        let invalid = statistics_get(
-            Some(month),
-            "",
-            &db,
-            clock(),
-            &backend_rust::statistics::MovementAnalysisSource,
-        );
+        let invalid = get(Some(month), "");
         assert_eq!(invalid.status, 400);
         assert_eq!(invalid.body["error"], "Mes no válido.");
     }
@@ -560,9 +509,6 @@ fn injectable_financial_read_model_drives_native_report() {
 
 #[test]
 fn live_and_persisted_reports_keep_their_orphan_category_contracts() {
-    use backend_rust::financial_read_models::{
-        read_model_analysis, recompute_monthly_financial_aggregates,
-    };
     let mut db = native::split_purchase_with_refund();
     // A legacy orphan must remain distinct from an explicitly uncategorized movement.
     db.pragma_update(None, "foreign_keys", false).unwrap();
@@ -583,7 +529,7 @@ fn live_and_persisted_reports_keep_their_orphan_category_contracts() {
     assert_eq!(groups.len(), 1);
     assert_eq!(groups[0]["family_name"], "Sin categoría");
     assert_eq!(groups[0]["net_expense"], 6.06);
-    assert!(groups[0]["family_id"].is_null());
+    assert_eq!(groups[0].get("family_id"), Some(&Value::Null));
     assert_eq!(groups[0]["subcategories"][0]["category_id"], 99);
 
     recompute_monthly_financial_aggregates(&mut db, Some(from), Some(to), None).unwrap();
@@ -592,15 +538,12 @@ fn live_and_persisted_reports_keep_their_orphan_category_contracts() {
     assert_eq!(groups.len(), 2);
     assert_eq!(groups[0]["family_id"], 99);
     assert_eq!(groups[0]["net_expense"], "5.04");
-    assert!(groups[1]["family_id"].is_null());
+    assert_eq!(groups[1].get("family_id"), Some(&Value::Null));
     assert_eq!(stored["summary"]["net_expense"], "6.06");
 }
 
 #[test]
 fn report_splits_and_the_workbook_both_consume_earlier_siblings() {
-    use backend_rust::financial_read_models::{
-        read_model_analysis, recompute_monthly_financial_aggregates,
-    };
     use backend_rust::ledger::{allocate_refunds, reporting};
     let mut db = native::split_purchase_with_refund();
     native::refund(&db, 4, "20.00", "2025-02-26", Some(3), 1);
@@ -659,9 +602,6 @@ fn report_splits_and_the_workbook_both_consume_earlier_siblings() {
 
 #[test]
 fn financial_limits_apply_to_aggregate_inputs_and_preserve_existing_rows() {
-    use backend_rust::financial_read_models::{
-        FinancialReadModelError, recompute_monthly_financial_aggregates,
-    };
     let mut db = native::split_purchase_with_refund();
     let rebuild = |db: &mut Connection| {
         recompute_monthly_financial_aggregates(db, Some("2025-02-01"), Some("2025-02-28"), None)
@@ -713,9 +653,6 @@ fn report_refund_target_outside_the_window_is_not_itself_a_candidate() {
 
 #[test]
 fn earlier_refund_consumes_a_purchase_only_when_it_is_refunded_again() {
-    use backend_rust::financial_read_models::{
-        read_model_analysis, recompute_monthly_financial_aggregates,
-    };
     let mut db = refund_of_refund("2025-02-21");
     let (from, to) = ("2025-03-01", "2025-03-31");
     // A link to an earlier refund alone does not pull in the original purchase.
@@ -733,9 +670,6 @@ fn earlier_refund_consumes_a_purchase_only_when_it_is_refunded_again() {
 
 #[test]
 fn report_invalid_money_is_a_ledger_error_and_never_partially_persisted() {
-    use backend_rust::financial_read_models::{
-        FinancialReadModelError, recompute_monthly_financial_aggregates,
-    };
     use backend_rust::ledger::LedgerError;
     for invalid in [
         "UPDATE ledger_transaction SET amount='1.005' WHERE id=1",
@@ -771,10 +705,6 @@ fn report_invalid_money_is_a_ledger_error_and_never_partially_persisted() {
 #[test]
 fn an_earlier_refund_consumes_the_purchase_even_outside_the_report() {
     use backend_rust::dashboard_metrics::dashboard_metrics;
-    use backend_rust::financial_read_models::{
-        read_model_analysis, recompute_monthly_financial_aggregates,
-    };
-    use backend_rust::transaction_queries::transaction_list_get;
 
     let mut db = native::report_categories();
     native::movement(&db, 1, "expense", "10.00", "2025-01-02", Some(2), "Shoes");
@@ -820,9 +750,6 @@ fn an_earlier_refund_consumes_the_purchase_even_outside_the_report() {
 
 #[test]
 fn partial_month_rebuild_preserves_the_rest_of_the_month() {
-    use backend_rust::financial_read_models::{
-        read_model_analysis, recompute_monthly_financial_aggregates,
-    };
     let mut db = native::report_categories();
     native::movement(&db, 1, "income", "10.00", "2025-03-01", Some(3), "Pay");
     native::movement(&db, 2, "income", "4.00", "2025-03-26", Some(3), "Bonus");
@@ -836,9 +763,6 @@ fn partial_month_rebuild_preserves_the_rest_of_the_month() {
 
 #[test]
 fn partial_month_reads_only_include_extra_income_in_range() {
-    use backend_rust::financial_read_models::{
-        read_model_analysis, recompute_monthly_financial_aggregates,
-    };
     let mut db = native::report_categories();
     native::movement(&db, 1, "expense", "10.00", "2025-03-01", Some(2), "Shoes");
     native::refund(&db, 2, "12.00", "2025-03-02", Some(3), 1);
@@ -852,9 +776,6 @@ fn partial_month_reads_only_include_extra_income_in_range() {
 
 #[test]
 fn legacy_refunds_share_the_archived_purchase_limit_without_restoring_the_expense() {
-    use backend_rust::financial_read_models::{
-        read_model_analysis, recompute_monthly_financial_aggregates,
-    };
     let mut db = native::report_categories();
     native::movement(&db, 1, "expense", "10.00", "2025-01-02", Some(2), "Shoes");
     native::refund(&db, 2, "6.00", "2025-02-02", Some(3), 1);

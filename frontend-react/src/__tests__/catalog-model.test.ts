@@ -54,7 +54,6 @@ describe("catalogModel", () => {
     ];
     const before = structuredClone(pool);
     const result = reorderSiblingCategories(pool, 5, 1);
-    expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.reason);
     expect(pool).toEqual(before);
     expect(result.categories[3]).toBe(pool[3]);
@@ -97,7 +96,7 @@ describe("catalogModel", () => {
     expect(neighbors.has(5)).toBe(false);
 
     const filterable = [
-      category(1, {name: "food", display_name: "Groceries", transaction_count: 2, child_count: 1}),
+      category(1, {name: "food", display_name: "Groceries", transaction_count: 0, child_count: 1}),
       category(2, {name: "salary", display_name: "Paycheck", kind: "income", active: false, is_favorite: true, transaction_count: 1}),
       category(3, {name: "unused", display_name: "Unused", transaction_count: 0, child_count: 0}),
     ];

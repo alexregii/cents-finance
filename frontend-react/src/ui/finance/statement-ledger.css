@@ -98,11 +98,6 @@
   overflow-wrap: anywhere;
 }
 
-.ui-statement-ledger__summary .ui-movement-illustration > svg {
-  width: 100%;
-  height: 100%;
-}
-
 .ui-statement-ledger__row.is-expanded .ui-statement-ledger__concept {
   font-weight: 650;
 }

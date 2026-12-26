@@ -27,12 +27,8 @@ pub fn collection(connection: &Connection) -> Result<Value, Error> {
         .find(|p| matches!(p["name"].as_str(), Some("CSV genérico" | "Generic CSV")))
         .map(|p| &p["id"]);
     let batches = batches(connection, None, &profiles)?;
-    let active_ids = connection
-        .prepare("SELECT id FROM ledger_account WHERE active = 1")?
-        .query_map([], |row| row.get::<_, i64>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let accounts = accounts::account_options(connection, Some(&active_ids), &localize_datetime)
-        .map_err(storage)?;
+    let accounts =
+        accounts::active_account_options(connection, &localize_datetime).map_err(storage)?;
     Ok(json!({
         "profiles": profiles, "default_profile_id": default_profile_id,
         "batches": batches, "accounts": accounts,
@@ -60,7 +56,10 @@ pub fn create_profile(
             .get(field)
             .and_then(Value::as_str)
             .unwrap_or(default);
-        if value.chars().count() > max_len || (field == "name" && value.trim().is_empty()) {
+        if value.chars().count() > max_len
+            || (field == "name" && value.trim().is_empty())
+            || (field == "delimiter" && matches!(value, "" | "\"" | "\r" | "\n"))
+        {
             return Err(Error::Invalid(format!("El campo {field} no es válido.")));
         }
         values.push(value);
@@ -187,8 +186,12 @@ fn batches(db: &Connection, id: Option<i64>, profiles: &[Value]) -> Result<Vec<V
         "SELECT b.id, b.filename, b.account_id, b.profile_id, b.status, b.created_at,
            (SELECT COUNT(*) FROM ledger_importrow WHERE batch_id = b.id AND status = 'pending'),
            (SELECT COUNT(*) FROM ledger_importrow WHERE batch_id = b.id)
-         FROM ledger_importbatch b WHERE ?1 IS NULL OR b.id = ?1
-         ORDER BY b.created_at DESC LIMIT 20",
+         FROM ledger_importbatch b
+         WHERE b.id = ?1 OR (?1 IS NULL AND (
+           b.status = 'review' OR b.id IN (
+             SELECT id FROM ledger_importbatch WHERE status <> 'review'
+             ORDER BY created_at DESC, id DESC LIMIT 20)))
+         ORDER BY b.created_at DESC, b.id DESC",
     )?;
     let mut accounts = std::collections::HashMap::new();
     let mut rows = statement.query([id])?;
@@ -385,16 +388,19 @@ fn safe_row_ids(
     Ok(ids)
 }
 
+fn require_batch(db: &Connection, batch_id: i64) -> Result<(), Error> {
+    db.query_row(
+        "SELECT 1 FROM ledger_importbatch WHERE id=?1",
+        [batch_id],
+        |_| Ok(()),
+    )
+    .optional()?
+    .ok_or_else(|| Error::Missing("Lote no encontrado.".into()))
+}
+
 pub fn confirm_safe_batch(connection: &mut Connection, batch_id: i64) -> Result<Value, Error> {
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let exists: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM ledger_importbatch WHERE id=?1)",
-        [batch_id],
-        |r| r.get(0),
-    )?;
-    if !exists {
-        return Err(Error::Missing("Lote no encontrado.".into()));
-    }
+    require_batch(&tx, batch_id)?;
     let mut duplicates = ReviewDuplicates::default();
     let removed = safe_row_ids(&tx, batch_id, &mut duplicates)?;
     for &id in &removed {
@@ -427,26 +433,15 @@ pub fn row_action(
         }
         return Ok(processed);
     }
-    let new_category = payload
-        .get("new_category")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim();
-    for field in ["new_category", "new_subcategory"] {
-        if payload
-            .get(field)
-            .is_some_and(|value| !value.is_null() && !value.is_string())
-        {
-            return Err(Error::Invalid(
-                "El nombre de la categoría no es válido.".into(),
-            ));
-        }
-    }
-    let new_subcategory = payload
-        .get("new_subcategory")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim();
+    let name = |field: &str| match payload.get(field) {
+        None | Some(Value::Null) => Ok(""),
+        Some(Value::String(value)) => Ok(value.trim()),
+        _ => Err(Error::Invalid(
+            "El nombre de la categoría no es válido.".into(),
+        )),
+    };
+    let new_category = name("new_category")?;
+    let new_subcategory = name("new_subcategory")?;
     let requested = payload
         .get("category")
         .filter(|v| !v.is_null() && v.as_str() != Some(""))
@@ -472,10 +467,10 @@ pub fn row_action(
     if payload.contains_key("category") {
         row.select_category(&tx, requested)?;
     }
-    if !new_category.is_empty() {
+    if !new_category.is_empty() || !new_subcategory.is_empty() {
         let category =
             get_or_create_import_category(&tx, &row.kind, new_category, new_subcategory)?;
-        row.set_category(&tx, category)?;
+        row.select_category(&tx, category)?;
     }
     if action == "category" {
         let value = row_json(&mut review, &row, reopened, false)?;
@@ -485,11 +480,7 @@ pub fn row_action(
         );
     }
     if action == "skip" {
-        write_one(
-            &tx,
-            "UPDATE ledger_importrow SET status='skipped' WHERE id=?1 AND status='pending'",
-            [row_id],
-        )?;
+        skip_row(&tx, row_id)?;
     } else {
         confirm_one(
             &tx,
@@ -503,6 +494,14 @@ pub fn row_action(
     Ok(processed)
 }
 
+fn skip_row(db: &Connection, id: i64) -> rusqlite::Result<()> {
+    write_one(
+        db,
+        "UPDATE ledger_importrow SET status='skipped' WHERE id=?1 AND status='pending'",
+        [id],
+    )
+}
+
 pub fn bulk_action(
     connection: &mut Connection,
     batch_id: i64,
@@ -513,6 +512,7 @@ pub fn bulk_action(
         return Err(Error::Invalid("Acción de importación no válida.".into()));
     }
     let mut tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    require_batch(&tx, batch_id)?;
     let mut duplicates = ReviewDuplicates::default();
     let ids = if action == "import_safe" {
         safe_row_ids(&tx, batch_id, &mut duplicates)?
@@ -582,11 +582,7 @@ pub fn bulk_action(
                 row.select_category(&savepoint, Some(category))?;
             }
             if action == "skip" {
-                write_one(
-                    &savepoint,
-                    "UPDATE ledger_importrow SET status='skipped' WHERE id=?1 AND status='pending'",
-                    [id],
-                )?;
+                skip_row(&savepoint, id)?;
             } else {
                 confirm_one(&savepoint, &row, action == "force", &mut duplicates)?;
             }
@@ -657,11 +653,13 @@ impl Row {
             )?)
     }
 
-    fn select_category(&mut self, db: &Connection, category: Option<i64>) -> Result<(), Error> {
+    fn validate_category(&self, db: &Connection, category: Option<i64>) -> Result<(), Error> {
         if let Some(id) = category
             && !db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM ledger_category WHERE id=?1 AND kind=?2 AND active=1)",
-                params![id, self.kind],
+                "SELECT EXISTS(SELECT 1 FROM ledger_category WHERE id=?1 AND kind=?2
+                 AND (active=1 OR EXISTS(SELECT 1 FROM ledger_transaction
+                     WHERE id=?3 AND source='csv' AND archived=1 AND category_id=?1)))",
+                params![id, self.kind, self.transaction_id],
                 |row| row.get::<_, bool>(0),
             )?
         {
@@ -669,10 +667,11 @@ impl Row {
                 "La categoría seleccionada no está disponible para esta fila.".into(),
             ));
         }
-        self.set_category(db, category)
+        Ok(())
     }
 
-    fn set_category(&mut self, db: &Connection, category: Option<i64>) -> Result<(), Error> {
+    fn select_category(&mut self, db: &Connection, category: Option<i64>) -> Result<(), Error> {
+        self.validate_category(db, category)?;
         write_one(
             db,
             "UPDATE ledger_importrow SET category_id=?1 WHERE id=?2 AND status='pending'",
@@ -686,11 +685,14 @@ impl Row {
 const ROW_SELECT: &str = "
     SELECT row.id, row.batch_id, row.row_number, row.date, row.description, CAST(row.amount AS TEXT),
            row.kind, row.fingerprint, row.possible_duplicate, row.status, batch.account_id,
-           row.category_id, row.transaction_id
-    FROM ledger_importrow row JOIN ledger_importbatch batch ON batch.id = row.batch_id";
+           row.category_id, row.transaction_id, edited.description, edited.fingerprint
+    FROM ledger_importrow row JOIN ledger_importbatch batch ON batch.id = row.batch_id
+    LEFT JOIN ledger_transaction edited ON edited.id=row.transaction_id AND row.status='pending'
+        AND edited.source='csv' AND edited.archived=1 AND edited.description<>row.description
+        AND (SELECT COUNT(*) FROM ledger_transactionallocation WHERE transaction_id=edited.id)>1";
 
 fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
-    Ok(Row {
+    let mut row = Row {
         id: r.get(0)?,
         batch_id: r.get(1)?,
         row_number: r.get(2)?,
@@ -704,7 +706,16 @@ fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
         account_id: r.get(10)?,
         category_id: r.get(11)?,
         transaction_id: r.get(12)?,
-    })
+    };
+    // A real split edit updates the movement fingerprint, leaving the original CSV intact.
+    if let Some(edited) = r.get::<_, Option<String>>(13)?
+        && let Ok(cents) = cents_from_sqlite_text(&row.amount)
+        && transaction_fingerprint(row.account_id, &row.date, &edited, cents, &row.kind)
+            == r.get::<_, String>(14)?
+    {
+        row.description = edited;
+    }
+    Ok(row)
 }
 
 impl Row {
@@ -778,19 +789,7 @@ fn confirm_one(
                 .into(),
         ));
     }
-    let category_valid: bool = match row.category_id {
-        Some(category_id) => tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM ledger_category WHERE id=?1 AND kind=?2)",
-            params![category_id, row.kind],
-            |result| result.get(0),
-        )?,
-        None => true,
-    };
-    if !category_valid {
-        return Err(Error::Invalid(
-            "La categoría seleccionada no corresponde al tipo de movimiento.".into(),
-        ));
-    }
+    row.validate_category(tx, row.category_id)?;
     let category = row.category_id;
     let mut has_allocations = false;
     let transaction_id = if let Some(existing) = row.transaction_id {
@@ -884,10 +883,9 @@ fn field_id(payload: &Map<String, Value>, field: &str) -> Option<i64> {
         .and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse().ok()))
 }
 fn parse_value_id(value: &Value) -> Result<i64, String> {
-    let id = value
+    value
         .as_i64()
         .or_else(|| value.as_str().and_then(|s| s.parse().ok()))
         .filter(|id| *id > 0)
-        .ok_or_else(|| "El identificador no es válido.".to_owned())?;
-    Ok(id)
+        .ok_or_else(|| "El identificador no es válido.".to_owned())
 }

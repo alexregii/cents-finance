@@ -12,15 +12,12 @@ export function getCatalog(locale: AppLocale): Record<MessageKey, string> {
   return catalogs[locale];
 }
 
-export function formatMessage(template: string, params?: MessageParams): string {
+function translate(locale: AppLocale, key: MessageKey, params?: MessageParams): string {
+  const template = catalogs[locale][key];
   if (!params) return template;
   return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name: string) => (
     Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match
   ));
-}
-
-export function translate(locale: AppLocale, key: MessageKey, params?: MessageParams): string {
-  return formatMessage(catalogs[locale][key], params);
 }
 
 export function t(key: MessageKey, params?: MessageParams): string {

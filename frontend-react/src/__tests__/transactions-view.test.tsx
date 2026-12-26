@@ -1,3 +1,4 @@
+import {deferred} from "../test-fixtures/async";
 import {act, cleanup, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {ApiError} from "../shared/api/client";
@@ -65,13 +66,6 @@ const options = {
 } as OptionsPayload;
 
 const payloadWithDescription = (description: string) => ({...listPayload, results: [{...movement, description}]});
-const deferred = <T,>() => {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => { resolve = resolvePromise; reject = rejectPromise; });
-  return {promise, resolve, reject};
-};
-
 function resetScenario(url = "/?tab=transactions") {
   vi.useRealTimers();
   cleanup();
@@ -93,6 +87,12 @@ function applyFilters() {
   fireEvent.click(screen.getByRole("button", {name: "Aplicar filtros"}));
 }
 
+function expectTotalsClosed() {
+  expect(screen.queryByRole("dialog", {name: "Totales de esta vista"})).toBeNull();
+  expect(screen.queryByText("Neto operativo")).toBeNull();
+  expect(document.body).not.toHaveTextContent(/(?:^|[^\d])0,00\s*€/);
+}
+
 function showTotals() {
   fireEvent.click(screen.getByRole("button", {name: "Totales de esta vista"}));
 }
@@ -104,8 +104,10 @@ it("prepares a draft rule from a categorized movement without changing the ledge
   const purchase = {...movement, description: "Pago por trabajo", category, refund_for_id: null, is_refund: false};
   apiMock.transactions.mockResolvedValue({...listPayload, results: [purchase]});
   render(<TransactionsView bootstrap={{...bootstrap, categories: [category]}} options={options} onChanged={vi.fn()} onNewRule={onNewRule} />);
+  const actions = await screen.findByRole("button", {name: "Acciones para Pago por trabajo", expanded: false});
   expect(screen.queryByText("Crear regla con este concepto")).toBeNull();
-  fireEvent.click(await screen.findByRole("button", {name: "Acciones para Pago por trabajo"}));
+  expect(screen.queryByRole("button", {name: "Crear regla para Pago por trabajo"})).toBeNull();
+  fireEvent.click(actions);
   fireEvent.click(screen.getByRole("button", {name: "Crear regla para Pago por trabajo"}));
   expect(onNewRule).toHaveBeenCalledOnce();
   expect(consumeCategoryRuleDraftHandoff()).toMatchObject({
@@ -116,8 +118,11 @@ it("prepares a draft rule from a categorized movement without changing the ledge
 });
 
 describe("statistical transaction drill-down", () => {
+  const januaryReport = "/?tab=transactions&date_from=2026-01-01&date_to=2026-01-31&statistics_attribution=report";
+  const requested = () => Object.fromEntries(apiMock.transactions.mock.lastCall?.[0] as URLSearchParams);
+
   beforeEach(() => {
-    resetScenario("/?tab=transactions&date_from=2026-01-01&date_to=2026-01-31&statistics_attribution=report");
+    resetScenario();
   });
 
   afterEach(() => {
@@ -145,6 +150,7 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("keeps the query and search focus while the keyboard is composing text", async () => {
+    resetScenario(januaryReport);
     render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn()} />);
     await screen.findByText("Sobre-reembolso");
     const search = screen.getByRole("searchbox");
@@ -159,6 +165,7 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("drops report attribution when applying a staged amount before the search delay", async () => {
+    resetScenario(januaryReport);
     render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn()} />);
     await screen.findByText("Sobre-reembolso");
     fireEvent.change(screen.getByRole("searchbox"), {target: {value: "12,34"}});
@@ -174,7 +181,6 @@ describe("statistical transaction drill-down", () => {
     resetScenario("/?tab=transactions&date_from=2025-01-01&date_to=2025-01-31&page=3");
     render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn()} />);
     await screen.findByText("Sobre-reembolso");
-    const requested = () => Object.fromEntries(apiMock.transactions.mock.lastCall?.[0] as URLSearchParams);
     fireEvent.change(screen.getByRole("searchbox"), {target: {value: "Tienda"}});
     fireEvent.click(screen.getByRole("button", {name: "Filtros, 1 aplicado"}));
     expect(screen.getByRole("combobox", {name: "Origen"})).toBeVisible();
@@ -195,7 +201,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("enforces control contracts for the ledger and transfers", async () => {
-    resetScenario("/?tab=transactions");
     const {container} = render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
     await screen.findByText("Sobre-reembolso");
 
@@ -217,7 +222,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("prefetches the ledger but releases its keyboard handlers on exit", async () => {
-    resetScenario();
     const props = {options, bootstrap, onChanged: vi.fn(async () => undefined)};
     const {rerender} = render(<TransactionsView {...props} isActive={false} />);
     await waitFor(() => expect(apiMock.transactions).toHaveBeenCalledOnce());
@@ -237,7 +241,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("resumes a saved view draft without taking focus from the destination", async () => {
-    resetScenario();
     const props = {options, bootstrap, onChanged: vi.fn(async () => undefined)};
     const page = (active: boolean) => <>
       <button>Destino</button>
@@ -260,23 +263,25 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("preserves the manual draft and scroll position when a cached tab becomes active", async () => {
+    resetScenario(januaryReport);
     const view = (isActive: boolean) => <TransactionsView
       options={options} bootstrap={bootstrap} onChanged={vi.fn()} openComposerToken={1} isActive={isActive}
     />;
-    const {rerender, container} = render(view(true));
+    const {rerender} = render(view(true));
     const input = await screen.findByLabelText("Concepto");
     fireEvent.change(input, {target: {value: "Borrador al volver"}});
-    const editor = container.querySelector<HTMLElement>(".transaction-composer-open")!;
+    const editor = screen.getByRole("dialog", {name: "Movimiento manual"});
     rerender(view(false));
     editor.scrollIntoView = vi.fn();
     rerender(view(true));
     await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
-    expect(screen.getByLabelText("Concepto")).toHaveValue("Borrador al volver");
+    expect(screen.getByRole("dialog", {name: "Movimiento manual"})).toBe(editor);
+    expect(editor).toBeVisible();
+    expect(within(editor).getByLabelText("Concepto")).toHaveValue("Borrador al volver");
     expect(editor.scrollIntoView).not.toHaveBeenCalled();
   });
 
   it("distinguishes a stored transfer from a subsequent bootstrap failure without inviting a second submit", async () => {
-    resetScenario();
     const accounts = [movement.account, {...movement.account, id: 2, name: "Destino"}];
     const onChanged = vi.fn().mockRejectedValue(new Error("No se pudo actualizar el saldo."));
     apiMock.createTransfer.mockResolvedValue({ok: true});
@@ -293,7 +298,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("submits native transfer values and keeps the draft and field errors available for retry", async () => {
-    resetScenario();
     const accounts = [movement.account, {...movement.account, id: 2, name: "Destino"}];
     apiMock.createTransfer.mockRejectedValueOnce(new ApiError("Datos rechazados.", 400, {
       amount: ["Revisa el importe."], date: ["Revisa la fecha."], description: ["Revisa el concepto."], notes: ["Revisa las notas."],
@@ -323,6 +327,8 @@ describe("statistical transaction drill-down", () => {
     expect(submit).toHaveFocus();
     fireEvent.click(submit);
     await screen.findByText("Traspaso registrado.");
+    expect(apiMock.createTransfer).toHaveBeenCalledTimes(2);
+    expect(apiMock.createTransfer.mock.calls[0]).toStrictEqual(apiMock.createTransfer.mock.calls[1]);
     const key = apiMock.createTransfer.mock.calls[0][0].idempotency_key;
     expect(key).toMatch(/^[a-f0-9-]{36}$/);
     expect(apiMock.createTransfer).toHaveBeenLastCalledWith({
@@ -333,7 +339,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("does not silently switch the source account when it disappears during a transfer", async () => {
-    resetScenario();
     const accounts = [movement.account, {...movement.account, id: 2, name: "Destino"}, {...movement.account, id: 3, name: "Otra"}];
     const props = {options, bootstrap: {...bootstrap, accounts}, onChanged: vi.fn(async () => undefined)};
     const {rerender} = render(<TransactionsView {...props} />);
@@ -400,30 +405,31 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("keeps the loading state until the first response", async () => {
-    resetScenario("/?tab=transactions");
     const request = deferred<typeof listPayload>();
     apiMock.transactions.mockReturnValue(request.promise);
     render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
     expect(screen.getByText("Cargando movimientos…")).toBeInTheDocument();
-    expect(screen.queryByText("Extracto de movimientos")).not.toBeInTheDocument();
-    expect(screen.queryByText("0,00 €")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", {name: "Totales de esta vista"})).toBeDisabled();
+    expectTotalsClosed();
     await act(async () => { request.resolve(listPayload); await Promise.resolve(); });
     expect(await screen.findByText("Sobre-reembolso")).toBeInTheDocument();
+    expect(screen.getByRole("button", {name: "Totales de esta vista"})).toBeEnabled();
     showTotals();
-    expect(screen.getByText("Excluido")).toBeInTheDocument();
+    const totals = screen.getByRole("dialog", {name: "Totales de esta vista"});
+    expect(within(totals).getByLabelText(/Neto operativo: 80,00\s*€/)).toBeVisible();
+    expect(within(totals).getByText("Excluido")).toBeVisible();
   });
 
   it("reports the initial ledger request failure", async () => {
-    resetScenario("/?tab=transactions");
     apiMock.transactions.mockRejectedValueOnce(new Error("Servicio no disponible"));
     render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Servicio no disponible");
-    expect(screen.queryByText("Extracto de movimientos")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", {name: "Totales de esta vista"})).toBeDisabled();
+    expectTotalsClosed();
     expect(screen.queryByText("Excluido")).not.toBeInTheDocument();
   });
 
   it("offers a reset only for a filtered empty ledger", async () => {
-    resetScenario("/?tab=transactions");
     apiMock.transactions.mockResolvedValueOnce({...listPayload, count: 0, results: [], summary: {income: 0, expense: 0, net: 0, excluded: 0, count: 0}});
     const firstEmpty = render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
     expect(await screen.findByText("No hay movimientos para mostrar.")).toBeInTheDocument();
@@ -432,9 +438,8 @@ describe("statistical transaction drill-down", () => {
 
     window.history.replaceState({}, "", "/?tab=transactions&q=ausente");
     apiMock.transactions.mockResolvedValueOnce({...listPayload, count: 0, results: [], summary: {income: 0, expense: 0, net: 0, excluded: 0, count: 0}});
-    const {unmount} = render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
+    render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
     expect(await screen.findByRole("button", {name: "Limpiar filtros"})).toBeInTheDocument();
-    unmount();
   });
 
   it("serializes category filters and restores them on remount", async () => {
@@ -452,7 +457,6 @@ describe("statistical transaction drill-down", () => {
     const unfiltered = {...listPayload, count: 3, results: [direct, child, unrelated]};
     const bootstrapWithCategories = {...bootstrap, categories: [parentCategory, childCategory, unrelated.category as NonNullable<Transaction["category"]>]} as BootstrapPayload;
     const viewProps = {options, bootstrap: bootstrapWithCategories, onChanged: vi.fn(async () => undefined)};
-    resetScenario("/?tab=transactions");
     apiMock.transactions.mockImplementation(async (params: URLSearchParams) => params.get("category") === "3" ? filtered : unfiltered);
     const firstMount = render(<TransactionsView {...viewProps} />);
     await screen.findByText("Ocio directo E2E");
@@ -502,7 +506,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("requests the selected page", async () => {
-    resetScenario("/?tab=transactions");
     apiMock.transactions.mockResolvedValue({...listPayload, count: 200, num_pages: 4, has_next: true});
     render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
     await screen.findByText("Sobre-reembolso");
@@ -513,7 +516,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("shows the range covered by the current page", async () => {
-    resetScenario("/?tab=transactions");
     apiMock.transactions.mockResolvedValue({...listPayload, count: 73, page: 2, page_size: 25, num_pages: 3, has_previous: true, has_next: true});
     render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
     await screen.findByText("Sobre-reembolso");
@@ -521,7 +523,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("debounces search queries by 250ms, resets pagination, resolves races, and preserves focus on search failure", async () => {
-    resetScenario("/?tab=transactions");
     vi.useFakeTimers();
     render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
     await act(async () => { await Promise.resolve(); });
@@ -592,6 +593,8 @@ describe("statistical transaction drill-down", () => {
     expect(screen.getByText("Actualizando resultados…")).toBeInTheDocument();
     expect(screen.getByText("1 resultado en el registro")).toBe(resultCount);
     expect(container.querySelector(".view-stack")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", {name: "Totales de esta vista"})).toBeEnabled();
+    expectTotalsClosed();
     expect(focusedSearch).toHaveFocus();
 
     await act(async () => { failingSearch.reject(new Error("Fallo de la nueva consulta")); await Promise.resolve(); await Promise.resolve(); });
@@ -599,12 +602,16 @@ describe("statistical transaction drill-down", () => {
     expect(screen.getByText("Sobre-reembolso")).toBeInTheDocument();
     expect(screen.getByRole("button", {name: "Más opciones de movimientos"})).toBeInTheDocument();
     expect(screen.getByRole("button", {name: "Totales de esta vista"})).toBeEnabled();
-    expect(screen.queryByText("Extracto de movimientos")).not.toBeInTheDocument();
+    expectTotalsClosed();
     expect(container.querySelector(".view-stack")).toHaveAttribute("aria-busy", "false");
     expect(focusedSearch).toHaveFocus();
+    showTotals();
+    const totals = screen.getByRole("dialog", {name: "Totales de esta vista"});
+    expect(within(totals).getByLabelText(/Neto operativo: 80,00\s*€/)).toBeVisible();
   });
 
   it("preserves statistical drill-down attribution, pagination/retry context, and privacy redaction", async () => {
+    resetScenario(januaryReport);
     const attributed = {...movement, id: 41, description: "Reembolso atribuido"};
     const normal = {...movement, id: 42, description: "Movimiento normal", is_refund: false, refund_for_id: null, statistics_attribution: undefined};
     apiMock.transactions.mockResolvedValue({...listPayload, count: 2, results: [attributed, normal]});
@@ -613,11 +620,12 @@ describe("statistical transaction drill-down", () => {
     await screen.findByText("Reembolso atribuido");
     fireEvent.click(screen.getByRole("button", {name: "Acciones para Reembolso atribuido"}));
     expect(screen.getByText(/100,00.*aplicado al gasto original.*20,00.*tratado como ingreso/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name: "Acciones para Movimiento normal", expanded: false}));
+    const normalRow = screen.getByRole("button", {name: "Acciones para Movimiento normal", expanded: true}).closest("li");
+    expect(normalRow).toBeVisible();
+    expect(normalRow).not.toHaveTextContent(/aplicado al gasto original|tratado como ingreso/);
     showTotals();
     expect(screen.getByText("Gasto bruto")).toBeInTheDocument();
-    const normalRow = screen.getByText("Movimiento normal").closest("li");
-    expect(normalRow).not.toBeNull();
-    expect(within(normalRow!).queryByText(/aplicado al gasto original/)).not.toBeInTheDocument();
 
     resetScenario("/?tab=transactions");
     apiMock.transactions.mockResolvedValue({...listPayload, statistics_attribution: undefined});
@@ -630,7 +638,7 @@ describe("statistical transaction drill-down", () => {
     rerender(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
     expect(within(screen.getByText("Sobre-reembolso").closest("li")!).getByLabelText(/Importe: \+120,00/)).toBeInTheDocument();
 
-    resetScenario("/?tab=transactions&date_from=2026-01-01&date_to=2026-01-31&statistics_attribution=report");
+    resetScenario(januaryReport);
     apiMock.transactions.mockResolvedValueOnce({...listPayload, statistics_attribution: {...listPayload.statistics_attribution, savings_rate: 45.6}});
     render(<TransactionsView privateAmounts options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
     await screen.findByText("Sobre-reembolso");
@@ -659,7 +667,7 @@ describe("statistical transaction drill-down", () => {
       page: "2",
     });
 
-    resetScenario("/?tab=transactions&date_from=2026-01-01&date_to=2026-01-31&statistics_attribution=report");
+    resetScenario(januaryReport);
     apiMock.transactions
       .mockRejectedValueOnce(new Error("Detalle no disponible"))
       .mockResolvedValueOnce(listPayload);
@@ -680,7 +688,6 @@ describe("statistical transaction drill-down", () => {
     const withAccount = {...bootstrap, accounts: [movement.account]};
     render(<TransactionsView options={options} bootstrap={withAccount} onChanged={vi.fn(async () => undefined)} />);
     await screen.findByText("Sobre-reembolso");
-    const requested = () => Object.fromEntries(apiMock.transactions.mock.lastCall?.[0] as URLSearchParams);
     expect(requested()).toMatchObject({description: "Tienda", statistics_attribution: "purchase", page: "2"});
     expect(requested()).not.toHaveProperty("q");
 
@@ -714,7 +721,6 @@ describe("statistical transaction drill-down", () => {
     resetScenario("/?tab=transactions&category_family=4,uncategorized,7&kind=expense");
     render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
     await screen.findByText("Sobre-reembolso");
-    const requested = () => Object.fromEntries(apiMock.transactions.mock.lastCall?.[0] as URLSearchParams);
     expect(requested()).toMatchObject({category_family: "4,uncategorized,7", kind: "expense"});
     fireEvent.click(screen.getByRole("button", {name: /^Filtros,/}));
     expect(screen.getByRole("combobox", {name: "Categoría"})).toHaveValue("family:4,uncategorized,7");
@@ -798,7 +804,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("makes the full Undo window available after a slow summary refresh releases the edited row", async () => {
-    resetScenario();
     const row = {...splitMovement, allocations: [], description: "Mercado", category: food};
     const updated = {...row, category: transport};
     const change = deferred<void>();
@@ -809,16 +814,21 @@ describe("statistical transaction drill-down", () => {
     render(<TransactionsView options={options} bootstrap={splitBootstrap} onChanged={() => change.promise} />);
     fireEvent.click(await screen.findByRole("button", {name: "Acciones para Mercado"}));
     const category = screen.getByRole("combobox", {name: "Categoría de Mercado"});
-    fireEvent.change(category, {target: {value: "2"}});
-    await waitFor(() => expect(category).toHaveValue("2"));
+    vi.useFakeTimers();
+    await act(async () => { fireEvent.change(category, {target: {value: "2"}}); });
+    expect(category).toHaveValue("2");
+    expect(screen.queryByRole("button", {name: "Deshacer"})).toBeNull();
+    act(() => vi.advanceTimersByTime(10_001));
     expect(screen.queryByRole("button", {name: "Deshacer"})).toBeNull();
     await act(async () => change.resolve());
-    fireEvent.click(await screen.findByRole("button", {name: "Deshacer"}));
+    expect(screen.getByRole("button", {name: "Deshacer"})).toBeVisible();
+    act(() => vi.advanceTimersByTime(9_999));
+    fireEvent.click(screen.getByRole("button", {name: "Deshacer"}));
+    vi.useRealTimers();
     await waitFor(() => expect(apiMock.bulkCategory).toHaveBeenLastCalledWith([row.id], 1, 2));
   });
 
   it("keeps a failed Undo visible when the corrected row has already been closed", async () => {
-    resetScenario();
     const row = {...splitMovement, allocations: [], description: "Mercado", category: food};
     apiMock.transactions.mockResolvedValueOnce({...listPayload, results: [row]})
       .mockResolvedValue({...listPayload, results: [{...row, category: transport}]});
@@ -840,7 +850,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("keeps Undo on the last correction when a previous response arrives later", async () => {
-    resetScenario();
     const rows = [11, 12].map((id) => ({...splitMovement, id, allocations: [], description: "Mercado", category: food}));
     const first = deferred<{ok: true; updated: number[]}>();
     const changed = vi.fn(async () => undefined);
@@ -861,7 +870,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("honors the server's restrictions on a manual row", async () => {
-    resetScenario();
     const actions = {edit: false, archive: false, reopen: false, allocate: false, categorize: false};
     apiMock.transactions.mockResolvedValue({...listPayload, results: [{...movement, actions}]});
     render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn()} />);
@@ -871,7 +879,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it.each([true, false])("preserves the original revision, local draft and privacy on stale saves (%s)", async (privateAmounts) => {
-    resetScenario();
     const row = {...movement, amount: 12, edit_revision: "opened"};
     const current = {...row, amount: 15, edit_revision: "latest"};
     apiMock.transactions.mockResolvedValueOnce({...listPayload, results: [row]})
@@ -900,7 +907,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it.each(["json", "ticket", "clear"])("only replaces legacy comma-containing tags when edited (%s)", async (mode) => {
-    resetScenario();
     const row = {...movement, edit_revision: "original", tags: ["Casa, campo"]};
     apiMock.transactions.mockResolvedValue({...listPayload, results: [row]});
     render(<TransactionsView options={options} bootstrap={{...bootstrap, accounts: [row.account]}} onChanged={vi.fn()} />);
@@ -923,7 +929,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it.each(["manual", "split"])("shows the inactive category still assigned to a %s movement", async (mode) => {
-    resetScenario();
     const category = {...splitBootstrap.categories[0], active: false};
     const row = mode === "manual"
       ? {...splitMovement, category, source: "manual", allocations: undefined}
@@ -943,7 +948,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it.each([["50.00", "50.00"], [".50", "99.50"]])("edits imported split purchases with %s and %s", async (first, second) => {
-    resetScenario("/?tab=transactions");
     expect(toLedgerCapabilities(splitMovement).allocate).toBe(true);
     const splitPayload = {...listPayload, results: [splitMovement]};
     apiMock.transactions.mockResolvedValue(splitPayload);
@@ -970,7 +974,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("edits a linked refund with two income categories", async () => {
-    resetScenario("/?tab=transactions");
     const refundIncome = {id: 1, name: "Reembolso", display_name: "Reembolso", kind: "income", color: "#267", icon: "", active: true, parent_id: null, exclude_from_analytics: false, sort_order: 0, is_favorite: false};
     const refundBonus = {id: 2, name: "Compensación", display_name: "Compensación", kind: "income", color: "#278", icon: "", active: true, parent_id: null, exclude_from_analytics: false, sort_order: 1, is_favorite: false};
     const linkedRefund = {
@@ -1011,7 +1014,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("does not redirect a later focus change when opening an allocation", async () => {
-    resetScenario();
     apiMock.transactions.mockResolvedValue({...listPayload, results: [splitMovement]});
     const page = (active: boolean) => <>
       <button>Destino</button>
@@ -1031,7 +1033,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("isolates late saves and resets drafts across rows", async () => {
-    resetScenario("/?tab=transactions");
     const split = (id: number, description: string) => ({
       ...splitMovement, id, description, source: "manual", source_display: "Manual",
     } as Transaction);
@@ -1087,7 +1088,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("enforces ledger row capabilities, bank-origin reopen, fail-closed actions, and attachment disclosure", async () => {
-    resetScenario("/?tab=transactions");
     const csvMovement = {
       ...movement,
       id: 44,
@@ -1129,7 +1129,8 @@ describe("statistical transaction drill-down", () => {
       can_reopen: true,
       category: null,
     } as unknown as Transaction;
-    apiMock.transactions.mockResolvedValue({...listPayload, results: [linkedTransfer]});
+    apiMock.transactions.mockResolvedValueOnce({...listPayload, results: [linkedTransfer]})
+      .mockResolvedValueOnce({...listPayload, results: [{...linkedTransfer, description: "Traspaso reabierto"}]});
     apiMock.reopenTransaction.mockResolvedValue({ok: true, message: "Movimiento reabierto para revisión.", source: "bank", target: 5, removed: []});
     render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
 
@@ -1140,7 +1141,8 @@ describe("statistical transaction drill-down", () => {
     fireEvent.click(within(transferRow!).getByRole("button", {name: "Reabrir Traspaso manual enlazado"}));
     await waitFor(() => expect(apiMock.reopenTransaction).toHaveBeenCalledWith(46));
     await waitFor(() => expect(apiMock.transactions).toHaveBeenCalledTimes(2));
-    expect(screen.getByText("Traspaso manual enlazado")).toBeInTheDocument();
+    expect(await screen.findByText("Traspaso reabierto")).toBeVisible();
+    expect(screen.queryByText("Traspaso manual enlazado")).toBeNull();
 
     resetScenario("/?tab=transactions");
     const unknown = {...movement, id: 45, description: "Origen futuro", source: "future_source", source_display: "Futuro"};
@@ -1180,7 +1182,6 @@ describe("statistical transaction drill-down", () => {
     expect(within(attachedRow!).getByRole("button", {name: /^Acciones para/})).toHaveFocus();
 
     resetScenario("/?tab=transactions");
-    apiMock.transactions.mockResolvedValueOnce(listPayload);
     render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
     const plainRow = (await screen.findByText("Sobre-reembolso")).closest("li");
     fireEvent.click(within(plainRow!).getByRole("button", {name: /^Acciones para/}));
@@ -1192,8 +1193,20 @@ describe("statistical transaction drill-down", () => {
   const category = {id: 7, name: "Hogar", display_name: "Hogar", kind: "expense", color: "#d94841", active: true};
   const catBootstrap = {...bootstrap, categories: [category]} as BootstrapPayload;
 
+  function chooseHomeCategory() {
+    fireEvent.click(screen.getByRole("button", {name: "Acciones"}));
+    fireEvent.click(screen.getByRole("button", {name: "Categorizar"}));
+    const choices = within(screen.getByRole("group", {name: "Categorizar selección"}));
+    const search = choices.getByPlaceholderText("Busca una categoría…");
+    expect(search).toHaveFocus();
+    expect(choices.queryByRole("option", {name: "Sin categoría"})).toBeNull();
+    fireEvent.change(search, {target: {value: "Hog"}});
+    const home = choices.getByRole("option", {name: "Hogar"});
+    expect(home.tagName).toBe("BUTTON");
+    fireEvent.click(home);
+  }
+
   it("removes vanished rows from the bulk action without losing the visible selection", async () => {
-    resetScenario("/?tab=transactions");
     apiMock.transactions.mockResolvedValueOnce({...listPayload, count: 2, results: [expenseOne, expenseTwo]})
       .mockResolvedValue({...listPayload, results: [expenseTwo]});
     const props = {options, bootstrap: catBootstrap, onChanged: vi.fn(async () => undefined)};
@@ -1207,11 +1220,7 @@ describe("statistical transaction drill-down", () => {
     await waitFor(() => expect(screen.queryByText("Compra uno")).toBeNull());
     expect(screen.getByRole("checkbox", {name: "Seleccionar Compra dos"})).toBeChecked();
     expect(screen.getByText("1 elegido")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", {name: "Acciones"}));
-    fireEvent.click(screen.getByRole("button", {name: "Categorizar"}));
-    expect(screen.queryByRole("option", {name: "Sin categoría"})).toBeNull();
-    fireEvent.change(screen.getByPlaceholderText("Busca una categoría…"), {target: {value: "Hog"}});
-    fireEvent.click(screen.getAllByRole("option", {name: "Hogar"}).find((option) => option.tagName === "BUTTON")!);
+    chooseHomeCategory();
     fireEvent.click(screen.getByRole("button", {name: "Aplicar categoría"}));
     await waitFor(() => expect(apiMock.bulkCategory).toHaveBeenCalledWith([52], 7));
     expect(await screen.findByText("1 movimiento recategorizado.")).toBeVisible();
@@ -1219,7 +1228,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("does not restore focus a second time for a completed bulk action on return", async () => {
-    resetScenario();
     apiMock.transactions.mockResolvedValue({...listPayload, results: [expenseOne]});
     apiMock.bulkCategory.mockResolvedValue({ok: true, updated: [51]});
     const props = {options, bootstrap: catBootstrap, onChanged: vi.fn(async () => undefined)};
@@ -1231,10 +1239,7 @@ describe("statistical transaction drill-down", () => {
     await screen.findByText("Compra uno");
     fireEvent.click(moreAction("Seleccionar"));
     fireEvent.click(screen.getByRole("checkbox", {name: "Seleccionar Compra uno"}));
-    fireEvent.click(screen.getByRole("button", {name: "Acciones"}));
-    fireEvent.click(screen.getByRole("button", {name: "Categorizar"}));
-    fireEvent.change(screen.getByPlaceholderText("Busca una categoría…"), {target: {value: "Hog"}});
-    fireEvent.click(screen.getAllByRole("option", {name: "Hogar"}).find((option) => option.tagName === "BUTTON")!);
+    chooseHomeCategory();
     fireEvent.click(screen.getByRole("button", {name: "Aplicar categoría"}));
     await waitFor(() => expect(screen.getByRole("button", {name: "Más opciones de movimientos"})).toHaveFocus());
     rerender(page(false));
@@ -1245,31 +1250,28 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("supports Shift selection for bulk categorization", async () => {
-    resetScenario("/?tab=transactions");
-    apiMock.transactions.mockResolvedValue({...listPayload, count: 2, results: [expenseOne, expenseTwo]});
-    apiMock.bulkCategory.mockResolvedValue({ok: true, updated: [51, 52]});
+    const expenseThree = {...expenseOne, id: 53, description: "Compra tres"};
+    apiMock.transactions.mockResolvedValue({...listPayload, count: 3, results: [expenseOne, expenseTwo, expenseThree]});
+    apiMock.bulkCategory.mockResolvedValue({ok: true, updated: [51, 52, 53]});
     render(<TransactionsView options={options} bootstrap={catBootstrap} onChanged={vi.fn(async () => undefined)} />);
 
     await screen.findByText("Compra uno");
     fireEvent.click(moreAction("Seleccionar"));
     fireEvent.click(screen.getByRole("checkbox", {name: "Seleccionar Compra uno"}));
-    fireEvent.click(screen.getByRole("checkbox", {name: "Seleccionar Compra dos"}), {shiftKey: true});
-    expect(screen.getByText("2 elegidos")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", {name: "Acciones"}));
-    fireEvent.click(screen.getByRole("button", {name: "Categorizar"}));
-    fireEvent.change(screen.getByPlaceholderText("Busca una categoría…"), {target: {value: "Hog"}});
-    fireEvent.click(screen.getAllByRole("option", {name: "Hogar"}).find((option) => option.tagName === "BUTTON")!);
+    fireEvent.click(screen.getByRole("checkbox", {name: "Seleccionar Compra tres"}), {shiftKey: true});
+    expect(screen.getByRole("checkbox", {name: "Seleccionar Compra dos"})).toBeChecked();
+    expect(screen.getByText("3 elegidos")).toBeInTheDocument();
+    chooseHomeCategory();
     expect(screen.getByRole("button", {name: "Exportar"})).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", {name: "Aplicar categoría"}));
-    await waitFor(() => expect(apiMock.bulkCategory).toHaveBeenCalledWith([51, 52], 7));
+    await waitFor(() => expect(apiMock.bulkCategory).toHaveBeenCalledWith([51, 52, 53], 7));
     const toolbar = await screen.findByRole("region", {name: "Selección de movimientos"});
-    expect(await within(toolbar).findByRole("status")).toHaveTextContent("2 movimientos recategorizados.");
+    expect(await within(toolbar).findByRole("status")).toHaveTextContent("3 movimientos recategorizados.");
     expect(screen.getByRole("button", {name: "Más opciones de movimientos"})).toHaveFocus();
     expect(screen.queryByRole("checkbox", {name: /Seleccionar Compra/})).not.toBeInTheDocument();
   });
 
   it("keeps selection available for retry after a categorization error", async () => {
-    resetScenario("/?tab=transactions");
     const bulkGate = deferred<{ok: true; updated: number[]; message: string}>();
     apiMock.transactions.mockResolvedValue({...listPayload, count: 2, results: [expenseOne, expenseTwo]});
     apiMock.bulkCategory.mockResolvedValue({ok: true, updated: [51, 52], message: "Movimientos categorizados."});
@@ -1283,11 +1285,7 @@ describe("statistical transaction drill-down", () => {
     expect(firstCheckbox).toHaveFocus();
     fireEvent.click(firstCheckbox);
     fireEvent.click(secondCheckbox);
-    fireEvent.click(screen.getByRole("button", {name: "Acciones"}));
-    fireEvent.click(screen.getByRole("button", {name: "Categorizar"}));
-    expect(screen.getByPlaceholderText("Busca una categoría…")).toHaveFocus();
-    fireEvent.change(screen.getByPlaceholderText("Busca una categoría…"), {target: {value: "Hog"}});
-    fireEvent.click(screen.getAllByRole("option", {name: "Hogar"}).find((option) => option.tagName === "BUTTON")!);
+    chooseHomeCategory();
 
     const apply = screen.getByRole("button", {name: "Aplicar categoría"});
     fireEvent.click(apply);
@@ -1322,9 +1320,9 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("reports local refresh failures after successful bulk categorization", async () => {
-    resetScenario("/?tab=transactions");
     apiMock.transactions.mockResolvedValueOnce({...listPayload, count: 2, results: [expenseOne, expenseTwo]})
-      .mockRejectedValueOnce(new Error("No se pudo cargar el listado."));
+      .mockRejectedValueOnce(new Error("No se pudo cargar el listado."))
+      .mockResolvedValueOnce({...listPayload, results: [{...expenseOne, description: "Compra actualizada"}]});
     apiMock.bulkCategory.mockResolvedValue({ok: true, updated: [51, 52], message: "Movimientos categorizados."});
     render(<TransactionsView options={options} bootstrap={catBootstrap} onChanged={vi.fn(async () => undefined)} />);
 
@@ -1332,10 +1330,7 @@ describe("statistical transaction drill-down", () => {
     fireEvent.click(moreAction("Seleccionar"));
     fireEvent.click(screen.getByRole("checkbox", {name: "Seleccionar Compra uno"}));
     fireEvent.click(screen.getByRole("checkbox", {name: "Seleccionar Compra dos"}));
-    fireEvent.click(screen.getByRole("button", {name: "Acciones"}));
-    fireEvent.click(screen.getByRole("button", {name: "Categorizar"}));
-    fireEvent.change(screen.getByPlaceholderText("Busca una categoría…"), {target: {value: "Hog"}});
-    fireEvent.click(screen.getAllByRole("option", {name: "Hogar"}).find((option) => option.tagName === "BUTTON")!);
+    chooseHomeCategory();
     fireEvent.click(screen.getByRole("button", {name: "Aplicar categoría"}));
 
     await waitFor(() => expect(apiMock.bulkCategory).toHaveBeenCalledWith([51, 52], 7));
@@ -1343,7 +1338,15 @@ describe("statistical transaction drill-down", () => {
     expect(await within(failedRefreshToolbar).findByRole("alert")).toHaveTextContent("Los movimientos se recategorizaron, pero no se pudieron actualizar todos los datos.");
     expect(screen.getByRole("button", {name: "Más opciones de movimientos"})).toHaveFocus();
     expect(screen.queryByRole("checkbox", {name: /Seleccionar Compra/})).not.toBeInTheDocument();
-    expect(document.querySelector(".transactions-load-error")).not.toBeInTheDocument();
+    const results = within(screen.getByRole("region", {name: "Resultados del ledger"}));
+    const readError = results.getByRole("alert");
+    expect(readError).toHaveTextContent("No se pudo cargar el listado. Se muestran los resultados anteriores.");
+    expect(results.getByText("Compra uno")).toBeVisible();
+    fireEvent.click(within(readError).getByRole("button", {name: "Reintentar"}));
+    expect(await results.findByText("Compra actualizada")).toBeVisible();
+    expect(results.queryByRole("alert")).toBeNull();
+    expect(apiMock.transactions).toHaveBeenCalledTimes(3);
+    expect(apiMock.bulkCategory).toHaveBeenCalledOnce();
   });
 
   it("publishes an archive completed while hidden and refreshes the ledger only when it returns", async () => {
@@ -1404,7 +1407,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it.each(["on focus", "after focus"])("moves focus after archiving and opens the next menu %s", async (timing) => {
-    resetScenario("/?tab=transactions");
     const first = {...movement, id: 41, description: "Fila para archivar"};
     const second = {...movement, id: 42, description: "Fila siguiente"};
     apiMock.transactions.mockResolvedValueOnce({...listPayload, count: 2, results: [first, second]})
@@ -1431,6 +1433,7 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("keeps the filters and focus when a linked refund prevents archiving", async () => {
+    resetScenario(januaryReport);
     apiMock.archiveTransaction.mockRejectedValue(new Error("No puedes archivar una compra con reembolsos vinculados."));
     render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
     await screen.findByText("Sobre-reembolso");
@@ -1448,7 +1451,6 @@ describe("statistical transaction drill-down", () => {
   });
 
   it("suppresses duplicate archives while pending and permits retry after failure", async () => {
-    resetScenario("/?tab=transactions");
     const archiveGate = deferred<{ok: true}>();
     apiMock.archiveTransaction.mockImplementationOnce(() => archiveGate.promise).mockResolvedValueOnce({ok: true});
     apiMock.transactions.mockResolvedValueOnce(listPayload).mockResolvedValueOnce({...listPayload, count: 0, results: []});

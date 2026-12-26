@@ -1,6 +1,8 @@
 import {readFileSync} from "node:fs";
-import type {Locator, Page, TestInfo} from "playwright/test";
+import type {Page, TestInfo} from "playwright/test";
 import {expect, installPageErrorGuard, openApp, openCreation, replaceControlledInput, appStep, test, toggleAmounts} from "./helpers";
+import {expectDialogDismissal, expectBusyButtonFocused} from "./dialog-helpers";
+
 const planningFixture = JSON.parse(readFileSync(new URL("./fixtures/planning-2026-09-08.json", import.meta.url), "utf8"));
 
 async function marginText(page: Page) {
@@ -106,8 +108,40 @@ function liquidityPayload(accountId: number, dateFrom: string, dateTo: string) {
 
 const scenarioTimeout = 45_000;
 
+// Narrow Chromium captures showed text antialiasing differences across processes.
+// Both engines use the same tolerance at 320 and 1280 px.
+const planningScreenshotOptions = {fullPage: true, maxDiffPixelRatio: 0.03};
+
 function planningSnapshot(width: number, testInfo: TestInfo) {
   return `planning-full-${width}-${testInfo.project.name}.png`;
+}
+
+function heldRequest() {
+  const {promise: gate, resolve: release} = Promise.withResolvers<void>();
+  const {promise: started, resolve: markStarted} = Promise.withResolvers<void>();
+  return {gate, started, release, markStarted};
+}
+
+async function startResultHeightProbe(page: Page, selector: string) {
+  return page.evaluateHandle((selector) => {
+    const samples: number[] = [];
+    const sample = () => {
+      const height = document.querySelector(selector)?.getBoundingClientRect().height;
+      if (height) samples.push(height);
+      frame = requestAnimationFrame(sample);
+    };
+    let frame = requestAnimationFrame(sample);
+    return () => {
+      cancelAnimationFrame(frame);
+      const height = document.querySelector(selector)?.getBoundingClientRect().height ?? 0;
+      const intermediate = samples.filter((sample) => sample > 1 && sample < height - 1);
+      return {
+        height,
+        sampleCount: samples.length,
+        intermediateRange: intermediate.length ? Math.max(...intermediate) - Math.min(...intermediate) : 0,
+      };
+    };
+  }, selector);
 }
 
 function addPlanningStep(
@@ -124,11 +158,7 @@ function addPlanningStep(
 async function preparePlanningPage(page: Page) {
   // Freeze the reporting date while keeping the browser's real layout and animation frames.
   await page.clock.setFixedTime("2026-09-08T12:00:00+02:00");
-  await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify(planningFixture),
-  }));
+  await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({json: planningFixture}));
   await page.route(`**/api/planning/calendar/?month=${planningFixture.period.month}`, async (route) => {
     const response = await route.fetch();
     const calendar = await response.json();
@@ -319,19 +349,10 @@ addPlanningStep("@webkit-only", "Plan conserva la geometría, previsión y tecla
     expect(geometry.legacyControls).toBe(0);
 
     const calendar = page.getByRole("heading", {name: "Calendario financiero", exact: true});
-    if (await calendar.count()) {
-      await expect(calendar).toBeVisible();
-      await expect(page.locator(".planning-calendar-month")).toBeVisible();
-    }
+    await expect(calendar).toBeVisible();
+    await expect(page.locator(".planning-calendar-month")).toBeVisible();
     if (width === 320 || width === 1280) {
-      await expect(calendar).toBeVisible();
-      await expect(page.locator(".planning-calendar-month")).toBeVisible();
-      await expect(page).toHaveScreenshot(planningSnapshot(width, testInfo), {
-        fullPage: true,
-        // Narrow full-page captures vary in text antialiasing between Chromium
-        // processes; keep the visual fixture strict enough to catch layout drift.
-        maxDiffPixelRatio: 0.03,
-      });
+      await expect(page).toHaveScreenshot(planningSnapshot(width, testInfo), planningScreenshotOptions);
     }
   }
 
@@ -344,6 +365,7 @@ addPlanningStep("@webkit-only", "Plan conserva la geometría, previsión y tecla
   await expect(panel.getByLabel("Desde")).toHaveAttribute("min", "2026-09-08");
   await expect(panel.getByLabel("Desde")).toBeVisible();
   await expect(panel.getByLabel("Hasta")).toBeVisible();
+  await expect(filters.locator('input[type="date"]')).toHaveCount(2);
   const dateControlsFit = await filters.evaluate((element) => {
     const card = element.getBoundingClientRect();
     return [...element.querySelectorAll('input[type="date"]')].every((input) => {
@@ -407,7 +429,7 @@ addPlanningStep("@chromium-only", "Plan conserva sus capturas completas en móvi
     await expect(page.getByRole("heading", {name: "Plan", exact: true})).toBeVisible();
     await expect(page.locator(".planning-margin-panel")).toBeVisible();
     await expect(page.locator('.planning-calendar-day[aria-current="date"]')).toHaveAttribute("data-date", planningFixture.period.as_of);
-    await expect(page).toHaveScreenshot(planningSnapshot(width, testInfo), {fullPage: true, maxDiffPixelRatio: 0.03});
+    await expect(page).toHaveScreenshot(planningSnapshot(width, testInfo), planningScreenshotOptions);
   }
   assertNoPageErrors();
 });
@@ -430,11 +452,7 @@ addPlanningStep("@chromium-only", "Plan conserva escenario y detalle en URL y en
     lifecycle: "active",
     affects_selected_month: true,
   };
-  await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({...planningFixture, rules: [rule]}),
-  }));
+  await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({json: {...planningFixture, rules: [rule]}}));
   let liquidityRequests = 0;
   let documentRequests = 0;
   page.on("request", (request) => {if (request.resourceType() === "document") documentRequests += 1;});
@@ -638,14 +656,8 @@ addPlanningStep("@webkit-only", "M20 prepara una reserva anual desde un gasto re
     },
   };
   const preparedSecond = {...prepared, id: 93, name: secondAnnualRule.name, recurring_rule_id: secondAnnualRule.id, annual_reserve: {...prepared.annual_reserve, rule_id: secondAnnualRule.id, rule_name: secondAnnualRule.name}};
-  let completeSecondPost: (() => void) | null = null;
-  let markSecondPostSeen: (() => void) | null = null;
-  const secondPostSeen = new Promise<void>((resolve) => {markSecondPostSeen = resolve;});
-  await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify(fixture),
-  }));
+  const secondPost = heldRequest();
+  await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({json: fixture}));
   await page.route("**/api/planning/savings-objectives/", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     const payload = route.request().postDataJSON() as {recurring_rule_id: number; idempotency_key: string};
@@ -653,7 +665,8 @@ addPlanningStep("@webkit-only", "M20 prepara una reserva anual desde un gasto re
     expect(payload.idempotency_key).toMatch(/[0-9a-f-]{36}/);
     const created = payload.recurring_rule_id === annualRule.id ? prepared : preparedSecond;
     if (payload.recurring_rule_id === secondAnnualRule.id) {
-      await new Promise<void>((resolve) => {completeSecondPost = resolve; markSecondPostSeen?.();});
+      secondPost.markStarted();
+      await secondPost.gate;
     }
     fixture.savings_objectives.items = [...fixture.savings_objectives.items, created];
     await route.fulfill({
@@ -681,11 +694,14 @@ addPlanningStep("@webkit-only", "M20 prepara una reserva anual desde un gasto re
 
   const secondButton = panel.getByRole("button", {name: "Preparar reserva anual", exact: true});
   await secondButton.focus();
-  await secondButton.press("Enter");
-  await secondPostSeen;
   const createGoal = panel.getByRole("button", {name: "Añadir meta"});
-  await createGoal.focus();
-  completeSecondPost?.();
+  try {
+    await secondButton.press("Enter");
+    await secondPost.started;
+    await createGoal.focus();
+  } finally {
+    secondPost.release();
+  }
   const secondRow = panel.locator(".planning-objective-row").filter({hasText: "Seguro médico"});
   await expect(secondRow).toBeVisible();
   await expect(createGoal).toBeFocused();
@@ -728,11 +744,7 @@ addPlanningStep("@webkit-only", "M19 conserva geometría móvil, teclado y priva
     overallocated_by: 0,
     confirmation_token: "fixture-confirmation-token",
   };
-  await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify(fixture),
-  }));
+  await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({json: fixture}));
   await page.setViewportSize({width: 390, height: 844});
   await openApp(page, "/?tab=planning");
   const bar = page.locator(".planning-margin-bar");
@@ -741,6 +753,7 @@ addPlanningStep("@webkit-only", "M19 conserva geometría móvil, teclado y priva
   const label = page.locator('.planning-margin-breakdown [data-item="available"] dt');
   expect(await label.evaluate((node) => node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight))).toBeLessThan(1.5);
   const widths = await bar.locator("span").evaluateAll((items) => items.map((item) => item.getBoundingClientRect().width));
+  expect(Math.min(...widths)).toBeGreaterThan(0);
   for (const [index, ratio] of [4, 1, 2, 3].entries()) expect(Math.abs(widths[index] - widths[1] * ratio)).toBeLessThan(1);
   await expect(page.locator(".planning-margin-breakdown")).toContainText("Ingresos esperados, incluidos pendientes");
   const panel = page.locator(".planning-savings-objectives");
@@ -759,15 +772,12 @@ addPlanningStep("@webkit-only", "M19 conserva geometría móvil, teclado y priva
   for (const width of [320, 390, 768, 1280]) {
     await page.setViewportSize({width, height: 900});
     const geometry = await page.evaluate(() => {
-      const view = document.querySelector<HTMLElement>(".planning-view")!;
-      const panel = document.querySelector<HTMLElement>(".planning-savings-objectives")!;
+      const panel = document.querySelector<HTMLElement>(".planning-view .planning-savings-objectives")!;
       const row = document.querySelector<HTMLElement>(".planning-objective-row")!;
       const panelRect = panel.getBoundingClientRect();
       const rowRect = row.getBoundingClientRect();
       return {
         documentWidth: document.documentElement.scrollWidth,
-        width: window.innerWidth,
-        viewWidth: view.getBoundingClientRect().width,
         panelLeft: panelRect.left,
         panelRight: panelRect.right,
         rowLeft: rowRect.left,
@@ -807,196 +817,167 @@ addPlanningStep("@webkit-only", "M19 conserva geometría móvil, teclado y priva
   assertNoPageErrors();
 });
 
-for (const scenario of [
-  {name: "la carga vigente conserva la copia offline si falla la revalidación", status: 200, failDeleteLoad: false, failRevalidation: true},
-] as const) {
-    addPlanningStep("@chromium-only", `el margen pendiente respeta una operación posterior del mismo mes cuando ${scenario.name}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
-    const beforeDelete = structuredClone(planningFixture);
-    const afterDelete = structuredClone(planningFixture);
-    const staleMargin = structuredClone(planningFixture);
-    const category = beforeDelete.categories.find((item) => item.id === 3)!;
-    const budget = {id: 42, month: beforeDelete.period.month, category, limit: 300};
-    beforeDelete.budgets = [budget];
-    beforeDelete.budget_progress = [{id: 42, category, limit: 300, spent: 20, remaining: 280, percent: 6.7, actual_percent: 6.7, projected_percent: 8, pace: "normal"}];
-    afterDelete.goal.percentage = 25;
-    afterDelete.margin.available = 4321.09;
-    staleMargin.goal.percentage = 25;
-    staleMargin.budgets = [budget];
-    staleMargin.budget_progress = beforeDelete.budget_progress;
-    staleMargin.margin.available = 1234.56;
-    let goalWrites = 0;
-    let budgetDeletes = 0;
-    let readsAfterDelete = 0;
-    let marginReadStarted!: () => void;
-    let releaseMarginRead!: () => void;
-    const marginReadGate = new Promise<void>((resolve) => {releaseMarginRead = resolve;});
-    const marginStarted = new Promise<void>((resolve) => {marginReadStarted = resolve;});
-    let heldMarginRead = false;
-
-    await page.route(/\/api\/planning\/\?month=/, async (route) => {
-      if (goalWrites && !budgetDeletes && !heldMarginRead) {
-        heldMarginRead = true;
-        marginReadStarted();
-        await marginReadGate;
-        if (scenario.status !== 200) {
-          await route.fulfill({status: scenario.status, contentType: "application/json", body: JSON.stringify({error: "GET de margen antiguo fallido."})});
-        } else {
-          await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify(staleMargin)});
-        }
-        return;
-      }
-      if (budgetDeletes) {
-        readsAfterDelete += 1;
-        if ((scenario.failDeleteLoad && readsAfterDelete === 1)
-          || (scenario.failRevalidation && readsAfterDelete === 2)) {
-          await route.fulfill({status: 404, contentType: "application/json", body: JSON.stringify({error: "No se pudo revalidar el plan."})});
-          return;
-        }
-      }
-      const plan = budgetDeletes ? afterDelete : beforeDelete;
-      await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify(plan)});
-    });
-    await page.route("**/api/settings/savings-goal/", async (route) => {
-      if (route.request().method() !== "PUT") return route.continue();
-      goalWrites += 1;
-      await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({ok: true, goal: afterDelete.goal})});
-    });
-    await page.route("**/api/budgets/42/", async (route) => {
-      if (route.request().method() !== "DELETE") return route.continue();
-      budgetDeletes += 1;
-      await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({ok: true, message: "Presupuesto eliminado."})});
-    });
-
-    try {
-      await openApp(page, "/?tab=planning");
-      await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
-      await expect(page.getByRole("button", {name: "Eliminar presupuesto Comida E2E"})).toBeVisible();
-      const goal = page.locator(".planning-savings-goal");
-      await openSavingsGoal(page);
-      await page.getByLabel("Porcentaje").fill("25");
-      await page.getByRole("button", {name: "Guardar objetivo"}).press("Enter");
-      await marginStarted;
-      await goal.getByRole("button", {name: "Cerrar objetivo de ahorro"}).click();
-      await expect(goal.getByRole("dialog")).toHaveCount(0);
-
-      await page.getByRole("button", {name: "Eliminar presupuesto Comida E2E"}).press("Enter");
-      const dialog = page.getByRole("dialog", {name: /Eliminar el presupuesto de Comida E2E/});
-      await expect(dialog).toBeVisible();
-      await dialog.getByRole("button", {name: "Eliminar presupuesto", exact: true}).press("Enter");
-      await expect.poll(() => budgetDeletes).toBe(1);
-      await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
-      if (!scenario.failDeleteLoad) await expect(page.getByText("Presupuesto eliminado.", {exact: true})).toBeVisible();
-      await expect(page.locator("#planning-budget-42")).toHaveCount(scenario.failDeleteLoad ? 1 : 0);
-      if (!scenario.failDeleteLoad) await expect(page.locator(".planning-margin-lead strong").getByLabel("Importe: 4321,09 €", {exact: true})).toBeVisible();
-
-      releaseMarginRead();
-      const percentage = goal.getByLabel("Porcentaje");
-      const shouldRemainPending = scenario.failRevalidation && scenario.failDeleteLoad;
-      if (shouldRemainPending) {
-        await goal.getByRole("button", {name: "Editar objetivo de ahorro"}).click();
-        await expect(percentage).toBeDisabled();
-        const retryMargin = page.getByRole("button", {name: "Reintentar actualización del margen"});
-        await expect(retryMargin).toBeVisible();
-        await expect(page.getByText("Objetivo guardado y margen actualizado.", {exact: true})).toHaveCount(0);
-        await retryMargin.click();
-      }
-      await expect(page.getByText("Objetivo guardado y margen actualizado.", {exact: true})).toBeVisible();
-      await expect(page.getByText("No se pudo revalidar el plan. Se mantienen los últimos datos cargados.", {exact: true})).toHaveCount(0);
-      await expect(page.locator("#planning-budget-42")).toHaveCount(0);
-      await expect(page.locator(".planning-margin-lead strong").getByLabel("Importe: 4321,09 €", {exact: true})).toBeVisible();
-      await expect(goal.getByRole("dialog")).toHaveCount(0);
-      await expect.poll(() => goal.ariaSnapshot()).toMatch(/Activo · 2\s*5 %/);
-      if (scenario.failRevalidation && !scenario.failDeleteLoad) {
-        // A failed refresh must not persist the old budget or the new margin on disk.
-        expect(await page.evaluate(() => Object.keys(localStorage).filter((key) =>
-          key.startsWith("miscuentas.api./api/planning/")))).toEqual([]);
-      }
-      expect(goalWrites).toBe(1);
-      expect(budgetDeletes).toBe(1);
-      assertNoPageErrors();
-    } finally {
-      releaseMarginRead();
-    }
+addPlanningStep("@chromium-only", "el margen pendiente respeta el borrado del mismo mes sin guardar el plan en localStorage si falla la revalidación", async (page) => {
+  const assertNoPageErrors = installPageErrorGuard(page);
+  const beforeDelete = structuredClone(planningFixture);
+  const afterDelete = structuredClone(planningFixture);
+  const staleMargin = structuredClone(planningFixture);
+  const category = beforeDelete.categories.find((item: {id: number}) => item.id === 3)!;
+  const budget = {id: 42, month: beforeDelete.period.month, category, limit: 300};
+  beforeDelete.budgets = [budget];
+  beforeDelete.budget_progress = [{id: 42, category, limit: 300, spent: 20, remaining: 280, percent: 6.7, actual_percent: 6.7, projected_percent: 8, pace: "normal"}];
+  afterDelete.goal.percentage = 25;
+  afterDelete.margin.available = 4321.09;
+  staleMargin.goal.percentage = 25;
+  staleMargin.budgets = [budget];
+  staleMargin.budget_progress = beforeDelete.budget_progress;
+  staleMargin.margin.available = 1234.56;
+  let goalWrites = 0;
+  let budgetDeletes = 0;
+  let readsAfterDelete = 0;
+  let prepares = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/planning/prepare/") prepares += 1;
   });
-}
+  const marginRead = heldRequest();
+  let heldMarginRead = false;
 
-for (const viewport of [{label: "móvil", width: 390, height: 700}]) {
-  addPlanningStep("@chromium-only", `la confirmación de presupuesto retiene foco mientras espera en ${viewport.label}`, async (page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
-    const planningWithBudget = structuredClone(planningFixture);
-    const category = planningWithBudget.categories.find((candidate) => candidate.id === 3)!;
-    planningWithBudget.budgets = [{id: 42, month: planningWithBudget.period.month, category, limit: 300}];
-    planningWithBudget.budget_progress = [{
-      id: 42,
-      category,
-      limit: 300,
-      spent: 20,
-      remaining: 280,
-      percent: 6.7,
-      actual_percent: 6.7,
-      projected_percent: 8,
-      pace: "normal",
-    }];
-    await page.setViewportSize({width: viewport.width, height: viewport.height});
-    await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(planningWithBudget),
-    }));
-
-    let releaseDelete!: () => void;
-    let markDeleteStarted!: () => void;
-    const deleteGate = new Promise<void>((resolve) => {releaseDelete = resolve;});
-    const deleteStarted = new Promise<void>((resolve) => {markDeleteStarted = resolve;});
-    await page.route("**/api/budgets/42/", async (route) => {
-      if (route.request().method() !== "DELETE") {
-        await route.continue();
-        return;
-      }
-      markDeleteStarted();
-      await deleteGate;
-      await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({ok: true, message: "Presupuesto eliminado."})});
-    });
-
-    try {
-      await openApp(page, "/?tab=planning");
-      const deleteBudget = page.getByRole("button", {name: "Eliminar presupuesto Comida E2E"});
-      await deleteBudget.scrollIntoViewIfNeeded();
-      await deleteBudget.focus();
-      const deleteBudgetTop = (await deleteBudget.boundingBox())?.y;
-      expect(deleteBudgetTop).not.toBeUndefined();
-      await deleteBudget.press("Enter");
-      const dialog = page.getByRole("dialog", {name: /Eliminar el presupuesto de Comida E2E/});
-      await expect(dialog).toBeVisible();
-      const cancel = dialog.getByRole("button", {name: "Cancelar"});
-      const confirm = dialog.locator(".confirm-dialog-actions .ui-button--danger");
-      await expect(cancel).toBeFocused();
-      await cancel.press("Tab");
-      await expect(confirm).toBeFocused();
-      await expect(confirm).toHaveAccessibleName("Eliminar presupuesto");
-      const scrollBefore = await page.evaluate(() => window.scrollY);
-      await confirm.press("Enter");
-      await deleteStarted;
-      await expect(confirm).toHaveAccessibleName("Aplicando…");
-      await expect(confirm).toHaveAttribute("aria-disabled", "true");
-      await expect(confirm).toHaveAttribute("aria-busy", "true");
-      expect(await confirm.evaluate((button) => (button as HTMLButtonElement).disabled)).toBe(false);
-      await expect(confirm).toBeFocused();
-      await expect(cancel).toBeDisabled();
-      expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
-
-      releaseDelete();
-      await expect(dialog).toHaveCount(0);
-      await expect(deleteBudget).toBeFocused();
-      await expect(page.getByRole("status").filter({hasText: "Presupuesto eliminado."})).toBeVisible();
-      await expect.poll(async () => Math.abs((await deleteBudget.boundingBox())!.y - deleteBudgetTop!)).toBeLessThanOrEqual(0.5);
-      assertNoPageErrors();
-    } finally {
-      releaseDelete();
+  await page.route(/\/api\/planning\/\?month=/, async (route) => {
+    if (goalWrites && !budgetDeletes && !heldMarginRead) {
+      heldMarginRead = true;
+      marginRead.markStarted();
+      await marginRead.gate;
+      return route.fulfill({json: staleMargin});
     }
+    if (budgetDeletes) {
+      readsAfterDelete += 1;
+      if (readsAfterDelete === 2) {
+        return route.fulfill({status: 404, json: {error: "No se pudo revalidar el plan."}});
+      }
+    }
+    await route.fulfill({json: budgetDeletes ? afterDelete : beforeDelete});
   });
-}
+  await page.route("**/api/settings/savings-goal/", async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    goalWrites += 1;
+    await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({ok: true, goal: afterDelete.goal})});
+  });
+  await page.route("**/api/budgets/42/", async (route) => {
+    if (route.request().method() !== "DELETE") return route.continue();
+    budgetDeletes += 1;
+    await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({ok: true, message: "Presupuesto eliminado."})});
+  });
+
+  try {
+    await openApp(page, "/?tab=planning");
+    await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
+    await expect(page.getByRole("button", {name: "Eliminar presupuesto Comida E2E"})).toBeVisible();
+    const goal = page.locator(".planning-savings-goal");
+    await openSavingsGoal(page);
+    await page.getByLabel("Porcentaje").fill("25");
+    await page.getByRole("button", {name: "Guardar objetivo"}).press("Enter");
+    await marginRead.started;
+    await goal.getByRole("button", {name: "Cerrar objetivo de ahorro"}).click();
+    await expect(goal.getByRole("dialog")).toHaveCount(0);
+
+    await page.getByRole("button", {name: "Eliminar presupuesto Comida E2E"}).press("Enter");
+    const dialog = page.getByRole("dialog", {name: /Eliminar el presupuesto de Comida E2E/});
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", {name: "Eliminar presupuesto", exact: true}).press("Enter");
+    await expect.poll(() => budgetDeletes).toBe(1);
+    await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
+    await expect(page.getByText("Presupuesto eliminado.", {exact: true})).toBeVisible();
+    await expect(page.locator("#planning-budget-42")).toHaveCount(0);
+    await expect(page.locator(".planning-margin-lead strong").getByLabel("Importe: 4321,09 €", {exact: true})).toBeVisible();
+
+    expect(readsAfterDelete).toBe(1);
+    const preparesBeforeRelease = prepares;
+    const revalidation = page.waitForResponse((response) =>
+      /\/api\/planning\/\?month=/.test(response.url()) && response.status() === 404);
+    marginRead.release();
+    await revalidation;
+    await expect(page.getByText("Objetivo guardado y margen actualizado.", {exact: true})).toBeVisible();
+    await expect(page.getByText("No se pudo revalidar el plan. Se mantienen los últimos datos cargados.", {exact: true})).toHaveCount(0);
+    await expect(page.locator("#planning-budget-42")).toHaveCount(0);
+    await expect(page.locator(".planning-margin-lead strong").getByLabel("Importe: 4321,09 €", {exact: true})).toBeVisible();
+    await expect(goal.getByRole("dialog")).toHaveCount(0);
+    await expect.poll(() => goal.ariaSnapshot()).toMatch(/Activo · 2\s*5 %/);
+    expect(readsAfterDelete).toBe(2);
+    expect(prepares).toBe(preparesBeforeRelease);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((key) =>
+      key.startsWith("miscuentas.api./api/planning/")))).toEqual([]);
+    expect(goalWrites).toBe(1);
+    expect(budgetDeletes).toBe(1);
+    assertNoPageErrors();
+  } finally {
+    marginRead.release();
+  }
+});
+
+addPlanningStep("@chromium-only", "la confirmación de presupuesto retiene foco mientras espera en móvil", async (page) => {
+  const assertNoPageErrors = installPageErrorGuard(page);
+  const planningWithBudget = structuredClone(planningFixture);
+  const category = planningWithBudget.categories.find((candidate: {id: number}) => candidate.id === 3)!;
+  planningWithBudget.budgets = [{id: 42, month: planningWithBudget.period.month, category, limit: 300}];
+  planningWithBudget.budget_progress = [{
+    id: 42,
+    category,
+    limit: 300,
+    spent: 20,
+    remaining: 280,
+    percent: 6.7,
+    actual_percent: 6.7,
+    projected_percent: 8,
+    pace: "normal",
+  }];
+  await page.setViewportSize({width: 390, height: 700});
+  await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({json: planningWithBudget}));
+
+  const deletion = heldRequest();
+  await page.route("**/api/budgets/42/", async (route) => {
+    if (route.request().method() !== "DELETE") {
+      await route.continue();
+      return;
+    }
+    deletion.markStarted();
+    await deletion.gate;
+    await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({ok: true, message: "Presupuesto eliminado."})});
+  });
+
+  try {
+    await openApp(page, "/?tab=planning");
+    const deleteBudget = page.getByRole("button", {name: "Eliminar presupuesto Comida E2E"});
+    await deleteBudget.scrollIntoViewIfNeeded();
+    await deleteBudget.focus();
+    const deleteBudgetTop = (await deleteBudget.boundingBox())?.y;
+    expect(deleteBudgetTop).not.toBeUndefined();
+    await deleteBudget.press("Enter");
+    const dialog = page.getByRole("dialog", {name: /Eliminar el presupuesto de Comida E2E/});
+    await expect(dialog).toBeVisible();
+    const cancel = dialog.getByRole("button", {name: "Cancelar"});
+    const confirm = dialog.locator(".confirm-dialog-actions .ui-button--danger");
+    await expect(cancel).toBeFocused();
+    await cancel.press("Tab");
+    await expect(confirm).toBeFocused();
+    await expect(confirm).toHaveAccessibleName("Eliminar presupuesto");
+    const scrollBefore = await page.evaluate(() => window.scrollY);
+    await confirm.press("Enter");
+    await deletion.started;
+    await expect(confirm).toHaveAccessibleName("Aplicando…");
+    await expectBusyButtonFocused(confirm);
+    await expect(cancel).toBeDisabled();
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+
+    deletion.release();
+    await expect(dialog).toHaveCount(0);
+    await expect(deleteBudget).toBeFocused();
+    await expect(page.getByRole("status").filter({hasText: "Presupuesto eliminado."})).toBeVisible();
+    await expect.poll(async () => Math.abs((await deleteBudget.boundingBox())!.y - deleteBudgetTop!)).toBeLessThanOrEqual(0.5);
+    assertNoPageErrors();
+  } finally {
+    deletion.release();
+  }
+});
 
 for (const {viewport, reducedMotion, kind} of [
   {viewport: {label: "móvil", width: 390, height: 700}, reducedMotion: false, kind: "budget"},
@@ -1052,24 +1033,11 @@ for (const {viewport, reducedMotion, kind} of [
         status_display: "Pendiente",
         rule: {...supportRule, id: 78, name: "Suscripción E2E", active: true, lifecycle: "active"},
       }];
-      await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(currentPlanning),
-      }));
+      await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({json: currentPlanning}));
 
       const attempts = {budget: 0, occurrence: 0};
-      const heldRequest = () => {
-        let release!: () => void;
-        let markStarted!: () => void;
-        const gate = new Promise<void>((resolve) => {release = resolve;});
-        const started = new Promise<void>((resolve) => {markStarted = resolve;});
-        return {gate, started, release, markStarted};
-      };
       const budgetFailure = heldRequest();
       const occurrenceFailure = heldRequest();
-      let budgetFailureReleased = false;
-      let occurrenceFailureReleased = false;
 
       await page.route("**/api/budgets/42/", async (route) => {
         if (route.request().method() !== "DELETE") {
@@ -1170,15 +1138,10 @@ for (const {viewport, reducedMotion, kind} of [
         await confirm.press("Enter");
         await failure.started;
         await expect(confirm).toHaveAccessibleName("Aplicando…");
-        await expect(confirm).toHaveAttribute("aria-disabled", "true");
-        await expect(confirm).toHaveAttribute("aria-busy", "true");
-        expect(await confirm.evaluate((button) => (button as HTMLButtonElement).disabled)).toBe(false);
-        await expect(confirm).toBeFocused();
+        await expectBusyButtonFocused(confirm);
         await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBefore);
         await confirm.press("Enter");
         await expect.poll(() => attempts[kind]).toBe(1);
-        if (isBudget) budgetFailureReleased = true;
-        else occurrenceFailureReleased = true;
         failure.release();
 
         const errorText = isBudget ? "No se pudo eliminar el presupuesto de prueba." : "No se pudo omitir la previsión de prueba.";
@@ -1243,8 +1206,8 @@ for (const {viewport, reducedMotion, kind} of [
         await removeLastRow(kind);
         assertNoPageErrors();
       } finally {
-        if (!budgetFailureReleased) budgetFailure.release();
-        if (!occurrenceFailureReleased) occurrenceFailure.release();
+        budgetFailure.release();
+        occurrenceFailure.release();
       }
     });
 }
@@ -1261,24 +1224,11 @@ for (const {viewport, reducedMotion, kind} of [
       await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
 
       let currentPlanning = structuredClone(planningFixture);
-      await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(currentPlanning),
-      }));
+      await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({json: currentPlanning}));
 
       const attempts = {budget: 0, recurring: 0};
-      const heldRequest = () => {
-        let release!: () => void;
-        let markStarted!: () => void;
-        const gate = new Promise<void>((resolve) => {release = resolve;});
-        const started = new Promise<void>((resolve) => {markStarted = resolve;});
-        return {gate, started, release, markStarted};
-      };
       const budgetFailure = heldRequest();
       const recurringFailure = heldRequest();
-      let budgetFailureReleased = false;
-      let recurringFailureReleased = false;
       const resultIds = {budget: 910, recurring: 911};
 
       await page.route("**/api/budgets/", async (route) => {
@@ -1347,34 +1297,6 @@ for (const {viewport, reducedMotion, kind} of [
         await route.fulfill({status: 201, contentType: "application/json", body: JSON.stringify({ok: true, rule})});
       });
 
-      const startResultHeightProbe = async (resultId: number) => page.evaluate((id) => {
-        const resultSelector = `#planning-${id === 910 ? "budget" : "recurring"}-${id}`;
-        const probe = {resultSelector, samples: [] as number[]};
-        const probeWindow = window as Window & {__planningResultHeightProbe?: typeof probe};
-        probeWindow.__planningResultHeightProbe = probe;
-        const sample = () => {
-          if (probeWindow.__planningResultHeightProbe !== probe) return;
-          const row = document.querySelector<HTMLElement>(resultSelector);
-          if (row) {
-            probe.samples.push(row.getBoundingClientRect().height);
-          }
-          requestAnimationFrame(sample);
-        };
-        requestAnimationFrame(sample);
-      }, resultId);
-      const measureResultHeight = async (resultId: number) => page.evaluate((id) => {
-        const kind = id === 910 ? "budget" : "recurring";
-        const row = document.getElementById(`planning-${kind}-${id}`);
-        const height = row?.getBoundingClientRect().height ?? 0;
-        const probeWindow = window as Window & {__planningResultHeightProbe?: {resultSelector: string; samples: number[]}};
-        const probe = probeWindow.__planningResultHeightProbe;
-        delete probeWindow.__planningResultHeightProbe;
-        const intermediate = probe?.resultSelector === `#planning-${kind}-${id}`
-          ? probe.samples.filter((sample) => sample > 1 && sample < height - 1)
-          : [];
-        return {height, intermediateRange: intermediate.length ? Math.max(...intermediate) - Math.min(...intermediate) : 0};
-      }, resultId);
-
       const runComposer = async (kind: "budget" | "recurring") => {
         if (kind === "budget") {
           await page.getByRole("button", {name: "Nuevo presupuesto", exact: true}).click();
@@ -1410,8 +1332,6 @@ for (const {viewport, reducedMotion, kind} of [
         await submit.press("Enter");
         await expect.poll(() => attempts[kind]).toBe(1);
 
-        if (kind === "budget") budgetFailureReleased = true;
-        else recurringFailureReleased = true;
         gate.release();
         await expect(page.getByRole("alert").filter({hasText: `No se pudo guardar el ${kind === "budget" ? "presupuesto" : "recurrente"} de prueba.`})).toBeVisible();
         await expect(submit).toBeFocused();
@@ -1423,44 +1343,27 @@ for (const {viewport, reducedMotion, kind} of [
           await expect(form.locator('input[name="amount"]')).toHaveValue("42");
         }
 
-        const resultId = resultIds[kind];
-        const resultSelector = `#planning-${kind}-${resultId}`;
-        await startResultHeightProbe(resultId);
+        const resultSelector = `#planning-${kind}-${resultIds[kind]}`;
+        const heightProbe = await startResultHeightProbe(page, resultSelector);
         await submit.press("Enter");
         await expect.poll(() => attempts[kind]).toBe(2);
         const successMessage = kind === "budget" ? "Presupuesto guardado." : "Recurrente guardado.";
         await expect(page.getByRole("status")).toContainText(successMessage);
-        const createButton = page.getByRole("button", {name: `Nuevo ${kind === "budget" ? "presupuesto" : "recurrente"}`});
+        await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
         const savedResult = page.locator(resultSelector);
         await expect(savedResult).toBeVisible();
-        const trackingHeading = page.getByRole("heading", {name: "Seguimiento", exact: true});
-        const nearbyAction = kind === "budget"
-          ? page.locator("#planning-budgets .section-header .ui-button")
-          : page.locator("#planning-recurring-rules .planning-empty .ui-text-button");
-        let focusTarget: Locator | null = null;
-        let focusTargetShouldBeVisible = true;
-        const focusIsOnResult = await savedResult.evaluate((row) => document.activeElement === row);
-        const focusIsOnTracking = await trackingHeading.evaluate((heading) => document.activeElement === heading);
-        const focusIsOnNearbyAction = await nearbyAction.count() ? await nearbyAction.evaluate((action) => document.activeElement === action) : false;
-        if (focusIsOnResult) focusTarget = savedResult;
-        else if (focusIsOnTracking) focusTarget = trackingHeading;
-        else if (focusIsOnNearbyAction) focusTarget = nearbyAction;
-        else if (await createButton.evaluate((button) => document.activeElement === button)) {
-          focusTarget = createButton;
-          focusTargetShouldBeVisible = false;
-        }
-        expect(focusTarget).not.toBeNull();
-        await expect(focusTarget as Locator).toBeFocused();
-        if (focusTargetShouldBeVisible) await expect(focusTarget as Locator).toBeInViewport();
+        await expect(savedResult).toBeFocused();
+        await expect(savedResult).toBeInViewport();
         const scrollYBeforeFinalLayout = await page.evaluate(() => window.scrollY);
         await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-        await expect.poll(() => page.locator(resultSelector).evaluate((row) => {
+        await expect.poll(() => savedResult.evaluate((row) => {
           const style = getComputedStyle(row);
           const borderHeight = Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.borderBottomWidth);
           return Math.abs(row.getBoundingClientRect().height - row.scrollHeight - borderHeight);
         })).toBeLessThan(1);
 
-        const motion = await measureResultHeight(resultId);
+        const motion = await heightProbe.evaluate((measure) => measure());
+        expect(motion.sampleCount).toBeGreaterThan(1);
         expect(motion.height).toBeGreaterThan(10);
         expect(await page.evaluate(() => window.scrollY)).toBe(scrollYBeforeFinalLayout);
         if (reducedMotion) expect(motion.intermediateRange).toBeLessThan(1);
@@ -1473,8 +1376,8 @@ for (const {viewport, reducedMotion, kind} of [
         await runComposer(kind);
         assertNoPageErrors();
       } finally {
-        if (!budgetFailureReleased) budgetFailure.release();
-        if (!recurringFailureReleased) recurringFailure.release();
+        budgetFailure.release();
+        recurringFailure.release();
       }
     });
 }
@@ -1708,24 +1611,8 @@ addPlanningStep("@webkit-only", "omitir una previsión devuelve el foco y el scr
   await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
 
   const skip = page.getByRole("button", {name: "Omitir", exact: true});
-  await skip.scrollIntoViewIfNeeded();
-  await skip.focus();
-  const keyboardScroll = await page.evaluate(() => window.scrollY);
-  await skip.press("Enter");
   const dialog = page.getByRole("dialog", {name: "¿Omitir la previsión «Previsión de foco E2E»?"});
-  await expect(dialog).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-  await expect(skip).toBeFocused();
-  expect(await page.evaluate(() => window.scrollY)).toBe(keyboardScroll);
-
-  await skip.click();
-  await expect(dialog).toBeVisible();
-  const pointerScroll = await page.evaluate(() => window.scrollY);
-  await dialog.getByRole("button", {name: "Cancelar"}).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(skip).toBeFocused();
-  expect(await page.evaluate(() => window.scrollY)).toBe(pointerScroll);
+  await expectDialogDismissal(page, skip, dialog);
   assertNoPageErrors();
 });
 
@@ -1766,20 +1653,9 @@ for (const {viewport, reducedMotion, chromiumOnly = false} of [
       await page.setViewportSize({width: viewport.width, height: viewport.height});
       await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
 
-      let currentPlanning = structuredClone(planningFixture);
-      await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(currentPlanning),
-      }));
-
       let createAttempts = 0;
       let subscriptionReviewPosts = 0;
-      let releaseFirstAttempt!: () => void;
-      let markFirstAttemptStarted!: () => void;
-      let firstAttemptReleased = false;
-      const firstAttemptGate = new Promise<void>((resolve) => {releaseFirstAttempt = resolve;});
-      const firstAttemptStarted = new Promise<void>((resolve) => {markFirstAttemptStarted = resolve;});
+      const firstAttempt = heldRequest();
       await page.route("**/api/category-rules/", async (route) => {
         if (route.request().method() !== "POST") {
           await route.continue();
@@ -1787,8 +1663,8 @@ for (const {viewport, reducedMotion, chromiumOnly = false} of [
         }
         createAttempts += 1;
         if (createAttempts === 1) {
-          markFirstAttemptStarted();
-          await firstAttemptGate;
+          firstAttempt.markStarted();
+          await firstAttempt.gate;
           await route.fulfill({status: 400, contentType: "application/json", body: JSON.stringify({detail: "No se pudo crear la regla."})});
           return;
         }
@@ -1847,15 +1723,14 @@ for (const {viewport, reducedMotion, chromiumOnly = false} of [
         await expect(saveRule).toBeVisible();
         await saveRule.focus();
         await saveRule.press("Enter");
-        await firstAttemptStarted;
+        await firstAttempt.started;
         await expect(saveRule).toBeFocused();
         await expect(saveRule).toHaveAttribute("aria-disabled", "true");
         await expect(saveRule).toHaveAttribute("aria-busy", "true");
 
         await saveRule.press("Enter");
         await expect.poll(() => createAttempts).toBe(1);
-        firstAttemptReleased = true;
-        releaseFirstAttempt();
+        firstAttempt.release();
         await expect(page.getByRole("alert").first()).toBeVisible();
         await expect(saveRule).toBeFocused();
         await expect(page.getByLabel("Texto a reconocer")).toHaveValue("Alquiler mensual E2E");
@@ -1870,7 +1745,7 @@ for (const {viewport, reducedMotion, chromiumOnly = false} of [
         expect(subscriptionReviewPosts).toBe(0);
         assertNoPageErrors();
       } finally {
-        if (!firstAttemptReleased) releaseFirstAttempt();
+        firstAttempt.release();
       }
   });
 }
@@ -1903,31 +1778,24 @@ for (const {viewport, reducedMotion, chromiumOnly = false} of [
         affects_selected_month: true,
       };
       currentPlanning.rules = [rule];
-      await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(currentPlanning),
-      }));
+      await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({json: currentPlanning}));
 
       let attempts = 0;
-      let releaseFirstAttempt!: () => void;
-      let markFirstAttemptStarted!: () => void;
-      let failureReleased = false;
-      const firstAttemptGate = new Promise<void>((resolve) => {releaseFirstAttempt = resolve;});
-      const firstAttemptStarted = new Promise<void>((resolve) => {markFirstAttemptStarted = resolve;});
+      const firstAttempt = heldRequest();
       await page.route("**/api/recurring-rules/53/", async (route) => {
         if (route.request().method() !== "PATCH") {
           await route.continue();
           return;
         }
+        const input = route.request().postDataJSON() as {active: boolean};
+        expect(input.active).toBe(false);
         attempts += 1;
         if (attempts === 1) {
-          markFirstAttemptStarted();
-          await firstAttemptGate;
+          firstAttempt.markStarted();
+          await firstAttempt.gate;
           await route.fulfill({status: 400, contentType: "application/json", body: JSON.stringify({error: "No se pudo pausar el recurrente de prueba."})});
           return;
         }
-        const input = route.request().postDataJSON() as {active: boolean};
         const updatedRule = {...rule, active: input.active, lifecycle: input.active ? "active" : "paused"};
         currentPlanning.rules = [updatedRule];
         await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({ok: true, rule: updatedRule})});
@@ -1935,83 +1803,56 @@ for (const {viewport, reducedMotion, chromiumOnly = false} of [
 
       await openApp(page, "/?tab=planning");
       await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
-      const activeRow = page.locator("#planning-recurring-53");
-      const toggle = activeRow.locator("[data-rule-lifecycle-toggle]");
+      const ruleRow = page.locator("#planning-recurring-53");
+      const toggle = ruleRow.locator("[data-rule-lifecycle-toggle]");
       const trackingHeading = page.getByRole("heading", {name: "Seguimiento", exact: true});
       await toggle.scrollIntoViewIfNeeded();
       await toggle.focus();
       await expect(toggle).toBeInViewport({ratio: 0.98});
       const scrollBefore = await page.evaluate(() => window.scrollY);
-      const rowTopBefore = (await activeRow.boundingBox())?.y ?? 0;
-      await toggle.press("Enter");
+      const rowTopBefore = (await ruleRow.boundingBox())?.y ?? 0;
       try {
-        await firstAttemptStarted;
-        const pendingToggle = activeRow.locator("[data-rule-lifecycle-toggle]");
-        await expect(pendingToggle).toHaveAttribute("aria-disabled", "true");
-        await expect(pendingToggle).toHaveAttribute("aria-busy", "true");
-        await expect(activeRow).toHaveAttribute("aria-busy", "true");
-        expect(await pendingToggle.evaluate((button) => (button as HTMLButtonElement).disabled)).toBe(false);
-        await expect(pendingToggle).toBeFocused();
+        await toggle.press("Enter");
+        await firstAttempt.started;
+        await expectBusyButtonFocused(toggle);
+        await expect(ruleRow).toHaveAttribute("aria-busy", "true");
         await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBefore);
-        await pendingToggle.press("Enter");
+        await toggle.press("Enter");
         await expect.poll(() => attempts).toBe(1);
 
-        failureReleased = true;
-        releaseFirstAttempt();
+        firstAttempt.release();
         await expect(page.getByRole("alert").filter({hasText: "No se pudo pausar el recurrente de prueba."})).toBeVisible();
-        await expect(activeRow).toBeVisible();
-        await expect(activeRow.locator(".status-chip")).toHaveText("Activo");
-        await expect(activeRow.locator("[data-rule-lifecycle-toggle]")).toBeFocused();
-        expect(Math.abs(((await activeRow.boundingBox())?.y ?? 0) - rowTopBefore)).toBeLessThan(1);
+        await expect(ruleRow).toBeVisible();
+        await expect(ruleRow.locator(".status-chip")).toHaveText("Activo");
+        await expect(toggle).toBeFocused();
+        expect(Math.abs(((await ruleRow.boundingBox())?.y ?? 0) - rowTopBefore)).toBeLessThan(1);
 
-        const probe = await page.evaluate(() => {
-          const samples: number[] = [];
-          const probeWindow = window as Window & {__ruleMotionSamples?: number[]};
-          // The two HTTP responses can outlast the animation. Sample until the row is settled.
-          probeWindow.__ruleMotionSamples = samples;
-          const sample = () => {
-            const row = document.getElementById("planning-recurring-53");
-            samples.push(row?.getBoundingClientRect().height ?? 0);
-            if (probeWindow.__ruleMotionSamples === samples) requestAnimationFrame(sample);
-          };
-          requestAnimationFrame(sample);
-          return true;
-        });
-        expect(probe).toBe(true);
-        await activeRow.locator("[data-rule-lifecycle-toggle]").press("Enter");
+        const heightProbe = await startResultHeightProbe(page, '[aria-labelledby="rules-paused"] #planning-recurring-53');
+        await toggle.press("Enter");
         await expect.poll(() => attempts).toBe(2);
         await expect(page.getByRole("status")).toContainText("Recurrente pausado.");
 
-        const pausedRow = page.locator("#planning-recurring-53");
-        await expect(pausedRow.locator(".status-chip")).toHaveText("Pausado");
-        const reactivatedToggle = pausedRow.locator("[data-rule-lifecycle-toggle]");
-        await expect(reactivatedToggle).not.toHaveAttribute("aria-disabled", "true");
-        await expect.poll(async () => page.evaluate(() => {
-          const row = document.getElementById("planning-recurring-53");
-          return row ? Math.abs(row.getBoundingClientRect().height - row.scrollHeight - 2) : Number.POSITIVE_INFINITY;
-        })).toBeLessThan(3);
-        const focusOnToggle = await reactivatedToggle.evaluate((button) => document.activeElement === button);
+        await expect(ruleRow.locator(".status-chip")).toHaveText("Pausado");
+        await expect(toggle).not.toHaveAttribute("aria-disabled", "true");
+        await expect.poll(() => ruleRow.evaluate((row) =>
+          Math.abs(row.getBoundingClientRect().height - row.scrollHeight - 2))).toBeLessThan(3);
+        const focusOnToggle = await toggle.evaluate((button) => document.activeElement === button);
         const focusOnTracking = await trackingHeading.evaluate((heading) => document.activeElement === heading);
         expect(focusOnToggle || focusOnTracking).toBe(true);
-        const focusTarget = focusOnToggle ? reactivatedToggle : trackingHeading;
+        const focusTarget = focusOnToggle ? toggle : trackingHeading;
         await expect(focusTarget).toBeFocused();
         await expect(focusTarget).toBeInViewport();
         await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
 
-        const motion = await page.evaluate(() => {
-          const row = document.getElementById("planning-recurring-53");
-          const height = row?.getBoundingClientRect().height ?? 0;
-          const probeWindow = window as Window & {__ruleMotionSamples?: number[]};
-          const samples = probeWindow.__ruleMotionSamples ?? [];
-          delete probeWindow.__ruleMotionSamples;
-          const intermediate = samples.filter((sample) => sample > 1 && sample < height - 1);
-          return {height, intermediateRange: intermediate.length ? Math.max(...intermediate) - Math.min(...intermediate) : 0};
-        });
+        await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+        const motion = await heightProbe.evaluate((measure) => measure());
+        expect(motion.height).toBeGreaterThan(10);
+        expect(motion.sampleCount).toBeGreaterThan(1);
         if (reducedMotion) expect(motion.intermediateRange).toBeLessThan(1);
         else expect(motion.intermediateRange).toBeGreaterThan(10);
         assertNoPageErrors();
       } finally {
-        if (!failureReleased) releaseFirstAttempt();
+        firstAttempt.release();
       }
   });
 }

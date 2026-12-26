@@ -70,7 +70,6 @@
   .review-identity :is(small, time) { font-size: 0.875rem; }
   .review-identity time::before { content: "·"; padding-inline-end: 0.375rem; }
   .review-identity [data-review-inline-field="amount"] {
-    grid-column: 3;
     padding-inline-end: clamp(0rem, 3.8vw, 3rem);
   }
 

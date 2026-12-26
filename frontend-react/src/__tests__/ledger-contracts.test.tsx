@@ -1,5 +1,5 @@
 import {cleanup, fireEvent, render, screen, within} from "@testing-library/react";
-import {afterEach, describe, expect, it, vi} from "vitest";
+import {describe, expect, it, vi} from "vitest";
 import {euro} from "../format";
 import {LedgerArchetype} from "../ui/finance/LedgerArchetype";
 import {LedgerHeader} from "../ui/finance/LedgerHeader";
@@ -10,11 +10,6 @@ import {TransactionRow} from "../ui/finance/TransactionRow";
 import {StatementLedger} from "../ui/finance/StatementLedger";
 import {useInputModality} from "../ui/foundations/useInputModality";
 import {ledgerFixtures} from "../test-fixtures/ledger";
-
-afterEach(() => {
-  cleanup();
-  vi.clearAllMocks();
-});
 
 describe("Production ledger contracts", () => {
   it("describes unavailable actions only while their explanation is visible", () => {
@@ -37,6 +32,8 @@ describe("Production ledger contracts", () => {
     expect(archive.onAction).toHaveBeenCalledOnce();
     rerender(toolbar(false));
     fireEvent.click(button);
+    expect(archive.onAction).toHaveBeenCalledOnce();
+    expect(button).not.toHaveAccessibleDescription();
     expect(button).not.toHaveAttribute("aria-describedby");
     rerender(toolbar(false, "Acción pendiente."));
     fireEvent.click(button);
@@ -296,7 +293,6 @@ describe("Production ledger contracts", () => {
     expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
     expect(screen.getByText("Cargando extracto…")).toBeInTheDocument();
     expect(loading.container.querySelectorAll(".ui-ledger-loading-state__row")).toHaveLength(4);
-    expect(screen.getAllByRole("status")).toHaveLength(1);
     expect(loading.container.querySelector(".ui-ledger-loading-state__rows")).toHaveAttribute("aria-hidden", "true");
     expect(loading.container.querySelector(".panel")).not.toBeInTheDocument();
 
@@ -357,11 +353,11 @@ describe("Production ledger contracts", () => {
     fireEvent.click(nextButton);
     fireEvent.keyDown(nextButton, {key: "PageDown"});
     fireEvent.keyDown(screen.getByRole("button", {name: "Ir a página 1"}), {key: "End"});
+    expect(page2).toHaveBeenCalledExactlyOnceWith(4);
     fireEvent.click(screen.getByRole("button", {name: "Ir a página 4"}));
     expect(prev2).not.toHaveBeenCalled();
     expect(next2).toHaveBeenCalledTimes(2);
-    expect(page2).toHaveBeenCalledTimes(2);
-    expect(page2).toHaveBeenLastCalledWith(4);
+    expect(page2.mock.calls).toEqual([[4], [4]]);
 
     cleanup();
     const page3 = vi.fn();

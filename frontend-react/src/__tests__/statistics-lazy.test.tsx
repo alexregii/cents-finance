@@ -1,5 +1,5 @@
 import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {afterEach, describe, expect, it, vi} from "vitest";
 import type {StatisticsViewModule} from "../features/statistics/loadStatisticsView";
 
 const loadStatisticsViewMock = vi.hoisted(() => vi.fn());
@@ -19,7 +19,6 @@ function resetScenario() {
 }
 
 describe("lazy statistics", () => {
-  beforeEach(resetScenario);
   afterEach(resetScenario);
 
   it("deduplicates/retries loader imports, reserves chart geometry while loading, and recovers from boundary errors", async () => {

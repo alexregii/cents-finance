@@ -430,11 +430,7 @@ pub(crate) fn family_categories<K: Ord>(
         .into_values()
         .filter(|family| family.net_expense > 0)
     {
-        family.percentage_tenths = if total == 0 {
-            0
-        } else {
-            percentage_tenths(family.net_expense, total)?
-        };
+        family.percentage_tenths = percentage_tenths(family.net_expense, total)?;
         for subcategory in &mut family.subcategories {
             subcategory.percentage_tenths =
                 percentage_tenths(subcategory.net_expense, family.net_expense)?;

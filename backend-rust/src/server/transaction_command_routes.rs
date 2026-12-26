@@ -137,9 +137,7 @@ fn handle_detail(
         ..
     }: RouteInput<'_>,
 ) -> HttpResponse {
-    let Some(id) = params.pk else {
-        return not_found();
-    };
+    let id = params.pk.expect("transaction detail route requires pk");
     let (payload, attachment) = match multipart::content_type(request) {
         Some(content_type) => match multipart::parse(body, content_type, Some("attachment")) {
             Ok((mut fields, upload)) => {

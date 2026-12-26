@@ -140,16 +140,50 @@ fn cascading_deletes(model: &Model) -> &'static [(&'static str, &'static str)] {
     }
 }
 
+fn has_payment(connection: &Connection, model: &Model, id: i64) -> rusqlite::Result<bool> {
+    let column = match model.name {
+        "recurringoccurrence" => "id",
+        "recurringrule" => "rule_id",
+        _ => return Ok(false),
+    };
+    connection.query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM ledger_recurringoccurrence o WHERE o.{column}=?1
+            AND (o.reserve_consumed_amount<>0 OR EXISTS(
+                SELECT 1 FROM ledger_transaction t WHERE t.recurring_occurrence_id=o.id)))"
+        ),
+        [id],
+        |row| row.get(0),
+    )
+}
+
+fn has_protected_refs(connection: &Connection, model: &Model, id: i64) -> rusqlite::Result<bool> {
+    for (table, column) in protected_refs(model) {
+        if references(connection, table, column, id)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn blocked_deletion(
     connection: &Connection,
     access: &Permissions,
     model: &Model,
     id: i64,
 ) -> Result<Option<DeletionBlock>, AdminError> {
-    for (table, column) in protected_refs(model) {
-        if references(connection, table, column, id)? {
-            return Ok(Some(DeletionBlock::Protected));
-        }
+    if model.name == "transaction"
+        && connection.query_row(
+            "SELECT transfer_group IS NOT NULL OR recurring_occurrence_id IS NOT NULL
+             FROM ledger_transaction WHERE id=?1",
+            [id],
+            |row| row.get::<_, bool>(0),
+        )?
+    {
+        return Ok(Some(DeletionBlock::Protected));
+    }
+    if has_payment(connection, model, id)? || has_protected_refs(connection, model, id)? {
+        return Ok(Some(DeletionBlock::Protected));
     }
     for (child, filter) in cascading_deletes(model).iter().rev() {
         let target = model_for("ledger", child)?;
@@ -305,11 +339,7 @@ fn remove_record(
             &["UPDATE ledger_banksyncrun SET connection_id=NULL WHERE connection_id=?1"]
         }
         ("ledger", "tag") => &["DELETE FROM ledger_transaction_tags WHERE tag_id=?1"],
-        ("ledger", "recurringoccurrence") => &[
-            "UPDATE ledger_transaction SET recurring_occurrence_id=NULL WHERE recurring_occurrence_id=?1",
-        ],
         ("ledger", "recurringrule") => &[
-            "UPDATE ledger_transaction SET recurring_occurrence_id=NULL WHERE recurring_occurrence_id IN (SELECT id FROM ledger_recurringoccurrence WHERE rule_id=?1)",
             "UPDATE ledger_savingsobjective SET recurring_rule_id=NULL WHERE recurring_rule_id=?1",
         ],
         _ => &[],
@@ -450,6 +480,16 @@ pub(super) fn form_page(
         let name = field.name();
         let value = form_value(values, name);
         let label = field.label;
+        if model.name == "transaction" && name == "fingerprint" {
+            if id.is_some() {
+                let _ = write!(
+                    body,
+                    "<div>{label} <output>{}</output></div>",
+                    escape(value)
+                );
+            }
+            continue;
+        }
         let required = if field.required { " required" } else { "" };
         if let ("tag", Text(limit)) = (model.name, field.kind) {
             let invalid = if let Some(error) = errors.get(name) {
@@ -703,6 +743,9 @@ pub fn save(
     // The audit message follows form order, including many-to-many fields.
     for field in model.fields {
         let name = field.name();
+        if model.name == "transaction" && name == "fingerprint" {
+            continue;
+        }
         if let Some(relation) = model.relation(field) {
             let existing = id
                 .map(|id| read_relations(&transaction, &relation, id))
@@ -796,10 +839,15 @@ pub fn save(
             return Err(AdminError::Invalid(message));
         }
         let mut values = std::borrow::Cow::Borrowed(submitted);
-        if model.name == "attachment" {
+        let stored_field = match model.name {
+            "attachment" => Some("file"),
+            "transaction" => Some("fingerprint"),
+            _ => None,
+        };
+        if let Some(name) = stored_field {
             values
                 .to_mut()
-                .insert("file".into(), vec![text(&previous, "file").to_owned()]);
+                .insert(name.into(), vec![text(&previous, name).to_owned()]);
         }
         return Ok(SaveResult::Form(form_page(
             &transaction,
@@ -811,13 +859,8 @@ pub fn save(
             &errors,
         )?));
     }
-    validation::normalize(model, &mut desired)?;
     if model.name == "transaction" {
         let kind = text(&desired, "kind");
-        if id.is_none() && kind.starts_with("transfer_") && desired["transfer_group"] == Value::Null
-        {
-            return Err(AdminError::Database(rusqlite::Error::InvalidQuery));
-        }
         let fingerprint = transaction_fingerprint(
             integer(&desired, "account_id").ok_or(rusqlite::Error::InvalidQuery)?,
             text(&desired, "date"),
@@ -900,9 +943,20 @@ pub fn save(
             Action::Add
         },
     )?;
+    let old_file = text(&previous, "file");
+    let remove_old = pending_file.is_some()
+        && !old_file.is_empty()
+        && !transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM ledger_attachment WHERE file=?1)",
+            [old_file],
+            |row| row.get::<_, bool>(0),
+        )?;
     transaction.commit()?;
     if let Some(file) = pending_file {
         file.commit();
+    }
+    if remove_old && let Some((root, _)) = upload {
+        attachments::remove_replaced(root, old_file);
     }
     Ok(SaveResult::Saved {
         id: record_id,

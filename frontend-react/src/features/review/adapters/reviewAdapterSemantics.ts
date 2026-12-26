@@ -5,7 +5,7 @@ import type {Category} from "../../../shared/model/categories";
 import type {LedgerEntity} from "../../../ui/finance/LedgerItem";
 import type {ReviewDisplayStatus, ReviewHistory, ReviewIssue, ReviewItem, ReviewPreparation} from "../../../ui/finance/ReviewItem";
 import type {PreparedReview, ReviewAdapterSource, ReviewDraft} from "./reviewAdapterTypes";
-import {reviewDraftEquals, reviewDraftToEditorInput, toBankConfirmMutation, toCsvMutation} from "./reviewDraft";
+import {reviewDraftEquals, toBankConfirmMutation, toCsvMutation} from "./reviewDraft";
 import type {ReviewEditorSource} from "./reviewEditorAdapter";
 
 export function toReviewDisplayStatus(history: ReviewHistory, preparation: ReviewPreparation): ReviewDisplayStatus {
@@ -60,7 +60,6 @@ export function prepareReview(origin: ReviewEditorSource, initial: ReviewDraft, 
   const transfer = editable && (row.review?.can_link_transfer ?? source === "bank");
   const history = preservesSplit || row.reopened_refund ? "reopened" : pending ? "new" : "unchanged";
   const preparation = toReviewPreparation(blockingIssues, attentionIssues);
-  const displayStatus = toReviewDisplayStatus(history, preparation);
   const actions = pending ? actionsFor(source, row.id, draft, preparation, editable, transfer) : {};
   const refund = row.reopened_refund;
   const amount = Math.abs(Number(draft.amount));
@@ -74,13 +73,10 @@ export function prepareReview(origin: ReviewEditorSource, initial: ReviewDraft, 
     categoryRuleMatches: source === "csv" && preservesSplit ? [] : row.category_rule_matches ?? [],
     draft,
     draftIsDirty: !reviewDraftEquals(initial, draft),
-    editorInput: reviewDraftToEditorInput(draft),
     history,
     preparation,
     decision: pending ? "pending" : "incorporated",
-    displayStatus,
     changes,
-    issues: [...blockingIssues, ...attentionIssues],
     blockingIssues,
     attentionIssues,
     ...(suggestion && {suggestion}),
@@ -98,8 +94,7 @@ export function prepareReview(origin: ReviewEditorSource, initial: ReviewDraft, 
       sourceLabel: origin.source === "bank" ? origin.row.bank_account.display_name : origin.batch.filename,
       isRefund: false,
       attachmentCount: 0,
-      status: displayStatus,
-      ...(source === "bank" && {showMissingCategory: false}),
+      status: toReviewDisplayStatus(history, preparation),
       changes,
       issues: blockingIssues,
     },
@@ -109,11 +104,6 @@ export function prepareReview(origin: ReviewEditorSource, initial: ReviewDraft, 
       editableFields: editable ? ["category"] : [],
       canPersistStandaloneEdit: Boolean(actions.category),
       select: pending && (row.review?.can_select ?? (source === "csv" || !preservesSplit)),
-      confirm: Boolean(actions.confirm),
-      force: Boolean(actions.force),
-      category: Boolean(actions.category),
-      skip: Boolean(actions.skip),
-      transfer: Boolean(actions.transfer),
       canChooseRefund: source === "bank" && editable && (row.review?.can_choose_refund ?? draft.kind === "income"),
       canRememberCategory: source === "bank" && editable && Boolean(fields.category),
     },

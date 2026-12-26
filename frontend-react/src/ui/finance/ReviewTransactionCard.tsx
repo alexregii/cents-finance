@@ -24,8 +24,6 @@ type ReviewTransactionCardProps = {
   inlineIssues?: ReactNode;
   editing?: boolean;
   editor?: ReactNode;
-  categoryEditor?: ReactNode;
-  quickFix?: ReactNode;
   selectionControl?: ReactNode;
   decisionActions?: ReactNode;
   editLabel?: string;
@@ -127,14 +125,12 @@ export function ReviewTransactionCard(props: ReviewTransactionCardProps) {
     ref={cardRef}
     className={joinClasses(
       "ui-review-transaction-card",
-      `ui-review-transaction-card--${item.status}`,
       exiting && "ui-review-transaction-card--exiting",
     )}
     data-review-item={item.id}
     data-review-state={item.status}
     data-review-preparation={preparationKey}
     data-review-history={historyKey}
-    data-review-history-label={historyKey}
     data-review-reopened={props.reopened || undefined}
     data-review-decision={decisionKey}
     data-review-editing={editing}
@@ -172,7 +168,6 @@ export function ReviewTransactionCard(props: ReviewTransactionCardProps) {
           value={item.signedAmount}
           privateAmounts={props.privateAmounts}
           tone={item.kind === "transfer" ? "neutral" : item.kind}
-          label={uiText("Importe", "Amount", locale)}
           animated={false}
         />}
       </div>}
@@ -190,16 +185,6 @@ export function ReviewTransactionCard(props: ReviewTransactionCardProps) {
         />
         {item.kind !== "transfer" ? <TransactionCategory category={item.category} /> : null}
         {item.showMissingCategory ? <p className="ui-review-transaction-card__missing">{uiText("Falta categoría.", "Missing category.", locale)}</p> : null}
-        {props.categoryEditor ? (
-          <section className="ui-review-transaction-card__category-action" data-review-category-editor aria-label={uiText("Completar categoría", "Select category", locale)}>
-            {props.categoryEditor}
-          </section>
-        ) : null}
-        {props.quickFix ? (
-          <section className="ui-review-transaction-card__quick-fix" data-review-quick-fix aria-label={uiText("Completar dato pendiente", "Complete missing detail", locale)}>
-            {props.quickFix}
-          </section>
-        ) : null}
         <ReviewChanges changes={item.changes} privateAmounts={props.privateAmounts} />
       </>}
       {inlineIssues}

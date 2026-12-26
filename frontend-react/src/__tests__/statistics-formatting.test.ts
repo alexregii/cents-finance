@@ -3,14 +3,13 @@ import {afterEach, describe, expect, it, vi} from "vitest";
 import {
   categoryChartColors,
   categoryChartColorMap,
-  chartTickValue,
   formatPercentagePoints,
   formatPercent,
   shortDayLabel,
   shortMonthLabel,
   signedCompactEuro,
 } from "../features/statistics/statisticsFormatting";
-import {dateInputValue} from "../format";
+import {dateInputValue, euroAxisNumber} from "../format";
 import {isIsoDate, validateStatisticsRange} from "../shared/api/statisticsRange";
 import {defaultStatisticsRange} from "../features/statistics/statisticsRoute";
 import type {StatisticsCategoryFamily} from "../features/statistics/types";
@@ -29,7 +28,7 @@ describe("statistics formatting", () => {
 
   it("formats local ranges/labels/percents, assigns stable category colors, and validates custom ranges", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date(2026, 6, 13, 12));
+    vi.setSystemTime(new Date("2026-07-13T12:00:00Z"));
     expect(dateInputValue(new Date(2026, 0, 2, 12))).toBe("2026-01-02");
     expect(defaultStatisticsRange()).toEqual({from: "2026-05-01", to: "2026-07-13"});
     expect(shortMonthLabel("2026-07")).toContain("26");
@@ -40,7 +39,6 @@ describe("statistics formatting", () => {
     expect(formatPercentagePoints(null)).toBe("Sin base comparable");
     expect(formatPercentagePoints(1.2)).toBe("+1,2 pp");
     expect(signedCompactEuro(250)).toMatch(/^\+/);
-    vi.useRealTimers();
 
     const categories = [
       {family_id: 3, family_name: "Ocio", color: "#123456"},
@@ -52,10 +50,10 @@ describe("statistics formatting", () => {
     expect(new Set(colors).size).toBe(categories.length);
     expect(categoryChartColors(categories, palette)).toEqual(colors);
     expect(categoryChartColors([categories[1]], palette)[0]).toBe(colors[1]);
-    expect(chartTickValue(1_250)).not.toContain("€");
+    expect(euroAxisNumber(1_250)).not.toContain("€");
     const ticks = [1_500, 1_750, 2_000, 2_250, 2_500, 2_750];
-    expect(new Set(ticks.map(chartTickValue)).size).toBe(ticks.length);
-    expect(chartTickValue(0.25)).toBe("0,25");
+    expect(new Set(ticks.map(euroAxisNumber)).size).toBe(ticks.length);
+    expect(euroAxisNumber(0.25)).toBe("0,25");
 
     expect(isIsoDate("2026-02-29")).toBe(false);
     expect(isIsoDate("2000-02-29")).toBe(true);

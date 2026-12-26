@@ -47,13 +47,3 @@ export interface CategoryRuleApplication {
   csv_rows: number;
   total: number;
 }
-
-export interface AutomationSettings {
-  id: number;
-  llm_enabled: boolean;
-  auto_apply_enabled: boolean;
-  auto_apply_effective?: boolean;
-  promotion_status?: "NO_PROMOTION" | "PROMOTED";
-  confidence_threshold: number;
-  updated_at: string;
-}

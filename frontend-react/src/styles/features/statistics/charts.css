@@ -73,10 +73,6 @@
   min-width: 0;
 }
 
-.stats-detail-section > section {
-  min-width: 0;
-}
-
 .chart-block {
   display: grid;
   gap: var(--space-xs);
@@ -208,6 +204,7 @@
   stroke-width: 1.2;
 }
 
+.svg-flow-xlabel,
 .svg-flow-tick {
   fill: var(--muted);
   font-size: 11px;
@@ -246,12 +243,6 @@
   stroke-width: 2;
   stroke-dasharray: 2 2;
   opacity: 0.6;
-}
-
-.svg-flow-xlabel {
-  fill: var(--muted);
-  font-size: 11px;
-  font-weight: 500;
 }
 
 .svg-flow-xlabel.is-active {
@@ -354,7 +345,6 @@
   background: currentColor;
 }
 
-.legend-chip.result i { background: var(--stats-series-result); }
 .legend-chip.partial i {
   position: relative;
   width: .95rem;

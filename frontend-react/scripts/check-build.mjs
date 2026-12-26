@@ -62,6 +62,16 @@ function detectedForbiddenSignatures(source) {
   return FORBIDDEN_RUNTIME_SIGNATURES.filter((signature) => source.includes(signature));
 }
 
+async function measure(asset, filePath) {
+  const content = await readFile(filePath);
+  return {
+    asset,
+    bytes: content.byteLength,
+    gzipBytes: gzipSync(content).byteLength,
+    forbiddenSignatures: detectedForbiddenSignatures(content.toString("utf8")),
+  };
+}
+
 export async function inspectBuild(distDirectory = defaultDistDirectory) {
   const htmlPath = path.join(distDirectory, "index.html");
   if (!await readableFile(htmlPath)) throw new Error(`Falta el build de Vite: ${htmlPath}`);
@@ -73,13 +83,7 @@ export async function inspectBuild(distDirectory = defaultDistDirectory) {
   for (const asset of initialAssets) {
     const filePath = path.join(distDirectory, asset);
     if (!await readableFile(filePath)) throw new Error(`No existe el asset inicial ${asset}.`);
-    const content = await readFile(filePath);
-    initial.push({
-      asset,
-      bytes: content.byteLength,
-      gzipBytes: gzipSync(content).byteLength,
-      forbiddenSignatures: detectedForbiddenSignatures(content.toString("utf8")),
-    });
+    initial.push(await measure(asset, filePath));
   }
 
   const allJavaScript = (await walk(distDirectory))
@@ -88,13 +92,7 @@ export async function inspectBuild(distDirectory = defaultDistDirectory) {
   const initialAssetSet = new Set(initialAssets);
   const dynamic = [];
   for (const asset of allJavaScript.filter((candidate) => !initialAssetSet.has(candidate))) {
-    const content = await readFile(path.join(distDirectory, asset));
-    dynamic.push({
-      asset,
-      bytes: content.byteLength,
-      gzipBytes: gzipSync(content).byteLength,
-      forbiddenSignatures: detectedForbiddenSignatures(content.toString("utf8")),
-    });
+    dynamic.push(await measure(asset, path.join(distDirectory, asset)));
   }
 
   return {

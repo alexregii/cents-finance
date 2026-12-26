@@ -50,7 +50,7 @@ function backupStatusCopy(status: ScheduledBackupStatus) {
     return {
       title: t("settings.recovery.scheduleStaleTitle"),
       detail: t("settings.recovery.scheduleStaleDetail", {date: lastSuccess}),
-      action: t("settings.recovery.scheduleStaleAction"),
+      action: t("settings.recovery.workerStaleAction"),
     };
   }
   return {

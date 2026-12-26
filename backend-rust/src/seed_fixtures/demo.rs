@@ -287,7 +287,17 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM ledger_transaction", [], |r| r.get(0))
             .unwrap();
         assert!(rows > 340);
-        let pairs: i64 = db.query_row("SELECT count(*) FROM ledger_transaction a JOIN ledger_transaction b ON a.transfer_group=b.transfer_group AND a.amount=b.amount WHERE a.kind='transfer_in' AND b.kind='transfer_out'", [], |r| r.get(0)).unwrap();
+        let (transfers, pairs): (i64, i64) = db.query_row(
+            "SELECT sum(legs), sum(legs=2 AND transfer_group IS NOT NULL AND transfer_group!=''
+                     AND incoming=1 AND accounts=2 AND min_amount>0 AND min_amount=max_amount AND states=1)
+             FROM (SELECT transfer_group, count(*) legs, sum(kind='transfer_in') incoming,
+                          count(DISTINCT account_id) accounts, min(amount) min_amount,
+                          max(amount) max_amount, count(DISTINCT archived) states
+                   FROM ledger_transaction WHERE kind IN ('transfer_in','transfer_out')
+                   GROUP BY transfer_group)",
+            [], |r| Ok((r.get(0)?, r.get(1)?))
+        ).unwrap();
+        assert_eq!(transfers, 2 * pairs);
         assert!((11..=12).contains(&pairs));
     }
 }

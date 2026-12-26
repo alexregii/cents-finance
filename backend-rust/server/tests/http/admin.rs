@@ -186,14 +186,15 @@ fn identity() -> Identity {
     }
 }
 
-fn staff_database(directory: &Path) -> Connection {
-    let mut db = Connection::open(directory.join("admin.sqlite3")).unwrap();
+fn staff_database() -> (tempfile::TempDir, Connection) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Connection::open(dir.path().join("admin.sqlite3")).unwrap();
     ledger_sqlite_migrations::migrate(&mut db).unwrap();
     db.execute_batch(
         "INSERT INTO auth_user(id,password,is_superuser,username,last_name,email,is_staff,is_active,date_joined,first_name)
          VALUES(1,'!',1,'staff-test','','',1,1,'2026-01-01 00:00:00','');",
     ).unwrap();
-    db
+    (dir, db)
 }
 
 // Exercise the staff adapter with a synthetic identity, without creating a login session.
@@ -292,8 +293,7 @@ fn site_methods_share_allow_headers_but_keep_their_own_policies() {
 
 #[test]
 fn autocomplete_keeps_last_query_values_and_serializes_ids_as_strings() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut db = staff_database(dir.path());
+    let (_dir, mut db) = staff_database();
     db.execute_batch("INSERT INTO auth_group(id, name) VALUES(7,'Grupo & uno'), (8,'Otro');")
         .unwrap();
     let url = concat!(
@@ -473,8 +473,7 @@ fn multipart_fields_and_file_are_passed_together_to_the_attachment_editor() {
 
 #[test]
 fn tag_save_redisplays_validation_errors_and_only_logs_the_successful_submission() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut db = staff_database(dir.path());
+    let (_dir, mut db) = staff_database();
     let path = "/admin/ledger/tag/add/";
     let form = b"name=A%26B&name=ignored&_continue=&_addanother=1";
     let saved = staff_request(&mut db, "POST", path, form);
@@ -508,8 +507,7 @@ fn tag_save_redisplays_validation_errors_and_only_logs_the_successful_submission
 
 #[test]
 fn bulk_preview_and_confirmation_keep_the_selection_and_original_query() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut db = staff_database(dir.path());
+    let (_dir, mut db) = staff_database();
     db.execute_batch("INSERT INTO ledger_tag(id,name) VALUES(1,'Uno'),(2,'Dos'),(3,'Tres');")
         .unwrap();
     let path = "/admin/ledger/tag/?o=-1";
@@ -525,7 +523,29 @@ fn bulk_preview_and_confirmation_keep_the_selection_and_original_query() {
         .unwrap()
     };
     assert_eq!(count(&db), 3);
-    let confirmed = staff_request(&mut db, "POST", path, format!("{form}&post=yes").as_bytes());
+    let mut fields = Vec::new();
+    for input in html.split("<input ").skip(1) {
+        let tag = input.split_once('>').unwrap().0;
+        if !tag.contains(r#"type="hidden""#) {
+            continue;
+        }
+        let attribute = |key| tag.split_once(key).unwrap().1.split('"').next().unwrap();
+        let name = attribute(r#"name=""#);
+        if matches!(name, "action" | "post" | "_selected_action") {
+            fields.push(format!("{}={}", name, attribute(r#"value=""#)));
+        }
+    }
+    fields.sort_unstable();
+    assert_eq!(
+        fields,
+        [
+            "_selected_action=1",
+            "_selected_action=3",
+            "action=delete_selected",
+            "post=yes"
+        ]
+    );
+    let confirmed = staff_request(&mut db, "POST", path, fields.join("&").as_bytes());
     assert_eq!(confirmed.status_code().0, 302);
     assert_eq!(response_header(&confirmed, "Location"), Some(path));
     assert_eq!(count(&db), 1);
@@ -537,8 +557,7 @@ fn bulk_preview_and_confirmation_keep_the_selection_and_original_query() {
 
 #[test]
 fn history_uses_the_last_page_even_when_the_last_value_is_malformed() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut db = staff_database(dir.path());
+    let (_dir, mut db) = staff_database();
     db.execute_batch(
         "INSERT INTO ledger_tag(id,name) VALUES (1,'Demo');
          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<101)
@@ -560,8 +579,7 @@ fn history_uses_the_last_page_even_when_the_last_value_is_malformed() {
 
 #[test]
 fn empty_delete_post_confirms_only_the_legacy_tag_form() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut db = staff_database(dir.path());
+    let (_dir, mut db) = staff_database();
     db.execute_batch(
         "INSERT INTO ledger_tag(id,name) VALUES(1,'Uno');
          INSERT INTO auth_group(id,name) VALUES(1,'Grupo');",
@@ -588,8 +606,7 @@ fn empty_delete_post_confirms_only_the_legacy_tag_form() {
 
 #[test]
 fn own_form_remains_separate_from_user_management_permissions() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut db = staff_database(dir.path());
+    let (_dir, mut db) = staff_database();
     let add = "/admin/auth/user/add/";
     let edit = "/admin/auth/user/1/password/";
     let own = "/admin/password_change/";

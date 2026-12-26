@@ -6,7 +6,6 @@ import {ConfirmDialog} from "../shared/components/ConfirmDialog";
 function resetScenario() {
   cleanup();
   document.querySelectorAll("[data-dialog-trigger]").forEach((node) => node.remove());
-  vi.clearAllMocks();
 }
 
 afterEach(resetScenario);
@@ -202,7 +201,6 @@ describe("ConfirmDialog", () => {
     }
     render(<MainFallbackHarness />);
     const mainTrigger = screen.getByRole("button", {name: "Eliminar registro"});
-    mainTrigger.focus();
     fireEvent.click(mainTrigger);
     await screen.findByRole("dialog", {name: "Eliminar registro"});
     fireEvent.click(screen.getByRole("button", {name: "Eliminar"}));

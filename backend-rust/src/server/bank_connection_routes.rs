@@ -9,13 +9,13 @@ use backend_rust::ledger::timestamp_utc;
 use bank_sync::connections::lifecycle::{BankConnection, Disconnect, SyncMode, SyncOutcome};
 use bank_sync::connections::sqlite_timestamp;
 use bank_sync::{
-    BankingConfig, EnableBankingClient, FailureDisposition, GENERIC_FAILURE, PsuContext,
-    QueueError, SyncRun, UNAVAILABLE_ERROR, claim_due_auto_syncs, latest_sync_run,
+    BankingConfig, FailureDisposition, GENERIC_FAILURE, PsuContext, QueueError, SyncRun,
+    UNAVAILABLE_ERROR, claim_due_auto_syncs, latest_sync_run,
 };
 use chrono::{TimeDelta, Utc};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::{io, path::Path};
 
 const AUTO_SYNC_STALE_HOURS: i64 = 3;
 
@@ -115,43 +115,37 @@ fn psu_context(request: &Request) -> Option<PsuContext> {
     PsuContext::new(&ip, user_agent)
 }
 
-fn spawn_psu_sync(database: PathBuf, run_id: i64, psu: PsuContext) {
+fn fail_psu_sync(db: &mut Connection, run_id: i64) -> Result<bool, QueueError> {
+    bank_sync::finish_sync_failure(
+        db,
+        run_id,
+        GENERIC_FAILURE,
+        FailureDisposition::KeepAuthorized,
+        &sqlite_timestamp(Utc::now()),
+    )
+}
+
+fn spawn_psu_sync(database: &Path, run_id: i64, psu: PsuContext) -> io::Result<()> {
+    // Prepare the worker connection while the request can still release the claim.
+    let mut db = cents_storage::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(io::Error::other)?;
+    bank_sync::configure_connection(&db, bank_sync::DEFAULT_BUSY_TIMEOUT)
+        .map_err(io::Error::other)?;
     let zone = backend_rust::ledger::calendar::zone();
-    let _ = std::thread::Builder::new()
+    std::thread::Builder::new()
         .name(format!("bank-sync-{run_id}"))
         .spawn(move || {
-            let Ok(mut db) =
-                cents_storage::open_with_flags(&database, OpenFlags::SQLITE_OPEN_READ_WRITE)
-            else {
-                return;
-            };
-            if bank_sync::configure_connection(&db, bank_sync::DEFAULT_BUSY_TIMEOUT).is_err() {
-                return;
-            }
-            let api = if bank_sync::personal::permitted(&db) {
-                BankingConfig::from_settings()
+            if bank_sync::personal::permitted(&db)
+                && let Ok(api) = client()
+            {
+                let mut api = api.with_psu(Some(psu));
+                let today = Utc::now().with_timezone(&zone).date_naive();
+                let _ = bank_sync::sync_claimed_run(&mut db, run_id, &mut api, today);
             } else {
-                Err(bank_sync::ClientError::Configuration)
+                let _ = fail_psu_sync(&mut db, run_id);
             }
-            .and_then(EnableBankingClient::for_http_routes)
-            .map(|c| c.with_psu(Some(psu)));
-            let today = Utc::now().with_timezone(&zone).date_naive();
-            match api {
-                Ok(mut api) => {
-                    let _ = bank_sync::sync_claimed_run(&mut db, run_id, &mut api, today);
-                }
-                Err(_) => {
-                    let now = sqlite_timestamp(Utc::now());
-                    let _ = bank_sync::finish_sync_failure(
-                        &mut db,
-                        run_id,
-                        GENERIC_FAILURE,
-                        FailureDisposition::KeepAuthorized,
-                        &now,
-                    );
-                }
-            }
-        });
+        })?;
+    Ok(())
 }
 
 fn auto_sync(input: RouteInput<'_>) -> HttpResponse {
@@ -167,32 +161,46 @@ fn auto_sync(input: RouteInput<'_>) -> HttpResponse {
     let Ok(runs) = claim_due_auto_syncs(input.connection, &due_before, &now_stamp) else {
         return internal_error();
     };
-    let database = input.database.to_path_buf();
+    start_auto_syncs(input.connection, runs, |id| {
+        spawn_psu_sync(input.database, id, psu.clone())
+    })
+}
+
+fn start_auto_syncs(
+    db: &mut Connection,
+    runs: Vec<SyncRun>,
+    mut spawn: impl FnMut(i64) -> io::Result<()>,
+) -> HttpResponse {
     let mut connection_ids = Vec::with_capacity(runs.len());
-    for run in &runs {
-        if let Some(connection_id) = run.connection_id {
-            connection_ids.push(connection_id);
+    let mut cleanup_failed = false;
+    for run in runs {
+        if spawn(run.id).is_err() {
+            // Every run was claimed together. Always handle the rest of the batch.
+            cleanup_failed |= !matches!(fail_psu_sync(db, run.id), Ok(true));
+        } else if let Some(id) = run.connection_id {
+            connection_ids.push(id);
         }
-        spawn_psu_sync(database.clone(), run.id, psu.clone());
     }
-    let status = if runs.is_empty() { 200 } else { 202 };
+    if cleanup_failed {
+        return internal_error();
+    }
+    let status = if connection_ids.is_empty() { 200 } else { 202 };
     reply(
         status,
-        json!({"ok":true,"started":runs.len(),"connection_ids":connection_ids}),
+        json!({"ok":true,"started":connection_ids.len(),"connection_ids":connection_ids}),
     )
 }
 
 fn sync(input: RouteInput<'_>, mode: SyncMode) -> HttpResponse {
     let psu = psu_context(input.request);
-    let database = input.database.to_path_buf();
+    let database = input.database;
     let effective_mode = match mode {
         SyncMode::Enqueue if BankingConfig::configured() && psu.is_some() => SyncMode::ClaimOnly,
         other => other,
     };
     with_bank(input, |db, bank| {
-        let psu_for_sync = psu.clone();
         let (status, payload) = match bank.sync(db, effective_mode, || {
-            client().map(|c| c.with_psu(psu_for_sync))
+            client().map(|c| c.with_psu(psu.clone()))
         }) {
             Ok(SyncOutcome::NeedsReconnect) => (
                 409,
@@ -215,8 +223,12 @@ fn sync(input: RouteInput<'_>, mode: SyncMode) -> HttpResponse {
                 }),
             ),
             Ok(SyncOutcome::Claimed { run, claimed }) => {
-                if claimed && let Some(psu) = psu {
-                    spawn_psu_sync(database, run.id, psu);
+                if claimed
+                    && let Some(psu) = psu
+                    && spawn_psu_sync(database, run.id, psu).is_err()
+                {
+                    let _ = fail_psu_sync(db, run.id);
+                    return internal_error();
                 }
                 (
                     if claimed { 202 } else { 200 },
@@ -302,5 +314,70 @@ fn disconnect(db: &mut Connection, bank: &BankConnection) -> HttpResponse {
             json!({"ok":true,"message":"Conexión bancaria desconectada."}),
         ),
         Ok(Disconnect::SigningFailed) | Err(_) => internal_error(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bank_sync::{begin_connection_sync, connections::create_connection, get_sync_run};
+
+    #[test]
+    fn failed_worker_start_releases_only_its_claim_and_is_not_reported_as_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.sqlite3");
+        let mut db = Connection::open(dir.path().join("bank.sqlite3")).unwrap();
+        ledger_sqlite_migrations::migrate(&mut db).unwrap();
+        for uid in ["one", "two"] {
+            let session = json!({"session_id":uid,"accounts":[{"uid":uid,"currency":"EUR"}]});
+            create_connection(&mut db, &session, "Test", "ES").unwrap();
+        }
+        let now = sqlite_timestamp(Utc::now());
+        let runs = claim_due_auto_syncs(&mut db, &now, &now).unwrap();
+        assert_eq!(runs.len(), 2);
+        let failed = runs[0].clone();
+        let active = runs[1].clone();
+        let response = start_auto_syncs(&mut db, runs, |id| {
+            if id == failed.id {
+                Err(io::Error::other("thread unavailable"))
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(response.status_code().0, 202);
+        assert_eq!(
+            serde_json::from_reader::<_, Value>(response.into_reader()).unwrap(),
+            json!({"ok":true,"started":1,"connection_ids":[active.connection_id]})
+        );
+        let connection = failed.connection_id.unwrap();
+        let check_failed = |db: &Connection, id| {
+            let run = get_sync_run(db, id).unwrap().unwrap();
+            assert_eq!(run.status, "failed");
+            assert!(run.finished_at.is_some());
+            assert_eq!(run.error, GENERIC_FAILURE);
+        };
+        check_failed(&db, failed.id);
+        let (retry, claimed) = begin_connection_sync(&mut db, connection, &now).unwrap();
+        assert!(claimed);
+        let id = retry.id;
+        let response = start_auto_syncs(&mut db, vec![retry], |id| {
+            spawn_psu_sync(
+                &missing,
+                id,
+                PsuContext::new("203.0.113.1", "test").unwrap(),
+            )
+        });
+        assert_eq!(response.status_code().0, 200);
+        assert_eq!(
+            serde_json::from_reader::<_, Value>(response.into_reader()).unwrap(),
+            json!({"ok":true,"started":0,"connection_ids":[]})
+        );
+        check_failed(&db, id);
+        assert!(!missing.exists());
+        assert!(begin_connection_sync(&mut db, connection, &now).unwrap().1);
+        assert_eq!(
+            begin_connection_sync(&mut db, active.connection_id.unwrap(), &now).unwrap(),
+            (active, false)
+        );
     }
 }

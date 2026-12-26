@@ -2,8 +2,6 @@ import type {BootstrapPayload} from "../../shared/model/bootstrap";
 import type {DashboardData, DashboardPreferences} from "../../shared/model/dashboard";
 import {DASHBOARD_WIDGET_IDS, dashboardWidgetDefinition} from "./widgets/dashboardWidgetRegistry";
 
-export {DASHBOARD_WIDGET_IDS};
-
 export function defaultDashboardPreferences(): DashboardPreferences {
   return {
     widget_order: [...DASHBOARD_WIDGET_IDS],

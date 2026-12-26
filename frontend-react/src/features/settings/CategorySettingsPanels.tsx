@@ -18,7 +18,7 @@ import {CategoryRuleApplicationHistory} from "./CategoryRuleApplicationHistory";
 import {CategoryRuleEditorPanel} from "./CategoryRuleEditorPanel";
 import {applicationScope, matchModeLabel, ruleCountLabel, ruleImpact, ruleScope, type CategorySettingsPanelsProps} from "./CategorySettingsModel";
 import {useRuleEditor} from "./useRuleEditor";
-import {CategoryEditor, revealEditorForm as revealForm, useCategoryEditor} from "./CategoryEditor";
+import {revealEditorForm as revealForm} from "./CategoryEditor";
 
 function RuleTransition(props: ComponentProps<typeof motion.div>) {
   const present = useIsPresent();
@@ -66,15 +66,9 @@ function RulePreviewSheet({preview, onReviewRule, onApply, onClose}: {
   </ActionSheet>;
 }
 
-export function CategorySettingsPanels(props: CategorySettingsPanelsProps) {
-  const categoryEditor = useCategoryEditor(props);
-  return <RuleSettingsPanels {...props} categoryEditor={categoryEditor} />;
-}
-
-export function RuleSettingsPanels(props: CategorySettingsPanelsProps & {categoryEditor?: ReturnType<typeof useCategoryEditor>}) {
+export function RuleSettingsPanels(props: CategorySettingsPanelsProps) {
   const {t} = useI18n();
-  const {categories, rules, load, setStatus, accounts = [], categoryEditor, showRules = true,
-    showCategoryList = true, openRuleList = false} = props;
+  const {categories, rules, load, setStatus, accounts = [], openRuleList = false} = props;
   const editor = useRuleEditor(props);
   const [rulePendingDeletion, setRulePendingDeletion] = useState<CategoryRule | null>(null);
   const [tested, setPreview] = useState<Preview | null>(null);
@@ -112,12 +106,7 @@ export function RuleSettingsPanels(props: CategorySettingsPanelsProps & {categor
     revealForm(target);
   }, [openRuleList, props.visible]);
 
-  const listCategories = categoryEditor && showCategoryList;
-  const title = t(listCategories ? showRules ? "settings.rules.catsAndRules" : "settings.rules.catsOnly" : "settings.rules.rulesOnly");
-  const detail = [
-    listCategories && `${categories.length} ${t(categories.length === 1 ? "settings.cat.categoryOne" : "settings.cat.categoryMany")}`,
-    showRules && (listCategories || rules.length > 1) && ruleCountLabel(rules.length),
-  ].filter(Boolean).join(" · ");
+  const title = t("settings.rules");
   const saved = rules.find((item) => item.id === editor.lastSavedId);
   const review = props.onReviewRule && ((rule: CategoryRule) => {
     const {id, description, kind, category, priority, match_mode, account, amount_min, amount_max} = rule;
@@ -127,47 +116,26 @@ export function RuleSettingsPanels(props: CategorySettingsPanelsProps & {categor
 
   return (
     <>
-      {categoryEditor && <CategoryEditor {...categoryEditor} />}
-      {showRules && editor.open && props.visible !== false && <CategoryRuleEditorPanel categories={categories} accounts={accounts} editor={editor} />}
+      {editor.open && props.visible !== false && <CategoryRuleEditorPanel categories={categories} accounts={accounts} editor={editor} />}
 
       {saved?.active && review && !editor.saving && <div className="rule-saved">
         <strong>{saved.description} → {saved.category.display_name}</strong>
         <Button variant="secondary" onClick={() => review(saved)}>{t("settings.rules.applyToPending")} <ArrowRight aria-hidden="true" /></Button>
       </div>}
 
-      <div ref={ruleListPanelRef} tabIndex={-1} role="region" aria-label={title} className={categoryEditor ? "dual-grid" : "automation-rule-list"}>
-        {(showCategoryList || showRules) ? <Panel>
+      <div ref={ruleListPanelRef} tabIndex={-1} role="region" aria-label={title} className="automation-rule-list">
+        <Panel>
           <SectionHeader
             title={title}
-            detail={detail ? detail + "." : undefined}
+            detail={rules.length > 1 ? ruleCountLabel(rules.length) + "." : undefined}
             action={<div className="inline-actions">
-              {categoryEditor && <Button variant="secondary" aria-haspopup="dialog" aria-disabled={categoryEditor.saving || undefined} onClick={(event) => {
-                event.currentTarget.focus({preventScroll: true});
-                categoryEditor.edit();
-              }}><Plus aria-hidden="true" />{t("settings.cat.newCategory")}</Button>}
-              {showRules && <Button data-new-rule variant="secondary" aria-haspopup="dialog" aria-disabled={editor.saving || undefined} onClick={(event) => {
+              <Button data-new-rule variant="secondary" aria-haspopup="dialog" aria-disabled={editor.saving || undefined} onClick={(event) => {
                 event.currentTarget.focus({preventScroll: true});
                 editor.toggle();
-              }}><Plus aria-hidden="true" />{t("settings.rules.titleNew")}</Button>}
+              }}><Plus aria-hidden="true" />{t("settings.rules.titleNew")}</Button>
             </div>}
           />
-          {listCategories && (categories.length ? (
-            <div className="stack-list compact-stack">
-              {categories.slice().sort((a, b) => a.display_name.localeCompare(b.display_name)).map((category) => (
-                <div className="list-card" key={`category-${category.id}`}>
-                  <strong>{category.display_name}</strong>
-                  <span>{t(category.kind === "expense" ? "settings.cat.expense" : "settings.cat.income")}{category.exclude_from_analytics ? t("settings.rules.excludedAnalytics") : ""}</span>
-                  <div className="inline-actions">
-                    <Button variant="secondary" onClick={(event) => {
-                      event.currentTarget.focus({preventScroll: true});
-                      categoryEditor.edit(category);
-                    }}>{t("common.edit")}</Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : <div className="empty-state empty-state--plain">{t("settings.rules.noCatsYet")}</div>)}
-          {showRules && (rules.length ? (
+          {rules.length ? (
             <div className="rule-catalog">
               {rules.map((rule) => (
                 <motion.div layout="position" transition={resultTransition} initial={editor.lastSavedId === rule.id && !reduceMotion ? {height: 0, opacity: 0} : false} animate={{height: "auto", opacity: 1}} className={`list-card rule-catalog-item ${editor.lastSavedId === rule.id ? "category-rule-entry-motion" : ""}`} key={rule.id}>
@@ -193,9 +161,8 @@ export function RuleSettingsPanels(props: CategorySettingsPanelsProps & {categor
                 </motion.div>
               ))}
             </div>
-          ) : <div className="empty-state empty-state--plain top-gap">{t("settings.rules.emptyRules")}</div>)}
-        </Panel> : null}
-
+          ) : <div className="empty-state empty-state--plain top-gap">{t("settings.rules.emptyRules")}</div>}
+        </Panel>
       </div>
       {preview && !actions.approval && props.visible !== false && <RulePreviewSheet preview={preview}
         onReviewRule={review} onApply={() => actions.confirm(preview)} onClose={() => setPreview(null)} />}

@@ -68,18 +68,12 @@ const navigateToSection = async (page: Page, section: string, heading: string) =
   );
   const desktopNavigation = page.locator(".desktop-rail .rail-nav");
   const usesDesktopNavigation = await desktopNavigation.isVisible();
-  const labels: Record<string, string> = {
-    dashboard: "Resumen",
-    transactions: "Movimientos",
-    review: "Revisión",
-    statistics: "Estadísticas",
-  };
   if (!usesDesktopNavigation && section === "settings") {
     await page.locator(".bottom-nav").getByRole("button", {name: "Más", exact: true}).click();
-    await page.getByRole("dialog", {name: "Más secciones"}).getByRole("button", {name: "Ajustes", exact: true}).click();
+    await page.getByRole("dialog", {name: "Más secciones"}).getByRole("button", {name: heading, exact: true}).click();
   } else {
     const navigation = usesDesktopNavigation ? desktopNavigation : page.locator(".bottom-nav");
-    await navigation.getByRole("button", {name: labels[section], exact: true}).click();
+    await navigation.getByRole("button", {name: heading, exact: true}).click();
   }
   await expect(page).toHaveURL((url) => (
     url.pathname === "/"
@@ -131,10 +125,10 @@ const inspectResponsiveSurface = (page: Page) => page.evaluate(() => {
     })) return true;
 
     if (element instanceof HTMLInputElement || element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement) {
-      if ([...element.labels].some((label) => hasText(label.textContent))) return true;
+      if ([...(element.labels ?? [])].some((label) => hasText(label.textContent))) return true;
       if (element instanceof HTMLInputElement && ["button", "reset", "submit"].includes(element.type) && hasText(element.value)) return true;
       if (element instanceof HTMLInputElement && element.type === "image" && hasText(element.alt)) return true;
-      if (hasText(element.placeholder)) return true;
+      if ("placeholder" in element && hasText(element.placeholder)) return true;
     }
 
     if (hasText(element.textContent) || hasText(element.getAttribute("title"))) return true;
@@ -212,13 +206,15 @@ test("las barras dejan sitio a cinco movimientos y tres propuestas completas en 
   await expect(card.getByRole("button", {name: "Importar movimiento"})).toBeInViewport({ratio: 1});
   await page.setViewportSize({width: 320, height: 667});
   await waitForSettledView(page, "Revisión");
-  await expect(page.locator("[data-review-item]")).toHaveCount(4);
-  const overlap = await page.locator(".review-identity").evaluateAll((cards) => cards.some((row) => {
+  const cards = page.locator("[data-review-item]");
+  await expect(cards).toHaveCount(4);
+  const invalidCards = await cards.evaluateAll((items) => items.filter((row) => {
     const amount = row.querySelector('[data-review-inline-field="amount"]')!.getBoundingClientRect();
     const date = row.querySelector("time")!.getBoundingClientRect();
-    return amount.bottom > date.top && amount.left < date.right && amount.right > date.left;
-  }));
-  expect(overlap).toBe(false);
+    return Math.min(amount.width, amount.height, date.width, date.height) <= 0
+      || (amount.bottom > date.top && amount.top < date.bottom && amount.left < date.right && amount.right > date.left);
+  }).map((row) => row.getAttribute("data-review-item")));
+  expect(invalidCards).toEqual([]);
   assertNoPageErrors();
 });
 
@@ -267,7 +263,6 @@ test("el catálogo y el rail desktop conservan geometría, teclado y persistenci
           const rowRect = row.getBoundingClientRect();
           const actionGroup = row.querySelector<HTMLElement>(".catalog-row-actions");
           const actionRect = actionGroup?.getBoundingClientRect();
-          const buttons = actionGroup ? [...actionGroup.querySelectorAll<HTMLElement>("button")] : [];
           return {
             row: {left: rowRect.left, right: rowRect.right},
             actions: actionRect ? {left: actionRect.left, right: actionRect.right} : null,
@@ -319,14 +314,12 @@ test("el catálogo y el rail desktop conservan geometría, teclado y persistenci
         const assertNoPageErrors = installPageErrorGuard(page);
         await page.setViewportSize({width: 1024, height: 900});
         await openApp(page, "/");
-        const storedLocalStorage = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)));
 
         const rail = page.locator("#desktop-rail, aside.desktop-rail").first();
         const compactState = page.locator(".app-frame.is-rail-collapsed");
         const desktopToggle = () => page.getByRole("button", {name: "Contraer barra lateral", exact: true});
         const expandedToggle = () => page.getByRole("button", {name: "Expandir barra lateral", exact: true});
 
-        try {
           for (const width of [1024, 1280]) {
             await page.evaluate(() => localStorage.clear());
             await page.setViewportSize({width, height: 900});
@@ -344,7 +337,6 @@ test("el catálogo y el rail desktop conservan geometría, teclado y persistenci
               return {
                 railWidth: railElement?.getBoundingClientRect().width ?? 0,
                 contentWidth: content?.getBoundingClientRect().width ?? 0,
-                documentWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
                 frameWidth: frame?.getBoundingClientRect().width ?? 0,
               };
             });
@@ -386,12 +378,6 @@ test("el catálogo y el rail desktop conservan geometría, teclado y persistenci
           await page.reload();
           await expect(page.locator("#desktop-rail, aside.desktop-rail")).toBeHidden();
           await expect(page.getByRole("button", {name: /barra lateral/i})).toBeHidden();
-        } finally {
-          await page.evaluate((snapshot) => {
-            localStorage.clear();
-            for (const [key, value] of Object.entries(snapshot)) localStorage.setItem(key, value);
-          }, storedLocalStorage);
-        }
 
         assertNoPageErrors();
       },

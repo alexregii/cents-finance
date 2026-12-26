@@ -1,7 +1,18 @@
 import type {Page} from "playwright/test";
-import {expect, installPageErrorGuard, openApp, runAppSteps, test} from "./helpers";
+import {apiContext, expect, installPageErrorGuard, openApp, runAppSteps, test} from "./helpers";
 
-const scenarioTimeout = 30_000;
+async function findCategory(page: Page, term: string) {
+  const response = await page.request.get(`/api/search/?q=${encodeURIComponent(term)}`);
+  const payload = await response.json();
+  const item = payload.groups.find((group: {id: string}) => group.id === "categories")?.items[0] as {id: string; title: string} | undefined;
+  expect(item?.id).toMatch(/^category:\d+$/);
+  return {id: Number(item!.id.slice("category:".length)), title: item!.title};
+}
+
+function decodedUrl(page: Page) {
+  return decodeURIComponent(page.url().replaceAll("+", " "));
+}
+
 const chromiumSteps: Array<{title: string; run: (page: Page) => Promise<void>}> = [];
 
 function addChromiumStep(title: string, run: (page: Page) => Promise<void>) {
@@ -50,11 +61,7 @@ test("Ctrl+K abre la categoría exacta y atrás/adelante restauran origen, consu
   const searchTerm = "Comida E2E";
   await openApp(page, sourceUrl);
 
-  const response = await page.request.get(`/api/search/?q=${encodeURIComponent(searchTerm)}`);
-  const payload = await response.json();
-  const category = payload.groups.find((group: {id: string}) => group.id === "categories")?.items[0];
-  expect(category?.id).toMatch(/^category:\d+$/);
-  const categoryId = Number(category.id.slice("category:".length));
+  const {id: categoryId} = await findCategory(page, searchTerm);
 
   await page.keyboard.press("Control+k");
   const dialog = page.getByRole("dialog", {name: "Buscar y ejecutar"});
@@ -67,7 +74,7 @@ test("Ctrl+K abre la categoría exacta y atrás/adelante restauran origen, consu
     && url.searchParams.get("settings_section") === "classification"
     && url.searchParams.get("category") === String(categoryId)
     && !url.searchParams.has("q"));
-  expect(page.url()).not.toContain(searchTerm);
+  expect(decodedUrl(page)).not.toContain(searchTerm);
   const row = page.locator(`.catalog-row[data-category-id="${categoryId}"]`);
   await expect(row).toBeVisible();
   await expect(row).toHaveAttribute("aria-current", "location");
@@ -94,13 +101,6 @@ addChromiumStep("el historial conserva cada búsqueda al encadenar categorías y
   const sourceUrl = "/?tab=transactions&kind=expense&month=2026-07";
   await openApp(page, sourceUrl);
 
-  const findCategory = async (term: string) => {
-    const response = await page.request.get(`/api/search/?q=${encodeURIComponent(term)}`);
-    const payload = await response.json();
-    const item = payload.groups.find((group: {id: string}) => group.id === "categories")?.items[0] as {id: string; title: string} | undefined;
-    expect(item?.id).toMatch(/^category:\d+$/);
-    return {id: Number(item!.id.slice("category:".length)), title: item!.title};
-  };
   const selectCategory = async (title: string) => {
     await page.keyboard.press("Control+k");
     const dialog = page.getByRole("dialog", {name: "Buscar y ejecutar"});
@@ -111,8 +111,8 @@ addChromiumStep("el historial conserva cada búsqueda al encadenar categorías y
     await result.click();
   };
 
-  const categoryB = await findCategory("Comida E2E");
-  const categoryC = await findCategory("Vivienda E2E");
+  const categoryB = await findCategory(page, "Comida E2E");
+  const categoryC = await findCategory(page, "Vivienda E2E");
   const rowB = page.locator(`.catalog-row[data-category-id="${categoryB.id}"]`);
   const rowC = page.locator(`.catalog-row[data-category-id="${categoryC.id}"]`);
 
@@ -125,8 +125,8 @@ addChromiumStep("el historial conserva cada búsqueda al encadenar categorías y
   const state = await page.evaluate(() => JSON.stringify(window.history.state));
   expect(state).not.toContain("Comida E2E");
   expect(state).not.toContain("Vivienda E2E");
-  expect(page.url()).not.toContain("Comida E2E");
-  expect(page.url()).not.toContain("Vivienda E2E");
+  expect(decodedUrl(page)).not.toContain("Comida E2E");
+  expect(decodedUrl(page)).not.toContain("Vivienda E2E");
 
   await page.goBack();
   await expect(page).toHaveURL((url) => url.searchParams.get("category") === String(categoryB.id));
@@ -157,11 +157,7 @@ addChromiumStep("el historial conserva cada búsqueda al encadenar categorías y
 addChromiumStep("buscar la categoría abierta conserva entradas distintas aunque la URL se repita", async (page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
   const term = "Comida E2E";
-  const response = await page.request.get(`/api/search/?q=${encodeURIComponent(term)}`);
-  const payload = await response.json();
-  const item = payload.groups.find((group: {id: string}) => group.id === "categories")?.items[0] as {id: string; title: string} | undefined;
-  expect(item?.id).toMatch(/^category:\d+$/);
-  const categoryId = Number(item!.id.slice("category:".length));
+  const {id: categoryId, title} = await findCategory(page, term);
   const categoryUrl = `/?settings_section=classification&category=${categoryId}&tab=settings`;
   const isCategoryUrl = (url: URL) => url.searchParams.get("tab") === "settings"
     && url.searchParams.get("settings_section") === "classification"
@@ -175,7 +171,7 @@ addChromiumStep("buscar la categoría abierta conserva entradas distintas aunque
   const dialog = page.getByRole("dialog", {name: "Buscar y ejecutar"});
   const search = dialog.getByPlaceholder("Buscar movimientos, cuentas, categorías…");
   await search.fill(term);
-  await dialog.getByRole("option", {name: new RegExp(item!.title)}).first().click();
+  await dialog.getByRole("option", {name: new RegExp(title)}).first().click();
   await expect(page).toHaveURL(isCategoryUrl);
   expect(page.url()).toBe(originalUrl);
   const state = await page.evaluate(() => JSON.stringify(window.history.state));
@@ -199,10 +195,9 @@ addChromiumStep("el deep link de categoría inactiva preserva borradores y filtr
   const sourceUrl = "/?tab=settings&settings_section=classification";
   const categoryName = `Archivada E2E ${Date.now()}`;
   await openApp(page, sourceUrl);
-  const csrfToken = (await page.context().cookies()).find((cookie) => cookie.name === "csrftoken")?.value;
-  expect(csrfToken).toBeTruthy();
-  const created = await page.request.post(`${new URL(page.url()).origin}/api/categories/`, {
-    headers: {"X-CSRFToken": csrfToken!},
+  const {origin, headers} = await apiContext(page);
+  const created = await page.request.post(`${origin}/api/categories/`, {
+    headers,
     data: {name: categoryName, kind: "expense", parent: "", color: "#777777", icon: "", active: false, exclude_from_analytics: false},
   });
   expect(created.status()).toBe(201);
@@ -244,7 +239,7 @@ addChromiumStep("el deep link de categoría inactiva preserva borradores y filtr
   await expect(page).toHaveURL((url) => url.searchParams.get("category") === String(categoryId)
     && url.searchParams.get("tab") === "settings"
     && !url.searchParams.has("q"));
-  expect(page.url()).not.toContain(categoryName);
+  expect(decodedUrl(page)).not.toContain(categoryName);
   const row = page.locator(`.catalog-row[data-category-id="${categoryId}"]`);
   await expect(row).toBeVisible();
   await expect(row).toHaveAttribute("aria-current", "location");
@@ -283,5 +278,5 @@ addChromiumStep("un ID de categoría inexistente ofrece una salida accionable", 
 });
 
 test("Ctrl+K conserva deep links, historial y estados de catálogo @chromium-only", async ({browser}, testInfo) => {
-  await runAppSteps(browser, testInfo, chromiumSteps, (step, page) => step.run(page), {defaultTimeoutMs: scenarioTimeout});
+  await runAppSteps(browser, testInfo, chromiumSteps, (step, page) => step.run(page));
 });

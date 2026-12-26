@@ -7,6 +7,7 @@ import {useAsyncAction} from "../../shared/hooks/useAsyncAction";
 import {t, useI18n} from "../../shared/i18n/catalog";
 import {errorMessage} from "../../shared/lib/errors";
 import {classifyWebAuthnError, createPasskeyCredential, isWebAuthnSupported} from "../../shared/lib/webauthn";
+import {FormField, Input} from "../../ui/controls/FormField";
 import {Button} from "../../ui/controls/Button";
 import {useRequestScope} from "../../shared/hooks/useLatestRead";
 import {formatDateTime} from "../../format";
@@ -59,10 +60,6 @@ export function SecurityPanel({setStatus}: {setStatus: (message: string) => void
       setRegisterError(tr("auth.passwordRequired"));
       return;
     }
-    if (!webAuthnSupported) {
-      setRegisterError(tr("settings.security.passkeysUnsupported"));
-      return;
-    }
     void runRegister(async () => {
       const current = registration.begin();
       try {
@@ -100,7 +97,7 @@ export function SecurityPanel({setStatus}: {setStatus: (message: string) => void
   if (!data && !loadError) {
     return (
       <section className="settings-security" tabIndex={-1}>
-        <SectionHeader title={tr("settings.security.title")} detail={tr("settings.security.detail")} />
+        <SectionHeader title={tr("settings.section.security.title")} detail={tr("settings.security.detail")} />
         <LoadingPanel label={tr("settings.security.loading")} />
       </section>
     );
@@ -109,7 +106,7 @@ export function SecurityPanel({setStatus}: {setStatus: (message: string) => void
   if (!data && loadError) {
     return (
       <section className="settings-security" tabIndex={-1}>
-        <SectionHeader title={tr("settings.security.title")} detail={tr("settings.security.detail")} />
+        <SectionHeader title={tr("settings.section.security.title")} detail={tr("settings.security.detail")} />
         <ErrorBanner message={loadError} />
         <div className="recovery-actions">
           <Button variant="secondary" disabled={loading} onClick={() => void refresh()}>{tr("common.retry")}</Button>
@@ -123,7 +120,7 @@ export function SecurityPanel({setStatus}: {setStatus: (message: string) => void
 
   return (
     <section className="settings-security" tabIndex={-1}>
-      <SectionHeader title={tr("settings.security.title")} detail={tr("settings.security.detail")} />
+      <SectionHeader title={tr("settings.section.security.title")} detail={tr("settings.security.detail")} />
 
       <div
         className="settings-security-status"
@@ -177,10 +174,8 @@ export function SecurityPanel({setStatus}: {setStatus: (message: string) => void
         {data?.enabled && webAuthnSupported ? (
           <form className="settings-passkey-form" onSubmit={handleRegister}>
             <h4>{tr("settings.security.addTitle")}</h4>
-            <label className="ui-field">
-              <span className="ui-field__label">{tr("settings.security.keyName")}</span>
-              <input
-                className="ui-input"
+            <FormField label={tr("settings.security.keyName")}>
+              <Input
                 name="name"
                 value={keyName}
                 onChange={(event) => setKeyName(event.target.value)}
@@ -190,18 +185,16 @@ export function SecurityPanel({setStatus}: {setStatus: (message: string) => void
                 required
                 disabled={registering}
               />
-            </label>
-            <label className="ui-field">
-              <span className="ui-field__label">{tr("settings.security.currentPassword")}</span>
-              <input
-                className="ui-input"
+            </FormField>
+            <FormField label={tr("settings.security.currentPassword")}>
+              <Input
                 name="password"
                 type="password"
                 autoComplete="current-password"
                 required
                 disabled={registering}
               />
-            </label>
+            </FormField>
             {registerError ? <p role="alert" className="message error">{registerError}</p> : null}
             {registerNotice ? <p role="status" className="settings-security-notice">{registerNotice}</p> : null}
             <Button type="submit" variant="primary" loading={registering} loadingLabel={tr("settings.security.registering")}>

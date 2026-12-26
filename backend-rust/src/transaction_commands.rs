@@ -5,7 +5,7 @@ use crate::financial_read_models::{invalidate_after_edit, invalidate_aggregates}
 use crate::json_body::strict_id;
 use crate::ledger::transactions::StoredTransaction;
 use crate::ledger::write_receipt::{self, Conflict, Intent, Operation};
-use crate::ledger::{Cents, balances::parse_django_date, django_form_date, django_money_field};
+use crate::ledger::{Cents, django_form_date, django_money_field};
 use crate::ledger::{format_cents as decimal_text, write_one};
 use crate::recurrence_schedule::{PaymentEdit, edited_payment, match_recurring_occurrence};
 use crate::transaction_allocations::{self as allocations, TransactionAllocationError};
@@ -247,7 +247,9 @@ pub(crate) fn save(
     let mut input = parse_fields(&tx, payload, existing.as_ref())?;
     let parts = parse_allocations(payload)
         .map_err(Error::Invalid)?
-        .map(|raw| allocations::normalize_allocation_payload(&tx, &raw, &input.kind, input.amount))
+        .map(|raw| {
+            allocations::normalize_for_transaction(&tx, &raw, &input.kind, input.amount, target)
+        })
         .transpose()?;
     if let Some(upload) = attachment {
         upload.validate().map_err(Error::attachment)?;
@@ -420,7 +422,7 @@ impl TransactionFields {
             }
             return Ok((old.movement.id, reopened));
         }
-        let inserted = tx.execute(
+        write_one(tx,
             "INSERT INTO ledger_transaction
              (kind,amount,account_id,date,description,category_id,refund_for_id,notes,fingerprint,id,
               source,transfer_group,recurring_occurrence_id,archived,created_at,updated_at,allocation_revision)
@@ -428,9 +430,6 @@ impl TransactionFields {
               strftime('%Y-%m-%d %H:%M:%f','now'),strftime('%Y-%m-%d %H:%M:%f','now'),0)",
             values,
         )?;
-        if inserted != 1 {
-            return Err(Error::Storage);
-        }
         Ok((tx.last_insert_rowid(), false))
     }
 
@@ -444,11 +443,7 @@ impl TransactionFields {
         let resized = self.kind != previous.kind || self.amount != previous.amount;
         if !includes_parts
             && (resized || self.category_id != previous.category_id)
-            && tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM ledger_transactionallocation WHERE transaction_id=?1)",
-                [previous.id],
-                |row| row.get::<_, bool>(0),
-            )?
+            && !old.explicit_allocations.is_empty()
         {
             return Err(Error::invalid(
                 "Incluye allocations para mantener la suma de las partidas al cambiar importe o categoría.",
@@ -597,9 +592,8 @@ fn parse_fields(
     let previous_purchase = old.and_then(|r| r.refund_for);
     let mut purchase_date = None;
     if let Some(id) = refund_for_id {
-        let reference = parse_django_date(raw_date)
-            .ok()
-            .flatten()
+        let reference = date
+            .clone()
             .or_else(|| old.map(|r| r.movement.date.clone()))
             .unwrap_or_else(|| {
                 chrono::Utc::now()

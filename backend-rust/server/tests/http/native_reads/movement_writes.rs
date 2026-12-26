@@ -43,25 +43,35 @@ fn missing_related_rows_roll_back_before_returning_a_write_error() {
         db.execute_batch("ALTER TABLE ledger_attachment RENAME TO unavailable;")
             .unwrap();
         let path = format!("/api/transactions/{}/", tx["id"]);
-        let edited = submit(
-            server,
-            "PATCH",
-            &path,
-            &json!({"amount":"25.45","tag_names":"otro"}),
-        );
-        assert_eq!(edited.status, 500);
-        let amount: String = db
-            .query_row(
-                "SELECT CAST(amount AS TEXT) FROM ledger_transaction",
-                [],
-                |r| r.get(0),
+        let edit = || {
+            submit(
+                server,
+                "PATCH",
+                &path,
+                &json!({"amount":"25.45","tag_names":"otro"}),
             )
-            .unwrap();
-        assert_eq!(amount, "10.03");
-        let tag: String = db
-            .query_row("SELECT name FROM ledger_tag", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(tag, "mensual");
+        };
+        let unchanged = || {
+            let state: (String, String, i64) = db.query_row(
+                "SELECT CAST(t.amount AS TEXT),group_concat(tag.name),(SELECT count(*) FROM ledger_tag)
+                 FROM ledger_transaction t JOIN ledger_transaction_tags link ON link.transaction_id=t.id
+                 JOIN ledger_tag tag ON tag.id=link.tag_id WHERE t.id=?1 GROUP BY t.id",
+                [tx["id"].as_i64().unwrap()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            ).unwrap();
+            assert_eq!(state, ("10.03".into(), "mensual".into(), 1));
+        };
+        assert_eq!(edit().status, 500);
+        unchanged();
+        db.execute_batch(
+            "ALTER TABLE unavailable RENAME TO ledger_attachment;
+             CREATE TRIGGER lose_tag AFTER INSERT ON ledger_transaction_tags
+             BEGIN DELETE FROM ledger_transaction_tags WHERE transaction_id=NEW.transaction_id; END;",
+        ).unwrap();
+        let edited = edit();
+        assert_eq!(edited.status, 500);
+        assert_eq!(edited.json(), response.json());
+        unchanged();
     });
 }
 
@@ -122,7 +132,7 @@ fn matching_a_recurring_charge_does_not_give_a_split_a_second_category() {
         let created = create(server, &data);
         assert_eq!(created.status, 201);
         let transaction = &created.json()["transaction"];
-        assert_eq!(transaction["category"], Value::Null);
+        assert_eq!(transaction.get("category"), Some(&Value::Null));
         assert_eq!(transaction["allocations"].as_array().unwrap().len(), 2);
         let count: i64 = db
             .query_row(
@@ -201,9 +211,7 @@ fn edit_keeps_receipt_and_splits_in_the_same_write() {
     with_ledger(|server, db| {
         let created = create(server, &purchase()).json();
         let path = format!("/api/transactions/{}/", created["transaction"]["id"]);
-        let csrf = server
-            .exchange("GET", "/api/imports/", None, &[], None, None)
-            .cookie("csrftoken");
+        let csrf = super::imports_csrf(server);
         let patch = |name, content| {
             let body = format!(
                 "--edit\r\nContent-Disposition: form-data; name=\"description\"\r\n\r\n{name}\r\n\

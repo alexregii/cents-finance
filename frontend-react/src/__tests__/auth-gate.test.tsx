@@ -5,10 +5,7 @@ import {AUTH_INVALIDATED_EVENT} from "../shared/api/client";
 import {setLocale} from "../shared/i18n/locale";
 import {APP_PREFERENCES_STORAGE_KEY} from "../shared/lib/appPreferences";
 
-const jsonResponse = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), {
-  status,
-  headers: {"Content-Type": "application/json"},
-});
+const jsonResponse = (payload: unknown, status = 200) => Response.json(payload, {status});
 
 const sessionPayload = (overrides: Record<string, unknown> = {}) => ({
   ok: true,
@@ -46,6 +43,7 @@ describe("application authentication gate", () => {
     renderGate();
     expect(screen.queryByText("Datos financieros privados")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Comprobando la sesión");
+    expect(window.localStorage.getItem("miscuentas.api./api/bootstrap/")).toBeNull();
     finishSession?.(jsonResponse(sessionPayload({authenticated: true, username: "operator", expires_at: new Date(Date.now() + 3600000).toISOString()})));
     expect(await screen.findByText("Datos financieros privados")).toBeInTheDocument();
 
@@ -54,9 +52,10 @@ describe("application authentication gate", () => {
       .mockResolvedValueOnce(jsonResponse(sessionPayload()))
       .mockResolvedValueOnce(jsonResponse(sessionPayload({authenticated: true, username: "operator", expires_at: new Date(Date.now() + 3600000).toISOString()})));
     vi.stubGlobal("fetch", loginFetch);
-    window.localStorage.setItem("miscuentas.api./api/bootstrap/", "previous session data");
     renderGate();
     await screen.findByRole("heading", {name: "Inicia sesión"});
+    window.localStorage.setItem("miscuentas.api./api/bootstrap/", "previous session data");
+    expect(window.localStorage.getItem("miscuentas.api./api/bootstrap/")).toBe("previous session data");
     fireEvent.change(screen.getByLabelText("Usuario"), {target: {value: "operator"}});
     fireEvent.change(screen.getByLabelText("Contraseña"), {target: {value: "fake-test-password"}});
     fireEvent.click(screen.getByRole("button", {name: "Entrar"}));
@@ -67,10 +66,12 @@ describe("application authentication gate", () => {
 
     resetScenario();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(sessionPayload({authenticated: true, username: "operator", expires_at: new Date(Date.now() + 3600000).toISOString()}))));
-    window.localStorage.setItem("miscuentas.api./api/bootstrap/", "session data");
-    window.localStorage.setItem("miscuentas.session.transactions.saved-views.v1", "private filter criteria");
     renderGate();
     await screen.findByText("Datos financieros privados");
+    window.localStorage.setItem("miscuentas.api./api/bootstrap/", "session data");
+    window.localStorage.setItem("miscuentas.session.transactions.saved-views.v1", "private filter criteria");
+    expect(window.localStorage.getItem("miscuentas.api./api/bootstrap/")).toBe("session data");
+    expect(window.localStorage.getItem("miscuentas.session.transactions.saved-views.v1")).toBe("private filter criteria");
     await act(async () => { window.dispatchEvent(new CustomEvent(AUTH_INVALIDATED_EVENT)); });
     await screen.findByRole("heading", {name: "Inicia sesión"});
     await waitFor(() => expect(window.localStorage.getItem("miscuentas.api./api/bootstrap/")).toBeNull());
@@ -116,8 +117,11 @@ describe("application authentication gate", () => {
     renderGate();
     await act(async () => { window.dispatchEvent(new StorageEvent("storage", {key: "miscuentas.auth.logout_at", newValue: "123"})); });
     expect(await screen.findByRole("heading", {name: "Inicia sesión"})).toBeInTheDocument();
-    finishSession?.(jsonResponse(sessionPayload({authenticated: true, username: "operator", expires_at: new Date(Date.now() + 3600000).toISOString()})));
-    await waitFor(() => expect(screen.queryByText("Datos financieros privados")).not.toBeInTheDocument());
+    await act(async () => {
+      finishSession?.(jsonResponse(sessionPayload({authenticated: true, username: "operator", expires_at: new Date(Date.now() + 3600000).toISOString()})));
+      await new Promise((done) => window.setTimeout(done, 0));
+    });
+    expect(screen.queryByText("Datos financieros privados")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", {name: "Inicia sesión"})).toBeInTheDocument();
   });
 

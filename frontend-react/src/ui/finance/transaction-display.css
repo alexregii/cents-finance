@@ -89,11 +89,8 @@
   color: var(--expense);
 }
 
-.ui-transaction-status--ready,
-.ui-transaction-status--prepared {
+.ui-transaction-status--ready {
   border-color: color-mix(in srgb, var(--income) 42%, var(--ui-separator));
   background: color-mix(in srgb, var(--income) 9%, var(--ui-surface));
   color: var(--income);
 }
-
-.ui-transaction-status--incorporated { background: transparent; }

@@ -1,6 +1,8 @@
 //! Exercise the real key reader, SQLCipher snapshot, ZIP and file restoration.
 use backup_rust::{BackupConfig, BackupError, create_backup, verify_archive_media};
-use cents_storage::{MEDIA, check_attachment, encode, open, read, verify_media};
+use cents_storage::{
+    MEDIA, check_attachment, encode, open, read, verify_attachments, verify_media,
+};
 use chrono::TimeZone;
 use std::{fs, io::Write, process::Command};
 use zip::ZipArchive;
@@ -146,14 +148,31 @@ fn media_references_and_lengths_are_checked_before_reading() {
         "a//b",
         "a/./b",
         "a/",
-        "missing",
+        "a\0b",
     ] {
         db.execute("DELETE FROM ledger_attachment", []).unwrap();
         db.execute("INSERT INTO ledger_attachment VALUES (?1)", [path])
             .unwrap();
+        assert!(verify_attachments(&db, |_| panic!("unexpected read of {path:?}")).is_err());
         assert!(verify_media(&db, dir.path()).is_err());
     }
-    for size in [0, 2, 4, cents_storage::MAX_SEALED_FILE + 1] {
+    db.execute("UPDATE ledger_attachment SET file='missing'", [])
+        .unwrap();
+    let mut checked = false;
+    verify_attachments(&db, |name| {
+        assert_eq!(name, "missing");
+        checked = true;
+        Ok(())
+    })
+    .unwrap();
+    assert!(checked);
+    assert!(verify_media(&db, dir.path()).is_err());
+    for size in [2, 4] {
         assert!(check_attachment(&b"abc"[..], size).is_err());
+    }
+    for size in [0, cents_storage::MAX_SEALED_FILE + 1] {
+        let mut reader = std::io::Cursor::new(b"abc");
+        assert!(check_attachment(&mut reader, size).is_err());
+        assert_eq!(reader.position(), 0);
     }
 }

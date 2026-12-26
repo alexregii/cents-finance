@@ -2,14 +2,12 @@ use crate::native;
 
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 fn rust_process(base: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_backend-rust"));
     command
         .arg("seed_defaults")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .current_dir(base)
         .env("APP_BASE_DIR", base)
         .env("DATABASE_PATH", base.join("data/db.sqlite3"))

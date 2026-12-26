@@ -78,15 +78,17 @@ describe("AccountsView", () => {
     expect(await screen.findByText("Sin sincronizaciones completadas")).toBeVisible();
     expect(screen.queryByText(/Sincronizada|Nunca/)).not.toBeInTheDocument();
     expect(api.accountDetail).toHaveBeenCalledTimes(2);
-    expect(balance).toHaveValue("65.4");
+    expect(screen.getByLabelText("Saldo según el extracto")).toHaveValue("65.4");
   });
 
   it("presents the counts and available sync actions supplied by the server", () => {
     const current = {...account, transaction_count: 1};
     const other = {...account, id: 2, name: "Otra", transaction_count: 0};
     render(<AccountsView {...props} accounts={[current, other]} connections={[{...connection, can_sync: false}]} />);
-    expect(screen.getByRole("button", {name: "Abrir detalle de Día a día"})).toHaveTextContent("1 movimiento");
-    expect(screen.getByRole("button", {name: "Abrir detalle de Otra"})).toHaveTextContent("0 movimientos");
+    const first = screen.getByRole("button", {name: "Abrir detalle de Día a día"});
+    const second = screen.getByRole("button", {name: "Abrir detalle de Otra"});
+    expect(within(first).getByText("1 movimiento")).toBeVisible();
+    expect(within(second).getByText("0 movimientos")).toBeVisible();
     expect(screen.getByText("Sin sincronizaciones completadas")).toBeVisible();
     expect(screen.queryByRole("button", {name: "Sincronizar Prueba"})).not.toBeInTheDocument();
   });
@@ -343,7 +345,7 @@ describe("AccountDetailView", () => {
   const at = (id: number) => <AccountDetailView accountId={id} onBack={vi.fn()} onEdit={vi.fn()} onOpenTransactions={vi.fn()} onSync={vi.fn()} />;
 
   it("uses the last day of the server statement for the initial date and upper limit", async () => {
-    vi.setSystemTime(new Date(2026, 7, 1, 0, 30));
+    vi.setSystemTime(new Date("2026-08-01T12:30:00Z"));
     try {
       render(at(1));
       const date = await screen.findByLabelText("Fecha del extracto");
@@ -367,7 +369,7 @@ describe("AccountDetailView", () => {
     const next = await screen.findByLabelText("Saldo según el extracto");
     fireEvent.change(next, {target: {value: "25.03"}});
     await act(async () => finish({ok: true, snapshot}));
-    expect(next).toHaveValue("25.03");
+    expect(screen.getByLabelText("Saldo según el extracto")).toHaveValue("25.03");
     expect(screen.queryByText("Hay una diferencia pendiente de revisar.")).not.toBeInTheDocument();
   });
 
@@ -438,6 +440,6 @@ describe("AccountDetailView", () => {
     fireEvent.change(balance, {target: {value: "50"}});
     await act(async () => finish({ok: true, snapshot}));
     expect(await screen.findByText("Hay una diferencia pendiente de revisar.")).toBeInTheDocument();
-    expect(balance).toHaveValue("50");
+    expect(screen.getByLabelText("Saldo según el extracto")).toHaveValue("50");
   });
 });

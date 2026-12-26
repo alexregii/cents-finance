@@ -2,7 +2,7 @@ use crate::native;
 
 use backend_rust::transaction_queries;
 use rusqlite::Connection;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 
 fn db() -> Connection {
@@ -73,7 +73,7 @@ fn recent_and_canonical_projections_do_not_share_legacy_fallbacks() {
     c.execute_batch("UPDATE ledger_transaction SET category_id=999 WHERE id=11")
         .unwrap();
     assert!(recent().is_err());
-    assert!(canonical()["category"].is_null());
+    assert_eq!(canonical().get("category"), Some(&Value::Null));
     c.execute_batch(
         "UPDATE ledger_transaction SET category_id=NULL WHERE id=11;
          INSERT INTO ledger_transactionallocation(transaction_id,category_id,amount,position)
@@ -81,7 +81,10 @@ fn recent_and_canonical_projections_do_not_share_legacy_fallbacks() {
     )
     .unwrap();
     assert!(recent().is_err());
-    assert!(canonical()["allocations"][0]["category"].is_null());
+    assert_eq!(
+        canonical()["allocations"][0].get("category"),
+        Some(&Value::Null)
+    );
 }
 
 #[test]
@@ -450,8 +453,11 @@ fn ledger_actions_follow_the_same_refund_and_origin_rules_as_writes() {
 }
 
 #[test]
-fn attachments_and_actions_are_resolved_by_the_ledger_before_pagination() {
+fn attachments_filter_before_pagination_and_actions_are_opt_in_on_selected_rows() {
     let c = db();
+    for id in 12..=60 {
+        native::movement(&c, id, "expense", "0.01", "2025-06-03", Some(1), "Purchase");
+    }
     attach_csv_origin(&c);
     c.execute_batch(
         "UPDATE ledger_transaction SET category_id=NULL WHERE id=10;
@@ -464,18 +470,32 @@ fn attachments_and_actions_are_resolved_by_the_ledger_before_pagination() {
     let list = |query, prefer| {
         transaction_queries::transaction_list_get_with_preference(&c, query, prefer)
     };
+    let first = list("", Some(r#"include="actions""#));
+    assert_eq!(first.status, 200, "{}", first.body);
+    assert_eq!(first.body["count"], 51);
+    let rows = first.body["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 50);
+    assert_eq!(rows[0]["id"], 11);
+    assert!(rows.iter().all(|row| row["id"] != 10));
+    assert_eq!(
+        rows[0]["actions"],
+        json!({
+            "edit":true,"archive":true,"reopen":false,"allocate":true,"categorize":true
+        })
+    );
+
     let query = "has_attachment=1";
-    assert!(
-        list(query, None).body["results"][0]
-            .get("actions")
-            .is_none()
-    );
-    assert!(
-        list(query, Some(r#"include="income_categories""#)).body["results"][0]
-            .get("actions")
-            .is_none()
-    );
+    for prefer in [None, Some(r#"include="income_categories""#)] {
+        let page = list(query, prefer);
+        assert_eq!(page.status, 200, "{}", page.body);
+        let row = &page.body["results"][0];
+        assert_eq!(row["id"], 10);
+        assert!(row.get("actions").is_none());
+    }
     let result = list(query, Some(r#"return=representation, include="actions""#));
+    assert_eq!(result.status, 200, "{}", result.body);
+    assert_eq!(result.body["results"][0]["id"], 10);
+    assert_eq!(result.body["results"].as_array().unwrap().len(), 1);
     assert_eq!(result.body["count"], 1);
     assert_eq!(result.body["summary"]["expense"], 12.34);
     assert_eq!(
@@ -498,13 +518,6 @@ fn attachments_and_actions_are_resolved_by_the_ledger_before_pagination() {
     assert_eq!(
         transaction_queries::transaction_list_get(&c, "has_attachment=invalid").status,
         400
-    );
-    let result = list("", Some(r#"include="actions""#));
-    assert_eq!(
-        result.body["results"][0]["actions"],
-        json!({
-            "edit":true,"archive":true,"reopen":false,"allocate":true,"categorize":true
-        })
     );
 }
 

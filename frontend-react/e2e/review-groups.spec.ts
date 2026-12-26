@@ -99,7 +99,7 @@ test.describe("M14 agrupación de reglas en la cola y conflictos parciales @chro
         const response = page.waitForResponse((item) => item.url().includes("/api/bank-review/bulk/") && item.ok());
         await preview.getByRole("button", {name: "Importar 1 movimiento", exact: true}).click();
         await response;
-        expect(mock.bulkRequests[0]?.rows).toEqual([14000]);
+        expect(mock.bulkRequests).toEqual([{action: "confirm", rows: [14000], categories: {14000: "3"}}]);
         await expect(preview).toHaveCount(0);
         await expect(bank.locator('[data-review-item="bank:14001"]')).toBeVisible();
         assertNoPageErrors();
@@ -110,28 +110,18 @@ test.describe("M14 agrupación de reglas en la cola y conflictos parciales @chro
       run: async (page) => {
         const assertNoPageErrors = installPageErrorGuard(page);
         const mock = await mockBankGroupApi(page, (payload) => {
-          const template = payload.rows.find((row) => row.id === 2);
-          expect(template).toBeTruthy();
-          const food = template!.category ?? template!.suggested_category;
+          const rows: TestBankRow[] = groupedRuleRows(payload, 6, 11000);
+          const food = rows[0].category;
           const home = payload.categories.find((category) => category.display_name === "Vivienda E2E");
           expect(food).toBeTruthy();
           expect(home).toBeTruthy();
-          const accountId = template!.bank_account.account.id as number;
-          const ruleFood = {id: 700, description: "Compra agrupada", kind: template!.kind, category: food, priority: 1, match_mode: "starts_with", account_id: accountId, amount_min: null, amount_max: null};
-          const ruleHome = {id: 701, description: "Compra", kind: template!.kind, category: home!, priority: 2, match_mode: "starts_with", account_id: accountId, amount_min: null, amount_max: null};
-          return Array.from({length: 6}, (_, index) => ({
-            ...template,
-            id: 11000 + index,
-            description: `Compra agrupada ${String(index + 1).padStart(2, "0")}`,
-            category: food,
-            suggested_category: food,
+          const ruleFood = rows[0].category_rule_matches[0];
+          const ruleHome = {...ruleFood, id: 701, description: "Compra", category: home, priority: 2};
+          return rows.map((row, index) => ({
+            ...row,
             category_rule_matches: index === 4 ? [ruleFood, ruleHome] : [ruleFood],
-            review: {...template!.review, can_select: index !== 5, warnings: index === 5 ? ["possible-duplicate"] : []},
-          possible_duplicate: index === 5,
-            possible_transfer: false,
-            fee_transaction_id: null,
-            prediction: null,
-            status: "pending",
+            review: {...row.review, can_select: index !== 5, warnings: index === 5 ? ["possible-duplicate"] : []},
+            possible_duplicate: index === 5,
           }));
         }, (request) => {
           const removed = request.rows.slice(0, 2);
@@ -172,9 +162,11 @@ test.describe("M14 agrupación de reglas en la cola y conflictos parciales @chro
         await partialResponse;
         await expect.poll(() => mock.bulkRequests.length).toBe(1);
         await expect(page.getByText(/Se han procesado 2 movimientos\. Queda 1 movimiento por revisar\./)).toBeVisible();
-        const bulkPayload = mock.bulkRequests[0];
-        expect(bulkPayload?.rows).toEqual([11000, 11001, 11002]);
-        expect(new Set(Object.values(bulkPayload?.categories ?? {}))).toEqual(new Set([String(bulkPayload?.categories?.["11000"])]));
+        expect(mock.bulkRequests[0]).toEqual({
+          action: "confirm",
+          rows: [11000, 11001, 11002],
+          categories: {11000: "3", 11001: "3", 11002: "3"},
+        });
         await expect(bank.getByRole("button", {name: /Ver detalle: Compra agrupada/})).toHaveCount(0);
         await expect(bank.locator('[data-review-item="bank:11002"]').getByRole("button", {name: "Categoría: Comida E2E"})).toBeVisible();
         await expect(bank.locator('[data-review-item="bank:11003"]').getByRole("button", {name: "Categoría: Vivienda E2E"})).toBeVisible();

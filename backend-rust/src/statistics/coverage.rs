@@ -29,14 +29,10 @@ pub(super) fn statistics_coverage(
         params![start.to_string(), end.to_string()],
         |row| row.get::<_, i64>(0),
     )?;
-    let connections =
-        connection.query_row("SELECT count(*) FROM ledger_bankconnection", [], |row| {
-            row.get::<_, i64>(0)
-        })?;
-    let last_synced = connection.query_row(
-        "SELECT max(last_synced_at) FROM ledger_bankconnection",
+    let (connections, last_synced): (i64, Option<String>) = connection.query_row(
+        "SELECT count(*), max(last_synced_at) FROM ledger_bankconnection",
         [],
-        |row| row.get::<_, Option<String>>(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
 
     let banking_status = if connections == 0 {
@@ -51,24 +47,14 @@ pub(super) fn statistics_coverage(
                 |row| row.get(0),
             )
             .optional()?;
-        let cutoff = freshness_cutoff(clock);
-        let stale_sync = connection.query_row(
-            "SELECT count(*) FROM ledger_bankconnection
-             WHERE last_synced_at IS NULL OR substr(last_synced_at, 1, 19) < ?1",
-            params![cutoff],
-            |row| row.get::<_, i64>(0),
-        )? > 0;
-        let unhealthy_connection = connection.query_row(
-            "SELECT count(*) FROM ledger_bankconnection
-             WHERE sync_status = 'error' OR status != 'authorized'",
-            [],
-            |row| row.get::<_, i64>(0),
-        )? > 0;
-        if pending_banking > 0
-            || latest_run.as_deref() == Some("failed")
-            || stale_sync
-            || unhealthy_connection
-        {
+        let needs_attention: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM ledger_bankconnection
+             WHERE last_synced_at IS NULL OR substr(last_synced_at, 1, 19) < ?1
+                OR sync_status = 'error' OR status != 'authorized')",
+            [freshness_cutoff(clock)],
+            |row| row.get(0),
+        )?;
+        if pending_banking > 0 || latest_run.as_deref() == Some("failed") || needs_attention {
             "attention"
         } else {
             "current"

@@ -57,11 +57,9 @@
 }
 
 .planning-projection-panel,
-.planning-candidates-panel {
-  display: grid;
-  gap: var(--space-sm);
-}
-
+.planning-candidates-panel,
+.planning-watchlist,
+.planning-candidate-list,
 .planning-composers,
 .planning-tracking,
 .planning-rule-groups,
@@ -77,8 +75,6 @@
   align-items: start;
   gap: 1.25rem;
 }
-
-.planning-decisions-section { grid-column: 1 / -1; }
 
 .planning-margin-card,
 .planning-calendar-month {
@@ -313,7 +309,6 @@ a.planning-margin-alert:hover {
   min-height: 2.5rem;
   text-wrap: balance;
 }
-.planning-margin-details p { margin: 0; line-height: 1.45; }
 
 .planning-period-note,
 .planning-candidate-empty,
@@ -390,7 +385,6 @@ a.planning-margin-alert:hover {
 .planning-annual-reserves strong { overflow-wrap: anywhere; }
 .planning-annual-reserves small { color: var(--ink-2); }
 .planning-annual-reserves .ui-button { justify-self: end; }
-
 
 .planning-objective-manage.ui-button {
   --illustration-size: 35px;
@@ -555,12 +549,6 @@ a.planning-margin-alert:hover {
   font-size: 1.05rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-}
-
-.planning-watchlist,
-.planning-candidate-list {
-  display: grid;
-  gap: var(--space-sm);
 }
 
 .planning-candidates-panel.is-empty {

@@ -1,5 +1,5 @@
 import {cleanup, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
-import {afterEach, describe, expect, it, vi} from "vitest";
+import {describe, expect, it, vi} from "vitest";
 import type {PreparedReview} from "../features/review/adapters/reviewAdapterTypes";
 import {ReviewRuleGroups} from "../features/review/ReviewRuleGroups";
 import type {ReviewRuleConflict, ReviewRuleGroup} from "../features/review/reviewRuleModel";
@@ -29,11 +29,6 @@ const conflict = (): ReviewRuleConflict => ({
   prepared: preparedRow(51),
   matches: [],
   reason: "Varias reglas coinciden con categorías distintas.",
-});
-
-afterEach(() => {
-  cleanup();
-  vi.clearAllMocks();
 });
 
 describe("ReviewRuleGroups", () => {

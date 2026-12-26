@@ -2,7 +2,6 @@ import type {ReviewComparison} from "../../../shared/model/review";
 import type {LedgerEntity} from "../../../ui/finance/LedgerItem";
 import type {
   ReviewChange,
-  ReviewDisplayStatus,
   ReviewHistory,
   ReviewIssue,
   ReviewItem,
@@ -16,8 +15,6 @@ import type {ReviewCategoryRuleMatch} from "../types";
 
 export type ReviewAdapterSource = "bank" | "csv";
 
-export type ReviewDraftKind = TransactionEditorInput["kind"];
-
 /** Estado editable de la feature; nunca muta la fila raw ni contiene React. */
 export type ReviewDraft = Readonly<Required<TransactionEditorInput> & {
   remember_category: boolean;
@@ -30,11 +27,6 @@ export type ReviewCapabilities = Readonly<{
   editableFields: readonly ReviewField[];
   canPersistStandaloneEdit: boolean;
   select: boolean;
-  confirm: boolean;
-  force: boolean;
-  category: boolean;
-  skip: boolean;
-  transfer: boolean;
   canChooseRefund: boolean;
   canRememberCategory: boolean;
 }>;
@@ -104,14 +96,11 @@ export type PreparedReview = Readonly<{
   preparation: ReviewPreparation;
   decision: ReviewDecision;
   changes: readonly ReviewChange[];
-  issues: readonly ReviewIssue[];
   blockingIssues: readonly ReviewIssue[];
   attentionIssues: readonly ReviewIssue[];
   suggestion?: ReviewSuggestion;
   preservedAllocationLabels?: readonly string[];
   preservedRefundDescription?: string;
   capabilities: ReviewCapabilities;
-  editorInput: TransactionEditorInput;
   actions: {readonly [Action in ReviewPreparedAction as Action["kind"]]?: Action};
-  displayStatus: ReviewDisplayStatus;
 }>;

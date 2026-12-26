@@ -168,8 +168,7 @@ const parentMonitor = setInterval(() => {
   try {
     process.kill(parentPid, 0);
   } catch {
-    parentShuttingDown = true;
-    terminateChildTree();
+    forwardSignal("SIGTERM");
   }
 }, 500);
 parentMonitor.unref();
@@ -184,7 +183,6 @@ child.on("exit", (code, signal) => {
   clearInterval(parentMonitor);
   if (parentShuttingDown) {
     process.exit(0);
-    return;
   }
   if (signal) {
     process.kill(process.pid, signal);

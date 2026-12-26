@@ -50,7 +50,7 @@ export function TransactionsLedgerSection({
   onNewRule?: () => void;
   onOpenSavedView?: (search: URLSearchParams) => void;
 }) {
-  const {t: tr} = useI18n();
+  const {t: tr, locale} = useI18n();
   const {filters, query, changeFilter, clearFilters, setPage} = filterState;
   const {statisticsAttribution} = filters;
   const [attachments, setAttachments] = useState<Transaction | null>(null);
@@ -66,7 +66,7 @@ export function TransactionsLedgerSection({
   // Independent writes can finish out of order. Only the last one started owns Undo.
   const latestAction = useRef(0);
   const [pendingActionIds, runRowAction] = useRowActions<string>();
-  const items = useMemo(() => results.map(toLedgerItem), [results]);
+  const items = useMemo(() => results.map(toLedgerItem), [results, locale]);
   const byId = useMemo(() => new Map(results.map((item) => [String(item.id), item])), [results]);
 
   const onAction = (id: string, action: TransactionRowAction) => {
@@ -162,7 +162,7 @@ export function TransactionsLedgerSection({
       attribution.extra_income ? tr("tx.treatedAsIncome", {amount: displayEuro(attribution.extra_income, privateAmounts)}) : "",
     ].filter(Boolean).join(" · ");
   };
-  const strip = useMemo(() => prepareLedgerFilters(filters, query, bootstrap, payload), [filters, query, bootstrap, payload]);
+  const strip = useMemo(() => prepareLedgerFilters(filters, query, bootstrap, payload), [filters, query, bootstrap, payload, locale]);
   const chips = strip.activeFilters.filter((item) => item.key !== "query");
   const filterCount = new Set(chips.map(({key}) => key === "dateFrom" || key === "dateTo" ? "month" : key)).size;
   const selection = useTransactionSelection(results, filters, refresh);
@@ -180,7 +180,8 @@ export function TransactionsLedgerSection({
     setAnchorTop(null);
   }, [anchorTop, feedback, selectionMode]);
   const filterSlot = <LedgerFilterStrip<TransactionFilterKey>
-    {...strip}
+    values={strip.values}
+    options={strip.options}
     activeOnly
     activeFilters={chips}
     onClearRange={() => filterState.applyFilters({dateFrom: "", dateTo: ""})}

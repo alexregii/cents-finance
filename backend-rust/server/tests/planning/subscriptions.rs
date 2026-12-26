@@ -57,6 +57,15 @@ fn dismiss(db: &mut Connection) {
     assert_eq!(retry["review"], decision["review"]);
 }
 
+fn stored_monthly_amount(db: &Connection) -> String {
+    db.query_row(
+        "SELECT CAST(reviewed_monthly_amount AS TEXT) FROM ledger_subscriptionreview",
+        [],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
 fn stored_reviews(db: &Connection) -> Vec<Vec<rusqlite::types::Value>> {
     let mut query = db
         .prepare("SELECT * FROM ledger_subscriptionreview ORDER BY id")
@@ -124,8 +133,14 @@ fn decisions_replay_exactly_and_conflicts_leave_the_original_row_intact() {
     assert!(!created);
     assert_eq!(changed["idempotent"], false);
     assert_eq!(changed["review"]["revision"], 2);
-    assert_eq!(changed["review"]["next_review_date"], Value::Null);
-    assert_eq!(changed["review"]["confirmed_annual_cost"], Value::Null);
+    assert_eq!(
+        changed["review"].get("next_review_date"),
+        Some(&Value::Null)
+    );
+    assert_eq!(
+        changed["review"].get("confirmed_annual_cost"),
+        Some(&Value::Null)
+    );
     assert_eq!(changed["review"]["monthly_periodicity_confirmed"], false);
     let updated = stored_reviews(&db);
     assert_eq!(updated.len(), 1);
@@ -312,14 +327,7 @@ fn subscription_threshold_uses_the_persisted_half_cent_in_both_views() {
     let (_dir, mut db) = ledger();
     charges(&db);
     dismiss(&mut db);
-    let reviewed: String = db
-        .query_row(
-            "SELECT CAST(reviewed_monthly_amount AS TEXT) FROM ledger_subscriptionreview",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(reviewed, "0.105");
+    assert_eq!(stored_monthly_amount(&db), "0.105");
     db.execute_batch(
         "INSERT INTO ledger_transaction
              (kind,amount,date,description,notes,source,fingerprint,archived,created_at,updated_at,
@@ -457,6 +465,48 @@ fn plan_requires_an_actionable_account_and_category_while_overview_keeps_the_pat
 }
 
 #[test]
+fn subscription_history_finds_all_five_charges_only_for_the_same_account_and_concept() {
+    let (_dir, db) = ledger();
+    db.execute_batch(
+        "WITH charges(id, account, description) AS (VALUES
+            (1,1,'Video  mensual'), (2,1,'Video mensual'), (3,1,'Video mensual'),
+            (4,1,'Video mensual'), (5,1,'Video mensual'),
+            (6,1,'Video mensual plus'), (7,2,'Video mensual'))
+         INSERT INTO ledger_transaction
+            (id,kind,amount,date,description,notes,source,fingerprint,archived,created_at,
+             updated_at,account_id,category_id,allocation_revision)
+         SELECT id,'expense',10,printf('2026-%02d-05',min(id,5)),description,'','manual','',0,
+                '2026-01-01','2026-01-01',account,1,0 FROM charges;",
+    )
+    .unwrap();
+    let candidate = &candidates(&db)[0];
+    assert_eq!(candidate["description"], "Video  mensual");
+    assert_eq!(candidate["months_seen"], 5);
+    // The transaction screen sends exact_description as description to the API.
+    let route = candidate["movements_url"].as_str().unwrap();
+    let query = route.strip_prefix("/?tab=transactions&").unwrap();
+    assert!(query.contains("exact_description=video+mensual&"));
+    let response = backend_rust::transaction_queries::transaction_list_get(
+        &db,
+        &query.replace("exact_description=", "description="),
+    );
+    assert_eq!(response.status, 200);
+    assert_eq!(response.body["count"], 5);
+    let ids = response.body["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_i64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(ids, [5, 4, 3, 2, 1]);
+    let literal = backend_rust::transaction_queries::transaction_list_get(
+        &db,
+        "account=1&description=Video+mensual&kind=expense&analytics=included",
+    );
+    assert_eq!(literal.body["count"], 4);
+}
+
+#[test]
 fn subscription_review_due_date_is_validated_in_both_views() {
     let (_dir, mut db) = ledger();
     charges(&db);
@@ -464,7 +514,7 @@ fn subscription_review_due_date_is_validated_in_both_views() {
     for (date, pending) in [
         ("2026-06-06", false),
         ("2026-06-05", true),
-        ("2026-06-05 00:00:00", true),
+        ("2026-06-06 00:00:00", true),
         ("2026-06-31", true),
     ] {
         db.execute(
@@ -473,8 +523,8 @@ fn subscription_review_due_date_is_validated_in_both_views() {
         )
         .unwrap();
         assert_eq!(
-            candidates(&db)[0]["review_reason"] == "review_due",
-            pending,
+            candidates(&db)[0]["review_reason"],
+            if pending { "review_due" } else { "" },
             "{date}"
         );
         assert_eq!(overview(&db).len(), usize::from(pending), "{date}");
@@ -528,8 +578,8 @@ fn subscription_change_requires_strictly_more_than_fifteen_percent() {
         .unwrap();
         let candidate = &candidates(&db)[0];
         assert_eq!(
-            candidate["review_reason"] == "material_change",
-            pending,
+            candidate["review_reason"],
+            if pending { "material_change" } else { "" },
             "{reviewed} {low} {high}"
         );
         assert_eq!(
@@ -581,15 +631,7 @@ fn exceptional_month_keeps_quarter_cent_median_at_review() {
     assert_eq!(overview(&db)[0].median_quarters, 41);
     dismiss(&mut db);
     assert!(overview(&db).is_empty());
-    assert_eq!(
-        db.query_row(
-            "SELECT CAST(reviewed_monthly_amount AS TEXT) FROM ledger_subscriptionreview",
-            [],
-            |row| row.get::<_, String>(0)
-        )
-        .unwrap(),
-        "0.1025"
-    );
+    assert_eq!(stored_monthly_amount(&db), "0.1025");
 }
 
 #[test]

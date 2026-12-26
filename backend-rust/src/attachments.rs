@@ -42,6 +42,9 @@ impl UploadedAttachment {
         if self.expected_type() != Some(self.content_type.as_str()) {
             return Err("Solo se permiten imágenes JPG/PNG/WEBP o PDF.");
         }
+        if self.file_name().chars().count() > 255 {
+            return Err("El nombre del archivo no puede superar los 255 caracteres.");
+        }
         if self.bytes.len() > MAX_BYTES {
             return Err("El archivo no puede superar 10 MB.");
         }

@@ -31,7 +31,7 @@ pub struct PortableExportConfig {
     pub media_root: PathBuf,
     /// The selected Django user primary key. `None` selects the anonymous layout.
     pub user_id: Option<i64>,
-    /// Django `timezone.now().isoformat()` supplied by the future adapter.
+    /// Copied to the manifest verbatim from the HTTP route (RFC 3339) or CLI argument.
     pub created_at: String,
 }
 
@@ -45,7 +45,7 @@ pub enum PortableError {
 }
 
 impl PortableError {
-    /// Maps export-data rejections to the current Django view's HTTP 409 behavior.
+    /// The recovery route returns 409 for conflicting data and 500 for other errors.
     pub fn http_status(&self) -> u16 {
         if matches!(self, Self::Conflict(_)) {
             409
@@ -184,7 +184,7 @@ fn write_data(db: &Connection, user: Option<i64>, out: &mut dyn Write) -> Result
     )?;
     data.table(db, "automation_settings",
         "SELECT llm_enabled, auto_apply_enabled, printf('%.3f', confidence_threshold) AS confidence_threshold
-         FROM ledger_automationsettings ORDER BY id")?;
+         FROM ledger_automationsettings ORDER BY id LIMIT 1")?;
     data.table(
         db,
         "tags",
@@ -255,7 +255,7 @@ fn write_transactions(db: &Connection, data: &mut Object<'_>) -> Result<()> {
     let mut transactions = db.prepare(
         "SELECT t.id AS pk, 'transaction:'||t.id AS id, 'account:'||t.account_id AS account, t.kind,
                 printf('%.2f', t.amount) AS amount, t.date, t.description, 'category:'||t.category_id AS category,
-                'transaction:'||t.refund_for_id AS refund_for, t.notes, t.source, t.archived, t.transfer_group,
+                'transaction:'||t.refund_for_id AS refund_for, t.notes, t.source, t.archived, t.transfer_group, t.created_at,
                 'recurring_occurrence:'||o.id AS recurring_occurrence
          FROM ledger_transaction t LEFT JOIN ledger_recurringoccurrence o ON o.id = t.recurring_occurrence_id
          ORDER BY t.id"
@@ -275,10 +275,11 @@ fn write_transactions(db: &Connection, data: &mut Object<'_>) -> Result<()> {
 
 fn write_rules(db: &Connection, data: &mut Object<'_>) -> Result<()> {
     let mut occurrences = db.prepare(
-        "SELECT rule_id, 'recurring_occurrence:'||id AS id, due_date, printf('%.2f', amount) AS amount,
-                status, printf('%.2f', reserve_consumed_amount) AS reserve_consumed_amount,
-                'savings_objective:'||reserve_objective_id AS reserve_objective
-         FROM ledger_recurringoccurrence ORDER BY rule_id, due_date, ledger_recurringoccurrence.id"
+        "SELECT o.rule_id, 'recurring_occurrence:'||o.id AS id, o.due_date, printf('%.2f', o.amount) AS amount,
+                o.status, printf('%.2f', o.reserve_consumed_amount) AS reserve_consumed_amount,
+                'savings_objective:'||o.reserve_objective_id AS reserve_objective, t.kind AS payment_kind
+         FROM ledger_recurringoccurrence o LEFT JOIN ledger_transaction t ON t.recurring_occurrence_id=o.id
+         ORDER BY o.rule_id, o.due_date, o.id"
     )?;
     let mut occurrences = occurrences.query_map([], child)?.peekable();
     let mut rules = db.prepare(
@@ -333,7 +334,7 @@ fn record(row: &Row<'_>, start: usize) -> rusqlite::Result<Value> {
     for index in start..row.as_ref().column_count() {
         let name = row.as_ref().column_name(index)?;
         let value = column(row, index, name)?;
-        if name != "recurring_occurrence" || !value.is_null() {
+        if !matches!(name, "recurring_occurrence" | "payment_kind") || !value.is_null() {
             fields.insert(name.to_owned(), value);
         }
     }
@@ -363,6 +364,7 @@ fn column(row: &Row<'_>, i: usize, name: &str) -> rusqlite::Result<Value> {
         | "category"
         | "refund_for"
         | "recurring_occurrence"
+        | "payment_kind"
         | "reserve_objective"
         | "recurring_rule" => row.get::<_, Option<String>>(i)?.into(),
         _ => Value::String(row.get(i)?),
@@ -458,32 +460,25 @@ fn append_attachments<W: Write + Seek>(
         let name: String = row.get(1)?;
         let mime: String = row.get(2)?;
         check_attachment_name(&name, &mime)?;
-        let mut source = content.as_slice();
-        let mut header = [0; 12];
-        let count = source.read(&mut header)?;
-        validate_attachment(&name, &mime, &header[..count])?;
+        validate_attachment(&name, &mime, &content)?;
         archive.start_file(format!("media/{relative}"), options)?;
-        copy_attachment(
-            source,
-            archive,
-            &header[..count],
-            size,
-            "Un adjunto portable cambió de tamaño durante la exportación.",
-        )?;
+        archive.write_all(&content)?;
     }
     Ok(())
 }
 
 fn check_attachment_name(name: &str, content_type: &str) -> Result<()> {
-    if name.is_empty() || name.len() > 255 || name.contains(['/', '\\']) || content_type.len() > 100
+    if name.is_empty()
+        || name.chars().count() > 255
+        || name.contains(['/', '\\'])
+        || content_type.len() > 100
     {
         return Err(invalid(BAD_ATTACHMENT));
     }
     Ok(())
 }
 
-// The prefix has already been checked. Probe one byte past the declared size
-// to detect changes on disk and force the ZIP reader to verify the checksum.
+// Probe past the declared size to detect a mismatch and verify the ZIP checksum.
 fn copy_attachment(
     mut source: impl Read,
     output: &mut impl Write,
@@ -605,7 +600,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reports_http_metadata_for_future_adapter() {
+    fn reports_recovery_download_metadata_and_http_status() {
         assert_eq!(PORTABLE_CONTENT_TYPE, "application/zip");
         assert_eq!(
             download_filename("2026-12-09"),
@@ -634,6 +629,21 @@ mod tests {
         let mut out = Vec::new();
         copy_attachment(&b"456"[..], &mut out, b"123", 6, "changed").unwrap();
         assert_eq!(out, b"123456");
+    }
+
+    #[test]
+    fn original_names_are_metadata_limited_to_255_characters() {
+        for count in [125, 126, 251] {
+            check_attachment_name(&format!("{}.pdf", "é".repeat(count)), "application/pdf")
+                .unwrap();
+        }
+        for name in [
+            format!("{}.pdf", "é".repeat(252)),
+            "a/b.pdf".into(),
+            "a\\b.pdf".into(),
+        ] {
+            assert!(check_attachment_name(&name, "application/pdf").is_err());
+        }
     }
 
     #[test]

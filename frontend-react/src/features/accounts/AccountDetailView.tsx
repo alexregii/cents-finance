@@ -16,7 +16,7 @@ import {DecimalInput, FormField, Input} from "../../ui/controls/FormField";
 import {Button, TextButton} from "../../ui/controls/Button";
 import {OverflowMenu, OverflowMenuItem} from "../../ui/controls/OverflowMenu";
 import {motionEase} from "../../shared/lib/motion";
-import {bankReconnectDeviceHint, connectionConsentWarning, connectionNeedsAttention, connectionNeedsReconnect, connectionSyncLabel} from "./connectionStatus";
+import {connectionConsentWarning, connectionNeedsAttention, connectionNeedsReconnect, connectionSyncLabel} from "./connectionStatus";
 import {ReconciliationAmounts, ReconciliationHistory} from "./ReconciliationHistory";
 import {t, useI18n} from "../../shared/i18n/catalog";
 
@@ -191,7 +191,7 @@ function AccountDetails({
             {(syncError || connection?.last_error) && <p role={syncError ? "alert" : undefined}>{syncError || connection?.last_error}</p>}
             {consentWarning ? <p role="status">{tr("accounts.consentWarning")}</p> : null}
             {reconnectRequired ? <>
-              <p id={reconnectHintId}>{bankReconnectDeviceHint()}</p>
+              <p id={reconnectHintId}>{tr("accounts.reconnectHint")}</p>
               <Button variant="secondary" aria-describedby={reconnectHintId} disabled={bankBusy} aria-busy={bankPending || undefined} onClick={bankAction}>{tr(bankPending ? "accounts.openingBank" : "accounts.reconnect")}</Button>
             </> : (syncError || needsAttention) && connectionCanSync ? <TextButton disabled={bankBusy} onClick={bankAction}>{tr("accounts.retrySync")}</TextButton> : null}
           </div>

@@ -187,6 +187,7 @@
   gap: 1rem;
 }
 
+.database-screen-cache,
 .motion-page {
   min-width: 0;
 }
@@ -200,10 +201,6 @@
     from { opacity: .68; }
     to { opacity: 1; }
   }
-}
-
-.database-screen-cache {
-  min-width: 0;
 }
 
 /* Retain React state without laying out hidden screens or inheriting hidden visibility on return. */

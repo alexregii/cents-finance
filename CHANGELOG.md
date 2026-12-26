@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Keep split refunds attached to their original parts. Follow a category
+  link to see its share or a family link to see the total.
+- Recalculate merchant statistics after full refunds. Saved monthly closes
+  retain the figures they had when created.
+- Preserve edited splits when reopening CSV and bank imports. Process bank
+  selections in batches of up to 500 and report partial results.
+- Keep each manual backup when several are requested in one second.
+- Count only subscriptions awaiting review and link to their matching charges.
+
 - Retire UI Lab and its separate development and test commands. Local builds
   now use the same Cents entry point as the application image.
 - Retry an interrupted manual save without duplicating an expense, attachment

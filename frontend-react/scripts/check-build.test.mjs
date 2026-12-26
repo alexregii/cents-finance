@@ -51,8 +51,8 @@ describe("production build assertions", () => {
     expect(() => assertBuildReport(forbiddenRuntime)).toThrow("MUI/Emotion");
 
     const missingStatistics = validReport();
-    missingStatistics.dynamic = [];
-    expect(() => assertBuildReport(missingStatistics)).toThrow("chunk diferido");
+    missingStatistics.dynamic.splice(0, 1);
+    expect(() => assertBuildReport(missingStatistics)).toThrow("No se encontró el chunk diferido de Estadísticas.");
 
     const svgTooLarge = validReport();
     svgTooLarge.dynamic[1].gzipBytes = SVG_DONUT_JS_GZIP_LIMIT + 1;

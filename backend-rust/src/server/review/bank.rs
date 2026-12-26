@@ -1,5 +1,6 @@
 //! Decisions, read model and atomic updates for staged bank transactions.
 use super::{Error, Review, ReviewDuplicates, Source, storage};
+use backend_rust::json_body::{optional_id, strict_id};
 use backend_rust::ledger::{
     Cents, cents_from_sqlite_text, format_cents, money_json as amount_json, read_snapshot,
     signed_amount, write_one,
@@ -9,7 +10,10 @@ use backend_rust::transaction_fingerprint::{normalized_description, transaction_
 use backend_rust::transaction_queries::transaction_json_for_ids;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+
+#[cfg(test)]
+mod tests;
 
 mod transfers;
 pub use transfers::transfer_candidates;
@@ -117,6 +121,7 @@ struct BankRow {
     transaction_id: Option<i64>,
     fee_transaction_id: Option<i64>,
     account_name: String,
+    account_active: bool,
     bank_display_name: String,
     prediction: Option<(String, Option<i64>, f64, String, String)>,
 }
@@ -157,14 +162,17 @@ const BANK_ROWS: &str = "
            bank.possible_transfer, bank.status, bank.category_id, bank.transaction_id,
            bank.fee_transaction_id, account.name, bank_account.display_name,
            prediction.model_name, prediction.category_id, prediction.confidence,
-           prediction.reason, prediction.status
+           prediction.reason, prediction.status, account.active, edited.description, edited.fingerprint
     FROM ledger_banktransaction bank
     LEFT JOIN ledger_bankaccount bank_account ON bank_account.id = bank.bank_account_id
     LEFT JOIN ledger_account account ON account.id = bank_account.account_id
-    LEFT JOIN ledger_categoryprediction prediction ON prediction.bank_transaction_id = bank.id";
+    LEFT JOIN ledger_categoryprediction prediction ON prediction.bank_transaction_id = bank.id
+    LEFT JOIN ledger_transaction edited ON edited.id=bank.transaction_id AND bank.status='pending'
+        AND edited.source='enable_banking' AND edited.archived=1 AND edited.description<>bank.description
+        AND (SELECT COUNT(*) FROM ledger_transactionallocation WHERE transaction_id=edited.id)>1";
 
 fn read_bank_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<BankRow> {
-    Ok(BankRow {
+    let mut entry = BankRow {
         id: row.get(0)?,
         bank_account_id: row.get(1)?,
         account_id: row.get(2)?,
@@ -194,7 +202,23 @@ fn read_bank_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<BankRow> {
             )),
             None => None,
         },
-    })
+        account_active: row.get(24)?,
+    };
+    // A verified edit belongs in the preview, duplicate check and restore. Keep the provider row intact.
+    if let Some(edited) = row.get::<_, Option<String>>(25)?
+        && edited != movement_description(&entry.description)
+        && let Ok(amount) = cents_from_sqlite_text(&entry.amount)
+        && transaction_fingerprint(
+            entry.account_id,
+            &entry.booking_date,
+            &edited,
+            amount,
+            &entry.kind,
+        ) == row.get::<_, String>(26)?
+    {
+        entry.description = edited;
+    }
+    Ok(entry)
 }
 
 impl BankRow {
@@ -336,8 +360,14 @@ pub fn apply(
     payload: &Map<String, Value>,
 ) -> Result<Value, Error> {
     if action == "transfer" {
-        let (removed, message, _) = transfers::transfer_action(connection, id, payload)?;
+        let (removed, message) = transfers::transfer_action(connection, id, payload)?;
         return Ok(json!({"ok":true, "removed":removed, "message":message}));
+    }
+    let remember = payload.get("remember_category");
+    if remember.is_some_and(|value| !value.is_boolean()) {
+        return Err(Error::Invalid(
+            "La opción para recordar la categoría no es válida.".into(),
+        ));
     }
     let (removed, mut message, mut warning) = row_action(
         connection,
@@ -347,7 +377,7 @@ pub fn apply(
         &mut ReviewDuplicates::default(),
     )?;
     let mut warning_code = None;
-    if payload.get("remember_category").and_then(Value::as_bool) == Some(true)
+    if remember == Some(&Value::Bool(true))
         && let Ok(Some(row)) = load_bank_row(connection, id)
         && let Some(category_id) = parse_optional_id(payload.get("category"), "")
             .ok()
@@ -386,19 +416,12 @@ fn row_action(
     payload: &Map<String, Value>,
     duplicates: &mut ReviewDuplicates,
 ) -> Result<(Vec<i64>, String, String), Error> {
-    let _remember = payload
-        .get("remember_category")
-        .map(Value::as_bool)
-        .unwrap_or(Some(false))
-        .ok_or_else(|| {
-            Error::Invalid("La opción para recordar la categoría no es válida.".into())
-        })?;
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let row = load_bank_row(&tx, id)?
         .ok_or_else(|| Error::Missing("Movimiento bancario no encontrado.".into()))?;
     let category_id = parse_optional_id(payload.get("category"), "La categoría no es válida.")?;
     if let Some(category) = category_id {
-        validate_category_kind(&tx, category, &row.kind)?;
+        validate_category(&tx, category, &row.kind, row.transaction_id)?;
     }
     let raw_refund = payload
         .get("refund_for")
@@ -548,7 +571,7 @@ fn row_action(
     if category_id.is_none()
         && let Some(category) = effective_category
     {
-        validate_category_kind(&tx, category, &row.kind)?;
+        validate_category(&tx, category, &row.kind, row.transaction_id)?;
     }
     let effective_refund = if payload.contains_key("refund_for") {
         refund_id
@@ -627,10 +650,16 @@ fn row_action(
     tx.commit()?;
     Ok((vec![id], "Movimiento importado.".into(), String::new()))
 }
-fn validate_category_kind(connection: &Connection, category: i64, kind: &str) -> Result<(), Error> {
+fn validate_category(
+    connection: &Connection,
+    category: i64,
+    kind: &str,
+    movement: Option<i64>,
+) -> Result<(), Error> {
     let matches = connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM ledger_category WHERE id=?1 AND kind=?2)",
-        params![category, kind],
+        "SELECT EXISTS(SELECT 1 FROM ledger_category WHERE id=?1 AND kind=?2
+         AND (active=1 OR id=(SELECT category_id FROM ledger_transaction WHERE id=?3)))",
+        params![category, kind, movement],
         |row| row.get::<_, bool>(0),
     )?;
     if !matches {
@@ -677,30 +706,15 @@ pub fn bulk_action(
     }
     let selected = match payload.get("rows") {
         None if action == "import_safe" => None,
-        Some(Value::Array(rows)) if !rows.is_empty() && rows.len() <= 500 => {
-            let ids = rows
-                .iter()
-                .map(|value| {
-                    parse_optional_id(
-                        Some(value),
-                        "La selección contiene identificadores no válidos.",
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            if ids.iter().any(Option::is_none) {
-                return Err(Error::Invalid(
-                    "La selección contiene identificadores no válidos.".into(),
-                ));
-            }
-            let ids = ids.into_iter().flatten().collect::<Vec<_>>();
-            let set = ids.iter().copied().collect::<BTreeSet<_>>();
-            if set.len() != ids.len() {
-                return Err(Error::Invalid(
-                    "La selección contiene identificadores no válidos.".into(),
-                ));
-            }
-            Some(ids)
-        }
+        Some(Value::Array(rows)) if !rows.is_empty() && rows.len() <= 500 => Some(
+            rows.iter()
+                .map(strict_id)
+                .collect::<Option<BTreeSet<_>>>()
+                .filter(|ids| ids.len() == rows.len())
+                .ok_or_else(|| {
+                    Error::Invalid("La selección contiene identificadores no válidos.".into())
+                })?,
+        ),
         _ => {
             return Err(Error::Invalid(
                 "Selecciona entre 1 y 500 movimientos visibles.".into(),
@@ -708,26 +722,18 @@ pub fn bulk_action(
         }
     };
     let category_map = match payload.get("categories") {
-        None => Map::new(),
+        None => HashMap::new(),
         Some(Value::Object(categories)) => {
-            let mut parsed = Map::new();
+            let mut parsed = HashMap::new();
             for (key, value) in categories {
                 let id = canonical_positive_id(key).ok_or_else(|| {
                     Error::Invalid("Las categorías de los movimientos no son válidas.".into())
                 })?;
-                if value.is_boolean() {
-                    return Err(Error::Invalid(
-                        "Las categorías de los movimientos no son válidas.".into(),
-                    ));
-                }
                 let category = parse_optional_id(
                     Some(value),
                     "Las categorías de los movimientos no son válidas.",
                 )?;
-                parsed.insert(
-                    id.to_string(),
-                    category.map_or(Value::Null, |value| json!(value)),
-                );
+                parsed.insert(id, category);
             }
             parsed
         }
@@ -769,40 +775,29 @@ pub fn bulk_action(
     let mut removed = Vec::new();
     for row in rows {
         let id = row.id;
-        let category = category_map
-            .get(&id.to_string())
-            .and_then(|value| {
-                parse_optional_id(
-                    Some(value),
-                    "Las categorías de los movimientos no son válidas.",
-                )
-                .ok()
-                .flatten()
-            })
-            .or_else(|| {
-                confirm
-                    .then(|| {
-                        row.category_id
-                            .or_else(|| row.prediction.as_ref().and_then(|p| p.1))
-                    })
-                    .flatten()
-            });
+        let category = category_map.get(&id).copied().flatten().or_else(|| {
+            if confirm {
+                row.category_id
+                    .or_else(|| row.prediction.as_ref().and_then(|p| p.1))
+            } else {
+                None
+            }
+        });
         if confirm
             && (category.is_none() || has_reopened_allocations(connection, row.transaction_id)?)
         {
             failed.push(id);
             continue;
         }
-        if let Some(category_id) = category {
-            let matches: bool = connection.query_row(
-                "SELECT EXISTS(SELECT 1 FROM ledger_category WHERE id=?1 AND kind=?2)",
-                params![category_id, row.kind],
-                |r| r.get(0),
-            )?;
-            if !matches {
-                failed.push(id);
-                continue;
+        if let Some(category_id) = category
+            && let Err(error) =
+                validate_category(connection, category_id, &row.kind, row.transaction_id)
+        {
+            if !matches!(error, Error::Invalid(_)) {
+                return Err(error);
             }
+            failed.push(id);
+            continue;
         }
         let mut item = Map::new();
         item.insert(
@@ -910,15 +905,7 @@ fn dynamic_duplicate(
 }
 
 fn parse_optional_id(value: Option<&Value>, message: &str) -> Result<Option<i64>, Error> {
-    match value {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) if s.is_empty() => Ok(None),
-        Some(Value::Number(n)) if n.as_i64().is_some_and(|id| id > 0) => Ok(n.as_i64()),
-        Some(Value::String(s)) => canonical_positive_id(s)
-            .map(Some)
-            .ok_or_else(|| Error::Invalid(message.into())),
-        _ => Err(Error::Invalid(message.into())),
-    }
+    optional_id(value.unwrap_or(&Value::Null)).map_err(|_| Error::Invalid(message.into()))
 }
 
 fn canonical_positive_id(value: &str) -> Option<i64> {
@@ -936,6 +923,7 @@ fn remember_category_rule(
         return Ok(false);
     }
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    validate_category(&tx, category_id, kind, None)?;
     let normalized: String = normalized_description(description)
         .chars()
         .take(180)

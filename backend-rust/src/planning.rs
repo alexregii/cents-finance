@@ -1,7 +1,7 @@
 //! Monthly plan, calendar and changes to recurring payments and savings.
 use crate::{
     dashboard_metrics::dashboard_metrics,
-    django_form::{REQUIRED, decimal_integer},
+    django_form::{REQUIRED, decimal_integer, push_error as field_error},
     ledger::{
         Cents, SqlCents,
         account_summary::{AccountSummary, BankLink, bank_links},
@@ -71,15 +71,6 @@ fn canonical_integer(value: &str) -> Option<String> {
 
 fn required_money(value: &Value) -> std::result::Result<Cents, &'static str> {
     django_money_field(Some(value))?.ok_or(REQUIRED)
-}
-
-fn field_error(errors: &mut Map<String, Value>, field: &str, message: impl Into<String>) {
-    let message = Value::String(message.into());
-    if let Some(Value::Array(existing)) = errors.get_mut(field) {
-        existing.push(message);
-    } else {
-        errors.insert(field.into(), Value::Array(vec![message]));
-    }
 }
 
 fn form_field<T>(
@@ -431,3 +422,6 @@ fn period_status(start: NaiveDate, end: NaiveDate, today: NaiveDate) -> &'static
         "current"
     }
 }
+
+#[cfg(test)]
+mod tests;

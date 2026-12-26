@@ -1,7 +1,12 @@
 import {Paperclip} from "lucide-react";
+import {uiText, useUiLocale, type UiLocale} from "../foundations/locale";
+
+export function attachmentLabel(count: number, locale: UiLocale) {
+  const noun = count === 1 ? uiText("adjunto", "attachment", locale) : uiText("adjuntos", "attachments", locale);
+  return `${count} ${noun}`;
+}
 
 export function TransactionMetadata({
-  sourceLabel,
   isRefund = false,
   isTransfer = false,
   transferFrom,
@@ -9,7 +14,6 @@ export function TransactionMetadata({
   attachmentCount = 0,
   contextDetail,
 }: {
-  sourceLabel?: string;
   isRefund?: boolean;
   isTransfer?: boolean;
   transferFrom?: string;
@@ -17,12 +21,12 @@ export function TransactionMetadata({
   attachmentCount?: number;
   contextDetail?: string;
 }) {
-  const transfer = transferFrom && transferTo ? `Transferencia · ${transferFrom} → ${transferTo}` : "Transferencia";
+  const locale = useUiLocale();
+  const transfer = uiText("Transferencia", "Transfer", locale);
   const text = [
-    sourceLabel,
-    isTransfer && transfer,
-    isRefund && "Reembolso",
-    attachmentCount && `${attachmentCount} adjunto${attachmentCount > 1 ? "s" : ""}`,
+    isTransfer && (transferFrom && transferTo ? `${transfer} · ${transferFrom} → ${transferTo}` : transfer),
+    isRefund && uiText("Reembolso", "Refund", locale),
+    attachmentCount && attachmentLabel(attachmentCount, locale),
     contextDetail,
   ].filter(Boolean).join(" · ");
 

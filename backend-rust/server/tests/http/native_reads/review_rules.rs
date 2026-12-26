@@ -42,11 +42,11 @@ fn pending_rule_changes_only_selected_categories_and_can_be_undone() {
         db.execute_batch("UPDATE ledger_transaction SET description='Pan', amount=0.29, category_id=4 WHERE id=1;
             UPDATE ledger_importrow SET amount=0.29, category_id=4 WHERE id=3;").unwrap();
         let basic = get(server, "/api/bank-review/", 200);
-        assert!(
-            basic["rows"][1]["category_rule_matches"][1]
-                .get("review_version")
-                .is_none()
-        );
+        let row = &basic["rows"][1];
+        assert_eq!(row["id"], 1);
+        let matched = &row["category_rule_matches"][1];
+        assert_eq!(matched["id"], 1);
+        assert!(matched.get("review_version").is_none());
         let rows = selection(server);
         let reply = submit(server, "POST", APPLY, &json!({"rows":rows}));
         assert_eq!(reply.status, 200, "{}", reply.json());
@@ -118,7 +118,9 @@ fn pending_rule_rechecks_the_whole_selection_before_writing() {
             "UPDATE ledger_account SET active=0 WHERE id=1",
         ] {
             db.execute(change, []).unwrap();
+            let before = state(db);
             assert_eq!(post(rows.clone()), 409, "{change}");
+            assert_eq!(state(db), before, "{change}");
             db.execute_batch("UPDATE ledger_importrow SET status='pending', transaction_id=NULL, date='2026-01-01', amount=0.29, category_id=3 WHERE id=1;
               UPDATE ledger_categoryrule SET active=1, category_id=2, amount_max=0.29 WHERE id=1;
               UPDATE ledger_category SET active=1 WHERE id=2;
@@ -143,7 +145,10 @@ fn historical_rule_preview_detects_replaced_matches_even_when_totals_are_equal()
         let apply = "/api/category-rules/1/apply/";
         let input = json!({"expected_category":2});
         let before = state(db);
-        let legacy = submit(server, "POST", preview, &json!({})).json();
+        let response = submit(server, "POST", preview, &json!({}));
+        assert_eq!(response.status, 200);
+        let legacy = response.json();
+        assert_eq!(legacy["result"]["total"], 2);
         assert!(legacy["result"].get("impact_version").is_none());
         assert_eq!(
             submit(server, "POST", preview, &json!({"expected_category":4})).status,
@@ -179,19 +184,29 @@ fn historical_rule_preview_detects_replaced_matches_even_when_totals_are_equal()
     });
 }
 
+fn preview_response(server: &Server) -> super::Response {
+    submit(
+        server,
+        "POST",
+        "/api/category-rules/1/preview/",
+        &json!({"expected_category":2}),
+    )
+}
+
+fn preview_version(server: &Server) -> String {
+    let response = preview_response(server);
+    assert_eq!(response.status, 200);
+    let data = response.json();
+    let version = data["result"]["impact_version"].as_str().unwrap();
+    assert_eq!(version.len(), 64);
+    version.to_owned()
+}
+
 #[test]
 fn historical_rule_rechecks_the_destination_before_preview_and_apply() {
     with_ledger(|server, db| {
         seed_review_queues(db);
-        let preview = || {
-            submit(
-                server,
-                "POST",
-                "/api/category-rules/1/preview/",
-                &json!({"expected_category":2}),
-            )
-        };
-        let version = preview().json()["result"]["impact_version"].clone();
+        let version = preview_version(server);
         let data = json!({"impact_version":version});
         let before = state(db);
         for change in ["active=0", "kind='income'", "merged_into_id=4"] {
@@ -205,7 +220,7 @@ fn historical_rule_rechecks_the_destination_before_preview_and_apply() {
                 409,
                 "{change}"
             );
-            assert_eq!(preview().status, 409);
+            assert_eq!(preview_response(server).status, 409);
             assert_eq!(before, state(db));
             db.execute(
                 "UPDATE ledger_category SET active=1,kind='expense',merged_into_id=NULL WHERE id=2",
@@ -223,7 +238,7 @@ fn historical_rule_rechecks_the_destination_before_preview_and_apply() {
             409
         );
         assert_eq!(before, state(db));
-        assert_ne!(version, preview().json()["result"]["impact_version"]);
+        assert_ne!(version, preview_version(server));
     });
 }
 
@@ -231,15 +246,7 @@ fn historical_rule_rechecks_the_destination_before_preview_and_apply() {
 fn historical_rule_drops_reopened_rows_and_rejects_the_original_preview() {
     with_ledger(|server, db| {
         seed_review_queues(db);
-        let preview = || {
-            submit(
-                server,
-                "POST",
-                "/api/category-rules/1/preview/",
-                &json!({"expected_category":2}),
-            )
-            .json()
-        };
+        let preview = || preview_response(server).json();
         let original = preview();
         assert_eq!(original["result"]["total"], 2);
         let before = state(db);
@@ -347,14 +354,7 @@ fn category_merge_keeps_rows_imported_after_confirmation_and_reports_partial_und
             UPDATE ledger_banktransaction SET status='pending' WHERE id=3;",
         )
         .unwrap();
-        let undo = submit(
-            server,
-            "POST",
-            &format!("/api/categories/merge/{id}/undo/"),
-            &json!({}),
-        );
-        assert_eq!(undo.status, 200);
-        assert_eq!(undo.json()["partial"], true);
+        assert_eq!(super::undo_merge(server, id)["partial"], true);
         assert_eq!(state(db), (4, 4, 0, 0));
         // A status-only edit is preserved. An unchanged linked row is restored.
         assert_eq!(

@@ -5,7 +5,7 @@ import {InlineAmount, usePrivateAmounts} from "./PlanningAmounts";
 import {useLayoutEffect, useState} from "react";
 import {motion, useReducedMotion} from "motion/react";
 import {AlertTriangle, ArrowUpRight, CircleAlert, Loader2, Pause, Pencil, Play, Trash2} from "lucide-react";
-import {euro, formatDate, formatMonth} from "../../format";
+import {formatDate, formatMonth} from "../../format";
 import {Panel, SectionHeader} from "../../shared/components/ui";
 import type {ReactNode} from "react";
 import {ConfirmDialog} from "../../shared/components/ConfirmDialog";
@@ -27,7 +27,7 @@ import {inViewport, type ComposerKind, type SavedResult} from "./focusPlanningRe
 const marginItems = [
   ["confirmed_expense", "planning.margin.confirmedExpense"],
   ["pending_recurring", "planning.margin.pendingRecurring"],
-  ["savings_goal", "planning.margin.savingsGoal"],
+  ["savings_goal", "planning.goal.title"],
   ["available", "planning.margin.available"],
 ] as const;
 
@@ -318,7 +318,10 @@ export function PlanningTracking({
           const overdue = due_date < planning.period.as_of;
           return <motion.article className="list-card review-card" layout transition={transition} key={id}>
             <div className="review-head">
-              <strong>{rule.name}</strong><b className={`money ${expense ? "negative" : "positive"}`}>{euro(expense ? -amount : amount)}</b>
+              <strong>{rule.name}</strong>
+              <b className={`money ${expense ? "negative" : "positive"}`}>
+                <MoneyAmount value={expense ? -amount : amount} tone="inherit" animated={false} />
+              </b>
             </div>
             <span>{formatDate(due_date)} · {rule.account.name}</span>
             <small>{rule.category.display_name}</small>
@@ -349,7 +352,9 @@ export function PlanningTracking({
                         <span className={`status-chip ${rule.lifecycle}`}>{group.singular}</span>
                       </div>
                       <span>{rule.frequency === "yearly" ? t("planning.forms.yearly") : t("planning.forms.monthly")} · {rule.frequency === "yearly" ? annualDueDate(rule) : t("planning.rules.day", {day: rule.day_of_month})} · {rule.account.name}</span>
-                      <small>{rule.category.display_name} · <span className="money">{euro(rule.kind === "expense" ? -rule.amount : rule.amount)}</span>{rule.end_date ? t("planning.rules.until", {date: formatDate(rule.end_date)}) : ""}</small>
+                      <small>{rule.category.display_name} · <span className="money">
+                        <MoneyAmount value={rule.kind === "expense" ? -rule.amount : rule.amount} tone="inherit" animated={false} />
+                      </span>{rule.end_date ? t("planning.rules.until", {date: formatDate(rule.end_date)}) : ""}</small>
                       <div className="inline-actions top-gap-small">
                         <Button variant="secondary" disabled={busy} onClick={() => onEdit({kind: "recurring", edit: rule})}>{t("common.edit")}</Button>
                         {rule.lifecycle !== "expired" ? <Button

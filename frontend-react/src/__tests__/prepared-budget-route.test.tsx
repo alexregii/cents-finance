@@ -1,4 +1,4 @@
-import {act, cleanup, renderHook} from "@testing-library/react";
+import {act, renderHook} from "@testing-library/react";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {todayInputValue} from "../format";
 import type {PlanningPayload} from "../shared/model/planning";
@@ -19,11 +19,7 @@ function renderRoute(routeKey: string, payload: PlanningPayload | null) {
   return {...rendered, navigate};
 }
 
-afterEach(() => {
-  cleanup();
-  vi.useRealTimers();
-  vi.clearAllMocks();
-});
+afterEach(() => { vi.useRealTimers(); });
 
 describe("usePlanRoute", () => {
   it("uses the same current month as the server, preserving explicit periods abroad", () => {

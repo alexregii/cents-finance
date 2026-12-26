@@ -33,13 +33,14 @@ export function TransactionAmount(props: TransactionAmountProps) {
 
   const sign = props.showPlus && value > 0 ? "+" : "";
   const displayValue = sign + (compact ? displayCompactEuro(value) : displayEuro(value, false));
+  const format = compact ? compactEuroNumberFormat : euroNumberFormat;
   const decimalSeparator = locale === "en" ? "." : ",";
   const split = props.separateDecimals && !compact ? displayValue.lastIndexOf(decimalSeparator) : -1;
   return <span className={className} role={animated ? "img" : undefined} aria-label={`${amountLabel}: ${displayValue}`}>
     {animated ? <AnimatedNumber
       label={displayValue}
       value={value}
-      format={compact ? compactEuroNumberFormat : euroNumberFormat}
+      format={sign ? {...format, signDisplay: "always"} : format}
       suffix={compact ? euroSuffix : undefined}
     /> : split < 0 ? displayValue : <>{displayValue.slice(0, split)}<span className="ui-money-amount__decimals">{displayValue.slice(split)}</span></>}
   </span>;

@@ -18,15 +18,12 @@ const buildToken = process.env.E2E_BUILD_TOKEN || `${process.pid}-${Date.now()}`
 const apiPortBase = Number(process.env.E2E_API_PORT_BASE ?? randomInt(20_000, 28_000));
 const frontendPortBase = Number(process.env.E2E_FRONTEND_PORT_BASE ?? randomInt(30_000, 38_000));
 if (!/^[A-Za-z0-9_-]{1,80}$/.test(buildToken)) throw new Error("E2E_BUILD_TOKEN solo admite letras ASCII, números, guion y guion bajo (1-80 caracteres).");
-process.env.E2E_API_PORT_BASE = String(apiPortBase);
-process.env.E2E_FRONTEND_PORT_BASE = String(frontendPortBase);
 process.env.E2E_BUILD_TOKEN = buildToken;
 process.env.E2E_AUTH_TEST_MODE = authTestMode ? "1" : "0";
 // Discovery must also work in a clean checkout before any Rust binaries exist.
 if (!process.argv.includes("--list") && !process.env.TEST_WORKER_INDEX && !process.env.CSS_BASELINE_REF) {
   execFileSync(process.execPath, ["e2e/serve-preview.mjs", "--prepare-only"], {
     cwd: frontendDir,
-    env: {...process.env, E2E_BUILD_TOKEN: buildToken},
     stdio: "inherit",
   });
 }
@@ -62,7 +59,6 @@ function frontendServer({apiPort, frontendPort}: {apiPort: number; frontendPort:
     cwd: frontendDir,
     env: {
       ...process.env,
-      E2E_BUILD_TOKEN: buildToken,
       VITE_API_TARGET: `http://127.0.0.1:${apiPort}`,
     },
     url: `http://127.0.0.1:${frontendPort}/`,
@@ -71,17 +67,13 @@ function frontendServer({apiPort, frontendPort}: {apiPort: number; frontendPort:
   };
 }
 
-function workerServers(workerCount: number, selectedProject?: "chromium" | "webkit") {
+function workerServers(slotCount: number) {
   const servers = [];
-  const projectCount = selectedProject ? 1 : 2;
-  for (let projectIndex = 0; projectIndex < projectCount; projectIndex += 1) {
-    for (let workerIndex = 0; workerIndex < workerCount; workerIndex += 1) {
-      const slot = projectIndex * workerCount + workerIndex;
-      const apiPort = apiPortBase + slot;
-      const frontendPort = frontendPortBase + slot;
-      servers.push(backendServer({apiPort, frontendPort}));
-      servers.push(frontendServer({apiPort, frontendPort}));
-    }
+  for (let slot = 0; slot < slotCount; slot += 1) {
+    const apiPort = apiPortBase + slot;
+    const frontendPort = frontendPortBase + slot;
+    servers.push(backendServer({apiPort, frontendPort}));
+    servers.push(frontendServer({apiPort, frontendPort}));
   }
   return servers;
 }
@@ -92,12 +84,13 @@ const allProjects: NonNullable<PlaywrightTestConfig["projects"]> = [
 ];
 
 export function createAppConfig(projectFilter?: "chromium" | "webkit") {
+  const slotCount = projectFilter ? workers : workers * 2;
   const webkitSlotOffset = projectFilter === "webkit" ? 0 : workers;
   process.env.E2E_API_PORT_BASE = String(apiPortBase);
   process.env.E2E_FRONTEND_PORT_BASE = String(frontendPortBase);
   process.env.E2E_PROJECT_WORKERS = String(workers);
   process.env.E2E_WEBKIT_SLOT_OFFSET = String(webkitSlotOffset);
-  process.env.E2E_SLOT_COUNT = String(projectFilter ? workers : workers * 2);
+  process.env.E2E_SLOT_COUNT = String(slotCount);
   return defineConfig({
     testDir: "./e2e",
     testIgnore: [/chart-engines\.spec\.ts/, ...(authTestMode ? [] : [/auth\.spec\.ts/])],
@@ -121,14 +114,14 @@ export function createAppConfig(projectFilter?: "chromium" | "webkit") {
       browserName: "chromium",
       colorScheme: "light",
       locale: "es-ES",
-      reducedMotion: "no-preference",
+      contextOptions: {reducedMotion: "no-preference"},
       serviceWorkers: "block",
       trace: "retain-on-failure",
       screenshot: "only-on-failure",
       video: "off",
     },
     projects: projectFilter ? allProjects.filter((project) => project.name === projectFilter) : allProjects,
-    webServer: workerServers(workers, projectFilter),
+    webServer: workerServers(slotCount),
   });
 }
 

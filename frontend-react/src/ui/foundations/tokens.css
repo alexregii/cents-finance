@@ -29,7 +29,6 @@
   --space-lg: 1.5rem;
   --space-xl: 2.5rem;
   --space-2xl: 4rem;
-  --space-3xl: 6rem;
 
   --control-height: 2.75rem;
   --control-height-sm: 2.5rem;
@@ -39,11 +38,6 @@
   --z-sheet-backdrop: 35;
   --z-sheet: 40;
   --z-tooltip: 50;
-
-  /* Temporary geometry compatibility aliases while feature CSS converges. */
-  --radius: var(--ui-radius-surface);
-  --radius-sm: var(--ui-radius-surface);
-  --radius-control: var(--ui-radius-control);
 
   font-family: Onest, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }

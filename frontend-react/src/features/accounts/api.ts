@@ -1,7 +1,6 @@
 import {jsonBody, request} from "../../shared/api/client";
 import type {Account} from "../../shared/model/accounts";
 import type {AccountDetail, BankDirectory, ReconciliationSnapshot} from "./types";
-import type {BootstrapPayload} from "../../shared/model/bootstrap";
 
 export type BankSetupInfo = {callback: string; certificate: string | null; revalidate: boolean};
 const setupPath = "/api/bank-connect/setup/";
@@ -11,7 +10,6 @@ export const accountsApi = {
   prepareBank: () => request<BankSetupInfo>(setupPath, {method: "POST", body: jsonBody({action: "prepare"})}),
   activateBank: (input: {id: string; password: string}) =>
     request<{ok: true}>(setupPath, {method: "POST", body: jsonBody({action: "activate", ...input})}),
-  accounts: () => request<{accounts: Account[]; connections: BootstrapPayload["connections"]; banking_configured: boolean}>("/api/accounts/"),
   bankConnectOptions: (country: string, signal: AbortSignal) =>
     request<BankDirectory>(`/api/bank-connect/${country ? `?country=${encodeURIComponent(country)}` : ""}`, {signal, cache: "no-store"}),
   startBankConnect: (input: {bank_name: string; bank_country: string; return_to?: string}) =>

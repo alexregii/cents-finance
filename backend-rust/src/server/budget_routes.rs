@@ -25,23 +25,19 @@ pub(super) const ROUTES: &[Route] = &[
     api(
         "/api/budgets/{pk}/",
         &[
-            ("PATCH", WRITE, |input| match input.params.pk {
-                Some(id) => with_body(input.body, |body| {
+            ("PATCH", WRITE, |input| {
+                let id = input.params.pk.expect("budget route has {pk}");
+                with_body(input.body, |body| {
                     budgets::update(input.connection, id, body)
-                }),
-                None => missing_budget(),
+                })
             }),
-            ("DELETE", WRITE, |input| match input.params.pk {
-                Some(id) => json_response(budgets::delete(input.connection, id)),
-                None => missing_budget(),
+            ("DELETE", WRITE, |input| {
+                let id = input.params.pk.expect("budget route has {pk}");
+                json_response(budgets::delete(input.connection, id))
             }),
         ],
     ),
 ];
-
-fn missing_budget() -> HttpResponse {
-    failure(404, "No encontrado.")
-}
 
 fn preview(input: RouteInput<'_>) -> HttpResponse {
     let params =

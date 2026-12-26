@@ -1,5 +1,5 @@
 import {act, cleanup, fireEvent, render, renderHook, screen} from "@testing-library/react";
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {beforeEach, describe, expect, it, vi} from "vitest";
 import {useState} from "react";
 import {ActionSheet} from "../ui/layout/ActionSheet";
 import {FieldError} from "../shared/components/FieldError";
@@ -10,11 +10,6 @@ import {errorMessage} from "../shared/lib/errors";
 describe("shared foundations", () => {
   beforeEach(() => {
     window.localStorage.clear();
-  });
-
-  afterEach(() => {
-    cleanup();
-    vi.clearAllMocks();
   });
 
   it("handles useStoredBoolean, FieldError, ViewLoadError, ActionSheet focus restoration, and errorMessage", async () => {

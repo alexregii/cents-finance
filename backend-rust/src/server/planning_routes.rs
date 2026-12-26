@@ -1,9 +1,12 @@
 //! HTTP contract for planning. SQLite and the financial rules live in the library.
-use super::http::{failure, internal_error, not_found};
+use super::http::{coded_failure, failure, internal_error, not_found};
 use super::routing::{self, READ, Route, WRITE, api};
 use super::{HttpResponse, RouteInput, body_json, reply};
 use backend_rust::{
-    ledger::{calendar::month_end, is_contention},
+    ledger::{
+        calendar::{complete_date, madrid_date, month_end},
+        is_contention,
+    },
     planning::{
         self, Problem, liquidity, recurring, savings_goal,
         savings_objectives::{self, Change},
@@ -112,12 +115,11 @@ fn subscription_review(input: RouteInput<'_>) -> HttpResponse {
     match subscriptions::review(input.connection, &payload, local_today()) {
         Ok((created, answer)) => reply(if created { 201 } else { 200 }, answer),
         Err(Invalid(message)) => failure(400, message),
-        Err(Conflict(code, message)) => reply(409, json!({"ok":false,"code":code,"error":message})),
-        Err(Storage(error)) if is_contention(&error) => reply(
+        Err(Conflict(code, message)) => coded_failure(409, code, message),
+        Err(Storage(error)) if is_contention(&error) => coded_failure(
             503,
-            json!({
-                "ok":false,"code":"review_busy","error":"No se pudo guardar ahora. Repite la misma decisión."
-            }),
+            "review_busy",
+            "No se pudo guardar ahora. Repite la misma decisión.",
         ),
         Err(Storage(_)) => internal_error(),
     }
@@ -140,17 +142,12 @@ fn objectives(i: RouteInput<'_>, change: Change) -> HttpResponse {
         .and_then(|fields| savings_objectives::save(i.connection, change, &fields, local_today()));
     match result {
         Ok((created, answer)) => reply(if created { 201 } else { 200 }, answer),
-        Err(Problem::Missing) => reply(
-            404,
-            json!({"ok":false,"error":"La meta ya no existe.","code":"not_found"}),
-        ),
-        Err(Problem::Invalid(message)) => reply(
-            400,
-            json!({"ok":false,"error":message,"code":"invalid_request"}),
-        ),
-        Err(Problem::Storage(error)) if is_contention(&error) => reply(
+        Err(Problem::Missing) => coded_failure(404, "not_found", "La meta ya no existe."),
+        Err(Problem::Invalid(message)) => coded_failure(400, "invalid_request", message),
+        Err(Problem::Storage(error)) if is_contention(&error) => coded_failure(
             503,
-            json!({"ok":false,"code":"temporarily_locked","error":"Otro cambio está guardando metas. Reintenta la acción."}),
+            "temporarily_locked",
+            "Otro cambio está guardando metas. Reintenta la acción.",
         ),
         Err(error) => respond(Err(error), 200),
     }
@@ -228,20 +225,25 @@ fn prepare(
 }
 
 fn local_today() -> NaiveDate {
-    Utc::now()
-        .with_timezone(&backend_rust::ledger::calendar::zone())
-        .date_naive()
+    madrid_date(Utc::now())
 }
 fn selected_month(value: Option<&str>, today: NaiveDate) -> Option<NaiveDate> {
     match value {
         None | Some("") => NaiveDate::from_ymd_opt(today.year(), today.month(), 1),
-        Some(value) if value.len() == 7 && value.as_bytes().get(4) == Some(&b'-') => {
-            let start = NaiveDate::parse_from_str(&format!("{value}-01"), "%Y-%m-%d").ok()?;
-            (start.format("%Y-%m").to_string() == value).then_some(start)
-        }
-        _ => None,
+        Some(value) => complete_date(&format!("{value}-01")),
     }
 }
 fn unavailable() -> HttpResponse {
     failure(500, "Servicio no disponible.")
+}
+
+#[test]
+fn selected_month_checks_ledger_years_and_keeps_the_local_default() {
+    let today = NaiveDate::from_ymd_opt(2026, 2, 20).unwrap();
+    for invalid in ["0000-01", "0000-12", "2026-13", "2026-2"] {
+        assert_eq!(selected_month(Some(invalid), today), None);
+    }
+    for value in [None, Some(""), Some("2026-02")] {
+        assert_eq!(selected_month(value, today), today.with_day(1));
+    }
 }

@@ -1,6 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {readFileSync} from "node:fs";
 import type {Page, TestInfo} from "playwright/test";
+import {expectBusyButtonFocused} from "./dialog-helpers";
 import {apiContext, expect, installPageErrorGuard, openApp, replaceControlledInput, appStep, test, toggleAmounts} from "./helpers";
 import type {MonthlyCloseState, MonthStatisticsPayload, StatisticsPayload} from "../src/features/statistics/types";
 
@@ -16,6 +17,15 @@ function addStatisticsStep(scope: StatisticsScope, title: string, run: (page: Pa
 }
 
 const statisticsScreenshotFixture = JSON.parse(readFileSync(new URL("./fixtures/statistics-screenshot-2026-11-03.json", import.meta.url), "utf8")) as StatisticsPayload;
+// The seed has recorded months through July and empty months from August.
+const seededDates = "date_from=2025-12-01&date_to=2026-11-30";
+const seededStatistics = `/?tab=statistics&period=custom&${seededDates}`;
+const seededReport = `/api/statistics/?period=custom&basis=analytics&${seededDates}`;
+const openPresetStatistics = async (page: Page) => {
+  await page.route(/\/api\/statistics\/\?period=12&basis=analytics$/, route => route.fulfill({json: statisticsScreenshotFixture}));
+  await openApp(page, "/?tab=statistics");
+};
+
 const emptyStatisticsFixture: StatisticsPayload = {
   ...statisticsScreenshotFixture,
   summary: {income: 0, net_expense: 0, refunds_applied: 0, analytical_result: 0, savings_rate: null},
@@ -76,16 +86,8 @@ const selectOldestAvailableMonth = async (page: Page) => {
   return value;
 };
 
-const todayInMadrid = () => {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Madrid",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value;
-  return `${value("year")}-${value("month")}-${value("day")}`;
-};
+const todayInMadrid = () =>
+  new Intl.DateTimeFormat("sv-SE", {timeZone: "Europe/Madrid"}).format(new Date());
 
 const waitForStatistics = async (page: Page) => {
   await expect(page.getByRole("heading", {name: "Resultado del periodo"})).toBeVisible();
@@ -127,20 +129,15 @@ test("anima el resumen de Estadísticas al cambiar de periodo sin montar animaci
 });
 
 async function expectStatisticsCharts(page: Page) {
-  const engine = await page.locator(".stats-view").getAttribute("data-chart-engine");
+  await expect(page.locator(".stats-view")).toHaveAttribute("data-chart-engine", "svg");
   await expect(page.locator(".svg-flow-chart .svg-flow-bar-income").first()).toBeVisible();
   await expect(page.locator(".svg-flow-chart .svg-flow-bar-expense").first()).toBeVisible();
-  if (engine === "ag-charts") {
-    await expect(page.locator(".ag-donut-shell canvas").first()).toBeVisible();
-  } else {
-    await expect(page.locator(".donut-svg .donut-segment")).toHaveCount(3);
-  }
-  return engine;
+  await expect(page.locator(".donut-svg .donut-segment")).toHaveCount(3);
 }
 
 addStatisticsStep("chromium", "separa colores de serie y categorías y conserva el enlace de distribución", async (page) => {
   await page.setViewportSize({width: 1280, height: 900});
-  await openApp(page, "/?tab=statistics");
+  await openApp(page, seededStatistics);
   await waitForStatistics(page);
 
   await test.step("los colores distinguen las tres series y las familias", async () => {
@@ -162,10 +159,15 @@ addStatisticsStep("chromium", "separa colores de serie y categorías y conserva 
     const categories = page.locator(".stats-category-panel");
     await expect(categories).toBeVisible();
     await expect(categories.getByRole("heading", {name: "Gastos por categoría"})).toBeVisible();
-    const categoryLink = categories.locator(".stats-category-quick-links a").first();
-    await expect(categoryLink).toBeVisible();
-    await expect(categoryLink).toHaveAttribute("href", /tab=transactions/);
-    await expect(page.locator(".stats-money-map")).toHaveCount(0);
+    const rows = categories.locator(".stats-category-quick-links li");
+    await expect(rows).toHaveCount(3);
+    for (const row of await rows.all()) {
+      await expect(row).toBeVisible();
+      const link = row.locator("a");
+      await expect(link).toHaveCount(1);
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute("href", /tab=transactions/);
+    }
 
     await page.setViewportSize({width: 390, height: 844});
     await expect(categories).toBeVisible();
@@ -177,15 +179,15 @@ addStatisticsStep("chromium", "separa colores de serie y categorías y conserva 
 addStatisticsStep("chromium", "la shell anuncia datos estadísticos guardados al perder conexión", async (page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
-  await openApp(page, "/?tab=statistics");
+  await openApp(page, seededStatistics);
   await waitForStatistics(page);
 
   await page.context().setOffline(true);
   const offlineStatus = page.getByRole("status", {name: /Sin conexión/}).first();
   await expect(offlineStatus).toBeVisible();
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("miscuentas:offline-cache", {
-    detail: {path: "/api/statistics/?period=12", cachedAt: "2026-09-30T12:00:00.000Z"},
-  })));
+  await page.evaluate((path) => window.dispatchEvent(new CustomEvent("miscuentas:offline-cache", {
+    detail: {path, cachedAt: "2026-09-30T12:00:00.000Z"},
+  })), seededReport);
   await expect(offlineStatus).toHaveAttribute("aria-label", /Mostrando datos guardados del/);
   await expect(page.locator(".stats-connectivity-status").filter({hasText: "Sin conexión."})).toHaveCount(0);
   assertNoPageErrors();
@@ -198,7 +200,7 @@ addStatisticsStep("webkit", "consultar un mes es de solo lectura y su cierre exp
   page.on("request", (request) => {
     if (new URL(request.url()).pathname === "/api/monthly-closes/") requests.push(request.method());
   });
-  await openApp(page, "/?tab=statistics&basis=analytics");
+  await openApp(page, seededStatistics);
   await waitForStatistics(page);
   const month = await selectOldestAvailableMonth(page);
   const detail = page.locator(".stats-month-detail-panel");
@@ -235,7 +237,7 @@ addStatisticsStep("webkit", "consultar un mes es de solo lectura y su cierre exp
 
 addStatisticsStep("shared", "un mes sigue bajo el puntero al consultar y pulsar la parte alta de su barra", async (page) => {
   await page.setViewportSize({width: 1280, height: 900});
-  await openApp(page, "/?tab=statistics");
+  await openApp(page, seededStatistics);
   await waitForStatistics(page);
   const month = page.locator(".svg-flow-hit").first();
   await month.scrollIntoViewIfNeeded();
@@ -252,7 +254,7 @@ addStatisticsStep("shared", "un mes sigue bajo el puntero al consultar y pulsar 
 addStatisticsStep("webkit", "la selección mensual conserva la geometría del gráfico y el selector", async (page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 1280, height: 900});
-  await openApp(page, "/?tab=statistics");
+  await openApp(page, seededStatistics);
   await waitForStatistics(page);
   await expect(page.locator(".stats-trend-panel .chart-block")).toBeVisible();
 
@@ -288,7 +290,7 @@ addStatisticsStep("webkit", "la selección mensual conserva la geometría del gr
 addStatisticsStep("shared", "la tabla lleva al detalle mensual y los patrones a las suscripciones de Plan", async (page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 375, height: 812});
-  await openApp(page, "/?tab=statistics");
+  await openApp(page, seededStatistics);
   await waitForStatistics(page);
   await expect(monthlyTableTrigger(page)).toHaveAttribute("aria-haspopup", "dialog");
   await monthlyTableTrigger(page).click();
@@ -320,7 +322,7 @@ addStatisticsStep("shared", "la tabla lleva al detalle mensual y los patrones a 
 addStatisticsStep("shared", "el periodo visible abre los controles y permite volver al resultado en una pantalla estrecha", async (page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 320, height: 667});
-  await openApp(page, "/?tab=statistics");
+  await openPresetStatistics(page);
   await waitForStatistics(page);
   const period = page.getByRole("button", {name: /^Periodo del informe,/});
   await expect(period).toHaveText("12 meses");
@@ -346,7 +348,7 @@ addStatisticsStep("webkit", "el editor de filtros conserva foco y scroll con mov
   const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   await page.emulateMedia({reducedMotion: "reduce"});
-  await openApp(page, "/?tab=statistics");
+  await openPresetStatistics(page);
   await waitForStatistics(page);
 
   const trigger = page.locator(".stats-edit-scope");
@@ -373,12 +375,12 @@ addStatisticsStep("webkit", "Estadísticas conserva el informe visible, foco y g
   const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   await page.emulateMedia({reducedMotion: "reduce"});
-  await openApp(page, "/?tab=statistics");
+  await openApp(page, seededStatistics);
   await waitForStatistics(page);
   await expect(page.locator(".stats-trend-panel .chart-block")).toBeVisible();
 
-  let releaseReport!: () => void;
-  const allowReport = new Promise<void>((resolve) => {releaseReport = resolve;});
+  const updatedLabel = "Informe actualizado E2E";
+  const {promise: allowReport, resolve: releaseReport} = Promise.withResolvers<void>();
   await page.route("**/api/statistics/?**", async (route) => {
     if (new URL(route.request().url()).searchParams.get("basis") !== "all") {
       await route.continue();
@@ -386,7 +388,9 @@ addStatisticsStep("webkit", "Estadísticas conserva el informe visible, foco y g
     }
     const response = await route.fetch();
     await allowReport;
-    await route.fulfill({response});
+    if (!response.ok()) return route.fulfill({response});
+    const report = await response.json() as StatisticsPayload;
+    await route.fulfill({response, json: {...report, scope: {...report.scope, label: updatedLabel}}});
   });
 
   const trigger = page.locator(".stats-edit-scope");
@@ -418,7 +422,7 @@ addStatisticsStep("webkit", "Estadísticas conserva el informe visible, foco y g
 
   try {
     await allCategories.press("Enter");
-    await request;
+    const refresh = await request;
     await expect(page.locator('.stats-view[aria-busy="true"]')).toBeVisible();
     await expect(page.getByRole("status").filter({hasText: "Actualizando el informe…"})).toHaveCount(1);
     expect(await page.locator(".stats-summary-panel").innerText()).toBe(oldSummary);
@@ -432,8 +436,11 @@ addStatisticsStep("webkit", "Estadísticas conserva el informe visible, foco y g
     expect(selectorPending).toEqual(selectorBefore);
 
     releaseReport();
+    expect((await refresh.response())?.ok()).toBe(true);
     await expect(page.locator('.stats-view[aria-busy="false"]')).toBeVisible();
-    await expect(page.getByText("Todas las categorías", {exact: true}).first()).toBeVisible();
+    await expect(page.locator(".stats-scope-meta strong")).toHaveText(updatedLabel);
+    await expect(page.locator(".stats-scope-meta").getByText("Todas las categorías", {exact: true})).toBeVisible();
+    await expect(page.locator('.stats-view [role="alert"]')).toHaveCount(0);
     await expect(allCategories).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
     assertNoPageErrors();
@@ -446,7 +453,7 @@ addStatisticsStep("webkit", "Estadísticas conserva el informe y su punto de lec
   const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   await page.emulateMedia({reducedMotion: "reduce"});
-  await openApp(page, "/?tab=statistics");
+  await openApp(page, seededStatistics);
   await waitForStatistics(page);
   const oldSummary = await page.getByRole("region", {name: "Resultado del periodo"}).innerText();
   await page.route("**/api/statistics/?**", async (route) => {
@@ -517,15 +524,17 @@ test("Movimientos conserva el reembolso posterior al editar y guardar los filtro
   assertNoPageErrors();
 });
 
-test("la gráfica mensual abre un mes exacto con la interacción de su motor", {tag: "@app-critical"}, async ({page}, testInfo) => {
+test("la gráfica mensual abre un mes exacto con la interacción de su motor", {tag: "@app-critical"}, async ({page}) => {
   const assertNoPageErrors = installPageErrorGuard(page);
-  await openApp(page, "/?tab=statistics");
+  await openApp(page, seededStatistics);
   await waitForStatistics(page);
   await expectStatisticsCharts(page);
   const detailResponse = page.waitForResponse((response) => /\/api\/statistics\/\d{4}\/\d{1,2}\//.test(response.url()) && response.ok());
   const chart = page.locator('.svg-flow-shell[role="img"][tabindex="0"]').first();
   await chart.focus();
   await expect(chart).toBeFocused();
+  const firstMonth = await chart.locator(".svg-flow-hit").first().getAttribute("data-chart-point");
+  expect(firstMonth).toBeTruthy();
   await chart.press("ArrowRight");
   await expect(page.locator(".chart-inspector").first()).toBeVisible();
   await chart.press("Enter");
@@ -535,7 +544,8 @@ test("la gráfica mensual abre un mes exacto con la interacción de su motor", {
   expect(monthPayload.scope.date_to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
   await expect(chart).toBeFocused();
-  await expect(monthSelector(page)).not.toHaveValue("");
+  expect(monthPayload.scope.selected_month).toBe(firstMonth);
+  await expect(monthSelector(page)).toHaveValue(firstMonth!);
   await expect(page.locator(".chart-inspector").first()).toBeVisible();
   const detail = page.getByRole("region", {name: /Detalle mensual de/});
   await expect(detail.getByRole("heading", {level: 2}).first()).toBeVisible();
@@ -572,7 +582,7 @@ addStatisticsStep("shared", "alterna ingresos y gastos sin recargar y abre la fa
     if (new URL(request.url()).pathname === "/api/statistics/") requests.push(request.url());
   });
   const response = page.waitForResponse((result) => new URL(result.url()).pathname === "/api/statistics/");
-  await openApp(page, "/?tab=statistics&period=12&basis=all");
+  await openApp(page, `${seededStatistics}&basis=all`);
   await waitForStatistics(page);
   const result = await response;
   expect(result.request().headers().prefer).toBe('include="income_categories"');
@@ -642,10 +652,10 @@ addStatisticsStep("shared", "los gastos pequeños no invaden el sector de otra c
 
 addStatisticsStep("shared", "las categorías conservan colores únicos y el drill-down semántico", async (page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
-  await openApp(page, "/?tab=statistics");
+  await openApp(page, seededStatistics);
   await waitForStatistics(page);
-  const engine = await expectStatisticsCharts(page);
-  const donutShell = page.locator(engine === "ag-charts" ? ".ag-donut-shell" : ".donut-svg").first();
+  await expectStatisticsCharts(page);
+  const donutShell = page.locator(".donut-svg");
   const donutBox = await donutShell.boundingBox();
   if (!donutBox) throw new Error("El donut no expone geometría.");
   const urlBeforeHoleClick = page.url();
@@ -653,15 +663,18 @@ addStatisticsStep("shared", "las categorías conservan colores únicos y el dril
   await expect(page).toHaveURL(urlBeforeHoleClick);
   const familyLinks = page.getByRole("navigation", {name: "Abrir movimientos por familia principal"}).getByRole("link");
   await expect(familyLinks.first()).toBeVisible();
-  if (engine === "svg") {
-    const segments = donutShell.getByRole("button");
-    await expect(segments).toHaveCount(3);
-    await segments.first().press("Enter");
-    await expect(segments.first()).toHaveAttribute("aria-pressed", "true");
-    const selected = page.locator(".category-donut").getByRole("link", {name: /Ver movimientos/});
-    await expect(selected).toHaveAttribute("href", (await familyLinks.first().getAttribute("href"))!);
-    await segments.first().press("Escape");
-    await expect(selected).toHaveCount(0);
+  const segments = donutShell.getByRole("button");
+  await expect(segments).toHaveCount(3);
+  await segments.first().press("Enter");
+  await expect(segments.first()).toHaveAttribute("aria-pressed", "true");
+  const selected = page.locator(".category-donut").getByRole("link", {name: /Ver movimientos/});
+  await expect(selected).toHaveAttribute("href", (await familyLinks.first().getAttribute("href"))!);
+  await segments.first().press("Escape");
+  await expect(selected).toHaveCount(0);
+  await expect(familyLinks).toHaveCount(3);
+  for (const link of await familyLinks.all()) {
+    await expect(link.locator("i")).toHaveCount(1);
+    await expect(link.locator("i")).toBeVisible();
   }
   const colors = await familyLinks.locator("i").evaluateAll((markers) => markers.map((marker) => getComputedStyle(marker).backgroundColor));
   expect(new Set(colors).size).toBe(colors.length);
@@ -707,8 +720,7 @@ addStatisticsStep("shared", "las categorías conservan colores únicos y el dril
 addStatisticsStep("shared", "los informes a 320px conservan privacidad, vínculos y foco al ver más resultados", async (page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 320, height: 667});
-  await page.route("**/api/statistics/?**", route => route.fulfill({json: statisticsScreenshotFixture}));
-  await openApp(page, "/?tab=statistics");
+  await openPresetStatistics(page);
   await waitForStatistics(page);
   await toggleAmounts(page, true);
   await expect(page.locator(".app-frame")).toHaveClass(/is-privacy-mode/);
@@ -762,7 +774,7 @@ addStatisticsStep("shared", "los informes a 320px conservan privacidad, vínculo
 addStatisticsStep("webkit", "la matriz de categorías conserva su lectura y navegación en desktop y móvil", async (page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 1280, height: 900});
-  await openApp(page, "/?tab=statistics");
+  await openApp(page, seededStatistics);
   await waitForStatistics(page);
 
   const advancedAnalysis = analysisSheet(page);
@@ -774,7 +786,7 @@ addStatisticsStep("webkit", "la matriz de categorías conserva su lectura y nave
   const matrix = page.getByRole("table", {name: "Gasto neto de cada familia por mes"});
   await expect(matrix).toBeVisible();
   const matrixRegion = page.getByRole("region", {name: "Matriz de gasto por familia y mes"});
-  const reportResponse = await page.request.get("/api/statistics/?period=12&basis=analytics");
+  const reportResponse = await page.request.get(seededReport);
   const payload = await reportResponse.json() as StatisticsPayload;
   const expectedMatrix = payload.analysis!.category_matrix;
   await expect(matrixRegion.locator("thead th:not(:first-child)")).toHaveCount(expectedMatrix.months.length);
@@ -842,10 +854,8 @@ for (const viewport of [{label: "móvil", width: 390, height: 844}, {label: "des
       const assertNoPageErrors = installPageErrorGuard(page);
       await page.setViewportSize({width: viewport.width, height: viewport.height});
       await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
-      let releaseCustom!: () => void;
-      let markCustomStarted!: () => void;
-      const customGate = new Promise<void>((resolve) => {releaseCustom = resolve;});
-      const customStarted = new Promise<void>((resolve) => {markCustomStarted = resolve;});
+      const {promise: customGate, resolve: releaseCustom} = Promise.withResolvers<void>();
+      const {promise: customStarted, resolve: markCustomStarted} = Promise.withResolvers<void>();
       let customRequests = 0;
       await page.route("**/api/statistics/**", async (route) => {
         const url = new URL(route.request().url());
@@ -857,12 +867,13 @@ for (const viewport of [{label: "móvil", width: 390, height: 844}, {label: "des
       });
 
       try {
-        await openApp(page, "/?tab=statistics");
+        await openPresetStatistics(page);
         await waitForStatistics(page);
         await page.getByRole("button", {name: "Cambiar informe"}).click();
         await page.getByRole("button", {name: "Personalizado"}).click();
-        await replaceControlledInput(page.getByLabel("Desde"), "2026-01-01");
-        await replaceControlledInput(page.getByLabel("Hasta"), todayInMadrid());
+        const today = todayInMadrid();
+        await replaceControlledInput(page.getByLabel("Desde"), `${today.slice(0, 7)}-01`);
+        await replaceControlledInput(page.getByLabel("Hasta"), today);
         const apply = page.locator(".stats-custom-range-row button[type=submit]");
         await expect(apply).toHaveAccessibleName("Aplicar rango");
         await apply.scrollIntoViewIfNeeded();
@@ -874,10 +885,7 @@ for (const viewport of [{label: "móvil", width: 390, height: 844}, {label: "des
         await apply.press("Enter");
         await customStarted;
 
-        await expect(apply).toHaveAttribute("aria-disabled", "true");
-        await expect(apply).toHaveAttribute("aria-busy", "true");
-        expect(await apply.evaluate((button) => (button as HTMLButtonElement).disabled)).toBe(false);
-        await expect(apply).toBeFocused();
+        await expectBusyButtonFocused(apply);
         expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
         expect((await apply.boundingBox())?.y).toBeCloseTo(applyTop!, 0);
         expect(await summaryPanel.innerText()).toBe(previousSummary);
@@ -889,6 +897,7 @@ for (const viewport of [{label: "móvil", width: 390, height: 844}, {label: "des
         await expect(apply).toBeFocused();
         await expect(page.locator('.stats-view[aria-busy="false"]')).toBeVisible();
         await expect(summaryPanel).toBeVisible();
+        await expect(filterSheet(page).getByRole("alert")).toHaveCount(0);
         expect(customRequests).toBe(1);
         assertNoPageErrors();
       } finally {
@@ -903,7 +912,7 @@ for (const viewport of [{label: "estrecho", width: 320, height: 667}, {label: "m
     const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: "reduce"});
-    await openApp(page, "/?tab=statistics");
+    await openApp(page, seededStatistics);
     await waitForStatistics(page);
     await waitForStableStatisticsLayout(page);
 
@@ -939,10 +948,8 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
     const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
     await page.emulateMedia({reducedMotion: "reduce"});
-    let releaseEmptyReport!: () => void;
-    let markEmptyReportStarted!: () => void;
-    const emptyReportGate = new Promise<void>((resolve) => {releaseEmptyReport = resolve;});
-    const emptyReportStarted = new Promise<void>((resolve) => {markEmptyReportStarted = resolve;});
+    const {promise: emptyReportGate, resolve: releaseEmptyReport} = Promise.withResolvers<void>();
+    const {promise: emptyReportStarted, resolve: markEmptyReportStarted} = Promise.withResolvers<void>();
     await page.route("**/api/statistics/?**", async (route) => {
       if (new URL(route.request().url()).searchParams.get("basis") !== "all") return route.continue();
       markEmptyReportStarted();
@@ -951,7 +958,7 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
     });
 
     try {
-      await openApp(page, "/?tab=statistics");
+      await openPresetStatistics(page);
       await waitForStatistics(page);
       await expect(page.locator(".stats-trend-panel .chart-block")).toBeVisible();
       const trigger = page.locator(".stats-edit-scope");
@@ -977,6 +984,7 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
 
       releaseEmptyReport();
       await expect(page.getByText("Sin movimientos en este periodo.")).toBeVisible();
+      await expect(monthSelector(page)).toHaveCount(0);
       await expect(page.locator(".stats-trend-panel")).toHaveCount(0);
       await expect(page.locator(".stats-category-panel")).toHaveCount(0);
       await expect(allCategories).toBeFocused();
@@ -1011,7 +1019,7 @@ addStatisticsStep("chromium", "un error inicial ofrece reintento y recupera el i
     await route.continue();
   });
 
-  await openApp(page, "/?tab=statistics");
+  await openApp(page, seededStatistics);
   await expect(page.getByRole("alert")).toHaveText("Fallo E2E controlado");
   failStatistics = false;
   const recovered = page.waitForResponse((response) => response.url().includes("/api/statistics/?") && response.ok());
@@ -1026,7 +1034,7 @@ for (const viewport of [320, 390, 768, 1280]) {
   addStatisticsStep(scope, `no desborda y mantiene objetivos táctiles a ${viewport}px`, async (page) => {
     const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport, height: 900});
-    await openApp(page, "/?tab=statistics");
+    await openApp(page, seededStatistics);
     await waitForStatistics(page);
     const categoryNavigation = page.getByRole("navigation", {name: "Abrir movimientos por familia principal"});
     await expect(categoryNavigation.getByRole("link").first()).toBeVisible();
@@ -1045,23 +1053,6 @@ for (const viewport of [320, 390, 768, 1280]) {
       const shortCategoryLinks = [...document.querySelectorAll<HTMLElement>(".stats-category-quick-links a")]
         .filter((element) => element.getClientRects().length > 0 && element.getBoundingClientRect().height < 43.5)
         .map((element) => element.textContent?.trim() || element.getAttribute("aria-label") || "category link");
-      const monthlyTable = document.querySelector<HTMLElement>(".monthly-series-table table");
-      const tableAncestors = [];
-      for (let element = monthlyTable?.parentElement; element && tableAncestors.length < 10; element = element.parentElement) {
-        const style = getComputedStyle(element);
-        const rect = element.getBoundingClientRect();
-        tableAncestors.push({
-          element: `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ""}${element.className && typeof element.className === "string" ? `.${element.className.trim().replace(/\s+/g, ".")}` : ""}`,
-          left: Math.round(rect.left),
-          right: Math.round(rect.right),
-          width: Math.round(rect.width),
-          clientWidth: element.clientWidth,
-          scrollWidth: element.scrollWidth,
-          minWidth: style.minWidth,
-          overflowX: style.overflowX,
-          display: style.display,
-        });
-      }
       return {
         documentWidth: Math.max(root.scrollWidth, body.scrollWidth),
         viewportWidth: root.clientWidth,
@@ -1084,13 +1075,12 @@ for (const viewport of [320, 390, 768, 1280]) {
               scrollWidth: element.scrollWidth,
             };
           }),
-        tableAncestors,
         categoryTop: document.querySelector<HTMLElement>(".stats-category-panel")?.offsetTop ?? null,
         summaryTop: document.querySelector<HTMLElement>(".stats-summary-panel")?.offsetTop ?? null,
         filtersVisible: Boolean(document.querySelector<HTMLElement>(".stats-filter-panel")?.getClientRects().length),
       };
     });
-    expect(geometry.documentWidth, JSON.stringify({overflowing: geometry.overflowing, tableAncestors: geometry.tableAncestors}, null, 2)).toBeLessThanOrEqual(geometry.viewportWidth);
+    expect(geometry.documentWidth, JSON.stringify(geometry.overflowing, null, 2)).toBeLessThanOrEqual(geometry.viewportWidth);
     expect(geometry.shortControls).toEqual([]);
     expect(geometry.shortCategoryLinks).toEqual([]);
     if (viewport <= 390) {
@@ -1117,12 +1107,7 @@ for (const viewport of [
     const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize(viewport);
     await page.clock.setFixedTime("2026-11-03T12:00:00+01:00");
-    await page.route(/\/api\/statistics\/\?period=12&basis=analytics$/, (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(statisticsScreenshotFixture),
-    }));
-    await openApp(page, "/?tab=statistics");
+    await openPresetStatistics(page);
     await waitForStatistics(page);
     await expect(page.locator(".stats-month-detail-panel")).toHaveCount(0);
     const comparison = page.getByRole("region", {name: "Resumen complementario"});
@@ -1136,86 +1121,72 @@ for (const viewport of [
       await document.fonts.ready;
       await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     });
-    const chartEngine = await expectStatisticsCharts(page);
-    if (chartEngine === "ag-charts") {
-      const chartCanvasPixels = await page.locator(".ag-donut-shell canvas").evaluateAll((canvases) => canvases.map((canvas) => {
-        const element = canvas as HTMLCanvasElement;
-        const context = element.getContext("2d");
-        if (!context || !element.width || !element.height) return 0;
-        const data = context.getImageData(0, 0, element.width, element.height).data;
-        let painted = 0;
-        for (let index = 3; index < data.length; index += 4) if (data[index] > 0) painted += 1;
-        return painted;
-      }));
-      expect(chartCanvasPixels, "AG Charts debe pintar el donut.").toHaveLength(1);
-      expect(chartCanvasPixels.every((painted) => painted > 0), JSON.stringify(chartCanvasPixels)).toBe(true);
-    } else {
-      const renderedShares = await page.locator(".donut-svg").evaluate(async (source) => {
-        const clone = source.cloneNode(true) as SVGSVGElement;
-        clone.setAttribute("width", "480");
-        clone.setAttribute("height", "480");
-        const sourceShapes = source.querySelectorAll("circle, path");
-        const clonedShapes = clone.querySelectorAll("circle, path");
-        sourceShapes.forEach((shape, index) => {
-          const style = getComputedStyle(shape);
-          const target = clonedShapes[index] as SVGGeometryElement;
-          if (shape.classList.contains("donut-track")) target.style.opacity = "0";
-          target.style.strokeWidth = style.strokeWidth;
-          target.style.fill = style.fill;
-          target.style.stroke = style.stroke;
-          target.style.vectorEffect = style.vectorEffect;
-        });
-        const blobUrl = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], {type: "image/svg+xml"}));
-        try {
-          const image = new Image();
-          image.src = blobUrl;
-          await image.decode();
-          const canvas = document.createElement("canvas");
-          canvas.width = 480;
-          canvas.height = 480;
-          const context = canvas.getContext("2d");
-          if (!context) throw new Error("No se pudo crear el canvas de validación del donut.");
-          context.drawImage(image, 0, 0);
-          const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-          const segmentColors = [...source.querySelectorAll<SVGGeometryElement>(".donut-segment")].map((segment) => {
-            context.clearRect(0, 0, 1, 1);
-            context.fillStyle = getComputedStyle(segment).stroke;
-            context.fillRect(0, 0, 1, 1);
-            const pixel = context.getImageData(0, 0, 1, 1).data;
-            return [pixel[0], pixel[1], pixel[2]] as const;
-          });
-          const counts = segmentColors.map(() => 0);
-          for (let index = 0; index < pixels.length; index += 4) {
-            if (pixels[index + 3] < 96) continue;
-            let nearest = -1;
-            let distance = Number.POSITIVE_INFINITY;
-            segmentColors.forEach(([red, green, blue], colorIndex) => {
-              const candidate = Math.hypot(pixels[index] - red, pixels[index + 1] - green, pixels[index + 2] - blue);
-              if (candidate < distance) {
-                distance = candidate;
-                nearest = colorIndex;
-              }
-            });
-            if (distance < 72 && nearest >= 0) counts[nearest] += 1;
-          }
-          const total = counts.reduce((sum, count) => sum + count, 0);
-          return counts.map((count) => total ? count / total : 0);
-        } finally {
-          URL.revokeObjectURL(blobUrl);
-        }
+    await expectStatisticsCharts(page);
+    const renderedShares = await page.locator(".donut-svg").evaluate(async (source) => {
+      const clone = source.cloneNode(true) as SVGSVGElement;
+      clone.setAttribute("width", "480");
+      clone.setAttribute("height", "480");
+      const sourceShapes = source.querySelectorAll("circle, path");
+      const clonedShapes = clone.querySelectorAll("circle, path");
+      sourceShapes.forEach((shape, index) => {
+        const style = getComputedStyle(shape);
+        const target = clonedShapes[index] as SVGGeometryElement;
+        if (shape.classList.contains("donut-track")) target.style.opacity = "0";
+        target.style.strokeWidth = style.strokeWidth;
+        target.style.fill = style.fill;
+        target.style.stroke = style.stroke;
+        target.style.vectorEffect = style.vectorEffect;
       });
-      const categories = statisticsScreenshotFixture.categories.filter((category) => category.net_expense > 0);
-      const totalExpense = statisticsScreenshotFixture.summary.net_expense;
-      expect(renderedShares).toHaveLength(categories.length);
-      for (const [index, category] of categories.entries()) {
-        const share = (category.net_expense / totalExpense) * 100;
-        const expectedVisibleShare = share - Math.min(0.48, share * 0.15);
-        const totalVisibleShare = categories.reduce((sum, item) => {
-          const itemShare = (item.net_expense / totalExpense) * 100;
-          return sum + itemShare - Math.min(0.48, itemShare * 0.15);
-        }, 0);
-        expect(Math.abs(renderedShares[index] - expectedVisibleShare / totalVisibleShare), `Píxeles visibles del donut para ${category.family_name}`).toBeLessThanOrEqual(0.03);
+      const blobUrl = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], {type: "image/svg+xml"}));
+      try {
+        const image = new Image();
+        image.src = blobUrl;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = 480;
+        canvas.height = 480;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("No se pudo crear el canvas de validación del donut.");
+        context.drawImage(image, 0, 0);
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        const segmentColors = [...source.querySelectorAll<SVGGeometryElement>(".donut-segment")].map((segment) => {
+          context.clearRect(0, 0, 1, 1);
+          context.fillStyle = getComputedStyle(segment).stroke;
+          context.fillRect(0, 0, 1, 1);
+          const pixel = context.getImageData(0, 0, 1, 1).data;
+          return [pixel[0], pixel[1], pixel[2]] as const;
+        });
+        const counts = segmentColors.map(() => 0);
+        for (let index = 0; index < pixels.length; index += 4) {
+          if (pixels[index + 3] < 96) continue;
+          let nearest = -1;
+          let distance = Number.POSITIVE_INFINITY;
+          segmentColors.forEach(([red, green, blue], colorIndex) => {
+            const candidate = Math.hypot(pixels[index] - red, pixels[index + 1] - green, pixels[index + 2] - blue);
+            if (candidate < distance) {
+              distance = candidate;
+              nearest = colorIndex;
+            }
+          });
+          if (distance < 72 && nearest >= 0) counts[nearest] += 1;
+        }
+        const total = counts.reduce((sum, count) => sum + count, 0);
+        return counts.map((count) => total ? count / total : 0);
+      } finally {
+        URL.revokeObjectURL(blobUrl);
       }
+    });
+    const categories = statisticsScreenshotFixture.categories.filter((category) => category.net_expense > 0);
+    const totalExpense = statisticsScreenshotFixture.summary.net_expense;
+    expect(renderedShares).toHaveLength(categories.length);
+    for (const [index, category] of categories.entries()) {
+      const share = (category.net_expense / totalExpense) * 100;
+      const expectedVisibleShare = share - Math.min(0.48, share * 0.15);
+      const totalVisibleShare = categories.reduce((sum, item) => {
+        const itemShare = (item.net_expense / totalExpense) * 100;
+        return sum + itemShare - Math.min(0.48, itemShare * 0.15);
+      }, 0);
+      expect(Math.abs(renderedShares[index] - expectedVisibleShare / totalVisibleShare), `Píxeles visibles del donut para ${category.family_name}`).toBeLessThanOrEqual(0.03);
     }
     await expect(page).toHaveScreenshot(`statistics-full-${viewport.width}-${testInfo.project.name}.png`, {
       fullPage: true,

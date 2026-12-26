@@ -100,16 +100,12 @@ fn handle_batch(
     input: RouteInput<'_>,
     action: impl FnOnce(&mut Connection, i64) -> Result<Value, Error>,
 ) -> HttpResponse {
-    let Some(id) = input.params.pk else {
-        return reply(404, json!({"detail":"Not found."}));
-    };
+    let id = input.params.pk.expect("CSV batch route requires pk");
     render(input.context, action(input.connection, id))
 }
 
 fn handle_rows(input: RouteInput<'_>) -> HttpResponse {
-    let Some(id) = input.params.pk else {
-        return reply(404, json!({"detail":"Not found."}));
-    };
+    let id = input.params.pk.expect("CSV batch route requires pk");
     let param = |name| super::routing::raw_query_value(input.query, name);
     let status = param("status").unwrap_or("");
     let page = param("page")
@@ -133,9 +129,8 @@ fn handle_rows(input: RouteInput<'_>) -> HttpResponse {
 }
 
 fn handle_row_action(input: RouteInput<'_>) -> HttpResponse {
-    let (Some(row_id), Some(action)) = (input.params.pk, input.params.action) else {
-        return reply(404, json!({"detail":"Not found."}));
-    };
+    let row_id = input.params.pk.expect("CSV row route requires pk");
+    let action = input.params.action.expect("CSV row route requires action");
     let result = json_object(input.body)
         .map_err(Error::Invalid)
         .and_then(|payload| csv::row_action(input.connection, row_id, action, &payload));
@@ -143,9 +138,7 @@ fn handle_row_action(input: RouteInput<'_>) -> HttpResponse {
 }
 
 fn handle_bulk(input: RouteInput<'_>) -> HttpResponse {
-    let Some(id) = input.params.pk else {
-        return reply(404, json!({"detail":"Not found."}));
-    };
+    let id = input.params.pk.expect("CSV batch route requires pk");
     let result = json_object(input.body)
         .map_err(Error::Invalid)
         .and_then(|payload| csv::bulk_action(input.connection, id, &payload));

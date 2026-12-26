@@ -1,7 +1,9 @@
 import type {Page} from "playwright/test";
-import {apiContext, expect, installPageErrorGuard, openApp, test} from "./helpers";
+import {apiContext, expect, installPageErrorGuard, openApp, replaceControlledInput, test} from "./helpers";
 
 const MONTH = "2026-01";
+const reportStart = "2025-12-01";
+const reportEnd = `${MONTH}-31`;
 
 async function createExpenseCategory(page: Page, name: string) {
   const {origin, headers} = await apiContext(page);
@@ -22,7 +24,7 @@ async function createExpense(page: Page, accountId: number, categoryId: number, 
   expect(response.status()).toBe(201);
 }
 
-async function createSpike(page: Page, suffix: string, month = MONTH) {
+async function createSpike(page: Page, suffix: string) {
   await openApp(page);
   const {origin} = await apiContext(page);
   const bootstrap = await page.request.get(`${origin}/api/bootstrap/`).then((response) => response.json());
@@ -31,30 +33,23 @@ async function createSpike(page: Page, suffix: string, month = MONTH) {
 
   const categoryName = `Pico M16 ${suffix}`;
   const categoryId = await createExpenseCategory(page, categoryName);
-  const [year, monthNumber] = month.split("-").map(Number);
-  const day = month === MONTH ? "10" : String(Math.min(10, new Date().getDate())).padStart(2, "0");
-  const historyMonths = month === MONTH
-    ? ["2025-07", "2025-08", "2025-10"]
-    : [-3, -2, -1].map((offset) => {
-      const date = new Date(year, monthNumber - 1 + offset, 1);
-      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-    });
-  for (const historyMonth of historyMonths) {
-    await createExpense(page, accountId!, categoryId, `${historyMonth}-${day}`, "100.00", `${categoryName} histórico ${historyMonth}`);
+  // Only months with 31 days qualify for the full January comparison.
+  for (const historyMonth of ["2025-07", "2025-08", "2025-10"]) {
+    await createExpense(page, accountId!, categoryId, `${historyMonth}-10`, "100.00", `${categoryName} histórico ${historyMonth}`);
   }
-  await createExpense(page, accountId!, categoryId, `${month}-${day}`, "200.00", `${categoryName} pico actual`);
+  await createExpense(page, accountId!, categoryId, `${MONTH}-10`, "200.00", `${categoryName} pico actual`);
 
-  const lastDay = new Date(year, monthNumber, 0).getDate();
-  const dateTo = month === MONTH ? `${month}-${lastDay}` : `${month}-${day}`;
-  const report = await page.request.get(`${origin}/api/statistics/${year}/${monthNumber}/?basis=analytics&date_from=${month}-01&date_to=${dateTo}`);
+  const report = await page.request.get(`${origin}/api/statistics/2026/1/?basis=analytics&date_from=${reportStart}&date_to=${reportEnd}`);
   expect(report.status()).toBe(200);
   const monthData = await report.json();
-  expect(monthData.insights.spikes.items.some((item: {family_id: number | null}) => item.family_id === categoryId)).toBe(true);
-  return {categoryId, categoryName, month};
+  expect(monthData.insights.spikes.items).toContainEqual(expect.objectContaining({
+    family_id: categoryId, current_net_expense: 200, median_net_expense: 100,
+  }));
+  return {categoryId, categoryName, month: MONTH};
 }
 
-async function openSpike(page: Page, categoryName: string, month = MONTH) {
-  await openApp(page, `/?tab=statistics&period=12&basis=analytics&month=${month}`);
+async function openSpike(page: Page, categoryName: string) {
+  await openApp(page, `/?tab=statistics&period=custom&basis=analytics&date_from=${reportStart}&date_to=${reportEnd}&month=${MONTH}`);
   await expect(page.locator('.stats-view[aria-busy="false"]')).toBeVisible();
   const action = page.getByRole("button", {name: `Preparar presupuesto de ${categoryName}`, exact: true});
   await expect(action).toBeVisible();
@@ -93,7 +88,9 @@ test("M16 un pico abre el presupuesto del mes y categoría exactos; solo guardar
   expect(route.searchParams.get("tab")).toBe("planning");
   expect(route.searchParams.get("plan_month")).toBe(spike.month);
   expect(route.searchParams.get("budget_category")).toBe(String(spike.categoryId));
-  expect(route.search).not.toMatch(/amount|limit|200\.00|100\.00|Pico%20M16/i);
+  for (const [key, value] of route.searchParams) {
+    expect(`${key}=${value}`).not.toMatch(/amount|limit|200\.00|100\.00|Pico M16/i);
+  }
 
   const form = budgetForm(page);
   await expect(form.locator('input[name="month"]')).toHaveValue(spike.month);
@@ -134,7 +131,17 @@ test("M16 conserva un borrador de Plan al volver desde Statistics y recorrer atr
 
   await page.getByRole("button", {name: /Estad/}).click();
   await expect(page).toHaveURL(/tab=statistics/);
-  await page.getByLabel("Mes para profundizar").selectOption(spike.month);
+  await page.getByRole("button", {name: "Cambiar informe"}).click();
+  const filters = page.getByRole("dialog", {name: "Cambiar periodo y base"});
+  await filters.getByRole("button", {name: "Personalizado"}).click();
+  await replaceControlledInput(filters.getByLabel("Desde"), reportStart);
+  await replaceControlledInput(filters.getByLabel("Hasta"), reportEnd);
+  await filters.getByRole("button", {name: "Aplicar rango"}).click();
+  await expect(page.locator('.stats-view[aria-busy="false"]')).toBeVisible();
+  await page.keyboard.press("Escape");
+  const months = page.getByLabel("Mes para profundizar");
+  await expect(months.locator("option")).toHaveCount(3);
+  await months.selectOption(spike.month);
   const prepare = page.getByRole("button", {name: `Preparar presupuesto de ${spike.categoryName}`, exact: true});
   await expect(prepare).toBeVisible();
   await prepare.click();

@@ -67,7 +67,7 @@ impl ProjectionSummary {
             "delta_vs_median": half_cents_json(self.delta_vs_median_half_cents),
             "normalized_income": half_cents_json(self.normalized_income_half_cents),
             "normalized_savings": half_cents_json(self.normalized_savings_half_cents),
-            "normalized_savings_rate": tenths_to_api_number(self.normalized_savings_rate_tenths),
+            "normalized_savings_rate": percent_number(self.normalized_savings_rate_tenths.into()),
             "expense_expected_to_date": money(self.expense_expected_to_date),
             "expense_delta_vs_pace": money(self.expense_delta_vs_pace),
             "method": self.method,
@@ -85,10 +85,9 @@ impl CategoryWatchlistItem {
             "projected": rational_cents_to_api_money(self.projected_numerator_cents, self.projected_denominator_days),
             "baseline": half_cents_json(self.baseline_half_cents),
             "difference": rational_half_cents_to_api_money(self.difference_numerator_half_cents, self.difference_denominator_days),
-            "filters": {
-                "category": self.category_id,
-                "kind": "expense",
-                "analytics": "included",
+            "filters": match self.category_id {
+                Some(id) => json!({"category": id, "kind": "expense", "analytics": "included"}),
+                None => json!({"category_family": "uncategorized", "kind": "expense", "analytics": "included"}),
             },
         })
     }
@@ -102,9 +101,9 @@ impl BudgetProgress {
             "limit": money(self.limit),
             "spent": money(self.spent),
             "remaining": money(self.remaining),
-            "percent": tenths_to_api_number(self.percent_tenths),
-            "actual_percent": tenths_to_api_number(self.actual_percent_tenths),
-            "projected_percent": tenths_to_api_number(self.projected_percent_tenths),
+            "percent": percent_number(self.percent_tenths.into()),
+            "actual_percent": percent_number(self.actual_percent_tenths.into()),
+            "projected_percent": percent_number(self.projected_percent_tenths.into()),
             "pace": self.pace,
         })
     }
@@ -115,9 +114,6 @@ fn rational_cents_to_api_money(numerator: Cents, denominator: u8) -> f64 {
 }
 fn rational_half_cents_to_api_money(numerator: i128, denominator: u8) -> f64 {
     numerator as f64 / (f64::from(denominator) * 200.0)
-}
-fn tenths_to_api_number(value: i64) -> Value {
-    percent_number(value.into())
 }
 
 fn budget_datetime(raw: &str) -> String {

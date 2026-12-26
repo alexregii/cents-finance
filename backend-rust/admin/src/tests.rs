@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "ledger_tests.rs"]
+mod ledger_tests;
+
 fn setup() -> Connection {
     let c = Connection::open_in_memory().unwrap();
     c.execute_batch("\
@@ -55,25 +58,23 @@ fn rechecks_staff_active_and_direct_group_permissions_each_call() {
     assert!(tag_add_form(&c, &staff).is_err());
     let read_only_tag = view(&c, &staff, "ledger", "tag", 1).unwrap();
     assert!(read_only_tag.contains("name=\"csrfmiddlewaretoken\""));
-    assert!(
-        !read_only_tag.contains("name=\"_save\"")
-            && !read_only_tag.contains("<input name=\"name\"")
-    );
+    assert!(!read_only_tag.contains("name=\"_save\"") && !read_only_tag.contains("name=\"name\""));
     assert!(model_index(&c, &id(3)).is_err());
     assert!(model_index(&c, &id(4)).is_err());
-    c.execute("UPDATE auth_user SET is_active=0 WHERE id=1", [])
-        .unwrap();
-    assert!(model_index(&c, &staff).is_err());
-    assert!(model_index(&c, &id(2)).is_ok());
     c.execute(
         "DELETE FROM auth_group_permissions WHERE group_id=1 AND permission_id=5",
         [],
     )
     .unwrap();
-    assert!(
-        model_list(&c, &staff, "ledger", "category", &ListQuery::default()).is_err(),
-        "group permission revocation takes effect on the next operation"
-    );
+    assert!(matches!(
+        model_list(&c, &staff, "ledger", "category", &ListQuery::default()),
+        Err(AdminError::Forbidden)
+    ));
+    assert!(model_list(&c, &staff, "ledger", "transaction", &ListQuery::default()).is_ok());
+    c.execute("UPDATE auth_user SET is_active=0 WHERE id=1", [])
+        .unwrap();
+    assert!(model_index(&c, &staff).is_err());
+    assert!(model_index(&c, &id(2)).is_ok());
 }
 
 #[test]
@@ -116,7 +117,7 @@ fn filters_match_django_admin_contract_and_escape_html() {
         },
     )
     .unwrap();
-    assert!(searched.contains("NeedleAlpha") && !searched.contains("NeedleBeta"));
+    assert!(searched.contains("<td>NeedleAlpha</td>") && !searched.contains("NeedleBeta"));
     assert!(searched.contains("name=\"q\"") && searched.contains("date__year"));
     assert!(!searched.contains("Todas las fechas"));
     let multi = model_list(
@@ -125,12 +126,16 @@ fn filters_match_django_admin_contract_and_escape_html() {
         "ledger",
         "transaction",
         &ListQuery {
-            search: Some("NeedleAlpha terms".into()),
+            search: Some("Needle te".into()),
             ..Default::default()
         },
     )
     .unwrap();
-    assert!(multi.contains("NeedleAlpha") && !multi.contains("NeedleBeta"));
+    assert!(
+        multi.contains("<td>NeedleAlpha</td>")
+            && !multi.contains("NeedleBeta")
+            && !multi.contains("OlderDate")
+    );
     let filtered = model_list(
         &c,
         &root,
@@ -155,6 +160,7 @@ fn filters_match_django_admin_contract_and_escape_html() {
         },
     )
     .unwrap();
+    assert!(date.contains("date__day=30"));
     assert!(date.contains("OlderDate") && !date.contains("NeedleAlpha"));
     for (query, expected, rejected) in [
         (
@@ -192,19 +198,6 @@ fn filters_match_django_admin_contract_and_escape_html() {
     }
     assert!(all_filters.contains("date__month=11") && all_filters.contains("date__month=12"));
     assert!(all_filters.contains("Todas las fechas"));
-    let november_hierarchy = model_list(
-        &c,
-        &root,
-        "ledger",
-        "transaction",
-        &ListQuery {
-            year: Some(2026),
-            month: Some(11),
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    assert!(november_hierarchy.contains("date__day=30"));
     c.execute(
         "INSERT INTO ledger_tag(name) VALUES ('<script>alert(1)</script>')",
         [],
@@ -469,6 +462,14 @@ fn history_translates_django_changes_and_escapes_legacy_messages() {
     let messages = [
         ("[malformed <&>]", "[malformed &lt;&amp;&gt;]"),
         ("[]", "No ha cambiado ningún campo."),
+        (
+            r#"[{"changed":"legacy"}]"#,
+            "{&quot;changed&quot;:&quot;legacy&quot;}",
+        ),
+        (
+            r#"[{"added":"legacy"},{"changed":{"fields":["Fecha"]}},{"deleted":3}]"#,
+            "{&quot;added&quot;:&quot;legacy&quot;} Modificado Fecha. {&quot;deleted&quot;:3}",
+        ),
         (r#"[{"changed":{"fields":"<b>"}}]"#, "Modificado &lt;b&gt;."),
         (
             r#"[{"changed":{"fields":{"label":"Name","another":"Permissions"}}}]"#,
@@ -592,4 +593,31 @@ fn permissions_match_the_content_type_and_expire_between_operations() {
         tag_update(&mut c, &staff, 1, "changed"),
         Err(AdminError::Forbidden)
     ));
+}
+
+#[test]
+fn user_add_link_matches_the_form_in_both_indexes_and_the_list() {
+    let c = setup();
+    c.execute_batch("ALTER TABLE auth_user ADD COLUMN first_name TEXT DEFAULT '';
+        ALTER TABLE auth_user ADD COLUMN last_name TEXT DEFAULT '';
+        ALTER TABLE auth_user ADD COLUMN email TEXT DEFAULT '';
+        INSERT INTO django_content_type VALUES (4,'auth','user');
+        INSERT INTO auth_permission(id,content_type_id,codename) VALUES (7,4,'view_user'),(8,4,'add_user'),(9,4,'change_user');
+        INSERT INTO auth_user_user_permissions VALUES (1,7),(1,8),(1,2);").unwrap();
+    let staff = id(1);
+    for visible in [false, true] {
+        if visible {
+            c.execute("INSERT INTO auth_user_user_permissions VALUES (1,9)", [])
+                .unwrap();
+        }
+        let index = model_index(&c, &staff).unwrap();
+        assert!(index.contains("/admin/ledger/tag/add/"));
+        for page in [
+            index,
+            application_index(&c, &staff, "auth").unwrap(),
+            model_list(&c, &staff, "auth", "user", &ListQuery::default()).unwrap(),
+        ] {
+            assert_eq!(page.contains("/admin/auth/user/add/"), visible);
+        }
+    }
 }

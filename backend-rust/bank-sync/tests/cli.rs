@@ -6,11 +6,6 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-const CONFIG_VARS: [&str; 3] = [
-    "ENABLE_BANKING_APP_ID",
-    "ENABLE_BANKING_REDIRECT_URL",
-    "ENABLE_BANKING_PRIVATE_KEY_PATH",
-];
 type QueueRow = (i64, i64, String, String, Option<String>, String, i64, i64);
 
 #[test]
@@ -36,13 +31,11 @@ fn unconfigured_commands_match_django_noop_output_and_leave_existing_queue_untou
     assert!(process.stderr.is_empty());
     assert_eq!(queue_state(&path), before);
 
-    let mut partial = Command::new(env!("CARGO_BIN_EXE_bank-sync"));
-    partial
+    let partial = command()
         .args(["sync-banks", path.to_str().unwrap()])
         .env("ENABLE_BANKING_APP_ID", "synthetic-app-id")
-        .env_remove("ENABLE_BANKING_REDIRECT_URL")
-        .env_remove("ENABLE_BANKING_PRIVATE_KEY_PATH");
-    let partial = partial.output().unwrap();
+        .output()
+        .unwrap();
     assert_eq!(partial.status.code(), Some(0));
     assert_eq!(
         String::from_utf8(partial.stdout).unwrap(),
@@ -62,6 +55,9 @@ fn unconfigured_and_unknown_commands_do_not_create_database_files() {
         assert_eq!(output.status.code(), Some(0));
         assert!(!path.exists());
     }
+    let output = run(&["sync-banks", path.to_str().unwrap(), "--limit", "1"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(!path.exists());
     let output = run(&["unknown", path.to_str().unwrap()]);
     assert_eq!(output.status.code(), Some(2));
     assert!(!path.exists());
@@ -74,31 +70,36 @@ fn configured_worker_rejects_invalid_key_without_claiming_the_queue() {
     let key_path = path.with_extension("key-placeholder");
     fs::write(&key_path, "invalid synthetic key").unwrap();
     let before = queue_state(&path);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_bank-sync"));
-    command
+    let output = command()
         .args(["process-bank-sync", path.to_str().unwrap()])
         .env("ENABLE_BANKING_APP_ID", "synthetic-app-id")
         .env("ENABLE_BANKING_REDIRECT_URL", "http://localhost/callback")
-        .env("ENABLE_BANKING_PRIVATE_KEY_PATH", &key_path);
-    let output = command.output().unwrap();
+        .env("ENABLE_BANKING_PRIVATE_KEY_PATH", &key_path)
+        .output()
+        .unwrap();
+    assert_invalid_key(output);
+    assert_eq!(queue_state(&path), before);
+    remove_database(&path);
+    let _ = fs::remove_file(key_path);
+}
+
+fn assert_invalid_key(output: Output) {
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     assert_eq!(
         String::from_utf8(output.stderr).unwrap(),
         "No se pudo preparar la autenticación bancaria.\n"
     );
-    assert_eq!(queue_state(&path), before);
-    remove_database(&path);
-    let _ = fs::remove_file(key_path);
+}
+
+fn command() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bank-sync"));
+    cmd.env_clear();
+    cmd
 }
 
 fn run(args: &[&str]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_bank-sync"));
-    command.args(args);
-    for name in CONFIG_VARS {
-        command.env_remove(name);
-    }
-    command.output().unwrap()
+    command().args(args).output().unwrap()
 }
 
 fn seed_database(path: &Path) {
@@ -165,21 +166,15 @@ fn personal_jobs_require_the_original_sole_owner_before_using_the_key() {
     )
     .unwrap();
     let before = queue_state(&path);
-    let run_personal = |command: &str| {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_bank-sync"));
-        cmd.arg(command)
+    let run_personal = |name: &str| {
+        command()
+            .arg(name)
             .arg(&path)
             .env("APP_BASE_DIR", &base)
             .env("APP_ORIGIN", "https://cents.example.com:443")
             .env("CENTS_STANDALONE", "1")
-            .env_remove("DEMO_MODE");
-        for name in CONFIG_VARS
-            .into_iter()
-            .chain(["ENABLE_BANKING_RETURN_ORIGIN", "ENABLE_BANKING_API_URL"])
-        {
-            cmd.env_remove(name);
-        }
-        cmd.output().unwrap()
+            .output()
+            .unwrap()
     };
     for command in ["sync-banks", "process-bank-sync"] {
         let result = run_personal(command);
@@ -191,7 +186,7 @@ fn personal_jobs_require_the_original_sole_owner_before_using_the_key() {
     db.execute_batch("UPDATE auth_user SET is_active=(id=1)")
         .unwrap();
     // Only the original sole owner reaches validation of the deliberately invalid key.
-    assert!(!run_personal("process-bank-sync").status.success());
+    assert_invalid_key(run_personal("process-bank-sync"));
     assert_eq!(queue_state(&path), before);
     drop(db);
     remove_database(&path);

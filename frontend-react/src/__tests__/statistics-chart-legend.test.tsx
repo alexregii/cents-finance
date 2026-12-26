@@ -1,8 +1,6 @@
 import {cleanup, render, screen} from "@testing-library/react";
-import {afterEach, describe, expect, it} from "vitest";
+import {describe, expect, it} from "vitest";
 import {ChartLegendInline} from "../features/statistics/charts/FinanceLineChart";
-
-afterEach(() => cleanup());
 
 describe("ChartLegendInline", () => {
   it("announces partial period only when hasPartialPeriod is true", () => {

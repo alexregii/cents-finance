@@ -2,12 +2,29 @@ import {importsApi} from "../../shared/api/imports";
 import {getLocale} from "../../shared/i18n/locale";
 import {t} from "../../shared/i18n/catalog";
 import {reviewApi} from "./api";
-import type {ReviewSubmission} from "./adapters/reviewAdapterTypes";
+import type {BankReviewBulkInput, ReviewSubmission} from "./adapters/reviewAdapterTypes";
 import type {ReviewActionFeedback} from "./types";
 
-function send(request: ReviewSubmission) {
+// Keep the submitted selection explicit. Omitting rows would also import new
+// arrivals that were never shown to the person confirming the batch.
+async function sendBankBatch(input: BankReviewBulkInput, completed: number[]) {
+  const limit = 500;
+  if (input.rows.length <= limit) return reviewApi.bankReviewBulk(input);
+  const failed: number[] = [];
+  for (let start = 0; start < input.rows.length; start += limit) {
+    const rows = input.rows.slice(start, start + limit);
+    const part = await reviewApi.bankReviewBulk(input.action === "confirm"
+      ? {action: input.action, rows, categories: Object.fromEntries(rows.map((id) => [id, input.categories[id]]))}
+      : {action: input.action, rows});
+    completed.push(...part.removed);
+    failed.push(...part.failed);
+  }
+  return {removed: completed, failed, message: ""};
+}
+
+function send(request: ReviewSubmission, completed: number[]) {
   if (request.source === "bank") {
-    return "bulk" in request ? reviewApi.bankReviewBulk(request.bulk)
+    return "bulk" in request ? sendBankBatch(request.bulk, completed)
       : reviewApi.bankReviewAction(request.sourceId, request.kind, request.input ?? {});
   }
   if ("bulk" in request) {
@@ -54,11 +71,23 @@ export async function submitReview(request: ReviewSubmission, publish: (feedback
   const [actionKey, completedKey] = opKeys[operation];
   const action = t(actionKey);
   const completed = t(completedKey);
+  const removed: number[] = [];
   let response;
   try {
-    response = await send(request);
+    response = await send(request, removed);
   } catch (reason) {
-    publish({kind: "error", message: t("review.submit.failed", {action, detail: reason instanceof Error ? ": " + reason.message : "."})});
+    const problem = t("review.submit.failed", {action, detail: reason instanceof Error ? ": " + reason.message : "."});
+    let message = problem;
+    if (bulk && bank) {
+      // The bank commits rows individually. A lost response can follow a committed write.
+      if (removed.length) message = batchSummary(true, removed.length, 0) + " " + problem;
+      try {
+        await committed(removed, true);
+      } catch {
+        message += " " + t("review.bankComparisonsError");
+      }
+    }
+    publish({kind: "error", message});
     return false;
   }
 

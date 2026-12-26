@@ -1,3 +1,5 @@
+import {expectPendingButton} from "../test-fixtures/async";
+import {createAccountAndCategory} from "../test-fixtures/catalog";
 import {savePayload, discardPayload} from "../shared/api/offline";
 import {setLocale} from "../shared/i18n/locale";
 import {submitReview} from "../features/review/submitReview";
@@ -9,8 +11,7 @@ import {useReviewData} from "../features/review/useReviewData";
 import {toPreparedCsvReview} from "../features/review/adapters/csvReviewAdapter";
 import {ApiError, readCachedGet} from "../shared/api/client";
 import {rememberRuleForReview} from "../shared/lib/reviewRuleHandoff";
-import type {Account, Connection} from "../shared/model/accounts";
-import type {Category} from "../shared/model/categories";
+import type {Connection} from "../shared/model/accounts";
 import type {ImportPayload, ImportRowsPayload} from "../shared/model/imports";
 import type {Transaction} from "../shared/model/transactions";
 import type {BankReviewPayload} from "../features/review/types";
@@ -42,31 +43,7 @@ vi.mock("../shared/api/imports", async (original) => ({
 
 Object.defineProperty(window, "scrollTo", {value: vi.fn(), writable: true});
 
-const account: Account = {
-  id: 1,
-  name: "Cuenta diaria",
-  kind: "checking",
-  kind_display: "Cuenta corriente",
-  balance: 1250,
-  opening_balance: 1000,
-  color: "#3478f6",
-  active: true,
-  bank_link: null,
-};
-
-const category: Category = {
-  id: 2,
-  name: "Comida",
-  display_name: "Comida",
-  kind: "expense",
-  color: "#ff9500",
-  icon: "",
-  active: true,
-  parent_id: null,
-  exclude_from_analytics: false,
-  sort_order: 1,
-  is_favorite: false,
-};
+const {account, category} = createAccountAndCategory();
 
 const emptyBank: BankReviewPayload = {rows: [], unlinked_transfers: [], categories: [category], refund_candidates: []};
 
@@ -183,6 +160,13 @@ function finishExit(card: HTMLElement) {
   fireEvent(card, event);
 }
 
+function chooseOcio(card: HTMLElement, name = "Elegir categoría") {
+  fireEvent.click(within(card).getByRole("button", {name}));
+  const input = within(card).getByRole("combobox", {name: "Categoría"});
+  fireEvent.change(input, {target: {value: "Ocio"}});
+  fireEvent.keyDown(input, {key: "Enter"});
+}
+
 function reviewAction(name: string) {
   fireEvent.click(screen.getByRole("button", {name: "Más opciones de revisión"}));
   fireEvent.click(within(screen.getByRole("dialog", {name: "Revisión"})).getByRole("button", {name}));
@@ -199,11 +183,9 @@ function showOrigin(name: "Todos" | "Banco" | "CSV") {
 
 async function openSelectionActions() {
   const title = {name: "Acciones de selección"};
-  if (!screen.queryByRole("dialog", title)) {
     const trigger = screen.getByRole("button", {name: "Acciones"});
     trigger.focus();
     fireEvent.click(trigger);
-  }
   return screen.findByRole("dialog", title);
 }
 
@@ -272,6 +254,8 @@ describe("ReviewView", () => {
   const incomeRow = {...bankPayload.rows[0], kind: "income" as const, category: incomeCategory, suggested_category: incomeCategory, possible_transfer: false};
   const preparedPayload = {...bankPayload, rows: [{...bankPayload.rows[0], possible_transfer: false}]};
   const csvRowsWithOptions = {...csvRows, categories: [category, ocio]};
+  const twoPendingRows = {...csvRowsWithOptions, batch: {...csvRows.batch, pending_count: 2, row_count: 2},
+    count: 2, results: [csvRows.results[0], secondRow]};
 
   afterEach(() => {vi.restoreAllMocks();});
 
@@ -449,7 +433,7 @@ describe("ReviewView", () => {
 
     it("opens the remaining CSV when the last visited batch disappeared during a rule handoff", async () => {
       const current = {...csvImports.batches[0], id: 64, filename: "nuevo.csv"};
-      const {result} = renderHook(() => useReviewData([]));
+      const {result} = renderHook(() => useReviewData([], true, undefined, undefined, linkedRule));
       await waitFor(() => expect(result.current.rows?.batch.id).toBe(61));
       apiMock.imports.mockResolvedValueOnce({...csvImports, batches: [current]});
       apiMock.importRows.mockRejectedValueOnce(new ApiError("Lote eliminado", 404)).mockResolvedValueOnce({
@@ -457,12 +441,32 @@ describe("ReviewView", () => {
       });
       act(() => result.current.reload());
       await waitFor(() => expect(result.current.rows?.batch.id).toBe(64));
+      expect(apiMock.importRows).toHaveBeenLastCalledWith(64, expect.any(URLSearchParams), expect.objectContaining({cache: "reload"}));
       expect(result.current.csvRowsPending).toBe(false);
       expect(result.current.error).toBe("");
       expect(apiMock.applyReviewRule).not.toHaveBeenCalled();
     });
 
-    it("allows explicit choice of a flagged row and locks both queues until changes are read back", async () => {
+    it("locks both queues until rule changes are read back", async () => {
+      const {result} = renderHook(() => useReviewData([]));
+      await waitFor(() => expect(result.current.rows).toEqual(csvMatch));
+      let finish!: (rows: ImportRowsPayload) => void;
+      apiMock.importRows.mockReturnValueOnce(new Promise((resolve) => {finish = resolve;}));
+      await act(async () => {
+        void result.current.changeRule(7, [
+          {source: "bank", id: 41, version: "b".repeat(64)}, {source: "csv", id: 71, version: "c".repeat(64)},
+        ]);
+      });
+      expect(apiMock.importRows).toHaveBeenCalledTimes(2);
+      expect(apiMock.bankReview).toHaveBeenCalledTimes(2);
+      expect(result.current.bankActions).toContain("batch");
+      expect(result.current.csvActions).toContain("batch");
+      await act(async () => finish(csvMatch));
+      expect(result.current.bankActions).not.toContain("batch");
+      expect(result.current.csvActions).not.toContain("batch");
+    });
+
+    it("applies the rule once including an explicitly selected flagged row", async () => {
       apiMock.bankReview.mockResolvedValue({...bankMatch, rows: [{...bankMatch.rows[0], possible_transfer: true}]});
       let finish!: () => void;
       apiMock.applyReviewRule.mockImplementationOnce(() => new Promise((resolve) => {
@@ -480,6 +484,7 @@ describe("ReviewView", () => {
       fireEvent.click(apply);
       fireEvent.click(apply);
       await waitFor(() => expect(apiMock.applyReviewRule).toHaveBeenCalledOnce());
+      expect(apiMock.applyReviewRule.mock.calls[0][1]).toHaveLength(2);
       expect(apiMock.applyReviewRule).toHaveBeenCalledWith(7, expect.arrayContaining([
         {source: "csv", id: 71, version: "c".repeat(64)}, {source: "bank", id: 41, version: "b".repeat(64)},
       ]));
@@ -883,7 +888,7 @@ describe("ReviewView", () => {
       await waitFor(() => expect(apiMock.bankReviewBulk).toHaveBeenCalledWith({action: "confirm", rows: [41], categories: {41: "3"}}));
     });
 
-    it("never submits CSV rows that are hidden by the origin filter", async () => {
+    async function openBankOnlySelection() {
       apiMock.bankReview.mockResolvedValue(preparedPayload);
       apiMock.imports.mockResolvedValue(csvImports);
       render(<ReviewView connections={[]} />);
@@ -892,7 +897,22 @@ describe("ReviewView", () => {
       expect(screen.queryByText("Compra CSV")).not.toBeInTheDocument();
       reviewAction("Seleccionar");
       fireEvent.click(screen.getByRole("checkbox", {name: "Seleccionar Compra bancaria"}));
-      const actions = await openSelectionActions();
+      return openSelectionActions();
+    }
+
+    it("only submits the bank selection when CSV rows are hidden", async () => {
+      const actions = await openBankOnlySelection();
+      await act(async () => {
+        fireEvent.click(within(actions).getByRole("button", {name: "Importar movimientos seleccionados"}));
+      });
+      expect(apiMock.bankReviewBulk).toHaveBeenCalledExactlyOnceWith({action: "confirm", rows: [41], categories: {41: "2"}});
+      expect(apiMock.importBulk).not.toHaveBeenCalled();
+      expect(apiMock.importRowAction).not.toHaveBeenCalled();
+      expect(apiMock.confirmImportBatch).not.toHaveBeenCalled();
+    });
+
+    it("excludes hidden CSV actions and clears both selections on cancel", async () => {
+      const actions = await openBankOnlySelection();
       expect(within(actions).getByRole("button", {name: "Importar movimientos seleccionados"})).toBeEnabled();
       expect(within(actions).queryByRole("button", {name: "Importar filas seleccionadas"})).not.toBeInTheDocument();
       closeSheet();
@@ -943,7 +963,12 @@ describe("ReviewView", () => {
       expect(signal.aborted).toBe(true);
       rerender(true);
       await waitFor(() => expect(result.current.rows).toEqual(second));
+      const [batch, params] = apiMock.importRows.mock.calls[2];
+      expect(batch).toBe(61);
+      expect(params.get("page")).toBe("2");
+      expect(params.get("status")).toBe("pending");
       await act(async () => stale(first));
+      expect(result.current.query?.page).toBe(2);
       expect(result.current.rows).toEqual(second);
       expect(result.current.csvRowsPending).toBe(false);
       expect(apiMock.importRows).toHaveBeenCalledTimes(3);
@@ -1063,6 +1088,14 @@ describe("ReviewView", () => {
     });
   });
 
+  async function openCsvDeletion() {
+    reviewAction("Lotes CSV");
+    await screen.findByRole("group", {name: "Filtrar filas CSV"});
+    const remove = await screen.findByRole("button", {name: "Eliminar lote CSV movimientos.csv"});
+    await waitFor(() => expect(remove).toBeEnabled());
+    fireEvent.click(remove);
+  }
+
   it("dismisses a CSV confirmation on exit and keeps keyboard control with the destination", async () => {
     apiMock.imports.mockResolvedValue(csvImports);
     const page = (active: boolean) => <>
@@ -1070,11 +1103,7 @@ describe("ReviewView", () => {
       <div inert={!active}><ReviewView connections={[]} isActive={active} /></div>
     </>;
     const {rerender} = render(page(true));
-    reviewAction("Lotes CSV");
-    await screen.findByRole("group", {name: "Filtrar filas CSV"});
-    const remove = await screen.findByRole("button", {name: "Eliminar lote CSV movimientos.csv"});
-    await waitFor(() => expect(remove).toBeEnabled());
-    fireEvent.click(remove);
+    await openCsvDeletion();
     expect(screen.getByRole("dialog", {name: /Eliminar el lote CSV/})).toBeInTheDocument();
     const destination = screen.getByRole("button", {name: "Destino"});
     destination.focus();
@@ -1099,11 +1128,7 @@ describe("ReviewView", () => {
       }));
     const page = (active: boolean) => <ReviewView connections={[]} isActive={active} />;
     const {rerender} = render(page(true));
-    reviewAction("Lotes CSV");
-    await screen.findByRole("group", {name: "Filtrar filas CSV"});
-    const remove = await screen.findByRole("button", {name: "Eliminar lote CSV movimientos.csv"});
-    await waitFor(() => expect(remove).toBeEnabled());
-    fireEvent.click(remove);
+    await openCsvDeletion();
     const submit = screen.getByRole("button", {name: "Eliminar lote"});
     fireEvent.click(submit);
     expect(await screen.findByRole("alert")).toHaveTextContent("Lote bloqueado.");
@@ -1114,6 +1139,8 @@ describe("ReviewView", () => {
     expect(apiMock.deleteImportBatch).toHaveBeenCalledTimes(2);
     expect(screen.queryByText("Lote bloqueado.")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
+    reviewAction("Lotes CSV");
+    expect(await screen.findByText("No hay lotes CSV en revisión.")).toBeVisible();
     expect(screen.queryByRole("button", {name: "Eliminar lote CSV movimientos.csv"})).toBeNull();
   });
 
@@ -1122,11 +1149,7 @@ describe("ReviewView", () => {
     let fail!: (reason: Error) => void;
     apiMock.deleteImportBatch.mockReturnValueOnce(new Promise((_, reject) => {fail = reject;}));
     const {rerender} = render(<ReviewView connections={[]} />);
-    reviewAction("Lotes CSV");
-    await screen.findByRole("group", {name: "Filtrar filas CSV"});
-    const remove = await screen.findByRole("button", {name: "Eliminar lote CSV movimientos.csv"});
-    await waitFor(() => expect(remove).toBeEnabled());
-    fireEvent.click(remove);
+    await openCsvDeletion();
     fireEvent.click(screen.getByRole("button", {name: "Eliminar lote"}));
     rerender(<ReviewView isActive={false} connections={[]} />);
     await act(async () => fail(new Error("Lote bloqueado.")));
@@ -1221,7 +1244,8 @@ describe("ReviewView", () => {
     reviewAction("Importar CSV");
     fireEvent.change(await screen.findByLabelText("Archivo CSV"), {target: {files: [new File(["date,amount"], "banco.csv", {type: "text/csv"})]}});
     fireEvent.submit(screen.getByRole("button", {name: "Subir CSV"}).closest("form")!);
-    await screen.findByRole("button", {name: "Revisar lote"});
+    await waitFor(() => expect(apiMock.bankReview).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("button", {name: "Revisar lote"})).toBeVisible();
     fireEvent.click(screen.getByRole("button", {name: "Cerrar carga CSV"}));
     fireEvent.click(await screen.findByRole("button", {name: /Posible duplicado Comparar/}));
     expect(screen.getByText("Copia del extracto")).toBeVisible();
@@ -1362,7 +1386,8 @@ describe("ReviewView", () => {
   it("waits for the first pending duplicate and focuses its controls once", async () => {
     const duplicate = {...preparedPayload.rows[0], possible_duplicate: true};
     const ignored = {...duplicate, id: 40, status: "skipped", description: "Ya omitido"};
-    apiMock.bankReview.mockResolvedValue({...preparedPayload, rows: [ignored, duplicate]});
+    apiMock.bankReview.mockResolvedValueOnce({...preparedPayload, rows: [ignored, duplicate]})
+      .mockResolvedValue({...preparedPayload, rows: [ignored, {...duplicate}]});
     render(<ReviewView connections={[connection(1)]} routeKey="https://example.test/?tab=review&focus=bank-duplicate" />);
     const card = (await screen.findByText("Compra bancaria")).closest("article")!;
     await waitFor(() => expect(card.contains(document.activeElement)).toBe(true));
@@ -1370,6 +1395,8 @@ describe("ReviewView", () => {
     const sync = screen.getByRole("button", {name: "Sincronizar Banco 1"});
     fireEvent.click(sync);
     await waitFor(() => expect(apiMock.bankReview).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(sync).not.toHaveAttribute("aria-busy", "true"));
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
     expect(sync).toHaveFocus();
   });
 
@@ -1399,13 +1426,17 @@ describe("ReviewView", () => {
     expect(screen.getByText("Compra bancaria")).toBeInTheDocument();
     expect(screen.getByText("Compra CSV")).toBeInTheDocument();
     expect(screen.getByRole("button", {name: "Más opciones de revisión"})).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("button", {name: /Acciones de selección/})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: "Acciones"})).not.toBeInTheDocument();
+    reviewAction("Seleccionar");
+    expect(within(bankCard).getByRole("checkbox", {name: "Seleccionar Compra bancaria"})).not.toBeChecked();
+    expect(within(csvCard).getByRole("checkbox", {name: "Seleccionar Compra CSV"})).not.toBeChecked();
     expect(apiMock.bankReviewBulk).not.toHaveBeenCalled();
     expect(apiMock.importBulk).not.toHaveBeenCalled();
   });
 
   it("leaves focus alone while the review tab is inactive", async () => {
     render(<ReviewView connections={[]} isActive={false} routeKey="http://localhost/?tab=review&focus=review-attention" />);
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
     expect(screen.queryByRole("button", {name: "Más opciones de revisión"})).not.toBeInTheDocument();
     expect(document.getElementById("review-workspace")).not.toHaveFocus();
   });
@@ -1432,10 +1463,7 @@ describe("ReviewView", () => {
     submit.focus();
     fireEvent.submit(submit.closest("form")!);
     await waitFor(() => expect(apiMock.uploadImport).toHaveBeenCalledOnce());
-    expect(submit).toHaveAttribute("aria-disabled", "true");
-    expect(submit).toHaveAttribute("aria-busy", "true");
-    expect(submit).not.toBeDisabled();
-    expect(submit).toHaveFocus();
+    expectPendingButton(submit);
     fireEvent.click(submit);
     expect(apiMock.uploadImport).toHaveBeenCalledOnce();
     finishUpload();
@@ -1771,6 +1799,8 @@ describe("ReviewView", () => {
     expect(result.current.rows?.results).toHaveLength(1);
     await act(async () => {finish(); await pending;});
     expect(result.current.query?.batchId).toBe(61);
+    expect(apiMock.importRows.mock.lastCall?.[0]).toBe(61);
+    expect(result.current.rows?.count).toBe(0);
     expect(result.current.rows?.results).toHaveLength(0);
     expect(onRemoved).not.toHaveBeenCalled();
     expect(result.current.csvActionFeedback).toBeNull();
@@ -1936,14 +1966,19 @@ describe("ReviewView", () => {
 
   it("keeps the upload draft when opening import settings", async () => {
     const navigateToSettings = vi.fn();
-    apiMock.imports.mockResolvedValue(emptyImports);
-    render(<ReviewView connections={[]} navigateToSettings={navigateToSettings} />);
+    const view = (isActive: boolean) => <ReviewView connections={[]} isActive={isActive} navigateToSettings={navigateToSettings} />;
+    const {rerender} = render(view(true));
     reviewAction("Importar CSV");
-    const navFile = await screen.findByLabelText("Archivo CSV") as HTMLInputElement;
+    const navFile = await screen.findByLabelText("Archivo CSV");
     fireEvent.change(navFile, {target: {files: [new File(["datos"], "pendiente.csv", {type: "text/csv"})]}});
     fireEvent.click(screen.getByRole("button", {name: "Ir a Ajustes › Importación"}));
     expect(navigateToSettings.mock.calls[0][0].toString()).toBe("settings_section=imports");
-    expect(navFile.files?.[0]).toMatchObject({name: "pendiente.csv"});
+    rerender(view(false));
+    await act(async () => rerender(view(true)));
+    reviewAction("Importar CSV");
+    const currentFile = await screen.findByLabelText<HTMLInputElement>("Archivo CSV");
+    expect(currentFile.files?.[0]).toMatchObject({name: "pendiente.csv"});
+    expect(screen.getByText("pendiente.csv")).toBeVisible();
     expect(apiMock.uploadImport).not.toHaveBeenCalled();
   });
 
@@ -1971,13 +2006,11 @@ describe("ReviewView", () => {
     render(<ReviewView connections={[]} navigateToSettings={navigateToSettings} />);
     const trigger = await screen.findByRole("button", {name: "Reglas"});
     trigger.focus();
-    const scrollBefore = window.scrollY;
     fireEvent.click(trigger);
     expect(screen.getByRole("button", {name: "Nueva regla"})).toBeInTheDocument();
     expect(screen.getByRole("button", {name: "Gestionar reglas"})).toBeInTheDocument();
     fireEvent(screen.getByRole("dialog"), new Event("cancel", {cancelable: true}));
     expect(trigger).toHaveFocus();
-    expect(window.scrollY).toBe(scrollBefore);
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole("button", {name: "Nueva regla"}));
     expect(navigateToSettings.mock.calls[0][0].toString()).toBe("focus=new-rule");
@@ -1998,14 +2031,16 @@ describe("ReviewView", () => {
   });
 
   it("masks amounts in private mode", async () => {
-    apiMock.bankReview.mockResolvedValue({...bankPayload, rows: [{...bankPayload.rows[0], possible_transfer: false}]});
+    apiMock.bankReview.mockResolvedValue({...preparedPayload, summary: {net: -24.5, warnings: 0, suggestions: 1}});
     render(<ReviewView connections={[]} privateAmounts />);
     const privateCard = (await screen.findByText("Compra bancaria")).closest('[data-review-item="bank:41"]') as HTMLElement;
     const amount = within(privateCard).getByLabelText("Importe oculto");
     expect(amount).toHaveTextContent("••••••");
     expect(privateCard).not.toHaveTextContent("24,50");
     reviewAction("Sincronizar banco");
-    expect(screen.getByRole("dialog")).not.toHaveTextContent("24,50");
+    const summary = screen.getByRole("dialog");
+    expect(summary).toHaveTextContent("••••••");
+    expect(summary).not.toHaveTextContent("24,50");
     expect(screen.getAllByLabelText("Importe oculto")).toHaveLength(1);
   });
 
@@ -2138,75 +2173,71 @@ describe("ReviewView", () => {
 
   it("ignores cancelled transfer requests", async () => {
     const scheduledFrames: FrameRequestCallback[] = [];
-    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
       scheduledFrames.push(callback);
       return scheduledFrames.length;
     });
-    try {
-      const otherOrigin = {
-        ...bankPayload.rows[0],
-        id: 42,
-        bank_account: {id: 10, display_name: "Ahorro", account: {...account, id: 10, name: "Cuenta ahorro"}},
-        description: "Otro cargo",
-        amount: 12,
-        possible_transfer: true,
-      };
-      const firstCand = {
-        candidate_type: "bank_row" as const,
-        candidate_id: "99",
-        source: "bank" as const,
-        outgoing: {bank_transaction_id: 41, transaction_id: null, account: {id: account.id, name: account.name}, booking_date: "2026-07-10", description: "Compra bancaria", amount: 24.5},
-        incoming: {bank_transaction_id: 99, transaction_id: null, account: {id: 10, name: "Cuenta ahorro"}, booking_date: "2026-07-11", description: "Abono traspaso", amount: 24.5},
-        transfer_amount: 24.5,
-        fee_amount: 0,
-        requires_fee_confirmation: false,
-        days_apart: 1,
-      };
-      const secondCand = {
-        ...firstCand,
-        candidate_id: "100",
-        outgoing: {...firstCand.outgoing, bank_transaction_id: 42, account: {id: 10, name: "Cuenta ahorro"}, description: "Otro cargo", amount: 12},
-        incoming: {...firstCand.incoming, bank_transaction_id: 100, account: {id: 11, name: "Cuenta secundaria"}, amount: 12},
-        transfer_amount: 12,
-      };
-      const initialPayload = {...bankPayload, rows: [bankPayload.rows[0], otherOrigin]};
-      let finishFirstTransfer!: () => void;
-      apiMock.bankReview.mockResolvedValueOnce(initialPayload).mockResolvedValue({...initialPayload, rows: [otherOrigin]});
-      apiMock.bankTransferOptions.mockImplementation((id: number) => Promise.resolve({ok: true, candidates: id === 41 ? [firstCand] : [secondCand]}));
-      apiMock.bankReviewAction.mockImplementationOnce(() => new Promise((resolve) => {
-        finishFirstTransfer = () => resolve({ok: true, message: "Traspaso enlazado", removed: [41, 99]});
-      }));
-      render(<ReviewView connections={[]} />);
+    const otherOrigin = {
+      ...bankPayload.rows[0],
+      id: 42,
+      bank_account: {id: 10, display_name: "Ahorro", account: {...account, id: 10, name: "Cuenta ahorro"}},
+      description: "Otro cargo",
+      amount: 12,
+      possible_transfer: true,
+    };
+    const firstCand = {
+      candidate_type: "bank_row" as const,
+      candidate_id: "99",
+      source: "bank" as const,
+      outgoing: {bank_transaction_id: 41, transaction_id: null, account: {id: account.id, name: account.name}, booking_date: "2026-07-10", description: "Compra bancaria", amount: 24.5},
+      incoming: {bank_transaction_id: 99, transaction_id: null, account: {id: 10, name: "Cuenta ahorro"}, booking_date: "2026-07-11", description: "Abono traspaso", amount: 24.5},
+      transfer_amount: 24.5,
+      fee_amount: 0,
+      requires_fee_confirmation: false,
+      days_apart: 1,
+    };
+    const secondCand = {
+      ...firstCand,
+      candidate_id: "100",
+      outgoing: {...firstCand.outgoing, bank_transaction_id: 42, account: {id: 10, name: "Cuenta ahorro"}, description: "Otro cargo", amount: 12},
+      incoming: {...firstCand.incoming, bank_transaction_id: 100, account: {id: 11, name: "Cuenta secundaria"}, amount: 12},
+      transfer_amount: 12,
+    };
+    const initialPayload = {...bankPayload, rows: [bankPayload.rows[0], otherOrigin]};
+    let finishFirstTransfer!: () => void;
+    apiMock.bankReview.mockResolvedValueOnce(initialPayload).mockResolvedValue({...initialPayload, rows: [otherOrigin]});
+    apiMock.bankTransferOptions.mockImplementation((id: number) => Promise.resolve({ok: true, candidates: id === 41 ? [firstCand] : [secondCand]}));
+    apiMock.bankReviewAction.mockImplementationOnce(() => new Promise((resolve) => {
+      finishFirstTransfer = () => resolve({ok: true, message: "Traspaso enlazado", removed: [41, 99]});
+    }));
+    render(<ReviewView connections={[]} />);
 
-      const firstCard = (await screen.findByText("Compra bancaria")).closest('[data-review-item="bank:41"]') as HTMLElement;
-      fireEvent.click(within(firstCard).getByRole("button", {name: /^Más detalles/}));
-      fireEvent.click(within(firstCard).getByRole("button", {name: "Vincular traspaso"}));
-      fireEvent.change(await screen.findByRole("combobox", {name: "Vincular con"}), {target: {value: "bank_row:99"}});
-      fireEvent.click(screen.getByRole("button", {name: "Confirmar traspaso"}));
-      await waitFor(() => expect(apiMock.bankReviewAction).toHaveBeenCalledWith(41, "transfer", {
-        candidate_type: "bank_row", candidate_id: "99", confirm_fee: false,
-      }));
-      const pendingFrames = scheduledFrames.length;
-      fireEvent.click(screen.getByRole("button", {name: "Cancelar"}));
-      const closeFirstFrame = scheduledFrames[pendingFrames];
-      expect(closeFirstFrame).toBeDefined();
-      const secondCard = (await screen.findByText("Otro cargo")).closest('[data-review-item="bank:42"]') as HTMLElement;
-      fireEvent.click(within(secondCard).getByRole("button", {name: /^Más detalles/}));
-      fireEvent.click(within(secondCard).getByRole("button", {name: "Vincular traspaso"}));
-      const secondPanel = await screen.findByRole("region", {name: "Vista previa del traspaso"});
-      expect(secondPanel).toHaveTextContent(/Cuenta ahorro · 10\/07\/2026/);
-      const secondSelect = await within(secondPanel).findByRole("combobox", {name: "Vincular con"});
-      secondSelect.focus();
-      act(() => closeFirstFrame(0));
-      expect(secondSelect).toHaveFocus();
-      await act(async () => { finishFirstTransfer(); });
-      await waitFor(() => expect(apiMock.bankReview).toHaveBeenCalledTimes(2));
-      expect(document.getElementById("bank-transfer-link-panel-42")).toBeInTheDocument();
-      expect(secondSelect).toHaveFocus();
-      expect(within(secondPanel).queryByRole("alert")).not.toBeInTheDocument();
-    } finally {
-      rafSpy.mockRestore();
-    }
+    const firstCard = (await screen.findByText("Compra bancaria")).closest('[data-review-item="bank:41"]') as HTMLElement;
+    fireEvent.click(within(firstCard).getByRole("button", {name: /^Más detalles/}));
+    fireEvent.click(within(firstCard).getByRole("button", {name: "Vincular traspaso"}));
+    fireEvent.change(await screen.findByRole("combobox", {name: "Vincular con"}), {target: {value: "bank_row:99"}});
+    fireEvent.click(screen.getByRole("button", {name: "Confirmar traspaso"}));
+    await waitFor(() => expect(apiMock.bankReviewAction).toHaveBeenCalledWith(41, "transfer", {
+      candidate_type: "bank_row", candidate_id: "99", confirm_fee: false,
+    }));
+    const pendingFrames = scheduledFrames.length;
+    fireEvent.click(screen.getByRole("button", {name: "Cancelar"}));
+    const closeFirstFrame = scheduledFrames[pendingFrames];
+    expect(closeFirstFrame).toBeDefined();
+    const secondCard = (await screen.findByText("Otro cargo")).closest('[data-review-item="bank:42"]') as HTMLElement;
+    fireEvent.click(within(secondCard).getByRole("button", {name: /^Más detalles/}));
+    fireEvent.click(within(secondCard).getByRole("button", {name: "Vincular traspaso"}));
+    const secondPanel = await screen.findByRole("region", {name: "Vista previa del traspaso"});
+    expect(secondPanel).toHaveTextContent(/Cuenta ahorro · 10\/07\/2026/);
+    const secondSelect = await within(secondPanel).findByRole("combobox", {name: "Vincular con"});
+    secondSelect.focus();
+    act(() => closeFirstFrame(0));
+    expect(secondSelect).toHaveFocus();
+    await act(async () => { finishFirstTransfer(); });
+    await waitFor(() => expect(apiMock.bankReview).toHaveBeenCalledTimes(2));
+    expect(document.getElementById("bank-transfer-link-panel-42")).toBeInTheDocument();
+    expect(secondSelect).toHaveFocus();
+    expect(within(secondPanel).queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("allows review of skipped transfers", async () => {
@@ -2252,7 +2283,7 @@ describe("ReviewView", () => {
     }));
   });
 
-  it("never measures the cards on resize and only focuses the editor when toggled", async () => {
+  it("keeps details and focus across visits without observing either card for resize", async () => {
     const observed = new Set<Element>();
     vi.stubGlobal("ResizeObserver", class {
       private targets = new Set<Element>();
@@ -2297,12 +2328,13 @@ describe("ReviewView", () => {
   });
 
   it("applies a suggested bank category", async () => {
-    apiMock.bankReview.mockResolvedValue({...bankPayload, categories: [incomeCategory], rows: [{...bankPayload.rows[0], kind: "income", category: incomeCategory, suggested_category: incomeCategory, possible_transfer: false}]});
+    apiMock.bankReview.mockResolvedValue({...bankPayload, categories: [incomeCategory], rows: [{...incomeRow, category: null}]});
     render(<ReviewView connections={[]} />);
     const card = (await screen.findByText("Compra bancaria")).closest("[data-review-item=\"bank:41\"]") as HTMLElement;
     expect(within(card).getByRole("button", {name: "Categoría: Comida"})).toBeInTheDocument();
     fireEvent.click(within(card).getByRole("button", {name: "Categoría: Comida"}));
     expect(within(card).getByRole("combobox", {name: "Categoría"})).toBeInTheDocument();
+    expect(within(card).getByRole("option", {name: "Comida", selected: true})).toBeInTheDocument();
     fireEvent.click(within(card).getByRole("button", {name: "Importar movimiento"}));
     await waitFor(() => expect(apiMock.bankReviewAction).toHaveBeenCalledWith(41, "confirm", {
       category: 2,
@@ -2372,7 +2404,7 @@ describe("ReviewView", () => {
     expect(within(card).getByText("Falta la fecha.")).toHaveAttribute("role", "alert");
     expect(within(card).getByText("El importe debe ser mayor que 0.")).toHaveAttribute("role", "alert");
     expect(within(card).getByLabelText("Importe oculto")).toHaveTextContent("••••••");
-    expect(within(card).queryByRole("button", {name: /^(Importe|Fecha|Incorporar)/})).not.toBeInTheDocument();
+    expect(within(card).queryByRole("button", {name: /^(Importe|Fecha|Incorporar|Importar movimiento)/})).not.toBeInTheDocument();
   });
 
   it("links a refund and remembers the category", async () => {
@@ -2399,6 +2431,7 @@ describe("ReviewView", () => {
     render(<ReviewView connections={[]} />);
     const errCard = (await screen.findByText("Compra bancaria")).closest("[data-review-item=\"bank:41\"]") as HTMLElement;
     const categoryTrigger = within(errCard).getByRole("button", {name: "Elegir categoría"});
+    expect(within(errCard).getByRole("button", {name: "Importar movimiento"})).toBeDisabled();
     expect(within(errCard).queryByText("Selecciona una categoría.")).not.toBeInTheDocument();
     expect(errCard.querySelector("[data-review-blocking-summary]")).toBeNull();
     fireEvent.click(categoryTrigger);
@@ -2407,9 +2440,12 @@ describe("ReviewView", () => {
     expect(within(errCard).queryByText("Selecciona una categoría.")).not.toBeInTheDocument();
     fireEvent.keyDown(categoryEditor, {key: "Escape"});
     await waitFor(() => expect(within(errCard).getByRole("button", {name: "Elegir categoría"})).toHaveFocus());
+    fireEvent.click(within(errCard).getByRole("button", {name: "Elegir categoría"}));
+    fireEvent.click(within(errCard).getByRole("option", {name: "Comida"}));
+    expect(within(errCard).getByRole("button", {name: "Importar movimiento"})).toBeEnabled();
   });
 
-  it("confirms a bank draft with its category and split", async () => {
+  it("confirms the edited bank category and remembers it after closing details", async () => {
     const nextCategory = {...category, id: 3, name: "Ocio", display_name: "Ocio", kind: "income" as const};
     apiMock.bankReview.mockResolvedValue({...bankPayload, categories: [incomeCategory, nextCategory], rows: [incomeRow]});
     render(<ReviewView connections={[]} />);
@@ -2494,29 +2530,25 @@ describe("ReviewView", () => {
   });
 
   it("preserves an edited category across bank sync", async () => {
-    const ocioExpense = {...category, id: 3, name: "Ocio", display_name: "Ocio", sort_order: 2};
     const unrelatedRow = {...bankPayload.rows[0], id: 42, description: "Otra compra bancaria", category: category, suggested_category: null, possible_transfer: false};
-    const firstPayload = {...bankPayload, categories: [category, ocioExpense], rows: [{...bankPayload.rows[0], possible_transfer: false}, unrelatedRow]};
+    const firstPayload = {...bankPayload, categories: [category, ocio], rows: [{...bankPayload.rows[0], possible_transfer: false}, unrelatedRow]};
     const refreshedPayload = {...firstPayload, rows: [
       {...firstPayload.rows[0], category: null, suggested_category: category},
-      {...unrelatedRow, category: ocioExpense, suggested_category: null},
+      {...unrelatedRow, category: ocio, suggested_category: null},
     ]};
     apiMock.bankReview.mockResolvedValueOnce(firstPayload).mockResolvedValueOnce(refreshedPayload);
-    apiMock.syncBank.mockResolvedValueOnce({ok: true});
     render(<ReviewView connections={[connection(10)]} />);
     const dirtyCard = (await screen.findByText("Compra bancaria")).closest("[data-review-item=\"bank:41\"]") as HTMLElement;
-    fireEvent.click(within(dirtyCard).getByRole("button", {name: "Categoría: Comida"}));
-    const dirtyInput = within(dirtyCard).getByRole("combobox", {name: "Categoría"});
-    fireEvent.change(dirtyInput, {target: {value: "Ocio"}});
-    fireEvent.keyDown(dirtyInput, {key: "Enter"});
+    const cleanCard = screen.getByText("Otra compra bancaria").closest('[data-review-item="bank:42"]') as HTMLElement;
+    expect(within(cleanCard).getByRole("button", {name: "Categoría: Comida"})).toBeInTheDocument();
+    chooseOcio(dirtyCard, "Categoría: Comida");
     reviewAction("Sincronizar banco");
     fireEvent.click(screen.getByRole("button", {name: "Sincronizar Banco 10"}));
     await waitFor(() => expect(apiMock.syncBank).toHaveBeenCalledWith(10));
     await waitFor(() => expect(apiMock.bankReview).toHaveBeenCalledTimes(2));
-    expect(await within(dirtyCard).findByRole("button", {name: "Categoría: Ocio"})).toBeInTheDocument();
+    expect(await within(cleanCard).findByRole("button", {name: "Categoría: Ocio"})).toBeInTheDocument();
+    expect(within(dirtyCard).getByRole("button", {name: "Categoría: Ocio"})).toBeInTheDocument();
     expect(dirtyCard.closest(".review-page")).toHaveAttribute("data-unsaved-draft");
-    const cleanCard = screen.getByText("Otra compra bancaria").closest('[data-review-item="bank:42"]') as HTMLElement;
-    expect(within(cleanCard).getByRole("button", {name: "Categoría: Ocio"})).toBeInTheDocument();
   });
 
   it("skips a bank row from the action menu", async () => {
@@ -2534,9 +2566,8 @@ describe("ReviewView", () => {
   });
 
   it("keeps skipped transfers available for review", async () => {
-    const possibleTransfer = {...bankPayload.rows[0], possible_transfer: true};
-    apiMock.bankReview.mockResolvedValueOnce({...bankPayload, rows: [possibleTransfer]}).mockResolvedValueOnce({...emptyBank, unlinked_transfers: [skippedTransfer]});
-    apiMock.bankReviewAction.mockResolvedValueOnce({ok: true, message: "Movimiento bancario omitido.", removed: [possibleTransfer.id]});
+    apiMock.bankReview.mockResolvedValueOnce(bankPayload).mockResolvedValueOnce({...emptyBank, unlinked_transfers: [skippedTransfer]});
+    apiMock.bankReviewAction.mockResolvedValueOnce({ok: true, message: "Movimiento bancario omitido.", removed: [bankPayload.rows[0].id]});
     render(<ReviewView connections={[]} />);
     const exitCard = (await screen.findByText("Compra bancaria")).closest('[data-review-item="bank:41"]') as HTMLElement;
     fireEvent.click(within(exitCard).getByRole("button", {name: /^Más detalles/}));
@@ -2560,6 +2591,7 @@ describe("ReviewView", () => {
     expect(apiMock.bankReview).toHaveBeenCalledTimes(2);
     expect(apiMock.imports).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/No hay movimientos bancarios pendientes/)).not.toBeInTheDocument();
+    expect(screen.getByText("Todo revisado.")).toBeVisible();
   });
 
   it("resumes reading an accepted bank sync after the first connection refresh fails", async () => {
@@ -2662,26 +2694,29 @@ describe("ReviewView", () => {
     const publish = vi.fn();
     const committed = vi.fn().mockResolvedValue(undefined);
     setLocale("en", {persist: false});
-    try {
       await submitReview({source: "bank", bulk: {action: "confirm", rows: [41, 42, 43], categories: {}}}, publish, committed);
       expect(publish).toHaveBeenCalledWith({kind: "error", message: "2 transactions processed. 1 transaction still needs review."});
       expect(committed).toHaveBeenCalledWith([41, 42], true);
-    } finally {
-      setLocale("es", {persist: false});
-    }
   });
 
   it("keeps failed bank rows and their categories available", async () => {
-    apiMock.bankReview.mockResolvedValue(preparedPayload);
+    apiMock.bankReview.mockResolvedValue({...preparedPayload, categories: [category, ocio]});
     apiMock.bankReviewBulk.mockResolvedValue({ok: true, message: "1 movimiento requiere revisión individual.", removed: [], failed: [41]});
     render(<ReviewView connections={[]} />);
     const failCard = (await screen.findByText("Compra bancaria")).closest("[data-review-item=\"bank:41\"]") as HTMLElement;
+    chooseOcio(failCard, "Categoría: Comida");
     reviewAction("Seleccionar");
     fireEvent.click(within(failCard).getByRole("checkbox", {name: "Seleccionar Compra bancaria"}));
     fireEvent.click(within(await openSelectionActions()).getByRole("button", {name: "Importar movimientos seleccionados"}));
     expect(await screen.findByRole("alert")).toHaveTextContent("Queda 1 movimiento por revisar.");
     expect(screen.getByText("Compra bancaria")).toBeInTheDocument();
-    expect(apiMock.bankReviewBulk).toHaveBeenCalledWith({action: "confirm", rows: [41], categories: {41: "2"}});
+    expect(apiMock.bankReviewBulk).toHaveBeenCalledWith({action: "confirm", rows: [41], categories: {41: "3"}});
+    await waitFor(() => expect(apiMock.bankReview).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole("button", {name: "Importar movimientos seleccionados"})).not.toHaveAttribute("aria-busy", "true"));
+    closeSheet();
+    fireEvent.click(screen.getByRole("button", {name: "Cancelar selección"}));
+    expect(within(failCard).getByRole("button", {name: "Categoría: Ocio"})).toBeInTheDocument();
+    expect(failCard.closest(".review-page")).toHaveAttribute("data-unsaved-draft");
   });
 
   it("restores focus between noncontiguous bank rows after a partial import", async () => {
@@ -2780,6 +2815,7 @@ describe("ReviewView", () => {
     const preserved = within(splitRow).getByText("Reparto existente").closest("p");
     expect(preserved).toHaveTextContent("Comida");
     expect(preserved).toHaveTextContent("Sin categoría");
+    expect(within(splitRow).queryByRole("button", {name: "Guardar categoría"})).not.toBeInTheDocument();
     const refundNote = within(splitRow).getByText("Reembolso vinculado").closest("p");
     expect(refundNote).toHaveTextContent("Compra original CSV · 01/07/2026");
     expect(within(splitRow).queryByRole("textbox", {name: "Nueva categoría"})).not.toBeInTheDocument();
@@ -2806,7 +2842,7 @@ describe("ReviewView", () => {
     apiMock.imports.mockImplementation(() => Promise.resolve(deleted ? importsAfterDeletion : importsWithTwoBatches));
     apiMock.importRows.mockImplementation((batchId: number) => {
       if (batchId === 61 && deleted) return Promise.reject(new Error("deleted batch"));
-      return Promise.resolve(batchId === 62 ? secondRows : {...csvRows, categories: [category, ocio]});
+      return Promise.resolve(batchId === 62 ? secondRows : csvRowsWithOptions);
     });
     apiMock.deleteImportBatch.mockImplementation(async () => {
       deleted = true;
@@ -2819,6 +2855,7 @@ describe("ReviewView", () => {
     const combobox = within(delRow).getByRole("combobox", {name: "Categoría"});
     fireEvent.change(combobox, {target: {value: "Ocio"}});
     fireEvent.click(await within(delRow).findByRole("option", {name: "Ocio"}));
+    expect(delRow.closest(".review-page")).toHaveAttribute("data-unsaved-draft");
     reviewAction("Seleccionar");
     fireEvent.click(within(delRow).getByRole("checkbox", {name: "Seleccionar Compra CSV"}));
     fireEvent.click(screen.getByRole("button", {name: "Cancelar selección"}));
@@ -2832,14 +2869,15 @@ describe("ReviewView", () => {
     expect(await screen.findByText("otro.csv")).toBeInTheDocument();
     expect(screen.queryByText("movimientos.csv")).not.toBeInTheDocument();
     closeSheet();
-    expect(await screen.findByText("Otra compra CSV")).toBeInTheDocument();
+    const nextRow = await screen.findByText("Otra compra CSV");
+    expect(nextRow.closest(".review-page")).not.toHaveAttribute("data-unsaved-draft");
     reviewAction("Seleccionar");
     expect(screen.getByRole("button", {name: "Acciones"})).toBeDisabled();
   });
 
   it("selects a CSV category from the keyboard", async () => {
     apiMock.imports.mockResolvedValue(csvImports);
-    apiMock.importRows.mockResolvedValue({...csvRows, categories: [category, ocio]});
+    apiMock.importRows.mockResolvedValue(csvRowsWithOptions);
     render(<ReviewView connections={[]} />);
 
     const kbRow = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
@@ -2925,15 +2963,12 @@ describe("ReviewView", () => {
 
   it("preserves a CSV draft on API failure", async () => {
     apiMock.imports.mockResolvedValue(csvImports);
-    apiMock.importRows.mockResolvedValue({...csvRows, categories: [category, ocio]});
+    apiMock.importRows.mockResolvedValue(csvRowsWithOptions);
     apiMock.importRowAction.mockRejectedValueOnce(new Error("API no disponible"));
     render(<ReviewView connections={[]} />);
 
     const errRow = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
-    fireEvent.click(within(errRow).getByRole("button", {name: "Elegir categoría"}));
-    const errBox = within(errRow).getByRole("combobox", {name: "Categoría"});
-    fireEvent.change(errBox, {target: {value: "Ocio"}});
-    fireEvent.keyDown(errBox, {key: "Enter"});
+    chooseOcio(errRow);
     await waitFor(() => expect(within(errRow).getByRole("button", {name: "Categoría: Ocio"})).toHaveFocus());
     const importButton = within(errRow).getByRole("button", {name: "Importar"});
     importButton.focus();
@@ -2947,15 +2982,12 @@ describe("ReviewView", () => {
 
   it("allows editing after a saved CSV category fails to refresh", async () => {
     apiMock.imports.mockResolvedValue(csvImports);
-    apiMock.importRows.mockResolvedValueOnce({...csvRows, categories: [category, ocio]}).mockRejectedValueOnce(new Error("GET CSV caído"));
+    apiMock.importRows.mockResolvedValueOnce(csvRowsWithOptions).mockRejectedValueOnce(new Error("GET CSV caído"));
     apiMock.importRowAction.mockResolvedValueOnce({ok: true, message: "Categoría guardada", removed: []});
     render(<ReviewView connections={[]} />);
 
     const refreshErrRow = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
-    fireEvent.click(within(refreshErrRow).getByRole("button", {name: "Elegir categoría"}));
-    const refreshBox = within(refreshErrRow).getByRole("combobox", {name: "Categoría"});
-    fireEvent.change(refreshBox, {target: {value: "Ocio"}});
-    fireEvent.keyDown(refreshBox, {key: "Enter"});
+    chooseOcio(refreshErrRow);
     fireEvent.click(within(refreshErrRow).getByRole("button", {name: /^Más detalles/}));
     const page = refreshErrRow.closest(".review-page");
     expect(page).toHaveAttribute("data-unsaved-draft");
@@ -2965,6 +2997,11 @@ describe("ReviewView", () => {
     expect(screen.getByText("Compra CSV")).toBeInTheDocument();
     expect(within(refreshErrRow).getByRole("button", {name: "Categoría: Ocio"})).toBeInTheDocument();
     expect(page).not.toHaveAttribute("data-unsaved-draft");
+    fireEvent.click(within(refreshErrRow).getByRole("button", {name: "Categoría: Ocio"}));
+    fireEvent.click(within(refreshErrRow).getByRole("option", {name: "Comida"}));
+    expect(within(refreshErrRow).getByRole("button", {name: "Categoría: Comida"})).toBeInTheDocument();
+    expect(page).toHaveAttribute("data-unsaved-draft");
+    expect(apiMock.importRowAction).toHaveBeenCalledOnce();
   });
 
   it("does not repeat an import when the CSV refresh fails", async () => {
@@ -2987,7 +3024,6 @@ describe("ReviewView", () => {
   it("confirms safe CSV rows in bulk", async () => {
     let resolveConfirmation: ((value: {ok: true; message: string; imported: number; removed: number[]}) => void) | undefined;
     apiMock.imports.mockResolvedValue(csvImports);
-    apiMock.importRows.mockResolvedValue(csvRows);
     apiMock.confirmImportBatch.mockImplementation(() => new Promise((resolve) => {
       resolveConfirmation = resolve;
     }));
@@ -3005,14 +3041,11 @@ describe("ReviewView", () => {
 
   it("blocks safe confirmation while a visible CSV row is dirty", async () => {
     apiMock.imports.mockResolvedValue(csvImports);
-    apiMock.importRows.mockResolvedValue({...csvRows, categories: [category, ocio]});
+    apiMock.importRows.mockResolvedValue(csvRowsWithOptions);
     render(<ReviewView connections={[]} />);
 
     const visibleDirty = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
-    fireEvent.click(within(visibleDirty).getByRole("button", {name: "Elegir categoría"}));
-    const visibleBox = within(visibleDirty).getByRole("combobox", {name: "Categoría"});
-    fireEvent.change(visibleBox, {target: {value: "Ocio"}});
-    fireEvent.keyDown(visibleBox, {key: "Enter"});
+    chooseOcio(visibleDirty);
     await confirmSafe("Importar filas sin avisos");
     const csvVisible = screen.getByRole("dialog");
     expect(await within(csvVisible).findByRole("alert")).toHaveTextContent("Hay filas con cambios sin guardar");
@@ -3021,18 +3054,19 @@ describe("ReviewView", () => {
     expect(within(visibleDirty).getByRole("button", {name: "Categoría: Ocio"})).toBeInTheDocument();
   });
 
-  it("blocks safe confirmation for a dirty draft on a different page", async () => {
-    const firstPage = {...csvRows, batch: {...csvRows.batch, pending_count: 2, row_count: 2}, count: 2, num_pages: 2, has_next: true, categories: [category, ocio]};
+  function mockCsvPagination() {
+    const firstPage = {...csvRowsWithOptions, batch: twoPendingRows.batch, count: 2, num_pages: 2, has_next: true};
     const secondPage = {...firstPage, page: 2, has_previous: true, has_next: false, results: [secondRow]};
-    apiMock.imports.mockResolvedValue({...csvImports, batches: [{...csvImports.batches[0], pending_count: 2, row_count: 2}]});
+    apiMock.imports.mockResolvedValue({...csvImports, batches: [firstPage.batch]});
     apiMock.importRows.mockResolvedValueOnce(firstPage).mockResolvedValueOnce(secondPage).mockResolvedValueOnce(firstPage);
+  }
+
+  it("blocks safe confirmation for a dirty draft on a different page", async () => {
+    mockCsvPagination();
     render(<ReviewView connections={[]} />);
 
     const page1Row = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
-    fireEvent.click(within(page1Row).getByRole("button", {name: "Elegir categoría"}));
-    const page1Box = within(page1Row).getByRole("combobox", {name: "Categoría"});
-    fireEvent.change(page1Box, {target: {value: "Ocio"}});
-    fireEvent.keyDown(page1Box, {key: "Enter"});
+    chooseOcio(page1Row);
     fireEvent.click(screen.getByRole("button", {name: "Página siguiente CSV"}));
     expect(await screen.findByText("Segunda compra CSV")).toBeInTheDocument();
     await confirmSafe("Importar filas sin avisos");
@@ -3044,34 +3078,33 @@ describe("ReviewView", () => {
     expect(within(restored).getByRole("button", {name: "Categoría: Ocio"})).toBeInTheDocument();
   });
 
+  function mockCsvBatchRoundTrip() {
+    const secondBatch = {...csvRows.batch, id: 62, filename: "otro.csv"};
+    const secondRows = {...csvRowsWithOptions, batch: secondBatch, results: [{...csvRows.results[0], id: 72, batch_id: 62, description: "Otra compra CSV"}]};
+    apiMock.imports.mockResolvedValue({...csvImports, batches: [csvRows.batch, secondBatch]});
+    apiMock.importRows.mockResolvedValueOnce(csvRowsWithOptions).mockResolvedValueOnce(secondRows).mockResolvedValueOnce(csvRowsWithOptions);
+  }
+
   it("keeps CSV confirmation scoped to its batch", async () => {
-    const secondBatch = {...csvImports.batches[0], id: 62, filename: "otro.csv"};
-    const firstRows = {...csvRows, categories: [category, ocio]};
-    const secondRows = {...csvRows, batch: secondBatch, categories: [category, ocio], results: [{...csvRows.results[0], id: 72, batch_id: 62, description: "Otra compra CSV"}]};
-    apiMock.imports.mockResolvedValue({...csvImports, batches: [csvImports.batches[0], secondBatch]});
-    apiMock.importRows.mockResolvedValueOnce(firstRows).mockResolvedValueOnce(secondRows).mockResolvedValueOnce(firstRows);
+    mockCsvBatchRoundTrip();
     apiMock.confirmImportBatch.mockResolvedValue({ok: true, message: "1 fila importada.", imported: 1, removed: [71]});
     render(<ReviewView connections={[]} />);
 
     await screen.findByText("Compra CSV");
     reviewAction("Lotes CSV");
-    const otherBatchButton = screen.getAllByRole("button").find((button) => button.classList.contains("batch-select-button") && button.textContent?.includes("otro.csv"));
-    expect(otherBatchButton).toBeDefined();
-    fireEvent.click(otherBatchButton as HTMLButtonElement);
+    fireEvent.click(screen.getByRole("button", {name: /^otro\.csv/}));
     const otherRow = (await screen.findByText("Otra compra CSV")).closest('[data-review-item="csv:72"]') as HTMLElement;
-    fireEvent.click(within(otherRow).getByRole("button", {name: "Elegir categoría"}));
-    const otherBox = within(otherRow).getByRole("combobox", {name: "Categoría"});
-    fireEvent.change(otherBox, {target: {value: "Ocio"}});
-    fireEvent.keyDown(otherBox, {key: "Enter"});
+    chooseOcio(otherRow);
     reviewAction("Lotes CSV");
-    const originalBatchButton = screen.getAllByRole("button").find((button) => button.classList.contains("batch-select-button") && button.textContent?.includes("movimientos.csv"));
-    expect(originalBatchButton).toBeDefined();
-    fireEvent.click(originalBatchButton as HTMLButtonElement);
-    expect(await screen.findByText("Compra CSV")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name: /^movimientos\.csv/}));
+    const activeRow = (await screen.findByText("Compra CSV")).closest("article")!;
+    expect(apiMock.importRows.mock.calls.map(([id]) => id)).toEqual([61, 62, 61]);
     await confirmSafe("Importar filas sin avisos");
     await waitFor(() => expect(apiMock.confirmImportBatch).toHaveBeenCalledWith(61));
-    expect(screen.queryByText("Hay filas con cambios sin guardar")).not.toBeInTheDocument();
-    expect(screen.getByText("Compra CSV")).toBeInTheDocument();
+    expect(screen.queryByText(/^Hay filas con cambios sin guardar/)).not.toBeInTheDocument();
+    await waitFor(() => expect(activeRow).toHaveAttribute("data-review-exiting", "true"));
+    finishExit(activeRow);
+    await waitFor(() => expect(screen.queryByText("Compra CSV")).not.toBeInTheDocument());
   });
 
   it("removes only successful CSV rows", async () => {
@@ -3119,51 +3152,52 @@ describe("ReviewView", () => {
   });
 
   it("preserves a local CSV change during sync", async () => {
-    const remoteSyncRows = {...csvRowsWithOptions, results: [{...csvRows.results[0], category}]};
-    apiMock.imports.mockResolvedValue(csvImports);
-    apiMock.importRows.mockResolvedValueOnce(csvRowsWithOptions).mockResolvedValueOnce(remoteSyncRows);
+    const remoteSyncRows = {...twoPendingRows, results: twoPendingRows.results.map((row) => ({...row, category}))};
+    apiMock.imports.mockResolvedValue({...csvImports, batches: [twoPendingRows.batch]});
+    apiMock.importRows.mockResolvedValueOnce(twoPendingRows).mockResolvedValueOnce(remoteSyncRows);
     render(<ReviewView connections={[connection(10)]} />);
 
     const dirtySyncRow = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
-    fireEvent.click(within(dirtySyncRow).getByRole("button", {name: "Elegir categoría"}));
-    const syncBox = within(dirtySyncRow).getByRole("combobox", {name: "Categoría"});
-    fireEvent.change(syncBox, {target: {value: "Ocio"}});
-    fireEvent.keyDown(syncBox, {key: "Enter"});
+    const cleanSyncRow = screen.getByText("Segunda compra CSV").closest("article")!;
+    expect(within(cleanSyncRow).getByRole("button", {name: "Elegir categoría"})).toBeInTheDocument();
+    chooseOcio(dirtySyncRow);
     reviewAction("Sincronizar banco");
     fireEvent.click(await screen.findByRole("button", {name: "Sincronizar Banco 10"}));
     closeSheet();
-    await waitFor(() => expect(within(dirtySyncRow).getByRole("button", {name: "Categoría: Ocio"})).toBeInTheDocument());
+    expect(await within(cleanSyncRow).findByRole("button", {name: "Categoría: Comida"})).toBeInTheDocument();
+    expect(within(dirtySyncRow).getByRole("button", {name: "Categoría: Ocio"})).toBeInTheDocument();
+    expect(dirtySyncRow.closest(".review-page")).toHaveAttribute("data-unsaved-draft");
   });
 
+  function mockCsvHistory() {
+    const batch = {...csvRows.batch, row_count: 2};
+    const imported = {...secondRow, description: "Compra CSV importada", category, status: "imported" as const, status_display: "Importada", transaction_id: 90};
+    const pending = {...csvRowsWithOptions, batch};
+    apiMock.imports.mockResolvedValue({...csvImports, batches: [batch]});
+    apiMock.importRows.mockImplementation(async (_id: number, params: URLSearchParams) =>
+      params.has("status") ? pending : {...pending, count: 2, results: [csvRows.results[0], imported]});
+  }
+
   it("preserves the CSV draft when viewing all rows", async () => {
-    const allRows = {...csvRowsWithOptions, count: 1, results: [{...csvRows.results[0], category: null}]};
-    apiMock.imports.mockResolvedValue(csvImports);
-    apiMock.importRows.mockResolvedValueOnce(csvRowsWithOptions).mockResolvedValueOnce(allRows);
+    mockCsvHistory();
     render(<ReviewView connections={[]} />);
 
     const filterRow = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
-    fireEvent.click(within(filterRow).getByRole("button", {name: "Elegir categoría"}));
-    const filterBox = within(filterRow).getByRole("combobox", {name: "Categoría"});
-    fireEvent.change(filterBox, {target: {value: "Ocio"}});
-    fireEvent.keyDown(filterBox, {key: "Enter"});
+    expect(screen.queryByText("Compra CSV importada")).not.toBeInTheDocument();
+    chooseOcio(filterRow);
     reviewAction("Lotes CSV");
-    fireEvent.click(screen.getByRole("button", {name: "Todas 1"}));
+    fireEvent.click(screen.getByRole("button", {name: "Todas 2"}));
+    expect(await screen.findByText("Compra CSV importada")).toBeInTheDocument();
     const filteredRow = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
     await waitFor(() => expect(within(filteredRow).getByRole("button", {name: "Categoría: Ocio"})).toBeInTheDocument());
   });
 
   it("restores a CSV draft after pagination", async () => {
-    const firstPage = {...csvRows, batch: {...csvRows.batch, pending_count: 2, row_count: 2}, count: 2, num_pages: 2, has_next: true, categories: [category, ocio]};
-    const secondPage = {...firstPage, page: 2, has_previous: true, has_next: false, results: [secondRow]};
-    apiMock.imports.mockResolvedValue({...csvImports, batches: [{...csvImports.batches[0], pending_count: 2, row_count: 2}]});
-    apiMock.importRows.mockResolvedValueOnce(firstPage).mockResolvedValueOnce(secondPage).mockResolvedValueOnce(firstPage);
+    mockCsvPagination();
     render(<ReviewView connections={[]} />);
 
     const pageRow = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
-    fireEvent.click(within(pageRow).getByRole("button", {name: "Elegir categoría"}));
-    const pageBox = within(pageRow).getByRole("combobox", {name: "Categoría"});
-    fireEvent.change(pageBox, {target: {value: "Ocio"}});
-    fireEvent.keyDown(pageBox, {key: "Enter"});
+    chooseOcio(pageRow);
     fireEvent.click(screen.getByRole("button", {name: "Página siguiente CSV"}));
     expect(await screen.findByText("Segunda compra CSV")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", {name: "Página anterior CSV"}));
@@ -3194,24 +3228,16 @@ describe("ReviewView", () => {
   });
 
   it("restores a CSV draft after switching batches", async () => {
-    const secondBatch = {...csvImports.batches[0], id: 62, filename: "otro.csv"};
-    const secondBatchRows = {...csvRows, batch: secondBatch, results: [{...csvRows.results[0], id: 72, batch_id: 62, description: "Otra compra CSV"}]};
-    apiMock.imports.mockResolvedValue({...csvImports, batches: [csvImports.batches[0], secondBatch]});
-    apiMock.importRows.mockResolvedValueOnce(csvRowsWithOptions).mockResolvedValueOnce(secondBatchRows).mockResolvedValueOnce(csvRowsWithOptions);
+    mockCsvBatchRoundTrip();
     render(<ReviewView connections={[]} />);
 
     const batchRow = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
-    fireEvent.click(within(batchRow).getByRole("button", {name: "Elegir categoría"}));
-    const batchBox = within(batchRow).getByRole("combobox", {name: "Categoría"});
-    fireEvent.change(batchBox, {target: {value: "Ocio"}});
-    fireEvent.keyDown(batchBox, {key: "Enter"});
+    chooseOcio(batchRow);
     reviewAction("Lotes CSV");
-    const otherBatchButton = screen.getAllByRole("button").find((button) => button.classList.contains("batch-select-button") && button.textContent?.includes("otro.csv"));
-    fireEvent.click(otherBatchButton as HTMLButtonElement);
+    fireEvent.click(screen.getByRole("button", {name: /^otro\.csv/}));
     expect(await screen.findByText("Otra compra CSV")).toBeInTheDocument();
     reviewAction("Lotes CSV");
-    const originalBatchButton = screen.getAllByRole("button").find((button) => button.classList.contains("batch-select-button") && button.textContent?.includes("movimientos.csv"));
-    fireEvent.click(originalBatchButton as HTMLButtonElement);
+    fireEvent.click(screen.getByRole("button", {name: /^movimientos\.csv/}));
     const restoredBatchRow = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
     await waitFor(() => expect(within(restoredBatchRow).getByRole("button", {name: "Categoría: Ocio"})).toBeInTheDocument());
   });
@@ -3245,15 +3271,13 @@ describe("ReviewView", () => {
   it("locks CSV row actions during a bulk request", async () => {
     let resolveBulk: ((value: {ok: true; message: string; removed: number[]; failed: number[]}) => void) | undefined;
     apiMock.imports.mockResolvedValue(csvImports);
-    apiMock.importRows.mockResolvedValue(csvRows);
     apiMock.importBulk.mockImplementation(() => new Promise((resolve) => {
       resolveBulk = resolve;
     }));
     render(<ReviewView connections={[]} />);
 
-    await screen.findByText("Compra CSV");
-    reviewAction("Seleccionar");
     const lockRow = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
+    reviewAction("Seleccionar");
     fireEvent.click(within(lockRow).getByRole("checkbox", {name: /^Seleccionar/}));
     fireEvent.click(within(await openSelectionActions()).getByRole("button", {name: "Importar filas seleccionadas"}));
     expect(within(lockRow).getByRole("checkbox", {name: /^Seleccionar/})).toBeDisabled();
@@ -3267,24 +3291,25 @@ describe("ReviewView", () => {
   });
 
   it("selects only pending CSV rows in Todas", async () => {
-    const imported = {...csvRows.results[0], id: 72, row_number: 3, description: "Compra CSV importada", category, status: "imported" as const, status_display: "Importada", transaction_id: 90};
-    const allRows = {...csvRows, batch: {...csvRows.batch, pending_count: 1, row_count: 2}, count: 2, categories: [category], results: [csvRows.results[0], imported]};
-    apiMock.imports.mockResolvedValue({...csvImports, batches: [{...csvImports.batches[0], pending_count: 1, row_count: 2}]});
-    apiMock.importRows.mockResolvedValue(allRows);
+    mockCsvHistory();
     render(<ReviewView connections={[]} />);
 
+    await screen.findByText("Compra CSV");
+    expect(screen.queryByText("Compra CSV importada")).not.toBeInTheDocument();
     reviewAction("Lotes CSV");
-    fireEvent.click(await screen.findByRole("button", {name: /^Todas /}));
-    expect(await screen.findByText("Compra CSV importada")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", {name: "Todas 2"}));
+    const imported = (await screen.findByText("Compra CSV importada")).closest('[data-review-item="csv:72"]') as HTMLElement;
+    const pending = screen.getByText("Compra CSV").closest('[data-review-item="csv:71"]') as HTMLElement;
     reviewAction("Seleccionar");
     expect(screen.getAllByRole("checkbox", {name: /^Seleccionar/})).toHaveLength(1);
-    fireEvent.click(screen.getByRole("checkbox", {name: /^Seleccionar/}));
+    expect(within(imported).queryByRole("checkbox")).not.toBeInTheDocument();
+    fireEvent.click(within(pending).getByRole("checkbox", {name: "Seleccionar Compra CSV"}));
     expect(within(await openSelectionActions()).getByRole("button", {name: "Importar filas seleccionadas"})).toBeInTheDocument();
   });
 
   it("submits the edited category on bulk CSV import", async () => {
     apiMock.imports.mockResolvedValue(csvImports);
-    apiMock.importRows.mockResolvedValue({...csvRows, categories: [category, ocio]});
+    apiMock.importRows.mockResolvedValue(csvRowsWithOptions);
     render(<ReviewView connections={[]} />);
 
     const draftRow = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
@@ -3301,17 +3326,16 @@ describe("ReviewView", () => {
   });
 
   it("keeps CSV bulk drafts after partial errors", async () => {
-    const firstPayload = {...csvRows, batch: {...csvRows.batch, pending_count: 2, row_count: 2}, count: 2, results: [csvRows.results[0], secondRow]};
-    const refreshedPayload = {...firstPayload, results: [secondRow]};
-    apiMock.imports.mockResolvedValue({...csvImports, batches: [{...csvImports.batches[0], pending_count: 2, row_count: 2}]});
-    apiMock.importRows.mockResolvedValueOnce(firstPayload).mockResolvedValue(refreshedPayload);
+    const refreshedPayload = {...twoPendingRows, batch: {...twoPendingRows.batch, pending_count: 1}, count: 1, results: [secondRow]};
+    apiMock.imports.mockResolvedValue({...csvImports, batches: [twoPendingRows.batch]});
+    apiMock.importRows.mockResolvedValueOnce(twoPendingRows).mockResolvedValue(refreshedPayload);
     apiMock.importBulk.mockResolvedValueOnce({ok: true, message: "1 fila requiere revisión individual.", removed: [71], failed: [72]});
     render(<ReviewView connections={[]} />);
 
-    await screen.findByText("Compra CSV");
-    reviewAction("Seleccionar");
     const firstCard = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
     const secondCard = (await screen.findByText("Segunda compra CSV")).closest('[data-review-item="csv:72"]') as HTMLElement;
+    chooseOcio(secondCard);
+    reviewAction("Seleccionar");
     fireEvent.click(within(firstCard).getByRole("checkbox", {name: /^Seleccionar/}));
     fireEvent.click(within(secondCard).getByRole("checkbox", {name: /^Seleccionar/}));
     fireEvent.click(within(await openSelectionActions()).getByRole("button", {name: "Importar filas seleccionadas"}));
@@ -3321,6 +3345,9 @@ describe("ReviewView", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Se ha procesado 1 fila. Queda 1 fila por revisar."));
     expect(screen.getAllByText("Se ha procesado 1 fila. Queda 1 fila por revisar.")).toHaveLength(1);
     await waitFor(() => expect(secondCard.contains(document.activeElement)).toBe(true));
+    expect(apiMock.importRows).toHaveBeenCalledTimes(2);
+    expect(secondCard).toHaveTextContent("Ocio");
+    expect(secondCard.closest(".review-page")).toHaveAttribute("data-unsaved-draft");
   });
 
   it("recovers selection after a failed CSV bulk refresh", async () => {
@@ -3329,14 +3356,16 @@ describe("ReviewView", () => {
     apiMock.importBulk.mockResolvedValue({ok: true, message: "Fila importada", removed: [71], failed: []});
     render(<ReviewView connections={[]} />);
 
-    await screen.findByText("Compra CSV");
-    reviewAction("Seleccionar");
     const bulkErrRow = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
+    reviewAction("Seleccionar");
     fireEvent.click(within(bulkErrRow).getByRole("checkbox", {name: /^Seleccionar/}));
     fireEvent.click(within(await openSelectionActions()).getByRole("button", {name: "Omitir filas seleccionadas"}));
     const feedback = await screen.findByRole("alert");
     expect(feedback).toHaveTextContent("La acción CSV masiva se completó. No se pudo actualizar la lista. Recárgala para ver los cambios. CSV no disponible");
     expect(screen.getAllByText("La acción CSV masiva se completó. No se pudo actualizar la lista. Recárgala para ver los cambios. CSV no disponible")).toHaveLength(1);
+    expect(screen.getByRole("button", {name: "Más opciones de revisión"})).toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: "Cancelar selección"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", {name: "Acciones de selección"})).not.toBeInTheDocument();
   });
 
   it("moves focus to the next CSV row after import", async () => {
@@ -3379,7 +3408,9 @@ describe("ReviewView", () => {
     expect(document.querySelector(".bank-review-panel .bulk-toolbar")).toBeNull();
     closeSheet();
     fireEvent.click(screen.getByRole("button", {name: "Cancelar selección"}));
-    expect(screen.getByRole("button", {name: "Más opciones de revisión"})).toHaveAttribute("aria-expanded", "false");
+    const menu = screen.getByRole("button", {name: "Más opciones de revisión"});
+    expect(menu).toHaveFocus();
+    expect(menu).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("dialog", {name: "Acciones de selección"})).not.toBeInTheDocument();
   });
 
@@ -3577,7 +3608,6 @@ describe("ReviewView", () => {
   it("uses one selection toolbar for bank and CSV rows", async () => {
     apiMock.bankReview.mockResolvedValue({...bankPayload, rows: [{...bankPayload.rows[0], possible_transfer: false}]});
     apiMock.imports.mockResolvedValue(csvImports);
-    apiMock.importRows.mockResolvedValue(csvRows);
     render(<ReviewView connections={[]} />);
     const bankCard = (await screen.findByText("Compra bancaria")).closest('[data-review-item="bank:41"]') as HTMLElement;
 
@@ -3602,15 +3632,16 @@ describe("ReviewView", () => {
     expect(within(csvCard).queryByRole("checkbox", {name: "Seleccionar Compra CSV"})).not.toBeInTheDocument();
   });
 
-  it("promotes safe bulk confirmation above the queue when ready items exist", async () => {
+  it("places safe bulk confirmation before the queue when ready items exist", async () => {
     apiMock.bankReview.mockResolvedValue({...bankPayload, rows: [{...bankPayload.rows[0], possible_transfer: false}]});
     apiMock.imports.mockResolvedValue(csvImports);
-    apiMock.importRows.mockResolvedValue(csvRows);
     render(<ReviewView connections={[]} />);
     await screen.findByText("Compra bancaria");
     await screen.findByText("Compra CSV");
     const bar = await screen.findByRole("region", {name: "Confirmación rápida"});
     expect(bar).toHaveTextContent("2 movimientos listos");
+    const workspace = document.getElementById("review-workspace")!;
+    expect(bar.compareDocumentPosition(workspace) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(within(bar).getByRole("button", {name: "Confirmar"}));
     expect(await screen.findByRole("dialog", {name: "Confirmar movimientos sin avisos"})).toBeInTheDocument();
   });

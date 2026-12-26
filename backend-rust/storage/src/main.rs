@@ -2,6 +2,7 @@
 use cents_storage as storage;
 use rusqlite::Connection;
 use std::{
+    collections::HashSet,
     env, fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -171,21 +172,31 @@ fn visit_tree(root: &Path, kind: &[u8], visit: Visitor) -> Result<()> {
     if !root.symlink_metadata()?.is_dir() {
         return Err("unsafe storage directory".into());
     }
+    let mut destinations = HashSet::new();
     for entry in fs::read_dir(root)? {
         let entry = entry?;
         let path = entry.path();
         let file_type = entry.file_type()?;
         if file_type.is_dir() {
             visit_tree(&path, kind, visit)?;
-        } else if !file_type.is_file() {
-            return Err("move links and special files out of storage before upgrading".into());
-        } else if kind != storage::LEGACY
-            || path
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
-        {
-            visit(&path, kind)?;
+            continue;
         }
+        if !file_type.is_file() {
+            return Err("move links and special files out of storage before upgrading".into());
+        }
+        if kind == storage::LEGACY {
+            if path
+                .extension()
+                .is_none_or(|e| !e.eq_ignore_ascii_case("zip"))
+            {
+                continue;
+            }
+            // Case-sensitive directories may contain both a.zip and a.ZIP.
+            if !destinations.insert(legacy_destination(&path)?) {
+                return Err("conflicting legacy archive destination".into());
+            }
+        }
+        visit(&path, kind)?;
     }
     Ok(())
 }
@@ -203,9 +214,6 @@ fn check_file(path: &Path, kind: &[u8]) -> Result<()> {
     let meta = path.symlink_metadata()?;
     if !meta.is_file() {
         return Err("unsafe storage file".into());
-    }
-    if kind == storage::LEGACY {
-        legacy_destination(path)?;
     }
     let limit = if kind == storage::LEGACY {
         256 * 1024 * 1024

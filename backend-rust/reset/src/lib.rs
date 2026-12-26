@@ -294,8 +294,12 @@ fn validate_paths(config: &ResetConfig) -> Result<(), Box<dyn Error>> {
     let expected_media = config.base_dir.join("data/media");
     let media = resolve_path(&config.media_root)?;
     if media != resolve_path(&expected_media)?
-        || is_symlink(&config.media_root)
-        || is_symlink(config.media_root.parent().unwrap_or(&config.media_root))
+        || config.media_root.is_symlink()
+        || config
+            .media_root
+            .parent()
+            .unwrap_or(&config.media_root)
+            .is_symlink()
     {
         return Err(
             "El reset solo puede borrar el directorio MEDIA_ROOT dedicado BASE_DIR/data/media; corrige la configuración antes de continuar."
@@ -336,23 +340,14 @@ fn clear_financial_state(database_path: &Path) -> Result<(), Box<dyn Error>> {
 }
 
 fn seed_binary_path() -> Result<PathBuf, Box<dyn Error>> {
-    if let Some(path) = env::var_os("BACKEND_RUST_BIN") {
-        let path = PathBuf::from(path);
-        let path = absolute_path(path, &env::current_dir()?);
-        if path.is_file() {
-            return Ok(path);
-        }
-        return Err(format!(
-            "No se encontró el binario seed_defaults: {}",
-            path.display()
-        )
-        .into());
-    }
-
-    let path = env::current_exe()?
-        .parent()
-        .ok_or("No se pudo determinar el directorio del binario reset-finance.")?
-        .join(format!("backend-rust{}", env::consts::EXE_SUFFIX));
+    let path = if let Some(path) = env::var_os("BACKEND_RUST_BIN") {
+        absolute_path(path.into(), &env::current_dir()?)
+    } else {
+        env::current_exe()?
+            .parent()
+            .ok_or("No se pudo determinar el directorio del binario reset-finance.")?
+            .join(format!("backend-rust{}", env::consts::EXE_SUFFIX))
+    };
     if path.is_file() {
         Ok(path)
     } else {
@@ -376,19 +371,15 @@ fn resolve_path(path: &Path) -> io::Result<PathBuf> {
     let mut suffix = Vec::new();
     let mut ancestor = path;
     while !ancestor.exists() {
-        let name = ancestor.file_name().ok_or_else(|| {
+        let unresolved = || {
             io::Error::new(
                 io::ErrorKind::NotFound,
                 "No se pudo resolver una ruta absoluta.",
             )
-        })?;
+        };
+        let name = ancestor.file_name().ok_or_else(unresolved)?;
         suffix.push(name.to_os_string());
-        ancestor = ancestor.parent().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                "No se pudo resolver una ruta absoluta.",
-            )
-        })?;
+        ancestor = ancestor.parent().ok_or_else(unresolved)?;
     }
     let mut resolved = fs::canonicalize(ancestor)?;
     for component in suffix.iter().rev() {
@@ -416,8 +407,40 @@ fn resolve_path_entry(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
-fn is_symlink(path: &Path) -> bool {
-    fs::symlink_metadata(path)
-        .map(|metadata| metadata.file_type().is_symlink())
-        .unwrap_or(false)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_missing_components_in_order_and_rejects_an_unresolved_parent() {
+        let dir = StagingDirectory::create(&env::temp_dir()).unwrap();
+        let base = dir.0.canonicalize().unwrap();
+        let path = base.join("missing/nested");
+        assert_eq!(resolve_path(&path).unwrap(), path);
+        let err = resolve_path(&path.join("..")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+        assert_eq!(err.to_string(), "No se pudo resolver una ruta absoluta.");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlinks_at_media_and_its_parent() {
+        use std::os::unix::fs::symlink;
+        let dir = StagingDirectory::create(&env::temp_dir()).unwrap();
+        let base = dir.0.canonicalize().unwrap();
+        let config = ResetConfig {
+            database_path: base.join("db.sqlite3"),
+            media_root: base.join("data/media"),
+            backup_destination: base.join("backups"),
+            base_dir: base.clone(),
+        };
+        fs::create_dir(base.join("data")).unwrap();
+        validate_paths(&config).unwrap();
+        symlink(base.join("elsewhere"), &config.media_root).unwrap();
+        assert!(validate_paths(&config).is_err());
+        fs::remove_file(&config.media_root).unwrap();
+        fs::rename(base.join("data"), base.join("elsewhere")).unwrap();
+        symlink(base.join("elsewhere"), base.join("data")).unwrap();
+        assert!(validate_paths(&config).is_err());
+    }
 }

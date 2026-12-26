@@ -9,7 +9,7 @@ use super::{
 use crate::server::RoutePolicy;
 use crate::server::routing::{Route, WRITE, api};
 use rusqlite::Connection;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::{
     env,
     net::{IpAddr, SocketAddr},
@@ -309,20 +309,8 @@ fn setup(
     }
     match session::setup_database_state(db) {
         SetupDatabaseState::Required => {}
-        SetupDatabaseState::AlreadySetup => {
-            return coded_failure(
-                409,
-                "already_configured",
-                "La cuenta inicial ya está configurada.",
-            );
-        }
-        SetupDatabaseState::Damaged => {
-            return coded_failure(
-                503,
-                "setup_storage",
-                "La base de datos no está lista para la configuración inicial.",
-            );
-        }
+        SetupDatabaseState::AlreadySetup => return setup_failure(SetupError::AlreadySetup),
+        SetupDatabaseState::Damaged => return setup_failure(SetupError::Damaged),
     }
 
     let payload = match body_json(body) {
@@ -338,15 +326,9 @@ fn setup(
             return coded_failure(403, "setup_code", "Comprueba el código de instalación.");
         }
     }
-    let username_raw = payload
-        .get("username")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let username_raw = payload["username"].as_str().unwrap_or_default();
     let username = username_raw.trim();
-    let password = payload
-        .get("password")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let password = payload["password"].as_str().unwrap_or_default();
     if username_raw.chars().count() > 150 {
         return coded_failure(400, "invalid_username", "Nombre de usuario no válido.");
     }
@@ -386,26 +368,26 @@ fn setup(
             if backend_rust::ledger::calendar::use_ledger_zone(db).is_err() {
                 return creation_failed(503);
             }
-            let csrf = csrf_token();
-            login_response(
-                identity(req, Some(&user), &mask_token(&csrf), false),
-                &key,
-                &csrf,
-                !super::standalone(),
-            )
+            signed_in(req, user, key, !super::standalone())
         }
-        Err(SetupError::AlreadySetup) => coded_failure(
+        Err(error) => setup_failure(error),
+    }
+}
+
+fn setup_failure(error: SetupError) -> HttpResponse {
+    match error {
+        SetupError::AlreadySetup => coded_failure(
             409,
             "already_configured",
             "La cuenta inicial ya está configurada.",
         ),
-        Err(SetupError::Damaged) => coded_failure(
+        SetupError::Damaged => coded_failure(
             503,
             "setup_storage",
             "La base de datos no está lista para la configuración inicial.",
         ),
-        Err(SetupError::Unavailable) => creation_failed(503),
-        Err(SetupError::Storage) => creation_failed(500),
+        SetupError::Unavailable => creation_failed(503),
+        SetupError::Storage => creation_failed(500),
     }
 }
 
@@ -421,15 +403,9 @@ fn login(
         Ok(v) => v,
         Err(e) => return coded_failure(400, "invalid_request", e),
     };
-    let username_raw = payload
-        .get("username")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let username_raw = payload["username"].as_str().unwrap_or_default();
     let username = username_raw.trim();
-    let password = payload
-        .get("password")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let password = payload["password"].as_str().unwrap_or_default();
     if username.is_empty()
         || username_raw.chars().count() > 150
         || password.is_empty()
@@ -446,15 +422,7 @@ fn login(
     };
     let persistent = session::persistent_login(&payload);
     match session::start(db, username, password, access, persistent) {
-        Ok((user, key)) => {
-            let csrf = csrf_token();
-            login_response(
-                identity(req, Some(&user), &mask_token(&csrf), false),
-                &key,
-                &csrf,
-                persistent,
-            )
-        }
+        Ok((user, key)) => signed_in(req, user, key, persistent),
         Err(LoginError::Invalid | LoginError::StaffRequired) => coded_failure(
             401,
             "invalid_credentials",
@@ -463,6 +431,21 @@ fn login(
         Err(LoginError::Unavailable) => creation_failed(503),
         Err(LoginError::Storage) => creation_failed(500),
     }
+}
+
+pub(super) fn signed_in(
+    req: &Request,
+    user: AuthenticatedIdentity,
+    key: String,
+    persistent: bool,
+) -> HttpResponse {
+    let csrf = csrf_token();
+    login_response(
+        identity(req, Some(&user), &mask_token(&csrf), false),
+        &key,
+        &csrf,
+        persistent,
+    )
 }
 
 fn logout(
@@ -496,4 +479,19 @@ pub(super) fn owner_password(input: &RouteInput<'_>) -> Option<(i64, String)> {
     }
     let id = input.context.authenticated_user.as_ref()?.user_id;
     Some((id, active_owner_hash(input.connection, id)?))
+}
+
+#[test]
+fn setup_failures_keep_their_status_and_client_code() {
+    for (error, status, code) in [
+        (SetupError::AlreadySetup, 409, "already_configured"),
+        (SetupError::Damaged, 503, "setup_storage"),
+        (SetupError::Unavailable, 503, "session_failed"),
+        (SetupError::Storage, 500, "session_failed"),
+    ] {
+        let response = setup_failure(error);
+        assert_eq!(response.status_code().0, status);
+        let body: serde_json::Value = serde_json::from_reader(response.into_reader()).unwrap();
+        assert_eq!(body["code"], code);
+    }
 }

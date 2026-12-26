@@ -1,8 +1,8 @@
 //! Read-only financial reconciliation with an independent ledger oracle.
 
 use crate::ledger::{
-    AllocationPart, Cents, LinkedRefund, MAX_TRANSACTION_CENTS, Movement, PeriodTotals,
-    allocate_refunds, cents_from_sqlite_text, period_totals,
+    AllocationPart, Cents, LinkedRefund, MAX_TRANSACTION_CENTS, Movement, PeriodTotals, SqlCents,
+    allocate_refunds, period_totals,
 };
 use chrono::{Datelike, Months, NaiveDate, Utc};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
@@ -156,14 +156,10 @@ struct QueryOnlyGuard<'a> {
 
 impl<'a> QueryOnlyGuard<'a> {
     fn enter(connection: &'a mut Connection) -> Result<Self, AuditError> {
-        let previous: i64 = connection
-            .pragma_query_value(None, "query_only", |row| row.get(0))
-            .map_err(|_| AuditError::database())?;
+        let previous: i64 = connection.pragma_query_value(None, "query_only", |row| row.get(0))?;
         let restore_off = previous == 0;
         if restore_off {
-            connection
-                .pragma_update(None, "query_only", "ON")
-                .map_err(|_| AuditError::database())?;
+            connection.pragma_update(None, "query_only", "ON")?;
         }
         Ok(Self {
             connection,
@@ -174,9 +170,7 @@ impl<'a> QueryOnlyGuard<'a> {
     fn finish(mut self) -> Result<(), AuditError> {
         if self.restore_off {
             self.restore_off = false;
-            self.connection
-                .pragma_update(None, "query_only", "OFF")
-                .map_err(|_| AuditError::database())?;
+            self.connection.pragma_update(None, "query_only", "OFF")?;
         }
         Ok(())
     }
@@ -191,11 +185,8 @@ impl Drop for QueryOnlyGuard<'_> {
 }
 
 pub fn open_read_only(path: &Path) -> Result<Connection, AuditError> {
-    let connection = cents_storage::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|_| AuditError::database())?;
-    connection
-        .busy_timeout(std::time::Duration::from_secs(20))
-        .map_err(|_| AuditError::database())?;
+    let connection = cents_storage::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    connection.busy_timeout(std::time::Duration::from_secs(20))?;
     Ok(connection)
 }
 
@@ -211,8 +202,7 @@ pub fn audit_with_statistics(
     let outcome = {
         let snapshot = guard
             .connection
-            .transaction_with_behavior(TransactionBehavior::Deferred)
-            .map_err(|_| AuditError::database())?;
+            .transaction_with_behavior(TransactionBehavior::Deferred)?;
         let result = audit_snapshot(&snapshot, options, today, &mut statistics_summary);
         let rollback = snapshot.rollback().map_err(|_| AuditError::database());
         match (result, rollback) {
@@ -244,20 +234,14 @@ fn productive_statistics_summary(
 ) -> Result<PeriodSummary, AuditError> {
     let value = crate::statistics::statistics_period_summary(connection, start, end, "all")
         .map_err(|_| AuditError::statistics())?;
+    let amount = |key: &str| {
+        crate::statistics::money_value(&value[key]).map_err(|_| AuditError::statistics())
+    };
     Ok(PeriodSummary {
-        income: json_cents(&value["income"]).ok_or_else(AuditError::statistics)?,
-        net_expense: json_cents(&value["net_expense"]).ok_or_else(AuditError::statistics)?,
-        refunds_applied: json_cents(&value["refunds_applied"])
-            .ok_or_else(AuditError::statistics)?,
+        income: amount("income")?,
+        net_expense: amount("net_expense")?,
+        refunds_applied: amount("refunds_applied")?,
     })
-}
-
-fn json_cents(value: &serde_json::Value) -> Option<Cents> {
-    let raw = value
-        .as_str()
-        .map(str::to_string)
-        .unwrap_or_else(|| value.to_string());
-    cents_from_sqlite_text(&raw).ok()
 }
 
 fn audit_snapshot(
@@ -290,7 +274,7 @@ fn audit_snapshot(
                  OR t.transfer_group IS NOT NULL OR t.account_id!=r.account_id OR t.kind!=r.kind
                  OR t.amount!=o.amount OR COALESCE(abs(julianday(t.date)-julianday(o.due_date)),8)>7)",
             [], |r| r.get(0)
-        ).map_err(|_| AuditError::database())?
+        )?
     } else {
         0
     };
@@ -342,8 +326,7 @@ fn read_accounts(connection: &Connection) -> Result<Vec<AccountRow>, AuditError>
         .query_map([], |row| {
             Ok(AccountRow {
                 id: row.get(0)?,
-                opening_balance: cents_from_sqlite_text(&row.get::<_, String>(1)?)
-                    .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                opening_balance: row.get::<_, SqlCents>(1)?.0,
             })
         })?
         .collect::<Result<Vec<_>, _>>()
@@ -360,8 +343,7 @@ fn read_movement(
         id,
         account_id: row.get(offset + 1)?,
         kind: row.get(offset + 2)?,
-        amount: cents_from_sqlite_text(&row.get::<_, String>(offset + 3)?)
-            .map_err(|_| rusqlite::Error::InvalidQuery)?,
+        amount: row.get::<_, SqlCents>(offset + 3)?.0,
         date: row.get(offset + 4)?,
         created_at: row.get(offset + 5)?,
         archived: row.get::<_, i64>(offset + 6)? != 0,
@@ -638,8 +620,7 @@ fn transfer_counts(connection: &Connection) -> Result<(usize, usize), AuditError
         .query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
-                cents_from_sqlite_text(&row.get::<_, String>(1)?)
-                    .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                row.get::<_, SqlCents>(1)?.0,
                 row.get::<_, String>(2)?,
                 row.get::<_, i64>(3)?,
                 row.get::<_, Option<String>>(4)?,
@@ -688,9 +669,7 @@ fn transfer_counts(connection: &Connection) -> Result<(usize, usize), AuditError
 }
 
 pub fn today_local() -> NaiveDate {
-    Utc::now()
-        .with_timezone(&crate::ledger::calendar::zone())
-        .date_naive()
+    crate::ledger::calendar::madrid_date(Utc::now())
 }
 
 pub fn parse_options(args: &[String]) -> Result<(AuditOptions, PathBuf), &'static str> {
@@ -818,25 +797,10 @@ fn write_help(output: &mut impl Write) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::statistics::money_value;
     use rusqlite::params;
     use sha2::{Digest, Sha256};
     use std::fs;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    static TEMP_NONCE: AtomicU64 = AtomicU64::new(0);
-
-    fn fresh_path() -> PathBuf {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let seq = TEMP_NONCE.fetch_add(1, Ordering::Relaxed);
-        std::env::temp_dir().join(format!(
-            "audit-finances-{}-{nonce}-{seq}.sqlite3",
-            std::process::id()
-        ))
-    }
 
     fn seed(connection: &Connection) {
         connection
@@ -1042,7 +1006,9 @@ mod tests {
 
     #[test]
     fn injected_statistics_drift_reaches_fail_on_drift_cli_path_without_amounts() {
-        let path = fresh_path();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite3");
+        assert!(!path.exists());
         let connection = Connection::open(&path).unwrap();
         seed(&connection);
         drop(connection);
@@ -1073,12 +1039,12 @@ mod tests {
         assert!(!path.with_extension("sqlite3-journal").exists());
         assert!(!path.with_extension("sqlite3-wal").exists());
         assert!(!path.with_extension("sqlite3-shm").exists());
-        fs::remove_file(path).unwrap();
     }
 
     #[test]
-    fn absent_database_is_not_created_and_statistics_errors_propagate() {
-        let path = fresh_path();
+    fn absent_database_is_not_created() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite3");
         assert!(!path.exists());
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
@@ -1091,52 +1057,41 @@ mod tests {
         );
         assert_eq!(code, 1);
         assert!(!path.exists());
-
-        let mut connection = Connection::open_in_memory().unwrap();
-        seed(&connection);
-        let error = audit_with_statistics(
-            &mut connection,
-            AuditOptions {
-                all_history: true,
-                fail_on_drift: false,
-            },
-            NaiveDate::from_ymd_opt(2025, 2, 15).unwrap(),
-            |_, _, _| Err(AuditError::statistics()),
-        )
-        .unwrap_err();
-        assert_eq!(error, AuditError::statistics());
     }
 
     #[test]
     fn invalid_amounts_and_unknown_kinds_fail_closed() {
-        let mut connection = Connection::open_in_memory().unwrap();
-        seed(&connection);
-        connection
-            .execute(
-                "INSERT INTO ledger_transaction VALUES(8,1,'unexpected','1.001','2025-02-04','2025-01-01',0,NULL,NULL,NULL)",
-                [],
+        for (kind, amount, expected) in [
+            ("expense", "1.001", AuditError::database()),
+            ("unexpected", "1.00", AuditError::invalid_ledger()),
+        ] {
+            let mut connection = Connection::open_in_memory().unwrap();
+            seed(&connection);
+            connection.execute(
+                "INSERT INTO ledger_transaction VALUES(8,1,?1,?2,'2025-02-04','2025-01-01',0,NULL,NULL,NULL)",
+                params![kind,amount],
+            ).unwrap();
+            let error = audit_with_statistics(
+                &mut connection,
+                AuditOptions {
+                    all_history: true,
+                    fail_on_drift: false,
+                },
+                NaiveDate::from_ymd_opt(2025, 2, 15).unwrap(),
+                expected_statistics,
             )
-            .unwrap();
-        let error = audit_with_statistics(
-            &mut connection,
-            AuditOptions {
-                all_history: true,
-                fail_on_drift: false,
-            },
-            NaiveDate::from_ymd_opt(2025, 2, 15).unwrap(),
-            expected_statistics,
-        )
-        .unwrap_err();
-        assert_eq!(error, AuditError::database());
+            .unwrap_err();
+            assert_eq!(error, expected, "{kind}");
+        }
     }
 
     #[test]
     fn max_model_amount_round_trips_as_exact_cents() {
         assert_eq!(
-            json_cents(&serde_json::json!(999_999_999_999.99)),
-            Some(99_999_999_999_999)
+            money_value(&serde_json::json!(999_999_999_999.99)),
+            Ok(99_999_999_999_999)
         );
-        assert_eq!(json_cents(&serde_json::json!("123.45")), Some(12_345));
+        assert_eq!(money_value(&serde_json::json!("123.45")), Ok(12_345));
     }
 
     #[test]

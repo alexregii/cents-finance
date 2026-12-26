@@ -58,14 +58,14 @@ pub fn object_history(
         // Preserve SQLite's handling of legacy field lists and duplicate keys.
         let mut events = connection.prepare(
             "WITH actions AS (
-                SELECT json_extract(value,'$.added') AS added,
-                       json_extract(value,'$.changed') AS changed,
-                       json_extract(value,'$.deleted') AS deleted
+                SELECT value, CASE WHEN json_type(value,'$.added')='object' THEN json_extract(value,'$.added') END AS added,
+                       CASE WHEN json_type(value,'$.changed')='object' THEN json_extract(value,'$.changed') END AS changed,
+                       CASE WHEN json_type(value,'$.deleted')='object' THEN json_extract(value,'$.deleted') END AS deleted
                 FROM json_each(?1) WHERE type='object'
              )
              SELECT added,changed,deleted,
-                    json_extract(coalesce(added,changed,deleted),'$.name'),
-                    json_extract(coalesce(added,changed,deleted),'$.object')
+                    CAST(json_extract(coalesce(added,changed,deleted),'$.name') AS TEXT),
+                    CAST(json_extract(coalesce(added,changed,deleted),'$.object') AS TEXT), value
              FROM actions",
         )?;
         let mut fields =
@@ -157,6 +157,8 @@ fn change_message(
             && let Some(object) = related
         {
             changes.push(format!("Eliminado {object}."));
+        } else if deleted.is_none() {
+            changes.push(entry.get::<_, String>(5)?);
         }
     }
     Ok(if changes.is_empty() {

@@ -1,3 +1,5 @@
+import type {Category} from "./categories";
+
 export type ReviewWarning = "possible-duplicate" | "possible-transfer" | "possibly-independent" | "balance-after-conflicted";
 
 export type ReviewComparison = Readonly<{
@@ -10,6 +12,11 @@ export type ReviewComparison = Readonly<{
 // Older cached pages don't carry the decision policy. Only those pages
 // need the compatibility paths in the adapters.
 export interface ReviewEvidence {
+  reopened_refund?: {id: number; date: string; description: string} | null;
+  reopened_split?: {
+    transaction_id: number;
+    allocations: Array<{category: Category | null; amount: number; position: number}>;
+  };
   comparison?: ReviewComparison | null;
   review?: {
     warnings: readonly ReviewWarning[];

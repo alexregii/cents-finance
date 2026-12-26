@@ -74,7 +74,6 @@ function prepared(id: number, overrides: Partial<PreparedReview> = {}): Prepared
     preparation: "prepared",
     decision: "pending",
     changes: [],
-    issues: [],
     blockingIssues: [],
     attentionIssues: [],
     capabilities: {
@@ -82,24 +81,17 @@ function prepared(id: number, overrides: Partial<PreparedReview> = {}): Prepared
       editableFields: ["category"],
       canPersistStandaloneEdit: false,
       select: true,
-      confirm: true,
-      force: false,
-      category: false,
-      skip: true,
-      transfer: false,
       canChooseRefund: false,
       canRememberCategory: true,
     },
-    editorInput: {} as PreparedReview["editorInput"],
     actions: {},
-    displayStatus: "ready",
     ...overrides,
   };
 }
 
 describe("Review rule groups", () => {
-  it("groups homogeneous rules by backend precedence, isolates conflicts/overrides/dirty drafts, and respects Prepared filter", () => {
-    const rows = [prepared(2), prepared(1), prepared(3, {contextAccountId: 99})];
+  it("groups homogeneous rules by backend precedence, isolates conflicts/overrides/dirty drafts, and excludes incorporated rows", () => {
+    const rows = [prepared(2), prepared(1), prepared(3, {contextAccountId: 99}), prepared(4, {decision: "incorporated"})];
     rows[0] = {...rows[0], categoryRuleMatches: [rule(7, food, 10), rule(9, food, 20)]};
     const grouped = buildReviewRuleGroups(rows);
     expect(grouped.groups).toHaveLength(1);

@@ -126,7 +126,7 @@ fn missing_ledger_never_reopens_setup() {
 
 #[test]
 fn invalid_archives_are_rejected_before_touching_plaintext() {
-    for case in ["collision", "oversize", "link"] {
+    for case in ["collision", "case_collision", "oversize", "link"] {
         let dir = fixture();
         let root = dir.path();
         let path = root.join("db.sqlite3");
@@ -142,6 +142,14 @@ fn invalid_archives_are_rejected_before_touching_plaintext() {
                 fs::write(&archive, b"private").unwrap();
                 fs::write(root.join("backups/old.zip.cents"), b"collision").unwrap();
             }
+            "case_collision" => {
+                fs::write(&archive, b"first").unwrap();
+                let upper = root.join("backups/old.ZIP");
+                if upper.exists() {
+                    continue; // Case-insensitive filesystem.
+                }
+                fs::write(upper, b"second").unwrap();
+            }
             "oversize" => fs::File::create(&archive)
                 .unwrap()
                 .set_len(256 * 1024 * 1024 + 1)
@@ -152,6 +160,11 @@ fn invalid_archives_are_rejected_before_touching_plaintext() {
         }
         assert!(!run(root, &[]).status.success(), "{case}");
         assert_eq!(fs::read(path).unwrap(), ledger);
+        if case == "case_collision" {
+            assert_eq!(fs::read(&archive).unwrap(), b"first");
+            assert_eq!(fs::read(root.join("backups/old.ZIP")).unwrap(), b"second");
+            assert!(!root.join("backups/old.zip.cents").exists());
+        }
         assert_eq!(fs::read(root.join("media/photo")).unwrap(), b"keep");
         for name in [".cents-upgrade", ".cents-encrypted", "separate/storage.key"] {
             assert!(!root.join(name).exists());

@@ -1,5 +1,5 @@
 import {act, renderHook, waitFor} from "@testing-library/react";
-import {expect, it, vi} from "vitest";
+import {beforeEach, expect, it, vi} from "vitest";
 import {usePlanRoute} from "../features/planning/usePlanRoute";
 import {useMonthlyPlan} from "../features/planning/useMonthlyPlan";
 
@@ -8,8 +8,9 @@ vi.hoisted(() => vi.resetModules());
 const api = vi.hoisted(() => ({prepare: vi.fn(), planning: vi.fn(), calendar: vi.fn()}));
 vi.mock("../features/planning/api", () => ({planningApi: api}));
 
+beforeEach(() => { vi.resetAllMocks(); });
+
 it("keeps a suggested budget pending on the first new frame and cancels hidden plan reads", async () => {
-  vi.clearAllMocks();
   api.prepare.mockResolvedValue({ok: true, created: 0});
   api.planning.mockResolvedValueOnce({period: {month: "2025-02"}})
     .mockImplementationOnce(() => new Promise(() => {}));
@@ -29,8 +30,6 @@ it("keeps a suggested budget pending on the first new frame and cancels hidden p
   expect(signal.aborted).toBe(false);
   rerender({key: march, active: false});
   expect(signal.aborted).toBe(true);
-  api.prepare.mockClear();
-  api.planning.mockClear();
 });
 
 it("keeps month changes and navigation in sync without echoing history or reloading twice", async () => {

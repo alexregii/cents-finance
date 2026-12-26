@@ -23,7 +23,7 @@ export function TransactionIdentity({
   sourceLabel?: string;
 }) {
   const locale = useUiLocale();
-  const hasMeta = Boolean(date || account || kind || sourceLabel);
+  const hasMeta = Boolean(date || account !== undefined || kind || sourceLabel);
   return (
     <div className="ui-transaction-identity" data-transaction-identity>
       {description ? <strong className="ui-transaction-identity__description">{description}</strong> : null}

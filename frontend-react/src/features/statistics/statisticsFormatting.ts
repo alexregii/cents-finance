@@ -1,4 +1,4 @@
-import {compactEuro, euroAxisNumber} from "../../format";
+import {compactEuro} from "../../format";
 import {getIntlLocale, getLocale} from "../../shared/i18n/locale";
 import type {StatisticsCategoryFamily} from "./types";
 
@@ -82,7 +82,5 @@ export const categoryChartColor = (item: CategoryColorItem, colors?: StatisticsC
 
 export const categoryChartColors = (items: CategoryColorItem[], colors?: StatisticsCategoryColorMap) =>
   items.map((item) => categoryChartColor(item, colors));
-
-export const chartTickValue = (value: number) => euroAxisNumber(value);
 
 export const signedCompactEuro = (value: number) => `${value > 0 ? "+" : ""}${compactEuro(value)}`;

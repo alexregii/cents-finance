@@ -70,8 +70,7 @@ test("guarda, reabre, renombra y elimina vistas de movimientos sin mutar el ledg
   await showViews();
   await page.getByRole("button", {name: "Revisión mensual", exact: true}).click();
   await page.waitForURL((url) => url.searchParams.get("q") === "vista-guardada-e2e-a");
-  const restoredResponse = await restoredQuery;
-  expect(new URL(restoredResponse.url()).searchParams.get("q")).toBe("vista-guardada-e2e-a");
+  await restoredQuery;
   await expect(search).toHaveValue("vista-guardada-e2e-a");
 
   await page.goBack();
@@ -112,8 +111,10 @@ test("abrir una vista sin filtros limpia el estado anterior y reinicia la págin
   const name = page.getByRole("textbox", {name: "Nombre de la vista"});
   await name.fill("Todos los movimientos");
   await name.press("Enter");
-  await replaceControlledInput(search, "filtro-nuevo");
-  await page.waitForURL((url) => url.searchParams.get("q") === "filtro-nuevo");
+  await openApp(page, "/?tab=transactions&q=filtro-nuevo&page=3");
+  await expect(page.locator(".transactions-page")).toHaveAttribute("data-screen-ready", "true");
+  await expect(page).toHaveURL((url) => url.searchParams.get("q") === "filtro-nuevo" && url.searchParams.get("page") === "3");
+  await expect(search).toHaveValue("filtro-nuevo");
 
   const resetRequest = page.waitForResponse((response) => {
     const url = new URL(response.url());
@@ -128,10 +129,10 @@ test("abrir una vista sin filtros limpia el estado anterior y reinicia la págin
   await expect.poll(() => page.evaluate(() => new URL(window.location.href).searchParams.get("analytics"))).toBe("all");
   for (let cycle = 0; cycle < 2; cycle += 1) {
     await page.goBack();
-    await expect.poll(() => page.evaluate(() => new URL(window.location.href).searchParams.get("q"))).toBe("filtro-nuevo");
+    await expect(page).toHaveURL((url) => url.searchParams.get("q") === "filtro-nuevo" && url.searchParams.get("page") === "3");
     await expect(search).toHaveValue("filtro-nuevo");
     await page.goForward();
-    await expect.poll(() => page.evaluate(() => new URL(window.location.href).searchParams.get("q"))).toBeNull();
+    await expect(page).toHaveURL((url) => !url.searchParams.has("q") && url.searchParams.get("page") === "1");
     await expect(search).toHaveValue("");
   }
   assertNoPageErrors();

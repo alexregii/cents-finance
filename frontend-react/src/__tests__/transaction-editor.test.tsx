@@ -1,4 +1,4 @@
-import {act, cleanup, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
+import {act, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {TransactionEditor, type TransactionEditorInput} from "../ui/finance/TransactionEditor";
 
@@ -16,7 +16,6 @@ const props = {
 } as const;
 
 afterEach(() => {
-  cleanup();
   vi.clearAllMocks();
 });
 
@@ -94,11 +93,13 @@ describe("TransactionEditor", () => {
 
   it("distinguishes quick picks, injected categories, refunds and the secondary-only editor", () => {
     const {rerender} = render(<TransactionEditor {...props} />);
-    const account = screen.getByRole("button", {name: "Principal", pressed: true});
+    expect(screen.getByRole("button", {name: "Principal", pressed: true})).toBeVisible();
+    expect(screen.getByRole("button", {name: "Transporte", pressed: true})).toBeVisible();
     expect(screen.getByRole("button", {name: "Cerrada"})).toBeDisabled();
-    fireEvent.click(account);
+    rerender(<TransactionEditor {...props} input={{...input, account: "", category: ""}} />);
+    fireEvent.click(screen.getByRole("button", {name: "Principal", pressed: false}));
     expect(props.onChange).toHaveBeenLastCalledWith("account", "1");
-    fireEvent.click(screen.getByRole("button", {name: "Transporte", pressed: true}));
+    fireEvent.click(screen.getByRole("button", {name: "Transporte", pressed: false}));
     expect(props.onChange).toHaveBeenLastCalledWith("category", "3");
     rerender(<TransactionEditor {...props} input={{...input, kind: "income"}} categoryEditor={<p>Partidas</p>}
       refundCandidates={[{id: "r1", kind: "expense", amount: 12, date: input.date, description: "Billete"}]} />);
@@ -127,7 +128,6 @@ describe("TransactionEditor", () => {
     expect(attachment).toHaveAccessibleName("Ticket o factura");
     expect(screen.getByText(file.name)).toBeVisible();
     expect(attachment).toHaveAccessibleDescription("Formato inválido.");
-    expect(screen.getByText(file.name)).toBeVisible();
     fireEvent.change(attachment, {target: {files: [file]}});
     expect(onAttachmentChange).toHaveBeenLastCalledWith(file);
     fireEvent.change(attachment, {target: {files: []}});

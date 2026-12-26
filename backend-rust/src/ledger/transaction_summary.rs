@@ -3,7 +3,7 @@ use super::account_summary::{AccountSummary as Account, BankLink, bank_links};
 use super::category_summary::{CategorySummary as Category, ParentName};
 use super::transactions::{StoredTransaction, movements, stored_rows};
 use super::{LedgerError, money_json as money, read_snapshot, signed_amount};
-use chrono::{DateTime, NaiveDateTime};
+use chrono::NaiveDateTime;
 use rusqlite::{Connection, params_from_iter};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -145,22 +145,14 @@ pub(crate) fn related_payloads(
     Ok(payloads)
 }
 pub(crate) fn local_datetime(value: &str) -> String {
-    let parsed = DateTime::parse_from_rfc3339(value)
-        .map(|datetime| datetime.with_timezone(&crate::ledger::calendar::zone()))
-        .or_else(|_| {
-            ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S%.f"]
-                .into_iter()
-                .find_map(|format| NaiveDateTime::parse_from_str(value, format).ok())
-                .map(|datetime| {
-                    datetime
-                        .and_utc()
-                        .with_timezone(&crate::ledger::calendar::zone())
-                })
-                .ok_or(())
-        });
-    let Ok(datetime) = parsed else {
+    let Some(utc) = super::timestamp_utc(value).or_else(|| {
+        NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S%.f")
+            .ok()
+            .map(|dt| dt.and_utc())
+    }) else {
         return value.replace(' ', "T");
     };
+    let datetime = utc.with_timezone(&super::calendar::zone());
     // The movement API retains the full microsecond count even for a leap second.
     let fraction = match datetime.timestamp_subsec_micros() {
         0 => String::new(),
@@ -341,8 +333,7 @@ pub(crate) fn serialize_tx(
         .transfer_group
         .as_deref()
         .is_some_and(|group| !recent || !group.is_empty());
-    let signed = signed_amount(&m.kind, m.amount)
-        .map_err(|e| TransactionQueryError::Ledger(e.to_string()))?;
+    let signed = signed_amount(&m.kind, m.amount)?;
     let category = |id: Option<i64>| id.and_then(|id| cache.get(&id));
     let mut out = json!({
         "id": m.id,

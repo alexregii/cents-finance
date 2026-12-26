@@ -25,6 +25,15 @@ fn transfer_form_validates_each_field_and_returns_incoming_before_outgoing() {
         assert_eq!(fields.status, 400);
         let errors = fields.json()["errors"].clone();
         assert_eq!(errors.as_object().unwrap().len(), 5);
+        for field in [
+            "date",
+            "amount",
+            "description",
+            "source_account",
+            "target_account",
+        ] {
+            assert!(!errors[field].as_array().unwrap().is_empty(), "{field}");
+        }
         assert_eq!(errors["target_account"].as_array().unwrap().len(), 2);
         let data = json!({"date":"2026-05-04","amount":"5.01","description":"  Renta  ",
                       "source_account":"1","target_account":"2","notes":true});
@@ -37,11 +46,23 @@ fn transfer_form_validates_each_field_and_returns_incoming_before_outgoing() {
         assert_eq!(rows.as_array().unwrap().len(), 2);
         for (index, kind) in ["transfer_in", "transfer_out"].into_iter().enumerate() {
             assert_eq!(rows[index]["kind"], kind);
+            assert_eq!(rows[index]["is_transfer"], true);
             assert_eq!(rows[index]["notes"], "True");
             assert_eq!(rows[index]["amount"], json!(5.01));
             assert_eq!(rows[index]["description"], "Renta");
         }
-        assert_eq!(rows[0]["transfer_group"], rows[1]["transfer_group"]);
+        let ids = super::ids(&rows);
+        assert_ne!(ids[0], ids[1]);
+        let linked: bool = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM ledger_transaction
+             WHERE id IN (?1,?2) AND transfer_group <> ''
+             GROUP BY transfer_group HAVING count(*)=2)",
+                [ids[0], ids[1]],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(linked);
     });
 }
 
@@ -89,7 +110,10 @@ fn automation_preferences_normalize_once_and_leave_the_caller_unchanged_on_failu
         settings.confidence_threshold = 0.5314;
         settings.save(&tx).unwrap();
         assert_eq!(settings.confidence_threshold, 0.531);
-        let before = AutomationSettings::load(&tx).unwrap();
+        let mut before = AutomationSettings::load(&tx).unwrap();
+        assert!(settings == before);
+        settings.confidence_threshold = 0.6124;
+        before.confidence_threshold = 0.6124;
         tx.execute_batch(
             "CREATE TRIGGER ignore_save BEFORE UPDATE ON ledger_automationsettings
              BEGIN SELECT RAISE(IGNORE); END;",
@@ -97,6 +121,10 @@ fn automation_preferences_normalize_once_and_leave_the_caller_unchanged_on_failu
         .unwrap();
         assert!(settings.save(&tx).is_err());
         assert!(settings == before);
+        assert_eq!(
+            AutomationSettings::load(&tx).unwrap().confidence_threshold,
+            0.531
+        );
         tx.rollback().unwrap();
     });
 }

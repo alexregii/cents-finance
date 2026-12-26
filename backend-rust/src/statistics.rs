@@ -60,9 +60,9 @@ pub struct StatisticsRequest<'a> {
 
 #[derive(Clone, Copy, Debug)]
 pub struct StatisticsClock<'a> {
-    /// Django timezone.localdate() supplied by the eventual HTTP adapter.
+    /// Local ledger date in ISO YYYY-MM-DD format.
     pub today: &'a str,
-    /// Django timezone.now() supplied by the eventual HTTP adapter.
+    /// UTC instant in RFC 3339 format.
     pub now: &'a str,
 }
 
@@ -261,7 +261,6 @@ pub fn api_statistics_month_with_source(
                 "Indica dos fechas completas para el periodo activo.",
             ));
         };
-        validate_statistics_range(start, end, today)?;
         (start, end)
     };
     validate_statistics_range(active_start, active_end, today)?;
@@ -300,11 +299,8 @@ pub(super) fn validate_statistics_range(
             "La fecha final no puede ser posterior a hoy.",
         ));
     }
-    let first_disallowed_month = month_start(start)
-        .checked_add_months(Months::new(MAX_REPORT_MONTHS))
-        .filter(|date| date.year() <= 9999)
-        .ok_or_else(|| StatisticsError::new("El periodo no puede superar 120 meses naturales."))?;
-    if end >= first_disallowed_month {
+    let month_index = |date: Date| date.year() as u32 * 12 + date.month0();
+    if month_index(end) - month_index(start) >= MAX_REPORT_MONTHS {
         return Err(StatisticsError::new(
             "El periodo no puede superar 120 meses naturales.",
         ));
@@ -327,3 +323,6 @@ pub(super) fn money_value(value: &Value) -> Result<i128, StatisticsError> {
 }
 
 pub(super) use crate::ledger::{money_json as money_number, percent_number, percent_text};
+
+#[cfg(test)]
+mod tests;

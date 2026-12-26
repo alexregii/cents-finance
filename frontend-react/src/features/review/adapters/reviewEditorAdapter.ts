@@ -1,10 +1,8 @@
-import type {Account} from "../../../shared/model/accounts";
 import type {Category} from "../../../shared/model/categories";
 import type {RefundCandidate} from "../../../shared/model/bootstrap";
 import type {Transaction} from "../../../shared/model/transactions";
-import {prepareEditorAccounts, prepareEditorCategories, prepareRefundCandidates} from "../../../shared/model/transactionEditorOptions";
+import {prepareEditorCategories, prepareRefundCandidates} from "../../../shared/model/transactionEditorOptions";
 import type {
-  TransactionEditorAccount,
   TransactionEditorCategory,
   TransactionEditorInput,
   TransactionEditorRefundCandidate,
@@ -15,7 +13,6 @@ import type {ReviewDraft} from "./reviewAdapterTypes";
 import {reviewDraftFromEditorInput} from "./reviewDraft";
 
 export type ReviewEditorOptions = Readonly<{
-  accounts: readonly TransactionEditorAccount[];
   categoriesByKind: Readonly<Record<"income" | "expense", readonly TransactionEditorCategory[]>>;
   refundCandidates: readonly TransactionEditorRefundCandidate[];
 }>;
@@ -25,12 +22,10 @@ export type ReviewEditorSource =
   | Readonly<{source: "csv"; row: ImportRow; batch: ImportBatch}>;
 
 export function prepareReviewEditorOptions(
-  accounts: readonly Account[],
   categories: readonly Category[],
   refundCandidates: readonly (RefundCandidate | Transaction)[],
 ): ReviewEditorOptions {
   return {
-    accounts: prepareEditorAccounts(accounts),
     categoriesByKind: prepareEditorCategories(categories),
     refundCandidates: prepareRefundCandidates(refundCandidates),
   };

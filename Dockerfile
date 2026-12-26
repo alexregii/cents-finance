@@ -4,7 +4,7 @@ WORKDIR /src
 COPY frontend-react/package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-fund --no-audit
 COPY frontend-react/ ./
-RUN npm run build
+RUN npm run build && chmod -R a+rX dist
 
 FROM rust:1.98.1-alpine3.24@sha256:7cc1c22d77d9432f7fe012a70e6d3e555af54c2a6832700ed7d553f1769ae89f AS backend
 ARG TARGETARCH
@@ -13,7 +13,6 @@ RUN apk add --no-cache build-base pkgconf openssl-dev perl
 # Link SQLCipher and WebAuthn to the same system OpenSSL as the runtime.
 ENV RUSTFLAGS="-C target-feature=-crt-static"
 COPY backend-rust/ ./
-# Keep bank-sync separate to avoid enabling arbitrary_precision in its JSON parser.
 # BuildKit can restore older source mtimes on a newer target cache.
 RUN --mount=type=cache,id=cents-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=cents-target-musl-${TARGETARCH},target=/src/target,sharing=locked \

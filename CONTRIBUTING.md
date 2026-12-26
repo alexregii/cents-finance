@@ -7,13 +7,15 @@ Explain how existing records will be preserved and how the change can be undone.
 
 ## Local development
 
-Docker Compose can build the whole app from a checkout.
+Build in a separate Compose project with its own data and key volumes.
+Reserve port 8080 for this checkout or set `CENTS_PORT` to a free port.
 
 ```sh
-docker compose -f compose.yml -f compose.build.yml up --build -d
+docker compose --env-file /dev/null -p cents-dev -f compose.yml -f compose.build.yml up --build -d
 python3 scripts/smoke.py cents-finance:local
 ```
 
+To stop this instance, run `docker compose -p cents-dev -f compose.yml down`.
 The smoke test creates its own temporary volumes and containers. To work on
 React, use the Node version in [.node-version](.node-version). With the
 container running on port 8080, open the Vite URL printed by the last command.

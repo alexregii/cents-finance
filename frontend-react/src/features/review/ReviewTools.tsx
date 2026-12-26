@@ -19,7 +19,7 @@ const isWide = () => window.matchMedia?.(desktop)?.matches ?? false;
 export type ReviewFilter = "all" | "bank" | "csv";
 export type ReviewSheet = "menu" | "actions" | "upload" | "batches" | "sync" | "safe" | "rules" | null;
 const sources = {
-  get all() { return t("review.all"); },
+  get all() { return t("common.all"); },
   get bank() { return t("review.bank"); },
   get csv() { return t("review.csv"); },
 } as const;
@@ -61,7 +61,7 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
   const begin = () => later(() => select(true));
   const segments = <SegmentedControl aria-label={tr("review.filterLabel")} className="review-segments">
     <SegmentedItem selected={!warningsOnly} onClick={() => onWarnings(false)}>
-      {tr(history ? "review.allFem" : "review.pending")} <span>{total}</span>
+      {tr(history ? "common.allFeminine" : "review.pending")} <span>{total}</span>
     </SegmentedItem>
     <SegmentedItem selected={warningsOnly} onClick={() => onWarnings(true)}>{tr("review.withWarning")} <span>{warnings}</span></SegmentedItem>
   </SegmentedControl>;

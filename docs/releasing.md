@@ -7,8 +7,9 @@ a Compose file with a fixed multi-platform digest from the release itself.
 ## Prepare a candidate
 
 1. Set the version in the frontend package and lock file, citation, changelog,
-   readmes, installer URLs and release documentation. Keep the existing
-   Compose checksum and the server installer's previous download URL until the new digest is available.
+   readmes and release documentation. Keep the current image pins, download
+   URLs and checksums in Compose, `deploy/install.sh` and `AGENTS.md`
+   together until the new image digest is available.
 2. Run the [contributor checks](../CONTRIBUTING.md#before-opening-a-pull-request)
    and the [release checks](audit-0.1.0.md). Check for secrets in the full
    proposed Git tree, including example data, screenshots and scripts.

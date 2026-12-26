@@ -139,33 +139,6 @@
 }
 
 .dashboard-metrics > div { flex: 1 1 7.6rem; }
-.dashboard-metrics dt {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: .855rem;
-  font-weight: 510;
-  color: var(--ink-2);
-}
-
-.dashboard-metrics svg {
-  color: var(--positive);
-  background: var(--income-soft);
-  border-radius: 50%;
-  width: 18px;
-  height: 18px;
-  stroke-width: 2.1;
-  padding: 2px;
-}
-
-.dashboard-metrics div + div svg { color: var(--danger); background: var(--expense-soft); }
-.dashboard-metrics dd {
-  margin: 6px 0 0;
-  font-size: clamp(1.075rem, 4.6vw, 1.34rem);
-  font-weight: 625;
-}
-
-.dashboard-metrics .ui-money-amount { letter-spacing: -.032em; }
 
 .dashboard-shell :is(.dashboard-net, .dashboard-review, .dashboard-plan, .dashboard-movement) {
   display: flex;
@@ -231,14 +204,6 @@
   font-size: .8rem;
   font-weight: 625;
   letter-spacing: -.015em;
-}
-
-.dashboard-shell .dashboard-customize-trigger {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  color: var(--ink-2);
-  font-weight: 510;
 }
 
 .dashboard-sources { display: flex; align-items: center; }

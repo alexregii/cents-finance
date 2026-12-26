@@ -97,7 +97,7 @@ export function LedgerPagination(props: LedgerPaginationProps) {
         <AnimatedNumber decorative value={itemFrom} />–<AnimatedNumber decorative value={itemTo} />
         {ofWord}<AnimatedNumber decorative value={totalItems} /> {noun}
       </span>
-      <div className={`ui-ledger-pagination__controls${items.includes("ellipsis") ? " has-ellipsis" : ""}`}>
+      <div className="ui-ledger-pagination__controls">
         <button
           className="ui-ledger-pagination__nav-button ui-ledger-pagination__nav-button--previous"
           type="button"
@@ -114,7 +114,6 @@ export function LedgerPagination(props: LedgerPaginationProps) {
             ? <li key={`ellipsis-${index}`} className="ui-ledger-pagination__ellipsis" aria-hidden="true">…</li>
             : <li key={item}><button
               className="ui-ledger-pagination__page-button"
-              data-neighbor={item !== 1 && item !== numPages && item !== page ? "true" : undefined}
               type="button"
               aria-label={uiText(`Ir a página ${item}`, `Go to page ${item}`, locale)}
               aria-current={item === page ? "page" : undefined}

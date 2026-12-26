@@ -204,13 +204,15 @@ fn history(input: RouteInput<'_>) -> HttpResponse {
 }
 
 fn unused(input: RouteInput<'_>) -> HttpResponse {
-    let days = form_urlencoded::parse(input.query.as_bytes())
+    respond(unused_days(input.query).and_then(|days| categories::unused(input.connection, days)))
+}
+
+fn unused_days(query: &str) -> Result<i64> {
+    form_urlencoded::parse(query.as_bytes())
         .filter(|(key, _)| key == "days")
         .last()
-        .map_or(Some(365), |(_, value)| {
-            django_form_integer(&value, false).ok()
-        });
-    respond(categories::unused(input.connection, days))
+        .map_or(Ok(365), |(_, value)| django_form_integer(&value, false))
+        .map_err(|message| categories::error_field("days", message))
 }
 
 fn payload(body: &[u8]) -> Result {
@@ -255,10 +257,26 @@ fn render(status: u16, value: Result) -> HttpResponse {
             409,
             "La regla o los pendientes han cambiado. Actualiza Revisión y vuelve a comprobarlos.",
         ),
+        Error::MergedDestination => (
+            409,
+            "Deshaz primero la fusión posterior de la categoría de destino.",
+        ),
         Error::NotReversible => (409, "Esta aplicación ya no está disponible para deshacer."),
         Error::Busy => (503, "Base de datos ocupada."),
         Error::Invalid(ref message) => (400, message.as_str()),
         Error::Unavailable(message) => (500, message),
     };
     failure(status, message)
+}
+
+#[test]
+fn category_unused_rejects_bad_days_and_keeps_the_default() {
+    assert_eq!(unused_days("").unwrap(), unused_days("days=365").unwrap());
+    assert_eq!(unused_days("days=abc&days=40").unwrap(), 40);
+    assert!(matches!(unused_days("days=abc"), Err(Error::Fields(_))));
+    let db = Connection::open_in_memory().unwrap();
+    assert!(matches!(
+        categories::unused(&db, 999999999),
+        Err(Error::Fields(_))
+    ));
 }

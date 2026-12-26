@@ -1,13 +1,13 @@
 //! Category merge, persisted before-images and conditional undo.
 use super::{
-    Error, Result, category, error_field, id_list, impact, invalidate_category_aggregates,
+    Error, Result, category, error_field, id_list, impact_for, invalidate_category_aggregates,
     strict_id,
 };
 use backend_rust::financial_read_models::invalidate_aggregates;
 use backend_rust::ledger::{
-    Cents, cents_from_sqlite_text, format_cents as decimal_text, read_snapshot,
+    Cents, cents_from_sqlite_text, format_cents as decimal_text, read_snapshot, write_one,
 };
-use chrono::{DateTime, NaiveDateTime, SecondsFormat, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -20,13 +20,7 @@ struct Selection {
 
 impl Selection {
     fn parse(payload: &Value) -> Result<Self> {
-        let items = match payload.get("source_ids") {
-            None => Some(Vec::new()),
-            Some(values) => values
-                .as_array()
-                .and_then(|values| values.iter().map(strict_id).collect()),
-        };
-        let Some(sources) = items else {
+        let Some(sources) = super::strict_ids(payload.get("source_ids")) else {
             return Err(error_field(
                 "source_ids",
                 "La selección de categorías no es válida.",
@@ -67,7 +61,7 @@ fn validate(db: &Connection, selection: &Selection, preview: bool) -> Result {
     }
     let ids = json!(selection.sources).to_string();
     let (found, inactive, wrong_kind, has_children): (i64,bool,bool,bool) = db.query_row(
-        "SELECT COUNT(*), COUNT(*) FILTER(WHERE NOT active)>0, COUNT(*) FILTER(WHERE kind<>?2)>0,
+        "SELECT COUNT(*), COUNT(*) FILTER(WHERE NOT active OR merged_into_id IS NOT NULL)>0, COUNT(*) FILTER(WHERE kind<>?2)>0,
           EXISTS(SELECT 1 FROM ledger_category WHERE parent_id IN (SELECT value FROM json_each(?1)) AND active)
          FROM ledger_category WHERE id IN (SELECT value FROM json_each(?1))",
         params![ids, destination["kind"].as_str()],
@@ -85,7 +79,7 @@ fn validate(db: &Connection, selection: &Selection, preview: bool) -> Result {
             "Selecciona al menos una categoría para fusionar.",
         ));
     }
-    if destination["active"] != true || inactive {
+    if destination["active"] != true || !destination["merged_into"].is_null() || inactive {
         return Err(error_field(
             "source_ids",
             "Solo se pueden fusionar categorías activas.",
@@ -127,7 +121,6 @@ fn conflicts(
 }
 
 const TOTALS: &[&str] = &[
-    "transactions",
     "budgets",
     "rules",
     "imports",
@@ -153,11 +146,14 @@ fn preview_for(db: &Connection, selection: &Selection) -> Result {
          WHERE c.id IN (SELECT value FROM json_each(?1)) ORDER BY c.kind,p.name,c.name",
         [json!(selection.sources).to_string()],
     )?;
-    let sources = ids
-        .into_iter()
-        .map(|id| impact(db, id))
-        .collect::<Result<Vec<_>>>()?;
-    let totals: serde_json::Map<_, _> = TOTALS
+    let mut affected = HashSet::new();
+    let mut sources = Vec::with_capacity(ids.len());
+    for id in ids {
+        let (impact, transactions) = impact_for(db, id)?;
+        affected.extend(transactions);
+        sources.push(impact);
+    }
+    let mut totals: serde_json::Map<_, _> = TOTALS
         .iter()
         .map(|&key| {
             (
@@ -171,6 +167,7 @@ fn preview_for(db: &Connection, selection: &Selection) -> Result {
             )
         })
         .collect();
+    totals.insert("transactions".into(), json!(affected.len()));
     let (budgets, rules) = conflicts(db, selection)?;
     Ok(
         json!({"ok":true,"destination":destination,"sources":sources,
@@ -199,6 +196,12 @@ const REFERENCES: &[Reference] = &[
         updated: false,
     },
     Reference {
+        key: "recurring_rules",
+        table: "ledger_recurringrule",
+        order: "id",
+        updated: false,
+    },
+    Reference {
         key: "imports",
         table: "ledger_importrow",
         order: "row_number",
@@ -218,11 +221,27 @@ const REFERENCES: &[Reference] = &[
     },
 ];
 
+pub(super) fn has_references(db: &Connection, id: i64) -> rusqlite::Result<bool> {
+    for reference in REFERENCES {
+        let sql = format!(
+            "SELECT EXISTS(SELECT 1 FROM {} WHERE category_id=?1)",
+            reference.table
+        );
+        if db.query_row(&sql, [id], |row| row.get::<_, bool>(0))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 impl Reference {
     // Older before-images omit lifecycle information. Treat only ordinary,
     // unlinked pending rows as unchanged when the field is absent.
     fn review_state(&self) -> Option<&'static str> {
         match self.key {
+            "recurring_rules" => Some(
+                "json_array(name,kind,amount,frequency,day_of_month,start_date,end_date,active,notes,account_id)",
+            ),
             "imports" => {
                 Some("NULLIF(json_array(status,transaction_id),json_array('pending',NULL))")
             }
@@ -268,7 +287,7 @@ fn impact_version(db: &Connection, selection: &Selection) -> rusqlite::Result<St
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn utc_db() -> String {
+pub(super) fn utc_db() -> String {
     datetime_for_db(Utc::now())
 }
 
@@ -288,13 +307,7 @@ fn cents(amount: &str) -> rusqlite::Result<Cents> {
 }
 
 fn instant(value: &str) -> rusqlite::Result<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(value)
-        .map(|value| value.to_utc())
-        .or_else(|_| {
-            NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f")
-                .map(|value| value.and_utc())
-        })
-        .map_err(|_| rusqlite::Error::InvalidQuery)
+    backend_rust::ledger::timestamp_utc(value).ok_or(rusqlite::Error::InvalidQuery)
 }
 
 fn datetime_for_snapshot(value: &str) -> rusqlite::Result<String> {
@@ -371,12 +384,27 @@ fn replace_parts(db: &Connection, id: i64, parts: &[Value]) -> rusqlite::Result<
         "DELETE FROM ledger_transactionallocation WHERE transaction_id=?1",
         [id],
     )?;
+    if db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM ledger_transactionallocation WHERE transaction_id=?1)",
+        [id],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Err(rusqlite::Error::StatementChangedRows(0));
+    }
     for part in parts {
         let amount = part["amount"]
             .as_str()
             .ok_or(rusqlite::Error::InvalidQuery)?;
-        db.execute("INSERT INTO ledger_transactionallocation (transaction_id,category_id,amount,position) VALUES (?1,?2,?3,?4)",
-            params![id,part["category"].as_i64(),amount,field_id(&part["position"])?])?;
+        write_one(
+            db,
+            "INSERT INTO ledger_transactionallocation (transaction_id,category_id,amount,position) VALUES (?1,?2,?3,?4)",
+            params![
+                id,
+                part["category"].as_i64(),
+                amount,
+                field_id(&part["position"])?
+            ],
+        )?;
     }
     Ok(())
 }
@@ -387,13 +415,17 @@ fn set_movement_category(
     category: Option<i64>,
     changed_parts: bool,
 ) -> rusqlite::Result<()> {
-    db.execute("UPDATE ledger_transaction SET category_id=?1,allocation_revision=allocation_revision+?2,updated_at=?3 WHERE id=?4",
-        params![category,changed_parts,utc_db(),id])?;
+    write_one(
+        db,
+        "UPDATE ledger_transaction SET category_id=?1,allocation_revision=allocation_revision+?2,updated_at=?3 WHERE id=?4",
+        params![category, changed_parts, utc_db(), id],
+    )?;
     invalidate_aggregates(db, id)
 }
 
 fn merge_parts(parts: &[Value], selection: &Selection) -> rusqlite::Result<Vec<Value>> {
-    let mut groups = Vec::<(Option<i64>, Cents, i64)>::new();
+    // allocations() reads by position and id, so the first occurrence fixes group order.
+    let mut groups = Vec::<(Option<i64>, Cents)>::new();
     for part in parts {
         let mut id = part["category"].as_i64();
         if id.is_some_and(|id| selection.sources.contains(&id)) {
@@ -404,19 +436,16 @@ fn merge_parts(parts: &[Value], selection: &Selection) -> rusqlite::Result<Vec<V
                 .as_str()
                 .ok_or(rusqlite::Error::InvalidQuery)?,
         )?;
-        let position = field_id(&part["position"])?;
         if let Some(group) = groups.iter_mut().find(|group| group.0 == id) {
             group.1 += amount;
-            group.2 = group.2.min(position);
         } else {
-            groups.push((id, amount, position));
+            groups.push((id, amount));
         }
     }
-    groups.sort_by_key(|group| group.2);
     Ok(groups
         .into_iter()
         .enumerate()
-        .map(|(position, (category, amount, _))| {
+        .map(|(position, (category, amount))| {
             json!({
                 "category":category,"amount":decimal_text(amount),"position":position
             })
@@ -451,7 +480,7 @@ pub fn apply(db: &mut Connection, payload: &Value, user: Option<i64>) -> Result 
 }
 
 fn merge(tx: &Connection, selection: &Selection, user: Option<i64>) -> Result {
-    validate(tx, selection, false)?;
+    let target = validate(tx, selection, false)?;
     let (budgets, rules) = conflicts(tx, selection)?;
     if !budgets.is_empty() || !rules.is_empty() {
         let mut errors = serde_json::Map::new();
@@ -469,7 +498,12 @@ fn merge(tx: &Connection, selection: &Selection, user: Option<i64>) -> Result {
         }
         return Err(Error::Conflicts(errors));
     }
-    let mut snapshot = json!({"categories":[],"transactions":[],"budgets":[],"rules":[],"imports":[],"bank_transactions":[],"predictions":[]});
+    let merged_at = utc_db();
+    // A reactivated source can later be merged into the same destination again.
+    let mut snapshot = json!({"categories":[], "merged_at":merged_at, "kind":target["kind"]});
+    for reference in REFERENCES {
+        snapshot[reference.key] = json!([]);
+    }
     let mut records = Vec::new();
     let mut indexes = HashMap::new();
     let mut sources = selection.sources.clone();
@@ -510,6 +544,7 @@ fn merge(tx: &Connection, selection: &Selection, user: Option<i64>) -> Result {
             let entries = snapshot[reference.key]
                 .as_array_mut()
                 .expect("snapshot references are arrays");
+            let before = entries.len();
             let mut statement = tx.prepare(&select)?;
             for item in statement.query_map([id], |row| {
                 let mut item = json!({"id":row.get::<_,i64>(0)?,"category":id});
@@ -520,19 +555,23 @@ fn merge(tx: &Connection, selection: &Selection, user: Option<i64>) -> Result {
             })? {
                 entries.push(item?);
             }
-            if reference.updated {
-                tx.execute("UPDATE ledger_categoryprediction SET category_id=?1,updated_at=?2 WHERE category_id=?3", params![destination,utc_db(),id])?;
+            let changed = if reference.updated {
+                tx.execute("UPDATE ledger_categoryprediction SET category_id=?1,updated_at=?2 WHERE category_id=?3", params![destination,utc_db(),id])?
             } else {
                 let update = format!(
                     "UPDATE {} SET category_id=?1 WHERE category_id=?2",
                     reference.table
                 );
-                tx.execute(&update, params![destination, id])?;
+                tx.execute(&update, params![destination, id])?
+            };
+            if changed != entries.len() - before {
+                return Err(Error::Storage);
             }
         }
-        tx.execute(
+        write_one(
+            tx,
             "UPDATE ledger_category SET active=0,merged_into_id=?1,deactivated_at=?2 WHERE id=?3",
-            params![destination, utc_db(), id],
+            params![destination, merged_at, id],
         )?;
         invalidate_category_aggregates(tx)?;
     }
@@ -560,23 +599,40 @@ fn merge(tx: &Connection, selection: &Selection, user: Option<i64>) -> Result {
         }
         record["merged_category"] = json!(merged_category);
     }
+    let rule_count = array(&snapshot["rules"]).len() + array(&snapshot["recurring_rules"]).len();
     snapshot["transactions"] = json!(records);
-    tx.execute(
+    write_one(tx,
         "INSERT INTO ledger_categorymergeoperation (source_categories,destination_id,operation_type,created_at,transaction_count,budget_count,rule_count,import_count,user_id,status,reversible,snapshot)
          VALUES (?1,?2,'category_merge',?3,?4,?5,?6,?7,?8,'completed',1,?9)",
-        params![json!(selection.sources).to_string(),destination,utc_db(),records.len() as i64,array(&snapshot["budgets"]).len() as i64,
-            array(&snapshot["rules"]).len() as i64,array(&snapshot["imports"]).len() as i64,user,snapshot.to_string()],
+        params![json!(selection.sources).to_string(), destination, merged_at, records.len() as i64,
+            array(&snapshot["budgets"]).len() as i64, rule_count as i64,
+            array(&snapshot["imports"]).len() as i64, user, snapshot.to_string()],
     )?;
     let id = tx.last_insert_rowid();
     let destination = category(tx, destination)?;
     Ok(json!({"ok":true,"operation":{"id":id,"reversible":true},"category":destination}))
 }
 
+// A later split merge and its successful undo each advance the revision once.
+// Equal amounts alone cannot distinguish that pair from two manual edits.
+fn undone_split_revisions(db: &Connection, after: i64) -> rusqlite::Result<HashMap<i64, i64>> {
+    db.prepare(
+        "SELECT json_extract(item.value,'$.id'), 2 * COUNT(DISTINCT op.id)
+         FROM ledger_categorymergeoperation op, json_each(op.snapshot,'$.transactions') item
+         WHERE op.id>?1 AND op.status='undone' AND op.operation_type='category_merge'
+           AND json_type(item.value,'$.merged_allocation_revision')='integer'
+         GROUP BY 1",
+    )?
+    .query_map([after], |row| Ok((row.get(0)?, row.get(1)?)))?
+    .collect()
+}
+
 fn restore_movement(
     db: &Connection,
     record: &Value,
-    sources: &HashSet<i64>,
+    selection: &Selection,
     restorable: &HashSet<i64>,
+    undone: &HashMap<i64, i64>,
 ) -> rusqlite::Result<bool> {
     let id = field_id(&record["id"])?;
     let Some(current) = movement(db, id)? else {
@@ -584,8 +640,12 @@ fn restore_movement(
     };
     let original_category = record["category"].as_i64();
     let parts = array(&record["allocations"]);
-    let unavailable = |id: i64| sources.contains(&id) && !restorable.contains(&id);
-    if current.category != record["merged_category"].as_i64() {
+    let unavailable = |id: i64| selection.sources.contains(&id) && !restorable.contains(&id);
+    if current.category != record["merged_category"].as_i64()
+        || record["kind"]
+            .as_str()
+            .is_some_and(|kind| kind != current.kind)
+    {
         return Ok(false);
     }
     if parts.is_empty() {
@@ -597,12 +657,21 @@ fn restore_movement(
             .iter()
             .filter_map(|part| part["category"].as_i64())
             .any(unavailable)
-            || record["merged_allocation_revision"].as_i64() != Some(current.revision)
-            || record["kind"]
-                .as_str()
-                .is_some_and(|kind| kind != current.kind)
         {
             return Ok(false);
+        }
+        let Some(revision) = record["merged_allocation_revision"].as_i64() else {
+            return Ok(false);
+        };
+        if current.revision != revision {
+            let expected = merge_parts(parts, selection)?;
+            if expected.len() < 2
+                || revision.checked_add(undone.get(&id).copied().unwrap_or(0))
+                    != Some(current.revision)
+                || allocations(db, id)? != expected
+            {
+                return Ok(false);
+            }
         }
         if let Some(amount) = record["amount"].as_str()
             && cents(amount)? != cents(&current.amount)?
@@ -626,20 +695,48 @@ pub fn undo(tx: &Connection, id: i64) -> Result {
     if status != "completed" || !reversible {
         return Err(Error::Invalid("La fusión ya no es reversible.".into()));
     }
-    let source_ids: HashSet<i64> =
-        serde_json::from_str(&source_ids).map_err(|_| rusqlite::Error::InvalidQuery)?;
+    // Undo a later merge of this destination first. Keep both receipts available.
+    if tx.query_row(
+        "SELECT merged_into_id IS NOT NULL FROM ledger_category WHERE id=?1",
+        [destination],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Err(Error::MergedDestination);
+    }
+    let selection = Selection {
+        sources: serde_json::from_str(&source_ids).map_err(|_| rusqlite::Error::InvalidQuery)?,
+        destination,
+    };
     let snapshot: Value =
         serde_json::from_str(&snapshot).map_err(|_| rusqlite::Error::InvalidQuery)?;
     let restorable: HashSet<_> = id_list(
         tx,
-        "SELECT id FROM ledger_category WHERE NOT active AND merged_into_id=?1",
-        [destination],
+        "SELECT c.id FROM ledger_category c
+         JOIN ledger_category d ON d.id=c.merged_into_id AND d.active AND d.merged_into_id IS NULL
+         LEFT JOIN ledger_category p ON p.id=c.parent_id
+         WHERE NOT c.active AND d.id=?1 AND c.kind=d.kind
+           AND (c.parent_id IS NULL OR (p.active AND p.kind=c.kind AND p.parent_id IS NULL))
+           AND (?2 IS NULL OR c.deactivated_at=?2) AND (?3 IS NULL OR c.kind=?3)",
+        params![
+            destination,
+            snapshot["merged_at"].as_str(),
+            snapshot["kind"].as_str()
+        ],
     )?
     .into_iter()
     .collect();
     let mut partial = false;
-    for record in array(&snapshot["transactions"]) {
-        partial |= !restore_movement(tx, record, &source_ids, &restorable)?;
+    let records = array(&snapshot["transactions"]);
+    let undone = if records
+        .iter()
+        .any(|r| r["merged_allocation_revision"].is_i64())
+    {
+        undone_split_revisions(tx, id)?
+    } else {
+        HashMap::new()
+    };
+    for record in records {
+        partial |= !restore_movement(tx, record, &selection, &restorable, &undone)?;
     }
     for reference in REFERENCES {
         for item in array(&snapshot[reference.key]) {
@@ -680,7 +777,8 @@ pub fn undo(tx: &Connection, id: i64) -> Result {
             .as_str()
             .map(|value| instant(value).map(datetime_for_db))
             .transpose()?;
-        tx.execute(
+        write_one(
+            tx,
             "UPDATE ledger_category SET active=?1,merged_into_id=?2,deactivated_at=?3 WHERE id=?4",
             params![
                 item["active"].as_bool().unwrap_or(false),
@@ -691,9 +789,24 @@ pub fn undo(tx: &Connection, id: i64) -> Result {
         )?;
         invalidate_category_aggregates(tx)?;
     }
-    tx.execute(
+    write_one(
+        tx,
         "UPDATE ledger_categorymergeoperation SET status=?1,reversible=0 WHERE id=?2",
         params![if partial { "partial" } else { "undone" }, id],
     )?;
     Ok(json!({"ok":true,"partial":partial}))
+}
+
+#[test]
+fn snapshot_dates_round_trip_in_utc() {
+    for (raw, expected) in [
+        ("2026-01-02T01:00:00+01:00", "2026-01-02 00:00:00"),
+        ("2026-01-02 00:00:00.123400", "2026-01-02 00:00:00.123400"),
+    ] {
+        let snapshot = datetime_for_snapshot(raw).unwrap();
+        assert_eq!(datetime_for_db(instant(&snapshot).unwrap()), expected);
+    }
+    for raw in ["2026-01-02T00:00:00", "invalid"] {
+        assert!(matches!(instant(raw), Err(rusqlite::Error::InvalidQuery)));
+    }
 }

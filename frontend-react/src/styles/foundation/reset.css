@@ -41,9 +41,7 @@ button:disabled {
 }
 
 button svg,
-a svg,
-.button svg,
-.icon-button svg {
+a svg {
   width: 1rem;
   height: 1rem;
   flex: 0 0 auto;

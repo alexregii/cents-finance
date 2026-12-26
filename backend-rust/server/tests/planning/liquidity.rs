@@ -26,7 +26,7 @@ fn forecast_at(db: &mut Connection, from: usize, to: usize, now: &str) -> Value 
     result
 }
 
-fn assert_unknown(value: &Value) {
+fn assert_unknown(value: &Value, expected_days: usize) {
     assert_eq!(value["status"], "unknown");
     for key in [
         "starting_balance",
@@ -36,7 +36,9 @@ fn assert_unknown(value: &Value) {
     ] {
         assert_eq!(value.get(key), Some(&Value::Null), "{key}");
     }
-    for day in value["daily_series"].as_array().unwrap() {
+    let days = value["daily_series"].as_array().unwrap();
+    assert_eq!(days.len(), expected_days);
+    for day in days {
         for key in ["opening_balance", "closing_balance"] {
             assert_eq!(day.get(key), Some(&Value::Null), "{key}");
         }
@@ -60,7 +62,7 @@ fn latest_statement_on_each_date_supersedes_earlier_attempts_even_with_tied_time
         .unwrap();
         forecast(&mut db, 20, 22)
     };
-    assert_unknown(&statement("105"));
+    assert_unknown(&statement("105"), 3);
     let corrected = statement("100");
     assert_eq!(
         corrected["accounts"][0]["provenance"]["kind"],
@@ -68,7 +70,7 @@ fn latest_statement_on_each_date_supersedes_earlier_attempts_even_with_tied_time
     );
     assert_eq!(corrected["starting_balance"], 1000.0);
     let disputed = statement("101");
-    assert_unknown(&disputed);
+    assert_unknown(&disputed, 3);
     assert_eq!(
         disputed["accounts"][0]["unknown_reasons"],
         json!(["reconciliation_difference_after_balance_cut"])
@@ -91,7 +93,7 @@ fn a_backdated_change_invalidates_the_statement_until_verified_again() {
         (kind,amount,date,description,notes,source,fingerprint,archived,created_at,updated_at,account_id,allocation_revision)
         VALUES ('expense',5,'2026-07-18','Backdated','','manual','',0,'2026-07-20','2026-07-20',1,0);").unwrap();
     let stale = forecast(&mut db, 20, 22);
-    assert_unknown(&stale);
+    assert_unknown(&stale, 3);
     assert_eq!(
         stale["accounts"][0]["unknown_reasons"],
         json!(["reconciliation_difference_after_balance_cut"])
@@ -120,8 +122,8 @@ fn only_actionable_overdue_bills_block_the_projection_but_broken_receipts_still_
          VALUES (1,'2026-07-19',10,'pending',0,'2026-07-01');"
     ).unwrap();
     let result = forecast(&mut db, 20, 22);
-    assert_unknown(&result);
-    assert_unknown(&result["accounts"][0]);
+    assert_unknown(&result, 3);
+    assert_unknown(&result["accounts"][0], 3);
     assert_eq!(result["accounts"][1]["minimum_balance"], 900.0);
     db.execute("UPDATE ledger_recurringrule SET active=0", [])
         .unwrap();
@@ -132,7 +134,7 @@ fn only_actionable_overdue_bills_block_the_projection_but_broken_receipts_still_
     )
     .unwrap();
     let result = forecast(&mut db, 20, 22);
-    assert_unknown(&result);
+    assert_unknown(&result, 3);
     assert_eq!(
         result["accounts"][0]["unknown_reasons"],
         json!(["confirmed_recurring_without_active_transaction"])
@@ -173,7 +175,7 @@ fn unusable_transfer_leg_outside_the_window_keeps_the_total_unknown() {
         )
         .unwrap();
         let value = forecast(&mut db, 20, 23);
-        assert_unknown(&value);
+        assert_unknown(&value, 4);
         assert_eq!(
             value["accounts"][0]["unknown_reasons"],
             json!(["transfer_pair_incomplete"])
@@ -236,8 +238,8 @@ fn check_window(
     assert_eq!(view["minimum_balance"], money(balance(low)));
     assert_eq!(view["minimum_date"], date(low.max(from)));
     assert_eq!(
-        view["first_deficit_date"],
-        json!(first.map(|d| date(d.max(from))))
+        view.get("first_deficit_date"),
+        Some(&json!(first.map(|d| date(d.max(from)))))
     );
 }
 
@@ -308,8 +310,8 @@ fn booked_balance_needs_a_consistent_observation_and_complete_coverage() {
         db.execute(change,[]).unwrap();
         let value = forecast(&mut db,22,23);
         assert_eq!(value["status"],"unknown","{change}");
-        assert_unknown(&value);
-        assert_unknown(&value["accounts"][0]);
+        assert_unknown(&value, 2);
+        assert_unknown(&value["accounts"][0], 2);
         assert_eq!(value["accounts"][1]["starting_balance"],900.0);
         db.execute_batch("ROLLBACK TO bank_case; RELEASE bank_case").unwrap();
     }
@@ -324,7 +326,7 @@ fn booked_balance_needs_a_consistent_observation_and_complete_coverage() {
                       UPDATE ledger_bankaccount SET remote_balance_reference_date='2026-07-20'",
     )
     .unwrap();
-    assert_unknown(&forecast_at(&mut db, 21, 22, tomorrow));
+    assert_unknown(&forecast_at(&mut db, 21, 22, tomorrow), 2);
     db.execute_batch("ROLLBACK TO next_day; RELEASE next_day")
         .unwrap();
     create_reconciliation(
@@ -337,7 +339,7 @@ fn booked_balance_needs_a_consistent_observation_and_complete_coverage() {
     )
     .unwrap();
     let conflict = forecast(&mut db, 22, 23);
-    assert_unknown(&conflict);
+    assert_unknown(&conflict, 2);
     assert_eq!(
         conflict["accounts"][0]["unknown_reasons"],
         json!(["conflicting_balance_cuts", "no_verified_balance_cut"])

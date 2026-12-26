@@ -1,4 +1,5 @@
 import type {Locator, Page, TestInfo} from "playwright/test";
+import {expectBusyButtonFocused} from "./dialog-helpers";
 import {expect, installPageErrorGuard, openApp, openCreation, replaceControlledInput, appStep, test, toggleAmounts, waitForAppRefresh} from "./helpers";
 
 const scenarioTimeout = 45_000;
@@ -17,7 +18,7 @@ function addTransactionStep(scope: TransactionScope, title: string, run: (page: 
 const ledgerRows = (page: Page) => page.locator(".ui-statement-ledger__row");
 
 async function togglePrivacyPreservingPageAnchor(page: Page, anchor: Locator, heading: Locator, assertAmounts: (privacyMode: boolean) => Promise<void>) {
-  await anchor.focus({preventScroll: true});
+  await anchor.evaluate((element) => element.focus({preventScroll: true}));
   await page.evaluate(() => window.scrollTo(0, Math.min(120, Math.max(0, document.documentElement.scrollHeight - innerHeight))));
   await expect(anchor).toBeFocused();
   const scrollBefore = await page.evaluate(() => window.scrollY);
@@ -223,10 +224,11 @@ addTransactionStep("chromium", "reabre y reconfirma una compra bancaria repartid
   await openApp(page, `/?tab=transactions&q=${encodeURIComponent(description)}`);
   const row = ledgerRows(page).filter({hasText: description});
   await expect(row).toBeVisible();
-  const original = await page.evaluate(async (query) => {
+  const readPurchase = () => page.evaluate(async (query) => {
     const response = await fetch(`/api/transactions/?q=${encodeURIComponent(query)}`, {cache: "no-store"});
     return response.json();
   }, description);
+  const original = await readPurchase();
   expect(original.count).toBe(1);
   const transactionId = original.results[0].id;
   const balanceBeforeReopen = await page.evaluate(async () => (await (await fetch("/api/bootstrap/", {cache: "no-store"})).json()).metrics.total_balance);
@@ -240,10 +242,7 @@ addTransactionStep("chromium", "reabre y reconfirma una compra bancaria repartid
   await allocationForm.getByLabel("Importe de la partida 2").fill("5.00");
   await allocationForm.getByRole("button", {name: "Guardar partidas"}).click();
   await expect(allocationForm).toBeHidden();
-  const split = await page.evaluate(async (query) => {
-    const response = await fetch(`/api/transactions/?q=${encodeURIComponent(query)}`, {cache: "no-store"});
-    return response.json();
-  }, description);
+  const split = await readPurchase();
   expect(split.count).toBe(1);
   expect(split.results[0].id).toBe(transactionId);
   expect(split.results[0].allocations.map((part: {amount: number}) => part.amount)).toEqual([7.5, 5]);
@@ -267,10 +266,7 @@ addTransactionStep("chromium", "reabre y reconfirma una compra bancaria repartid
   await reconfirm.click();
   await expect(reopened).toHaveCount(0);
 
-  const restored = await page.evaluate(async (query) => {
-    const response = await fetch(`/api/transactions/?q=${encodeURIComponent(query)}`, {cache: "no-store"});
-    return response.json();
-  }, description);
+  const restored = await readPurchase();
   expect(restored.count).toBe(1);
   expect(restored.results[0].id).toBe(transactionId);
   expect(restored.results[0].allocation_revision).toBe(split.results[0].allocation_revision);
@@ -280,23 +276,21 @@ addTransactionStep("chromium", "reabre y reconfirma una compra bancaria repartid
   assertNoPageErrors();
 });
 
-const transferFocusScenarios = [
+const formFocusScenarios = [
   {viewport: {label: "móvil", width: 390, height: 700}, reducedMotion: false},
   {viewport: {label: "móvil", width: 390, height: 700}, reducedMotion: true},
   {viewport: {label: "desktop", width: 1280, height: 480}, reducedMotion: true},
   {viewport: {label: "desktop", width: 1280, height: 480}, reducedMotion: false},
 ] as const;
-for (const {viewport, reducedMotion} of transferFocusScenarios) {
+for (const {viewport, reducedMotion} of formFocusScenarios) {
     addTransactionStep("webkit", `el formulario de traspaso conserva el foco pendiente en ${viewport.label} ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
       const assertNoPageErrors = installPageErrorGuard(page);
       await page.setViewportSize({width: viewport.width, height: viewport.height});
       await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
       let bootstrapPayloadPromise: Promise<{accounts: Array<Record<string, unknown>>; [key: string]: unknown}> | undefined;
       let transferRequests = 0;
-      let releaseFirstTransfer!: () => void;
-      let markFirstTransferStarted!: () => void;
-      const transferGate = new Promise<void>((resolve) => {releaseFirstTransfer = resolve;});
-      const firstTransferStarted = new Promise<void>((resolve) => {markFirstTransferStarted = resolve;});
+      const {promise: transferGate, resolve: releaseFirstTransfer} = Promise.withResolvers<void>();
+      const {promise: firstTransferStarted, resolve: markFirstTransferStarted} = Promise.withResolvers<void>();
       await page.route("**/api/bootstrap/", async (route) => {
         bootstrapPayloadPromise ||= route.fetch().then((response) => response.json()) as Promise<{accounts: Array<Record<string, unknown>>; [key: string]: unknown}>;
         const payload = structuredClone(await bootstrapPayloadPromise);
@@ -344,10 +338,7 @@ for (const {viewport, reducedMotion} of transferFocusScenarios) {
         await firstTransferStarted;
         await expect(form).toHaveAttribute("aria-busy", "true");
         await expect(submit).toHaveAccessibleName("Registrando…");
-        await expect(submit).toHaveAttribute("aria-disabled", "true");
-        await expect(submit).toHaveAttribute("aria-busy", "true");
-        expect(await submit.evaluate((button) => (button as HTMLButtonElement).disabled)).toBe(false);
-        await expect(submit).toBeFocused();
+        await expectBusyButtonFocused(submit);
         expect(Math.abs((await page.evaluate(() => window.scrollY)) - scrollBefore)).toBeLessThanOrEqual(1);
         expect((await submit.boundingBox())?.y).toBeCloseTo(submitTop!, 0);
 
@@ -368,21 +359,13 @@ for (const {viewport, reducedMotion} of transferFocusScenarios) {
     });
 }
 
-const movementEditorFocusScenarios = [
-  {viewport: {label: "móvil", width: 390, height: 700}, reducedMotion: false},
-  {viewport: {label: "móvil", width: 390, height: 700}, reducedMotion: true},
-  {viewport: {label: "desktop", width: 1280, height: 480}, reducedMotion: false},
-  {viewport: {label: "desktop", width: 1280, height: 480}, reducedMotion: true},
-] as const;
-for (const {viewport, reducedMotion} of movementEditorFocusScenarios) {
+for (const {viewport, reducedMotion} of formFocusScenarios) {
     addTransactionStep("webkit", `el editor de movimiento conserva foco y scroll mientras guarda en ${viewport.label} ${reducedMotion ? "reduced-motion" : "motion"}`, async (page) => {
       const assertNoPageErrors = installPageErrorGuard(page);
       await page.setViewportSize({width: viewport.width, height: viewport.height});
       await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
-      let releaseSave!: () => void;
-      let markSaveStarted!: () => void;
-      const saveGate = new Promise<void>((resolve) => {releaseSave = resolve;});
-      const saveStarted = new Promise<void>((resolve) => {markSaveStarted = resolve;});
+      const {promise: saveGate, resolve: releaseSave} = Promise.withResolvers<void>();
+      const {promise: saveStarted, resolve: markSaveStarted} = Promise.withResolvers<void>();
       await page.route(/\/api\/transactions\/\d+\/$/, async (route) => {
         if (route.request().method() !== "PATCH") {
           await route.continue();
@@ -411,10 +394,7 @@ for (const {viewport, reducedMotion} of movementEditorFocusScenarios) {
         await saveStarted;
         await expect(form).toHaveAttribute("aria-busy", "true");
         await expect(submit).toHaveAccessibleName("Guardando…");
-        await expect(submit).toHaveAttribute("aria-disabled", "true");
-        await expect(submit).toHaveAttribute("aria-busy", "true");
-        expect(await submit.evaluate((button) => (button as HTMLButtonElement).disabled)).toBe(false);
-        await expect(submit).toBeFocused();
+        await expectBusyButtonFocused(submit);
         expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
         expect((await submit.boundingBox())?.y).toBeCloseTo(submitTop!, 0);
 
@@ -435,10 +415,8 @@ for (const {viewport, reducedMotion} of movementEditorFocusScenarios) {
 
 addTransactionStep("webkit", "mantiene filas, scroll y foco mientras llega una nueva búsqueda", async (page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
-  let releaseRequest!: () => void;
-  let markRequestStarted!: () => void;
-  const heldRequest = new Promise<void>((resolve) => { releaseRequest = resolve; });
-  const requestStarted = new Promise<void>((resolve) => { markRequestStarted = resolve; });
+  const {promise: heldRequest, resolve: releaseRequest} = Promise.withResolvers<void>();
+  const {promise: requestStarted, resolve: markRequestStarted} = Promise.withResolvers<void>();
   await page.route("**/api/transactions/**", async (route) => {
     if (new URL(route.request().url()).searchParams.get("q") === "sin-resultados-lento-e2e") {
       markRequestStarted();
@@ -548,10 +526,11 @@ addTransactionStep("webkit", `Movimientos conserva la fila y el ancla si falla u
 });
 }
 
-addTransactionStep("webkit", "reordena resultados sin reemplazar filas y respeta reduced motion", async (page) => {
+for (const reducedMotion of ["reduce", "no-preference"] as const) {
+addTransactionStep("webkit", `reordena resultados sin reemplazar filas y respeta reduced motion (${reducedMotion})`, async (page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 1280, height: 480});
-  await page.emulateMedia({reducedMotion: "reduce"});
+  await page.emulateMedia({reducedMotion});
   let initialPayload: {results: Array<Record<string, unknown>>; [key: string]: unknown} | undefined;
   await page.route("**/api/transactions/**", async (route) => {
     const url = new URL(route.request().url());
@@ -581,10 +560,27 @@ addTransactionStep("webkit", "reordena resultados sin reemplazar filas y respeta
     return {id: row.getAttribute("data-ledger-item-id"), y: row.getBoundingClientRect().top};
   });
   const reorderRequest = page.waitForRequest((request) => new URL(request.url()).searchParams.get("q") === "reorder-e2e");
+  const observation = await page.evaluateHandle(() => {
+    let moved = false;
+    const sample = () => {
+      for (const row of document.querySelectorAll(".ui-statement-ledger__row")) {
+        const transform = getComputedStyle(row).transform;
+        if (transform !== "none" && !new DOMMatrixReadOnly(transform).isIdentity) moved = true;
+      }
+      frame = requestAnimationFrame(sample);
+    };
+    let frame = requestAnimationFrame(sample);
+    return async () => {
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      cancelAnimationFrame(frame);
+      return moved;
+    };
+  });
   await replaceControlledInput(search, "reorder-e2e");
   await reorderRequest;
 
   await expect.poll(() => rows.evaluateAll((elements) => elements.map((element) => element.getAttribute("data-ledger-item-id")))).toEqual([...initialIds].reverse());
+  expect(await observation.evaluate(stop => stop())).toBe(reducedMotion === "no-preference");
   await expect(page.locator(`[data-ledger-item-id="${preservedId}"]`)).toHaveAttribute("data-e2e-identity", "preserved");
   await expect(search).toBeFocused();
   expect(scrollBefore).toBeGreaterThan(0);
@@ -593,9 +589,10 @@ addTransactionStep("webkit", "reordena resultados sin reemplazar filas y respeta
   await expect(search).toHaveValue("");
   const original = page.locator(`[data-ledger-item-id="${before.id}"]`);
   await expect.poll(async () => (await original.boundingBox())?.y).toBeCloseTo(before.y, 0);
-  expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
+  expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(reducedMotion === "reduce");
   assertNoPageErrors();
 });
+}
 
 addTransactionStep("chromium", "reabre un movimiento CSV y lo devuelve a revisión", async (page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
@@ -607,14 +604,11 @@ addTransactionStep("chromium", "reabre un movimiento CSV y lo devuelve a revisi�
   await openRowActions(row);
   const reopen = row.getByRole("button", {name: "Reabrir Compra CSV reabrible E2E"});
   const transactionId = await row.getAttribute("data-ledger-item-id");
-  let releaseReopenFailure!: () => void;
-  let markReopenFailureStarted!: () => void;
-  let releaseReopenSuccess!: () => void;
-  let markReopenSuccessStarted!: () => void;
-  const reopenFailureGate = new Promise<void>((resolve) => {releaseReopenFailure = resolve;});
-  const reopenFailureStarted = new Promise<void>((resolve) => {markReopenFailureStarted = resolve;});
-  const reopenSuccessGate = new Promise<void>((resolve) => {releaseReopenSuccess = resolve;});
-  const reopenSuccessStarted = new Promise<void>((resolve) => {markReopenSuccessStarted = resolve;});
+  expect(transactionId).toBe("45");
+  const {promise: reopenFailureGate, resolve: releaseReopenFailure} = Promise.withResolvers<void>();
+  const {promise: reopenFailureStarted, resolve: markReopenFailureStarted} = Promise.withResolvers<void>();
+  const {promise: reopenSuccessGate, resolve: releaseReopenSuccess} = Promise.withResolvers<void>();
+  const {promise: reopenSuccessStarted, resolve: markReopenSuccessStarted} = Promise.withResolvers<void>();
   let reopenRequests = 0;
   await page.route(`**/api/transactions/${transactionId}/reopen/`, async (route) => {
     reopenRequests += 1;
@@ -668,6 +662,12 @@ addTransactionStep("chromium", "reabre un movimiento CSV y lo devuelve a revisi�
     releaseReopenFailure();
     releaseReopenSuccess();
   }
+  const imports = await page.request.get("/api/imports/");
+  expect(imports.ok()).toBe(true);
+  expect((await imports.json()).batches).toContainEqual(expect.objectContaining({id: 1, status: "review", pending_count: 1}));
+  const pending = await page.request.get("/api/imports/1/rows/?page=1&status=pending");
+  expect(pending.ok()).toBe(true);
+  expect((await pending.json()).results).toMatchObject([{id: 1, batch_id: 1, status: "pending", transaction_id: 45}]);
   assertNoPageErrors();
 });
 
@@ -729,7 +729,7 @@ test("Encuentra un gasto por importe en el móvil, corrige su categoría y la de
   assertNoPageErrors();
 });
 
-test("Movimientos consume el arquetipo estable sin Panel y conserva su geometría @chromium-only", {tag: "@app-critical"}, async ({page}, testInfo) => {
+test("Movimientos consume el arquetipo estable sin Panel y conserva su geometría @chromium-only", {tag: "@app-critical"}, async ({page}) => {
   const assertNoPageErrors = installPageErrorGuard(page);
   for (const width of [320, 393, 1280]) {
     await page.setViewportSize({width, height: 900});
@@ -738,7 +738,6 @@ test("Movimientos consume el arquetipo estable sin Panel y conserva su geometrí
     await expect(archetype).toBeVisible();
     const toolbar = page.locator(".app-header .transactions-tools");
     await expect(toolbar).toBeVisible();
-    await expect(archetype.locator(":scope > [data-ledger-slot=selection]")).toBeHidden();
     await expect(archetype.locator(":scope > [data-ledger-slot=filter]")).toBeHidden();
     await expect(archetype.locator(":scope > [data-ledger-slot=results]")).toBeVisible();
     expect(await archetype.locator(":scope > [data-ledger-slot]").evaluateAll((slots) => slots.map((slot) => slot.getAttribute("data-ledger-slot")))).toEqual(["header", "filter", "results"]);
@@ -798,12 +797,13 @@ addTransactionStep("critical-webkit", "la selección productiva mantiene rango y
   await selectRows(page);
   const checkboxes = page.getByRole("checkbox", {name: /^Seleccionar /});
   const first = checkboxes.nth(0);
-  const second = checkboxes.nth(1);
+  const third = checkboxes.nth(2);
   await first.click();
-  await second.click({modifiers: ["Shift"]});
+  await third.click({modifiers: ["Shift"]});
   await expect(first).toBeChecked();
-  await expect(second).toBeChecked();
-  await expect(page.getByText("2 elegidos", {exact: true})).toBeVisible();
+  await expect(checkboxes.nth(1)).toBeChecked();
+  await expect(third).toBeChecked();
+  await expect(page.getByText("3 elegidos", {exact: true})).toBeVisible();
   await expect(page.getByRole("button", {name: "Acciones", exact: true})).toBeEnabled();
   await page.getByRole("button", {name: "Cancelar selección"}).click();
   await expect(ledgerMenu(page)).toBeFocused();
@@ -849,10 +849,8 @@ addTransactionStep("webkit", `la paginación conserva lectura durante la carga y
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await page.emulateMedia({reducedMotion: "reduce"});
   let firstTransaction: Record<string, unknown> | null = null;
-  let releaseSecondPage!: () => void;
-  let markSecondPageStarted!: () => void;
-  const secondPageGate = new Promise<void>((resolve) => {releaseSecondPage = resolve;});
-  const secondPageStarted = new Promise<void>((resolve) => {markSecondPageStarted = resolve;});
+  const {promise: secondPageGate, resolve: releaseSecondPage} = Promise.withResolvers<void>();
+  const {promise: secondPageStarted, resolve: markSecondPageStarted} = Promise.withResolvers<void>();
   await page.route("**/api/transactions/**", async (route) => {
     const url = new URL(route.request().url());
     if (url.searchParams.get("q") !== "E2E") return route.continue();
@@ -941,11 +939,10 @@ addTransactionStep("critical-webkit", "los adjuntos se abren desde un modal nati
   await expect(dialog).toHaveCount(0);
   await expect(menuTrigger).toBeFocused();
 
-  await row.getByRole("button", {name: "Ver adjuntos de Compra con adjuntos E2E"}).click();
-  const reopenedDialog = page.getByRole("dialog", {name: "Adjuntos de Compra con adjuntos E2E"});
-  await expect(reopenedDialog).toBeVisible();
-  await reopenedDialog.press("Escape");
-  await expect(reopenedDialog).toHaveCount(0);
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  await dialog.press("Escape");
+  await expect(dialog).toHaveCount(0);
   await expect(menuTrigger).toBeFocused();
   assertNoPageErrors();
 });

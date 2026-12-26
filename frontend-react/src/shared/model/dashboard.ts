@@ -29,6 +29,7 @@ export interface DashboardData {
   category_rise: {category: string; current: number; previous: number; difference: number; percent: number | null} | null;
   refunds: Array<{description: string; amount: number; date: string; status: string; url: string}>;
   subscriptions: SubscriptionDetection[];
+  pending_subscription_count?: number;
   account_balances: Account[];
 }
 

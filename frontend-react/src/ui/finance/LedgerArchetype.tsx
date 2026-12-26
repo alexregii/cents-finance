@@ -1,4 +1,5 @@
 import type {ReactNode, RefObject} from "react";
+import {uiText, useUiLocale} from "../foundations/locale";
 
 type LedgerArchetypeProps = {
   header?: ReactNode;
@@ -23,13 +24,14 @@ export function LedgerArchetype({
   results,
   pagination,
   resultsRef,
-  ariaLabel = "Arquetipo de ledger",
+  ariaLabel,
 }: LedgerArchetypeProps) {
-  return <section className="ui-ledger-archetype" data-ledger-archetype aria-label={ariaLabel}>
+  const locale = useUiLocale();
+  return <section className="ui-ledger-archetype" data-ledger-archetype aria-label={ariaLabel ?? uiText("Arquetipo de ledger", "Transaction ledger", locale)}>
     {header ? <div className="ui-ledger-archetype__slot" data-ledger-slot="header">{header}</div> : null}
     {selection ? <div className="ui-ledger-archetype__slot" data-ledger-slot="selection">{selection}</div> : null}
     <div className="ui-ledger-archetype__slot" data-ledger-slot="filter">{filterSlot}</div>
-    <div ref={resultsRef} className="ui-ledger-archetype__results" data-ledger-slot="results" tabIndex={-1} role="region" aria-label="Resultados del ledger">
+    <div ref={resultsRef} className="ui-ledger-archetype__results" data-ledger-slot="results" tabIndex={-1} role="region" aria-label={uiText("Resultados del ledger", "Ledger results", locale)}>
       {results}
       {pagination}
     </div>

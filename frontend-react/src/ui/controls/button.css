@@ -74,7 +74,6 @@
 }
 
 .ui-button--secondary {
-  background: var(--ui-surface);
   color: var(--ink-2);
 }
 
@@ -126,7 +125,6 @@
 
 .ui-card-action {
   display: flex;
-  align-items: center;
   justify-content: flex-start;
   width: 100%;
   min-height: 3rem;
@@ -221,12 +219,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-button,
-  .ui-icon-button,
-  .ui-text-button,
-  .ui-notice-tile {
-    transition-duration: 1ms;
-  }
 
   .ui-button:not(:disabled):active,
   .ui-icon-button:not(:disabled):active,

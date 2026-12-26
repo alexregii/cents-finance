@@ -1,3 +1,5 @@
+import {deferred, expectPendingButton} from "../test-fixtures/async";
+import {createAccountAndCategory} from "../test-fixtures/catalog";
 import {act, cleanup, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import {AccountsView} from "../features/accounts/AccountsView";
@@ -8,7 +10,6 @@ import {setPrivacyMode} from "../format";
 import {ApiError} from "../shared/api/client";
 import type {Account} from "../shared/model/accounts";
 import type {AccountDetail} from "../features/accounts/types";
-import type {Category} from "../shared/model/categories";
 import type {LiquidityForecast, PlanningCalendarPayload, PlanningPayload, RecurringRule} from "../shared/model/planning";
 import type {Transaction} from "../shared/model/transactions";
 import {consumeCategoryRuleDraftHandoff} from "../shared/lib/categoryRuleDraftHandoff";
@@ -21,20 +22,14 @@ const apiMock = vi.hoisted(() => ({
   accountDetail: vi.fn(),
   createAccount: vi.fn(),
   createBudget: vi.fn(),
-  copyBudgets: vi.fn(),
   deleteAccount: vi.fn(),
   deleteBudget: vi.fn(),
   updateSavingsGoal: vi.fn(),
-  disconnectBank: vi.fn(),
   reconnectBank: vi.fn(),
   occurrenceAction: vi.fn(),
   planning: vi.fn(),
-  previewBudgetCopy: vi.fn(),
   saveReconciliation: vi.fn(),
   prepare: vi.fn(),
-  startBankConnect: vi.fn(),
-  syncBank: vi.fn(),
-  updateAccount: vi.fn(),
   updateBudget: vi.fn(),
   createRecurringRule: vi.fn(),
   reviewSubscription: vi.fn(),
@@ -49,33 +44,7 @@ vi.mock("../features/accounts/api", () => ({accountsApi: apiMock}));
 vi.mock("../features/planning/api", () => ({planningApi: apiMock}));
 vi.mock("../shared/api/banking", () => ({bankingApi: apiMock}));
 
-Object.defineProperty(window, "scrollTo", {value: vi.fn(), writable: true});
-
-const account: Account = {
-  id: 1,
-  name: "Cuenta diaria",
-  kind: "checking",
-  kind_display: "Cuenta corriente",
-  balance: 1250,
-  opening_balance: 1000,
-  color: "#3478f6",
-  active: true,
-  bank_link: null,
-};
-
-const category: Category = {
-  id: 2,
-  name: "Comida",
-  display_name: "Comida",
-  kind: "expense",
-  color: "#ff9500",
-  icon: "",
-  active: true,
-  parent_id: null,
-  exclude_from_analytics: false,
-  sort_order: 1,
-  is_favorite: false,
-};
+const {account, category} = createAccountAndCategory();
 
 const recentTransaction: Transaction = {
   id: 44,
@@ -255,13 +224,6 @@ const accountDetail: AccountDetail = {
   latest_reconciliation: null,
 };
 
-const deferred = <T,>() => {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => { resolve = resolvePromise; reject = rejectPromise; });
-  return {promise, resolve, reject};
-};
-
 async function choosePlanningComposer(kind: "Presupuesto" | "Recurrente") {
   const view = render(<PlanningView openComposerToken={0} />);
   await screen.findByRole("heading", {name: "Margen mensual previsto"});
@@ -347,8 +309,9 @@ describe("PlanningView", () => {
 
     await waitFor(() => expect(apiMock.createBudget).toHaveBeenCalledWith(expect.objectContaining({month: "2026-07", category: "2", limit: "300"})));
     expect(await screen.findByRole("status")).toHaveTextContent("Presupuesto guardado.");
-    expect(document.getElementById("planning-budget-9")).toHaveTextContent("Comida");
-    expect(apiMock.planning).toHaveBeenCalledTimes(2);
+    const budget = document.getElementById("planning-budget-9");
+    expect(budget).toHaveTextContent("Comida");
+    await waitFor(() => expect(budget).toHaveFocus());
     expect(apiMock.planning.mock.calls.map(([month]) => month)).toEqual(["2026-07", "2026-07"]);
   });
 
@@ -377,10 +340,7 @@ describe("PlanningView", () => {
     fireEvent.click(save);
     expect(apiMock.createBudget).toHaveBeenCalledOnce();
     const saving = screen.getByRole("button", {name: "Guardando…"});
-    expect(saving).toHaveAttribute("aria-disabled", "true");
-    expect(saving).toHaveAttribute("aria-busy", "true");
-    expect(saving).not.toBeDisabled();
-    expect(saving).toHaveFocus();
+    expectPendingButton(saving);
     fireEvent.click(saving);
     expect(apiMock.createBudget).toHaveBeenCalledOnce();
     expect(screen.getByLabelText("Límite")).toHaveValue("300");
@@ -409,7 +369,6 @@ describe("PlanningView", () => {
   });
 
   it("prepares the requested plan once per committed visit under StrictMode", async () => {
-    window.history.replaceState({}, "", "/?tab=planning&plan_month=2026-07");
     render(<PlanningView />, {reactStrictMode: true});
     await screen.findByLabelText("Mes del plan");
     expect(apiMock.prepare.mock.calls.map(([month]) => month)).toEqual(["2026-07"]);
@@ -507,7 +466,7 @@ describe("PlanningView", () => {
     render(<PlanningView />);
     const margin = await screen.findByText("Margen mensual previsto");
     const panel = margin.closest(".planning-margin-panel") as HTMLElement;
-    expect(panel).toHaveTextContent(/3\.?000,00/);
+    expect(panel.querySelector(".planning-margin-lead strong")).toHaveTextContent(/^3\.?000,00\s*€$/);
     expect(panel).toHaveTextContent("Ingresos esperados, incluidos pendientes");
     expect(panel).toHaveTextContent("Gasto confirmado");
     expect(panel).toHaveTextContent("Recurrentes pendientes");
@@ -651,10 +610,7 @@ describe("PlanningView", () => {
     fireEvent.click(save);
     expect(apiMock.createRecurringRule).toHaveBeenCalledOnce();
     const saving = screen.getByRole("button", {name: "Guardando…"});
-    expect(saving).toHaveAttribute("aria-disabled", "true");
-    expect(saving).toHaveAttribute("aria-busy", "true");
-    expect(saving).not.toBeDisabled();
-    expect(saving).toHaveFocus();
+    expectPendingButton(saving);
     fireEvent.click(saving);
     expect(apiMock.createRecurringRule).toHaveBeenCalledOnce();
     expect(within(recurringForm).getByLabelText("Nombre")).toHaveValue("Internet mensual");
@@ -730,21 +686,12 @@ describe("PlanningView", () => {
   it("preserves focus while pausing and resuming a recurring rule", async () => {
     let finishPause: (() => void) | undefined;
     const activeRule: RecurringRule = {
-      id: 12,
+      ...createdRecurringRule,
       name: "Internet mensual",
-      kind: "expense",
       amount: 42,
-      account,
-      category,
-      frequency: "monthly",
-      frequency_display: "Mensual",
       day_of_month: 8,
       start_date: "2026-07-08",
-      end_date: "",
       notes: "",
-      active: true,
-      lifecycle: "active",
-      affects_selected_month: true,
     };
     const activePlan = {...planningPayload, rules: [activeRule]};
     const pausedPlan = {...planningPayload, rules: [{...activeRule, active: false, lifecycle: "paused" as const}]};
@@ -763,10 +710,7 @@ describe("PlanningView", () => {
     await waitFor(() => expect(apiMock.setRecurringRuleActive).toHaveBeenCalledWith(12, false));
 
     const pending = screen.getByRole("button", {name: "Actualizando recurrente…"});
-    expect(pending).toHaveAttribute("aria-disabled", "true");
-    expect(pending).toHaveAttribute("aria-busy", "true");
-    expect(pending).not.toBeDisabled();
-    expect(pending).toHaveFocus();
+    expectPendingButton(pending);
     fireEvent.click(pending);
     expect(apiMock.setRecurringRuleActive).toHaveBeenCalledOnce();
 
@@ -891,8 +835,7 @@ describe("PlanningView", () => {
     apiMock.planning.mockResolvedValueOnce({...planningPayload, subscription_candidates: [reopenedCandidate]})
       .mockResolvedValueOnce({...planningPayload, subscription_candidates: [dismissedCandidate]});
     render(<PlanningView />);
-    await screen.findByText("Servicio de vídeo", {selector: ".planning-candidate strong"});
-    const card = screen.getByText("Servicio de vídeo", {selector: ".planning-candidate strong"}).closest("article");
+    const card = (await screen.findByText("Servicio de vídeo", {selector: ".planning-candidate strong"})).closest("article");
     expect(card).not.toBeNull();
     expect(within(card as HTMLElement).getByText("Hay cambios desde la última revisión.")).toBeInTheDocument();
     const sheet = await reviewSuggestion();
@@ -910,21 +853,26 @@ describe("PlanningView", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Sugerencia descartada para Servicio de vídeo.");
     await waitFor(() => expect(document.querySelector(".planning-candidate")).toBeNull());
     fireEvent.click(screen.getByText("Decisiones guardadas (1)"));
-    const reviewed = document.querySelector(".planning-candidate-reviewed");
-    expect(reviewed).not.toBeNull();
-    expect(reviewed!).toHaveTextContent("Descartada hasta que haya un cambio relevante");
-    expect(reviewed!).toHaveTextContent("Descartada");
+    const reviewed = screen.getByRole("dialog", {name: "Decisiones guardadas"});
+    expect(reviewed).toHaveTextContent("Descartada hasta que haya un cambio relevante");
+    expect(within(reviewed).getByText("Descartada", {selector: ".planning-candidate-status"})).toBeVisible();
   });
 
   it("shows the active classification rule without reviewing the candidate", async () => {
     const candidateWithRule = {...videoCandidate, has_category_rule: true};
     apiMock.planning.mockResolvedValueOnce({...planningPayload, subscription_candidates: [candidateWithRule]});
-    render(<PlanningView />);
+    const navigateToSettings = vi.fn();
+    render(<PlanningView navigateToSettings={navigateToSettings} />);
     const candidateEl = (await screen.findByText("Servicio de vídeo")).closest("article");
     expect(candidateEl).not.toBeNull();
     const sheet = await reviewSuggestion();
     expect(sheet.getByRole("button", {name: "Aceptar y revisar después"})).toBeVisible();
-    expect(sheet.getByRole("button", {name: "Regla de clasificación activa"})).toHaveAttribute("aria-disabled", "true");
+    const activeRule = sheet.getByRole("button", {name: "Regla de clasificación activa"});
+    expect(activeRule).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(activeRule);
+    expect(screen.getByRole("dialog", {name: "Servicio de vídeo"})).toBeVisible();
+    expect(consumeCategoryRuleDraftHandoff()).toBeNull();
+    expect(navigateToSettings).not.toHaveBeenCalled();
     expect(apiMock.reviewSubscription).not.toHaveBeenCalled();
   });
 
@@ -940,7 +888,6 @@ describe("PlanningView", () => {
       fireEvent.click(sheet.getByRole("button", {name: "Cerrar revisión de suscripción"}));
       expect(screen.getByRole("button", {name: "Revisar " + candidate.description})).toHaveFocus();
     }
-    expect(dates).toHaveLength(2);
     expect(new Set(dates.map((input) => input.id)).size).toBe(2);
     dates.forEach((input) => expect(input.closest("label")).toHaveAttribute("for", input.id));
   });
@@ -991,16 +938,25 @@ describe("PlanningView", () => {
       finishInactiveRecurring = () => resolve({ok: true, rule: createdRecurringRule});
     }));
     const activeView = render(<PlanningView isActive />);
+    const initiator = await screen.findByRole("button", {name: "Revisar Servicio de vídeo"});
     await reviewSuggestion();
     fireEvent.click(screen.getByRole("button", {name: "Automatizar como recurrente"}));
     await waitFor(() => expect(apiMock.createRecurringRule).toHaveBeenCalledOnce());
     activeView.rerender(<PlanningView isActive={false} />);
-    await act(async () => {
-      finishInactiveRecurring();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    await waitFor(() => expect(apiMock.planning).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect([initiator, document.body]).toContain(document.activeElement);
+    const focused: EventTarget[] = [];
+    const recordFocus = (event: FocusEvent) => {if (event.target) focused.push(event.target);};
+    document.addEventListener("focusin", recordFocus);
+    try {
+      await act(async () => {finishInactiveRecurring();});
+      await waitFor(() => expect(document.querySelector(".planning-candidate")).toBeNull());
+      expect(apiMock.planning).toHaveBeenCalledTimes(2);
+      expect(focused).not.toContain(screen.getByRole("heading", {name: "Suscripciones por revisar"}));
+      expect(focused).not.toContain(screen.getByText("No hay sugerencias pendientes."));
+    } finally {
+      document.removeEventListener("focusin", recordFocus);
+    }
     expect(document.body.querySelector(".planning-feedback")).toBeNull();
     activeView.rerender(<PlanningView isActive />);
     expect(await screen.findByRole("status")).toHaveTextContent("Recurrente creado para Servicio de vídeo.");
@@ -1053,7 +1009,8 @@ describe("PlanningView", () => {
     expect(screen.getByText("Periodo cerrado")).toBeInTheDocument();
 
     expect(apiMock.prepare.mock.calls.map(([month]) => month)).toEqual(["2026-09", "2026-08"]);
-    expect(apiMock.planning.mock.calls.filter(([month]) => month === "2026-08")).toHaveLength(2);
+    const augustReads = apiMock.planning.mock.calls.filter(([month]) => month === "2026-08");
+    expect(augustReads.map(([, options]) => options?.cache)).toEqual([undefined, "reload"]);
   });
 
   it("ignores stale period reads after refreshing the goal", async () => {
@@ -1137,7 +1094,8 @@ describe("PlanningView", () => {
         markRevalidationStarted();
         return oldRevalidation.promise;
       }
-      return Promise.reject(new Error("Carga del plan tras omitir B fallida."));
+      if (reads === 5) return Promise.reject(new Error("Carga del plan tras omitir B fallida."));
+      return Promise.resolve({...initialPlan, occurrences: [], margin: {...initialPlan.margin, available: 876.54}});
     });
     apiMock.updateSavingsGoal.mockResolvedValue({ok: true, goal: {id: null, percentage: 25, minimum: 0, active: true, updated_at: "2026-09-08T00:00:00Z"}});
     apiMock.occurrenceAction.mockResolvedValue({ok: true, message: "Previsión omitida."});
@@ -1167,9 +1125,16 @@ describe("PlanningView", () => {
       expect(screen.getByText("Suscripción B")).toBeInTheDocument();
 
       await act(async () => {oldRevalidation.reject(new Error("Revalidación anterior fallida."));});
-      expect(await screen.findByRole("button", {name: "Reintentar actualización del margen"})).toBeVisible();
+      const retry = await screen.findByRole("button", {name: "Reintentar actualización del margen"});
+      expect(retry).toBeVisible();
       expect(screen.getByLabelText("Porcentaje")).toBeDisabled();
       expect(screen.queryByText("Objetivo guardado y margen actualizado.", {exact: true})).not.toBeInTheDocument();
+      fireEvent.click(retry);
+      expect(await screen.findByText("Objetivo guardado y margen actualizado.")).toBeVisible();
+      expect(document.querySelector(".planning-margin-lead strong")).toHaveTextContent(/^876,54 €$/);
+      expect(screen.queryByText(/Suscripción [AB]/)).toBeNull();
+      expect(apiMock.planning).toHaveBeenCalledTimes(6);
+      expect(apiMock.planning.mock.calls[5][0]).toBe("2026-09");
       expect(apiMock.updateSavingsGoal).toHaveBeenCalledOnce();
       expect(apiMock.occurrenceAction).toHaveBeenCalledTimes(2);
       expect(apiMock.occurrenceAction).toHaveBeenNthCalledWith(1, 9031, "skip");
@@ -1290,21 +1255,16 @@ describe("PlanningView", () => {
       goal: afterDelete.goal,
       margin: {...beforeDelete.margin, available: 1234.56},
     };
-    let finishOldRead!: (plan: PlanningPayload) => void;
-    let failOldRead!: (error: Error) => void;
+    const oldRead = deferred<PlanningPayload>();
     let markOldReadStarted!: () => void;
     const oldReadStarted = new Promise<void>((resolve) => {markOldReadStarted = resolve;});
-    const oldRead = new Promise<PlanningPayload>((resolve, reject) => {
-      finishOldRead = resolve;
-      failOldRead = reject;
-    });
     let reads = 0;
     apiMock.planning.mockImplementation(() => {
       reads += 1;
       if (reads === 1) return Promise.resolve(beforeDelete);
       if (reads === 2) {
         markOldReadStarted();
-        return oldRead;
+        return oldRead.promise;
       }
       if (reads === 3 && failDeleteLoad) return Promise.reject(new Error("No se pudo revalidar el plan."));
       if (reads === 4 && failRevalidation) return Promise.reject(new Error("No se pudo revalidar el plan."));
@@ -1328,8 +1288,8 @@ describe("PlanningView", () => {
       await waitFor(() => expect(reads).toBe(3));
       if (!failDeleteLoad) await screen.findByText("Presupuesto eliminado.");
 
-      if (status === 200) finishOldRead(staleMargin);
-      else failOldRead(new Error("GET de margen antiguo fallido."));
+      if (status === 200) oldRead.resolve(staleMargin);
+      else oldRead.reject(new Error("GET de margen antiguo fallido."));
 
       if (failDeleteLoad && failRevalidation) {
         const retryMargin = await screen.findByRole("button", {name: "Reintentar actualización del margen"});
@@ -1345,7 +1305,7 @@ describe("PlanningView", () => {
       expect(apiMock.deleteBudget).toHaveBeenCalledOnce();
       expect(apiMock.prepare).toHaveBeenCalledTimes(failDeleteLoad ? 3 : 2);
     } finally {
-      failOldRead(new Error("Release pending test read"));
+      oldRead.reject(new Error("Release pending test read"));
     }
   });
 });
@@ -1439,11 +1399,10 @@ describe("AccountsView", () => {
       />,
     );
     expect(screen.getAllByLabelText("Importe oculto")).toHaveLength(2);
-    expect(screen.queryByText(/1\.250,00/)).not.toBeInTheDocument();
+    expect(document.querySelector(".accounts-view")).not.toHaveTextContent(/1[.\s]?250,00/);
   });
 
   it("prepares a public certificate, confirms ownership and opens the bank chooser after activation", async () => {
-    resetAccountsScenario();
     const callback = "https://money.example.org/bancos/enable-banking/callback/";
     apiMock.bankSetup.mockResolvedValue({callback, certificate:null});
     apiMock.prepareBank.mockResolvedValue({callback, certificate:"public certificate"});
@@ -1515,9 +1474,12 @@ describe("AccountsView", () => {
 });
 
 describe("AccountDetailView reconciliation", () => {
-  beforeEach(() => {
-    resetAccountDetailScenario();
-  });
+  beforeEach(resetAccountDetailScenario);
+
+  async function renderAccountDetail() {
+    render(<AccountDetailView accountId={account.id} onBack={() => undefined} onEdit={() => undefined} onOpenTransactions={() => undefined} onSync={async () => undefined} />);
+    await screen.findByRole("heading", {name: "Cuenta diaria"});
+  }
 
   it("handles detail load retry, bank reconnection, sync refresh draft/focus preservation, and refresh errors", async () => {
     apiMock.accountDetail.mockRejectedValueOnce(new Error("Detalle no disponible"));
@@ -1541,11 +1503,13 @@ describe("AccountDetailView reconciliation", () => {
     const bankPanel = document.querySelector<HTMLElement>(".account-detail-bank")!;
     expect(bankPanel).toHaveClass("needs-attention");
     fireEvent.click(screen.getByRole("button", {name: "Acciones de Cuenta diaria"}));
-    const reconnectButtons = screen.getAllByRole("button", {name: "Reconectar"});
-    for (const button of reconnectButtons) {
+    const menu = screen.getByRole("group", {name: "Acciones de Cuenta diaria"});
+    const menuReconnect = within(menu).getByRole("button", {name: "Reconectar"});
+    const panelReconnect = within(bankPanel).getByRole("button", {name: "Reconectar"});
+    for (const button of [menuReconnect, panelReconnect]) {
       expect(button).toHaveAccessibleDescription("Reconecta solo desde un dispositivo que tenga instalada la app de este banco.");
     }
-    fireEvent.click(reconnectButtons[0]);
+    fireEvent.click(menuReconnect);
     expect(onReconnect).toHaveBeenCalledWith(errorConnection.id);
     expect(within(bankPanel).getByRole("button", {name: "Abriendo banco…"})).toBeDisabled();
     await act(async () => pendingReconnect.reject(new Error("No se pudo abrir imagin.")));
@@ -1558,15 +1522,21 @@ describe("AccountDetailView reconciliation", () => {
       sync_status: "success", sync_status_display: "Sincronizado", sync_started_at: "", sync_started_at_display: "",
       last_synced_at: "", last_synced_at_display: "", last_error: "", authorized_until: "", accounts: [account],
     };
+    const sync = deferred<void>();
+    const onSync = vi.fn(() => sync.promise);
     const refresh = deferred<AccountDetail>();
     apiMock.accountDetail.mockResolvedValueOnce({...accountDetail, connection: successConnection}).mockReturnValueOnce(refresh.promise);
-    const {container} = render(<AccountDetailView accountId={account.id} onBack={() => undefined} onEdit={() => undefined} onOpenTransactions={() => undefined} onSync={async () => undefined} />);
+    const {container} = render(<AccountDetailView accountId={account.id} onBack={() => undefined} onEdit={() => undefined} onOpenTransactions={() => undefined} onSync={onSync} />);
     await screen.findByRole("heading", {name: "Cuenta diaria"});
     expect(document.querySelector(".account-detail-bank")).not.toHaveClass("needs-attention");
     fireEvent.change(screen.getByLabelText("Saldo según el extracto"), {target: {value: "1000"}});
     const menuTrigger = screen.getByRole("button", {name: "Acciones de Cuenta diaria"});
     fireEvent.click(menuTrigger);
     fireEvent.click(screen.getByRole("button", {name: "Sincronizar"}));
+    expect(onSync).toHaveBeenCalledExactlyOnceWith(5);
+    expect(apiMock.accountDetail).toHaveBeenCalledOnce();
+    expect(screen.getByRole("img", {name: /^Saldo actual: 1250,00\s*€$/})).toBeVisible();
+    await act(async () => sync.resolve());
     await waitFor(() => expect(apiMock.accountDetail).toHaveBeenCalledTimes(2));
     expect(screen.getByRole("heading", {name: "Cuenta diaria"})).toBeInTheDocument();
     expect(screen.queryByText("Cargando detalle de cuenta…")).not.toBeInTheDocument();
@@ -1575,6 +1545,7 @@ describe("AccountDetailView reconciliation", () => {
     expect(menuTrigger).toHaveFocus();
     await act(async () => { refresh.resolve({...accountDetail, connection: successConnection, account: {...account, balance: 1300}}); await Promise.resolve(); });
     await waitFor(() => expect(container.querySelector(".account-detail")).toHaveAttribute("aria-busy", "false"));
+    expect(screen.getByRole("img", {name: /^Saldo actual: 1300,00\s*€$/})).toBeVisible();
     expect(screen.getByRole("heading", {name: "Cuenta diaria"})).toBeInTheDocument();
     expect(screen.getByLabelText("Saldo según el extracto")).toHaveValue("1000");
     expect(menuTrigger).toHaveFocus();
@@ -1608,8 +1579,7 @@ describe("AccountDetailView reconciliation", () => {
       connection_id: 5,
     };
     apiMock.accountDetail.mockResolvedValue({...accountDetail, account: {...account, bank_link: linkedBase}});
-    render(<AccountDetailView accountId={account.id} onBack={() => undefined} onEdit={() => undefined} onOpenTransactions={() => undefined} onSync={async () => undefined} />);
-    await screen.findByRole("heading", {name: "Cuenta diaria"});
+    await renderAccountDetail();
     expect(screen.getByLabelText(/^Saldo informado por el banco:/)).toBeInTheDocument();
     expect(screen.getByText("Contable · cierre")).toBeInTheDocument();
     expect(screen.getByText("20/10/2026")).toBeInTheDocument();
@@ -1630,8 +1600,7 @@ describe("AccountDetailView reconciliation", () => {
       bank_link: {id: 9, display_name: "Cuenta de ahorro", remote_balance: null, remote_balance_type: "", remote_balance_currency: "", remote_balance_reference_date: "", balance_updated_at: "", last_transaction_date: "", connection_id: 5},
     };
     apiMock.accountDetail.mockResolvedValue({...accountDetail, account: legacyNull});
-    render(<AccountDetailView accountId={account.id} onBack={() => undefined} onEdit={() => undefined} onOpenTransactions={() => undefined} onSync={async () => undefined} />);
-    await screen.findByRole("heading", {name: "Cuenta diaria"});
+    await renderAccountDetail();
     expect(screen.getByText("No disponible con procedencia verificable.")).toBeInTheDocument();
 
     resetAccountDetailScenario();
@@ -1640,24 +1609,22 @@ describe("AccountDetailView reconciliation", () => {
       bank_link: {id: 9, display_name: "Cuenta de ahorro", remote_balance: 0, remote_balance_type: "", remote_balance_currency: "", remote_balance_reference_date: "", balance_updated_at: "", last_transaction_date: "", connection_id: 5},
     };
     apiMock.accountDetail.mockResolvedValue({...accountDetail, account: legacyZero});
-    render(<AccountDetailView accountId={account.id} onBack={() => undefined} onEdit={() => undefined} onOpenTransactions={() => undefined} onSync={async () => undefined} />);
-    await screen.findByRole("heading", {name: "Cuenta diaria"});
+    await renderAccountDetail();
     expect(screen.getByText("No disponible con procedencia verificable.")).toBeInTheDocument();
     expect(screen.queryByLabelText(/^Saldo informado por el banco:/)).not.toBeInTheDocument();
 
     resetAccountDetailScenario();
     apiMock.accountDetail.mockResolvedValue({...accountDetail, account: {...account, bank_link: {...linkedBase, remote_balance: 0}}});
-    render(<AccountDetailView accountId={account.id} onBack={() => undefined} onEdit={() => undefined} onOpenTransactions={() => undefined} onSync={async () => undefined} />);
-    await screen.findByRole("heading", {name: "Cuenta diaria"});
+    await renderAccountDetail();
     expect(screen.getByLabelText("Saldo informado por el banco: 0,00 €")).toBeInTheDocument();
 
     resetAccountDetailScenario();
     apiMock.accountDetail.mockResolvedValue({...accountDetail, recent: [recentTransaction]});
-    render(<AccountDetailView accountId={account.id} onBack={() => undefined} onEdit={() => undefined} onOpenTransactions={() => undefined} onSync={async () => undefined} />);
-    await screen.findByRole("heading", {name: "Cuenta diaria"});
+    await renderAccountDetail();
     const row = document.querySelector(".ui-transaction-row");
     expect(row).toBeInTheDocument();
     expect(row).toHaveTextContent("Compra reciente");
+    expect(row).toHaveTextContent("-12,50");
     expect(row).toHaveTextContent("Comida");
     expect(row).toHaveTextContent("Cuenta diaria");
     expect(row).not.toHaveTextContent("Acciones");
@@ -1668,7 +1635,7 @@ describe("AccountDetailView reconciliation", () => {
     await screen.findByRole("heading", {name: "Cuenta diaria"});
     const privateRow = document.querySelector(".ui-transaction-row") as HTMLElement;
     expect(within(privateRow).getByLabelText("Importe oculto")).toHaveTextContent("••••••");
-    expect(screen.queryByText("-12,50 €")).not.toBeInTheDocument();
+    expect(privateRow).not.toHaveTextContent("12,50");
   });
 
   it("saves balance checks, links reconciliation queues when non-empty, handles pending/retry focus, and resets on account switch", async () => {
@@ -1681,7 +1648,7 @@ describe("AccountDetailView reconciliation", () => {
     await waitFor(() => expect(apiMock.saveReconciliation).toHaveBeenCalledWith(account.id, {date: "2026-07-16", statement_balance: "1000"}));
     expect(await screen.findByText("Hay una diferencia pendiente de revisar.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", {name: "Revisar movimientos de esta cuenta"}));
-    expect(onOpenTransactions).toHaveBeenCalledOnce();
+    expect(onOpenTransactions).toHaveBeenCalledExactlyOnceWith();
 
     resetAccountDetailScenario();
     const onOpenReview = vi.fn();
@@ -1721,24 +1688,19 @@ describe("AccountDetailView reconciliation", () => {
       stale: false,
       diagnosis: {pending_bank: 0, pending_imports: 0, possible_duplicates: 0},
     }});
-    render(<AccountDetailView accountId={account.id} onBack={() => undefined} onEdit={() => undefined} onOpenTransactions={() => undefined} onSync={async () => undefined} />);
-    await screen.findByRole("heading", {name: "Cuenta diaria"});
+    await renderAccountDetail();
     expect(screen.queryByRole("navigation", {name: "Colas relacionadas con la conciliación"})).not.toBeInTheDocument();
 
     resetAccountDetailScenario();
     let finishSave!: (value: {ok: true; snapshot: {id: number; date: string; statement_balance: number; ledger_balance: number; difference: number; status: string; status_display: string; created_at: string}}) => void;
     apiMock.saveReconciliation.mockImplementationOnce(() => new Promise((resolve) => {finishSave = resolve;}));
-    render(<AccountDetailView accountId={account.id} onBack={() => undefined} onEdit={() => undefined} onOpenTransactions={() => undefined} onSync={async () => undefined} />);
-    await screen.findByRole("heading", {name: "Cuenta diaria"});
+    await renderAccountDetail();
     fireEvent.change(screen.getByLabelText("Fecha del extracto"), {target: {value: "2026-07-16"}});
     fireEvent.change(screen.getByLabelText("Saldo según el extracto"), {target: {value: "1000"}});
     const submit = screen.getByRole("button", {name: "Comprobar saldo"});
     submit.focus();
     fireEvent.click(submit);
-    expect(submit).toHaveAttribute("aria-disabled", "true");
-    expect(submit).toHaveAttribute("aria-busy", "true");
-    expect(submit).not.toBeDisabled();
-    expect(submit).toHaveFocus();
+    expectPendingButton(submit);
     fireEvent.click(submit);
     expect(apiMock.saveReconciliation).toHaveBeenCalledOnce();
     finishSave({ok: true, snapshot: {id: 3, date: "2026-07-16", statement_balance: 1000, ledger_balance: 990, difference: 10, status: "difference", status_display: "Con diferencia", created_at: "2026-07-16T10:00:00+02:00"}});
@@ -1747,8 +1709,7 @@ describe("AccountDetailView reconciliation", () => {
 
     resetAccountDetailScenario();
     apiMock.saveReconciliation.mockRejectedValueOnce(new Error("No se pudo guardar la comprobación"));
-    render(<AccountDetailView accountId={account.id} onBack={() => undefined} onEdit={() => undefined} onOpenTransactions={() => undefined} onSync={async () => undefined} />);
-    await screen.findByRole("heading", {name: "Cuenta diaria"});
+    await renderAccountDetail();
     fireEvent.change(screen.getByLabelText("Fecha del extracto"), {target: {value: "2026-07-16"}});
     fireEvent.change(screen.getByLabelText("Saldo según el extracto"), {target: {value: "1000"}});
     const retrySubmit = screen.getByRole("button", {name: "Comprobar saldo"});

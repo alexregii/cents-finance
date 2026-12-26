@@ -409,24 +409,33 @@ fn match_accounts<'a>(
     }
     let mut matched: Vec<_> = links.iter().map(|_| None).collect();
     let mut pair = |same: fn(&Link, &RemoteAccount) -> bool| {
-        for (link, slot) in links.iter().zip(&mut matched) {
-            if slot.is_some() {
+        for (i, link) in links.iter().enumerate() {
+            if matched[i].is_some() {
                 continue;
             }
             let mut candidates = remotes
                 .iter()
                 .enumerate()
                 .filter(|(_, remote)| same(link, remote));
-            if let Some((index, _)) = candidates.next()
+            // The match must be unique in both directions among unpaired accounts.
+            if let Some((index, remote)) = candidates.next()
                 && candidates.next().is_none()
+                && !links
+                    .iter()
+                    .enumerate()
+                    .any(|(j, other)| i != j && matched[j].is_none() && same(other, remote))
             {
-                *slot = Some(remotes.swap_remove(index));
+                matched[i] = Some(remotes.swap_remove(index));
             }
         }
     };
     pair(|link, remote| link.uid == remote.uid);
-    pair(|link, remote| !remote.hash.is_empty() && link.hash == remote.hash);
+    let same_hash =
+        |link: &Link, remote: &RemoteAccount| !remote.hash.is_empty() && link.hash == remote.hash;
+    pair(same_hash);
     pair(|link, remote| remote.hash.is_empty() && same_name(&link.name, &remote.name));
+    // A unique name can disambiguate a previously shared hash.
+    pair(same_hash);
     matched.into_iter().collect::<Option<_>>().ok_or(Invalid(
         "No se puede determinar de forma inequívoca qué cuenta bancaria nueva corresponde a cada cuenta existente.",
     ))
@@ -685,6 +694,56 @@ mod tests {
             unique_identities(&session),
             HashMap::from([("fifth".into(), "current".into())])
         );
+    }
+
+    #[test]
+    fn renewal_cannot_assign_a_shared_hash_by_link_order() {
+        let next = json!({"session_id":"new","accounts":[
+            {"uid":"new1","currency":"EUR","name":"Joint","identification_hash":"H"},
+            {"uid":"new2","currency":"EUR","name":"Joint"}
+        ]});
+        for order in [["old1", "old2"], ["old2", "old1"]] {
+            let mut db = Connection::open_in_memory().unwrap();
+            install_schema(&db);
+            let accounts = order.map(|uid| {
+                json!({
+                    "uid":uid,"currency":"EUR","name":"Joint","identification_hash":"H"
+                })
+            });
+            let old = json!({"session_id":"previous","accounts":accounts});
+            let id = create_connection(&mut db, &old, "Test", "ES").unwrap();
+            db.execute("UPDATE ledger_bankaccount SET remote_balance=100+id", [])
+                .unwrap();
+            let result = reconnect_with_history(&mut db, id, &next, |_| panic!("known hashes"));
+            assert!(matches!(result, Err(Invalid(message)) if message.contains("inequívoca")));
+            assert_eq!(StoredSession::load(&db, id).unwrap().id, "previous");
+            for (link_id, uid) in (1..).zip(order) {
+                assert!(db.query_row(
+                    "SELECT remote_uid=?1 AND identification_hash='H' AND account_id=id AND remote_balance=100+id
+                     FROM ledger_bankaccount WHERE id=?2",
+                    params![uid, link_id], |row| row.get::<_, bool>(0)
+                ).unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn stable_uid_or_unique_name_can_disambiguate_a_shared_hash() {
+        let links = [(1, "old", "A"), (2, "fixed", "B")].map(|(id, uid, name)| Link {
+            id,
+            uid: uid.into(),
+            hash: "H".into(),
+            name: name.into(),
+            currency: "EUR".into(),
+        });
+        for (uid, name) in [("fixed", "A"), ("rotated", "B")] {
+            let session = json!({"accounts":[
+                {"uid":uid,"currency":"EUR","name":name},
+                {"uid":"new","currency":"EUR","name":"Joint","identification_hash":"H"}
+            ]});
+            let matches = match_accounts(&links, authorized_accounts(&session, "Bank")).unwrap();
+            assert_eq!((matches[0].uid, matches[1].uid), ("new", uid));
+        }
     }
 
     #[test]

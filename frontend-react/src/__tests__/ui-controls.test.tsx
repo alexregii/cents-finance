@@ -1,16 +1,11 @@
-import {createRef} from "react";
+import {createRef, type MouseEvent} from "react";
 import {cleanup, fireEvent, render, screen} from "@testing-library/react";
-import {afterEach, describe, expect, it, vi} from "vitest";
+import {describe, expect, it, vi} from "vitest";
 import {Button, ButtonLink, IconButton, TextButton, TextLink} from "../ui/controls/Button";
 import {DecimalInput, FormField, Input, Select, Textarea} from "../ui/controls/FormField";
 import {OverflowMenu, OverflowMenuItem} from "../ui/controls/OverflowMenu";
 import {SegmentedControl, SegmentedItem} from "../ui/controls/SegmentedControl";
 import {PageHeader} from "../ui/layout/PageHeader";
-
-afterEach(() => {
-  cleanup();
-  vi.clearAllMocks();
-});
 
 describe("stable UI controls and layout", () => {
   it("preserves decimal separators in form data and enforces the original amount limits", () => {
@@ -67,8 +62,7 @@ describe("stable UI controls and layout", () => {
     expect(button).toHaveAttribute("type", "button");
 
     cleanup();
-    const onClick = vi.fn();
-    render(<Button loading loadingLabel="Guardando…" onClick={onClick}>Guardar</Button>);
+    render(<Button loading loadingLabel="Guardando…">Guardar</Button>);
     const loadingButton = screen.getByRole("button", {name: "Guardando…"});
     expect(loadingButton).toBeDisabled();
     expect(loadingButton).toHaveAttribute("aria-busy", "true");
@@ -124,13 +118,14 @@ describe("stable UI controls and layout", () => {
   it("respects the active dialog, keeps controlled callbacks fresh and closes links before navigation", () => {
     const first = vi.fn();
     const latest = vi.fn();
+    const onNavigate = vi.fn((event: MouseEvent<HTMLAnchorElement>) => {
+      event.preventDefault();
+      expect(latest).toHaveBeenLastCalledWith(false);
+      expect(screen.getByRole("button", {name: "Acciones"})).toHaveFocus();
+    });
     const menu = (onOpenChange: (open: boolean) => void) => <>
       <OverflowMenu label="Acciones" open onOpenChange={onOpenChange}>
-        <OverflowMenuItem as="a" href="#sintetico" onClick={(event) => {
-          event.preventDefault();
-          expect(latest).toHaveBeenLastCalledWith(false);
-          expect(screen.getByRole("button", {name: "Acciones"})).toHaveFocus();
-        }}>Ver operación</OverflowMenuItem>
+        <OverflowMenuItem as="a" href="#sintetico" onClick={onNavigate}>Ver operación</OverflowMenuItem>
       </OverflowMenu>
       <dialog open><button>Dentro del diálogo</button></dialog>
     </>;
@@ -144,7 +139,9 @@ describe("stable UI controls and layout", () => {
     expect(latest).toHaveBeenCalledExactlyOnceWith(false);
     expect(first).not.toHaveBeenCalled();
     latest.mockClear();
+    expect(onNavigate).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("link"));
+    expect(onNavigate).toHaveBeenCalledOnce();
     expect(latest).toHaveBeenCalledExactlyOnceWith(false);
   });
 

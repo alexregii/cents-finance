@@ -1,18 +1,10 @@
 .accounts-summary {
   display: grid;
-  grid-template-columns: minmax(18rem, 1fr) auto;
   align-items: stretch;
-  gap: 1rem;
-  padding-block: 1rem;
-  border-block: 1px solid var(--rule);
 }
 
 .accounts-summary dt {
   color: var(--ink-2);
-  font-size: 0.8125rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .accounts-summary dl {
@@ -26,23 +18,11 @@
 .accounts-summary dl div {
   display: grid;
   gap: 0.2rem;
-  padding-left: 0.8rem;
-  border-left: 1px solid var(--rule);
 }
 
 .accounts-summary dd {
   margin: 0;
-  font-size: 1.15rem;
-  font-weight: 800;
   font-variant-numeric: tabular-nums;
-}
-
-.accounts-summary dl div:first-child dd {
-  font-size: 1.28rem;
-}
-
-.accounts-summary .ui-button {
-  align-self: center;
 }
 
 .accounts-view {
@@ -185,12 +165,6 @@
   font-size: .835rem;
   font-weight: 450;
   color: var(--ink-2);
-}
-
-.accounts-management-grid .section-heading h2 {
-  font-size: .97rem;
-  font-weight: 565;
-  letter-spacing: -.02em;
 }
 
 .account-form-note {
@@ -650,14 +624,11 @@
 }
 
 .account-detail-history .account-detail-reconciliation-result {
-  display: grid;
-  gap: var(--space-xs);
   padding-block: var(--space-sm);
 }
 .account-detail-history .account-detail-reconciliation-result + .account-detail-reconciliation-result {
   border-top: 1px solid var(--ui-soft-line);
 }
-.account-detail-history dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
 
 .account-detail-reconciliation-actions {
   display: flex;
@@ -702,21 +673,11 @@
   line-height: 1.5;
 }
 
-.accounts-bank-setup .ui-input {
-  width: 100%;
-  min-width: 0;
-  font-size: 1rem;
-}
-
 .accounts-bank-address {
   display: grid;
   gap: .45rem;
 }
 
 .accounts-bank-address textarea {
-  min-width: 0;
-  width: 100%;
-  font-size: 1rem;
   overflow-wrap: anywhere;
-  resize: vertical;
 }

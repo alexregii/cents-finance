@@ -2,9 +2,9 @@
 //! Ceremony state never leaves this process. Each challenge has a single use.
 use super::routing::{Route, WRITE, api};
 use super::{
-    HttpResponse, RouteInput, auth_hash, auth_routes, body_json, csrf_token,
+    HttpResponse, RouteInput, auth_hash, auth_routes, body_json,
     http::{Request, coded_failure, request_headers},
-    login_response, mask_token, random_string, reply, session, session_key, verify_password,
+    random_string, reply, session, session_key, verify_password,
 };
 use chrono::Utc;
 use rusqlite::{Connection, TransactionBehavior, params};
@@ -464,11 +464,5 @@ fn finish_login(input: RouteInput<'_>, site: &Site, data: &Value) -> Option<Http
     let persistent = session::persistent_login(data);
     let (user, key) = session::insert_session(&tx, owner, username, &hash, now, persistent).ok()?;
     tx.commit().ok()?;
-    let csrf = csrf_token();
-    Some(login_response(
-        auth_routes::identity(input.request, Some(&user), &mask_token(&csrf), false),
-        &key,
-        &csrf,
-        persistent,
-    ))
+    Some(auth_routes::signed_in(input.request, user, key, persistent))
 }

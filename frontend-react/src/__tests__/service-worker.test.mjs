@@ -41,7 +41,13 @@ describe("PWA service worker cache", () => {
 
   it("keeps one previous build for open tabs and only serves its versioned assets", async () => {
     const network = vi.fn(async () => new Response("live"));
-    const {listeners, caches, clients} = createServiceWorker(network);
+    const {listeners, cache, caches, clients} = createServiceWorker(network);
+    const previous = {delete: vi.fn(async () => true)};
+    caches.open.mockImplementation(async (name) => {
+      if (name === "mis-cuentas-shell-v8") return previous;
+      expect(name).toBe("mis-cuentas-shell-build-1");
+      return cache;
+    });
     clients.matchAll.mockResolvedValue([{}, {}]);
     // A successful installation that never activated must not displace v8.
     caches.keys.mockResolvedValue(["mis-cuentas-shell-v8", "mis-cuentas-shell-unused", "unrelated", "mis-cuentas-shell-build-1"]);
@@ -49,6 +55,9 @@ describe("PWA service worker cache", () => {
     let task;
     listeners.get("activate")({waitUntil: (promise) => { task = promise; }});
     await task;
+    expect(cache.put).toHaveBeenCalledWith("/", expect.any(Response));
+    expect(cache.delete).toHaveBeenCalledExactlyOnceWith("/index.html");
+    expect(previous.delete).toHaveBeenCalledExactlyOnceWith("/");
     expect(caches.delete).toHaveBeenCalledExactlyOnceWith("mis-cuentas-shell-unused");
     expect(clients.claim).toHaveBeenCalledOnce();
     // A third worker may now be waiting, while the first tab still needs v8.
@@ -105,12 +114,16 @@ describe("PWA service worker cache", () => {
     expect(offlineSw.cache.delete).toHaveBeenCalledWith("/index.html");
     expect(offlineSw.caches.delete).toHaveBeenCalledExactlyOnceWith("mis-cuentas-shell-v8");
 
-    let navigationResponse;
-    offlineSw.listeners.get("fetch")?.({
-      request: {method: "GET", mode: "navigate", url: "https://app.test/"},
-      respondWith: (promise) => { void promise.then((response) => { navigationResponse = response; }); },
+    const request = {method: "GET", mode: "navigate", url: "https://app.test/"};
+    let navigationTask;
+    offlineSw.listeners.get("fetch")({
+      request,
+      respondWith: (promise) => { navigationTask = promise; },
     });
-    await vi.waitFor(() => expect(navigationResponse).toBeInstanceOf(Response));
+    const navigationResponse = await navigationTask;
+    expect(offlineFetch).toHaveBeenCalledExactlyOnceWith(request);
     expect(offlineSw.caches.match).toHaveBeenCalledWith("/", {cacheName: "mis-cuentas-shell-build-1"});
+    expect(navigationResponse).toBeInstanceOf(Response);
+    expect(await navigationResponse.text()).toBe("cached shell");
   });
 });

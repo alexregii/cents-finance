@@ -1,7 +1,7 @@
-import {cleanup, render, screen} from "@testing-library/react";
+import {render, screen} from "@testing-library/react";
 import {AG_CHARTS_LOCALE_EN_US, AG_CHARTS_LOCALE_ES_ES} from "ag-charts-locale";
 import {act} from "react";
-import {afterEach, describe, expect, it} from "vitest";
+import {describe, expect, it, vi} from "vitest";
 import {compactEuro, euro, formatDate, formatDateTimeShort, formatMonth, parseMoneyInput} from "../format";
 import {annualDueDate} from "../features/planning/planningDates";
 import {agChartLocaleText} from "../features/statistics/charts/engines/ag/agChartSetup";
@@ -30,11 +30,6 @@ function createMemoryStorage(initial: Record<string, string> = {}) {
 }
 
 describe("i18n catalogs and locale behavior", () => {
-  afterEach(() => {
-    cleanup();
-    setLocale("es", {persist: false});
-  });
-
   it("keeps full key, non-empty value, and placeholder parity between ES and EN", () => {
     const esKeys = Object.keys(es).sort();
     const enKeys = Object.keys(en).sort();
@@ -72,7 +67,13 @@ describe("i18n catalogs and locale behavior", () => {
     expect(detectBrowserLocale({languages: ["en-US", "es-ES"]})).toBe("en");
     expect(detectBrowserLocale({language: "es"})).toBe("es");
     expect(detectBrowserLocale({language: "de-DE"})).toBe("en");
-    expect(detectBrowserLocale(undefined)).toBe("en");
+    expect(detectBrowserLocale({})).toBe("en");
+    vi.stubGlobal("navigator", undefined);
+    try {
+      expect(detectBrowserLocale()).toBe("en");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("prioritizes stored preference over browser language and handles storage errors", () => {
@@ -94,18 +95,22 @@ describe("i18n catalogs and locale behavior", () => {
 
   it("formats currency, dates, and parses money inputs according to active locale", () => {
     setLocale("es", {persist: false});
-    expect(euro(1234.56)).toContain(",");
-    expect(formatDate("2026-10-15")).toMatch(/15/);
-    expect(formatMonth("2026-10-01").toLowerCase()).toContain("oct");
-    expect(formatDateTimeShort(new Date("2026-10-15T14:30:00Z"))).toBeTruthy();
+    const instant = new Date("2026-10-15T14:30:00Z");
+    const short = {dateStyle: "short", timeStyle: "short"} as const;
+    expect(euro(1234.56)).toContain("1234,56");
+    expect(formatDate("2026-10-15")).toBe("15/10/2026");
+    expect(formatMonth("2026-01-01")).toBe("enero de 2026");
+    expect(formatDateTimeShort(instant)).toBe(instant.toLocaleString("es-ES", short));
     expect(parseMoneyInput("1.234,56")).toBe(1234.56);
     expect(parseMoneyInput("1,234.56")).toBe(1234.56);
     expect(agChartLocaleText("es")).toBe(AG_CHARTS_LOCALE_ES_ES);
 
     setLocale("en", {persist: false});
     expect(euro(1234.56)).toContain("1,234.56");
-    expect(compactEuro(1500)).toContain("€");
-    expect(formatMonth("2026-01-01").toLowerCase()).toContain("jan");
+    expect(compactEuro(1500)).toBe("2K €");
+    expect(formatDate("2026-10-15")).toBe("10/15/2026");
+    expect(formatMonth("2026-01-01")).toBe("January 2026");
+    expect(formatDateTimeShort(instant)).toBe(instant.toLocaleString("en-US", short));
     expect(parseMoneyInput("1,234.56")).toBe(1234.56);
     expect(parseMoneyInput("1.234,56")).toBe(1234.56);
     expect(agChartLocaleText("en")).toBe(AG_CHARTS_LOCALE_EN_US);

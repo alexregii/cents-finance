@@ -1,7 +1,6 @@
-import type {Browser, Page, TestInfo} from "playwright/test";
+import type {Page} from "playwright/test";
 import {expect, installPageErrorGuard, openApp, openCreation, replaceControlledInput, runAppSteps, test} from "./helpers";
 
-const scenarioTimeout = 30_000;
 const authTestMode = process.env.E2E_AUTH_MODE === "1" || process.env.E2E_AUTH_TEST_MODE === "1";
 
 async function loginAsE2eOperator(page: Page) {
@@ -14,19 +13,11 @@ async function loginAsE2eOperator(page: Page) {
   await expect(page.getByRole("heading", {name: "Resumen"})).toBeVisible();
 }
 
-async function runNavigationSteps(
-  browser: Browser,
-  testInfo: TestInfo,
-  steps: ReadonlyArray<{title: string; run: (page: Page) => Promise<void>}>,
-) {
-  await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page), {defaultTimeoutMs: scenarioTimeout});
-}
-
 test("la navegación compartida conserva foco, historial y confirmaciones", async ({browser}, testInfo) => {
-  await runNavigationSteps(browser, testInfo, [
+  await runAppSteps(browser, testInfo, [
     {
       title: "la hoja Más navega en móvil y devuelve el foco al cerrarse",
-      run: async (page) => {
+      run: async (page: Page) => {
         const assertNoPageErrors = installPageErrorGuard(page);
         await page.setViewportSize({width: 390, height: 844});
         await loginAsE2eOperator(page);
@@ -68,7 +59,7 @@ test("la navegación compartida conserva foco, historial y confirmaciones", asyn
     },
     {
       title: "el historial del navegador recorre las secciones operativas",
-      run: async (page) => {
+      run: async (page: Page) => {
         const assertNoPageErrors = installPageErrorGuard(page);
         await page.setViewportSize({width: 1280, height: 900});
         await loginAsE2eOperator(page);
@@ -88,7 +79,7 @@ test("la navegación compartida conserva foco, historial y confirmaciones", asyn
     },
     {
       title: "la confirmación de datos sin conexión devuelve el foco a su disparador",
-      run: async (page) => {
+      run: async (page: Page) => {
         const assertNoPageErrors = installPageErrorGuard(page);
         await loginAsE2eOperator(page);
         await openApp(page, "/?tab=settings");
@@ -103,7 +94,7 @@ test("la navegación compartida conserva foco, historial y confirmaciones", asyn
         assertNoPageErrors();
       },
     },
-  ]);
+  ], (step, page) => step.run(page));
 });
 
 test("el alias de Automatizaciones conserva focus y rule al abrir Ajustes @webkit-only", async ({page}) => {
@@ -132,7 +123,11 @@ test("el alias de Automatizaciones conserva focus y rule al abrir Ajustes @webki
   await openApp(page, "/?tab=automations&focus=new-rule&rule=27");
   await expect(page.getByRole("heading", {name: "Ajustes", exact: true})).toBeVisible();
   await expect(page).toHaveURL((url) => url.searchParams.get("tab") === "settings" && url.searchParams.get("focus") === "new-rule" && url.searchParams.get("rule") === "27");
-  await expect(page.getByRole("textbox", {name: "Texto a reconocer"})).toBeFocused();
+  const editor = page.getByRole("dialog", {name: "Editar regla", exact: true});
+  await expect(editor).toBeVisible();
+  const description = editor.getByRole("textbox", {name: "Texto a reconocer", exact: true});
+  await expect(description).toBeFocused();
+  await expect(description).toHaveValue("SUPERMERCADO E2E");
   assertNoPageErrors();
 });
 
@@ -169,7 +164,7 @@ test("la diferencia de cierre bancario abre los movimientos de la cuenta y del d
   await openApp(page, `/?tab=accounts&account=${account.id}`);
   const comparison = page.getByRole("region", {name: "Comparación de cierres bancarios"});
   await expect(comparison.getByText(/Primera diferencia comprobable/)).toBeVisible();
-  await expect(comparison.getByLabel(/Diferencia bancaria:.*12,50/)).toBeVisible();
+  await expect(comparison.getByLabel(/^Diferencia bancaria: [−-]12,50\s+€$/)).toBeVisible();
   const ledgerResponse = page.waitForResponse((item) => {
     const {pathname, searchParams} = new URL(item.url());
     return pathname === "/api/transactions/" && searchParams.get("account") === String(account.id)

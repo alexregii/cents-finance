@@ -103,11 +103,11 @@ export function LoginScreen({
               <p className="auth-demo__title">{t("demo.banner")}</p>
               <dl className="auth-demo__credentials">
                 <div>
-                  <dt>{t("demo.credentials.user")}</dt>
+                  <dt>{t("auth.username")}</dt>
                   <dd><code>{DEMO_USERNAME}</code></dd>
                 </div>
                 <div>
-                  <dt>{t("demo.credentials.password")}</dt>
+                  <dt>{t("auth.password")}</dt>
                   <dd><code>{DEMO_PASSWORD}</code></dd>
                 </div>
               </dl>

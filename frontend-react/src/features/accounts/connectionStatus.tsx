@@ -10,8 +10,6 @@ import type {useBankConnectionSync} from "./useBankConnectionSync";
 const attentionSyncStatuses = ["error", "failed", "needs_reconnect", "reconnect_required"];
 const attentionStatuses = ["error", "needs_reconnect", "reconnect_required", "disconnected"];
 
-export const bankReconnectDeviceHint = () => t("accounts.reconnectHint");
-
 export const connectionNeedsAttention = (connection: Connection | null | undefined) => Boolean(connection?.last_error)
   || attentionSyncStatuses.includes(connection?.sync_status || "")
   || attentionStatuses.includes(connection?.status || "");
@@ -80,7 +78,7 @@ export function BankConnectionRow({connection, label, bank, needsAttention, onRe
       {active > 0 && inactive > 0 && <small>{tr(active === 1 ? "accounts.activeOne" : "accounts.activeMany", {count: active})} · {tr(inactive === 1 ? "accounts.inactivePausedOne" : "accounts.inactivePausedMany", {count: inactive})}</small>}
       {connection.authorized_until && <small>{tr("accounts.authorizedUntil", {date: formatDate(connection.authorized_until)})}</small>}
       {connection.last_error && <small className="field-error">{connection.last_error}</small>}
-      {reconnect && <small id={hintId}>{bankReconnectDeviceHint()}</small>}
+      {reconnect && <small id={hintId}>{tr("accounts.reconnectHint")}</small>}
       <div className="inline-actions">
         {reconnect ? (
           <Button variant="secondary" aria-describedby={hintId} disabled={syncing || bank.reconnectingId !== null} aria-busy={bank.reconnectingId === id || undefined} onClick={() => void bank.reconnect(id, onReconnect)}>

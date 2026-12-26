@@ -1,7 +1,6 @@
 .stats-overview,
 .stats-overview-primary,
-.stats-overview-secondary,
-.stats-category-layout {
+.stats-overview-secondary {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
@@ -125,7 +124,6 @@
 .donut-copy--selected {
   pointer-events: auto;
   text-decoration: none;
-  color: var(--ink-2);
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -284,8 +282,7 @@
 .stats-summary-panel.skeleton-panel { min-height: 8.5rem; }
 
 @container statistics (min-width: 42rem) {
-  .stats-overview,
-  .stats-category-layout {
+  .stats-overview {
     --stats-inset: 21px;
     --stats-gap: 24px;
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -14,6 +14,7 @@ export type TransactionFilterKey = LedgerFilterKey | "exactDescription" | "refun
 export type TransactionUrlFilters = Record<typeof filterParams[number][0], string> & {
   query: string;
   exactDescription?: string;
+  matchSubscription?: boolean;
   hasAttachment?: string;
   analytics: string;
   statisticsAttribution: StatisticsAttributionMode;
@@ -49,6 +50,7 @@ export function readTransactionFiltersFromUrl(params = new URLSearchParams(locat
   if (attribution === "purchase" || attribution === "report" || attribution === "income") filters.statisticsAttribution = attribution;
   const exact = params.get("exact_description") || (attribution === "purchase" ? params.get("description") : "");
   filters.exactDescription = exact || "";
+  if (exact && params.get("match_subscription") === "1") filters.matchSubscription = true;
   filters.query = params.get("q") || (!exact ? params.get("description") : "") || "";
   const analytics = params.get("analytics");
   if (analytics === "included" || analytics === "excluded") filters.analytics = analytics;
@@ -65,6 +67,7 @@ export function buildTransactionParams(filters: TransactionUrlFilters, {compact 
   add("q", filters.query.trim());
   add("has_attachment", filters.hasAttachment);
   add(forRoute ? "exact_description" : "description", filters.exactDescription?.trim());
+  if (filters.matchSubscription && filters.exactDescription?.trim()) add("match_subscription", "1");
   for (const [field, param] of filterParams) add(param, filters[field]);
   if (!compact || filters.analytics !== "all") add("analytics", filters.analytics);
   add("statistics_attribution", filters.statisticsAttribution);

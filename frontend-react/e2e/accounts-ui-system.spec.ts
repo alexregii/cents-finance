@@ -1,5 +1,6 @@
-import type {Page} from "playwright/test";
-import {expect, focusMotionPairwiseStates, installPageErrorGuard, openApp, appStep, test, toggleAmounts} from "./helpers";
+import type {Locator, Page} from "playwright/test";
+import {controlGeometry} from "./dashboard-helpers";
+import {expect, focusMotionPairwiseStates, installPageErrorGuard, openApp, appStep, submitAgain, test, toggleAmounts} from "./helpers";
 
 const accountFocusViewports = [{label: "móvil", width: 390, height: 844}, {label: "desktop", width: 1280, height: 900}] as const;
 
@@ -29,29 +30,44 @@ function addAccountMatrix<Scenario extends {
     const {viewport, input, reducedMotion} = scenario;
     const browserTag = assignedBrowser(viewport, reducedMotion);
     const stepTitle = `${title}: ${[viewport.label, input, reducedMotion ? "movimiento reducido" : "movimiento normal"].filter(Boolean).join(" / ")}`;
-    addAccountStep(browserTag, stepTitle, (page) => run(scenario, page));
+    addAccountStep(browserTag, stepTitle, async (page) => {
+      await page.setViewportSize({width: viewport.width, height: viewport.height});
+      await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
+      await run(scenario, page);
+    });
   }
 }
 
-function submitAgain(element: Element) {
-  if (!(element instanceof HTMLFormElement)) throw new Error("Se esperaba un formulario");
-  element.requestSubmit(element.querySelector<HTMLButtonElement>("button[type=submit]"));
+function requestGate() {
+  let release!: () => void;
+  let start!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  const started = new Promise<void>((resolve) => { start = resolve; });
+  return {release, start, released, started};
 }
 
-async function stableControlGeometry(page: import("playwright/test").Page) {
-  return page.locator("#main-content").evaluate((main) => {
-    const visible = (element: Element) => {
-      const style = getComputedStyle(element);
-      return style.display !== "none" && style.visibility !== "hidden" && element.getClientRects().length > 0;
-    };
-    const controls = [...main.querySelectorAll<HTMLElement>(".ui-button, .ui-icon-button, .ui-text-button, .ui-input, .ui-select")].filter(visible);
-    return {
-      heights: controls.map((control) => control.getBoundingClientRect().height),
-      legacyControls: main.querySelectorAll(".button, .icon-button, .text-button").length,
-      documentWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
-      viewportWidth: document.documentElement.clientWidth,
-    };
-  });
+async function checkPendingEditor(
+  submit: Locator, nameInput: Locator, requestCount: () => number,
+  failure: ReturnType<typeof requestGate>, phase: string,
+) {
+  try {
+    await expect(submit).toBeFocused();
+    await expect(submit).not.toHaveAttribute("disabled");
+    await expect(submit).toHaveAttribute("aria-disabled", "true");
+    await expect(submit).toHaveAttribute("aria-busy", "true");
+    await expect(nameInput).toHaveAttribute("readonly", "");
+    const pendingBox = await submit.boundingBox();
+    if (!pendingBox) throw new Error(`El botón Guardar cuenta no está visible durante ${phase}.`);
+    await submit.page().mouse.click(pendingBox.x + pendingBox.width / 2, pendingBox.y + pendingBox.height / 2);
+    expect(requestCount()).toBe(1);
+    return pendingBox.y;
+  } finally {
+    failure.release();
+  }
+}
+
+function stableControlGeometry(page: Page) {
+  return controlGeometry(page, ".ui-button, .ui-icon-button, .ui-text-button, .ui-input, .ui-select", ".button, .icon-button, .text-button");
 }
 
 test("Cuentas consume controles estables en móvil y desktop @chromium-only", {tag: "@app-critical"}, async ({page}, testInfo) => {
@@ -148,10 +164,8 @@ test("una cuenta inactiva se puede recuperar sin mezclar su saldo con el total",
   assertNoPageErrors();
 });
 
-addAccountMatrix("Añadir cuenta traslada el foco al formulario", accountPairwiseScenarios, async ({viewport, input, reducedMotion}, page) => {
+addAccountMatrix("Añadir cuenta traslada el foco al formulario", accountPairwiseScenarios, async ({input}, page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
-  await page.setViewportSize({width: viewport.width, height: viewport.height});
-  await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
   await openApp(page, "/?tab=accounts");
   const addAccount = page.getByRole("button", {name: "Añadir cuenta"});
   await addAccount.scrollIntoViewIfNeeded();
@@ -182,10 +196,8 @@ addAccountMatrix("Añadir cuenta traslada el foco al formulario", accountPairwis
   assertNoPageErrors();
 });
 
-addAccountMatrix("Sincronización bancaria conserva foco y ancla", accountMotionScenarios, async ({viewport, reducedMotion}, page) => {
+addAccountMatrix("Sincronización bancaria conserva foco y ancla", accountMotionScenarios, async (_, page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
-  await page.setViewportSize({width: viewport.width, height: viewport.height});
-  await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
   let serverSyncStatus = "idle";
   let bootstrapPayload: Promise<Record<string, unknown>> | null = null;
   await page.route("**/api/bootstrap/", async (route) => {
@@ -214,24 +226,19 @@ addAccountMatrix("Sincronización bancaria conserva foco y ancla", accountMotion
   });
 
   let requestCount = 0;
-  let releaseFailure!: () => void;
-  let reachFailure!: () => void;
-  let releaseSuccess!: () => void;
-  let reachSuccess!: () => void;
-  const failureReached = new Promise<void>((resolve) => {reachFailure = resolve;});
-  const failureReleased = new Promise<void>((resolve) => {releaseFailure = resolve;});
-  const successReached = new Promise<void>((resolve) => {reachSuccess = resolve;});
-  const successReleased = new Promise<void>((resolve) => {releaseSuccess = resolve;});
+  const failure = requestGate();
+  const success = requestGate();
   await page.route("**/api/bank-connections/444/sync/async/", async (route) => {
+    expect(route.request().method()).toBe("POST");
     requestCount += 1;
     if (requestCount === 1) {
-      reachFailure();
-      await failureReleased;
+      failure.start();
+      await failure.released;
       await route.fulfill({status: 503, contentType: "application/json", body: JSON.stringify({error: "No se pudo sincronizar el banco."})});
       return;
     }
-    reachSuccess();
-    await successReleased;
+    success.start();
+    await success.released;
     serverSyncStatus = "syncing";
     await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({ok: true})});
   });
@@ -245,14 +252,14 @@ addAccountMatrix("Sincronización bancaria conserva foco y ancla", accountMotion
   await sync.focus();
   const initialTop = await sync.evaluate((element) => element.getBoundingClientRect().top);
   await sync.press("Enter");
-  await failureReached;
+  await failure.started;
   await expect(sync).toBeFocused();
   await expect(sync).toHaveAttribute("aria-busy", "true");
   await expect(sync).toHaveAttribute("aria-disabled", "true");
   expect(await sync.evaluate((element: HTMLButtonElement) => element.disabled)).toBe(false);
   await sync.evaluate((element) => element.dispatchEvent(new MouseEvent("click", {bubbles: true})));
   expect(requestCount).toBe(1);
-  releaseFailure();
+  failure.release();
 
   const alert = row.getByRole("alert");
   await expect(alert).toContainText("No se pudo sincronizar el banco.");
@@ -262,11 +269,11 @@ addAccountMatrix("Sincronización bancaria conserva foco y ancla", accountMotion
   expect(Math.abs(errorTop - initialTop)).toBeLessThan(1.5);
 
   await sync.press("Enter");
-  await successReached;
+  await success.started;
   expect(requestCount).toBe(2);
   await expect(sync).toHaveAttribute("aria-busy", "true");
   await expect(alert).toHaveCount(0);
-  releaseSuccess();
+  success.release();
 
   await expect(page.getByRole("status").filter({hasText: "Sincronización solicitada."})).toBeVisible();
   await expect(row.getByRole("status")).toHaveText("Sincronizando…");
@@ -277,10 +284,8 @@ addAccountMatrix("Sincronización bancaria conserva foco y ancla", accountMotion
   assertNoPageErrors();
 });
 
-addAccountMatrix("Desconectar banco conserva el diálogo y permite reintentar", accountPairwiseScenarios, async ({viewport, input, reducedMotion}, page) => {
+addAccountMatrix("Desconectar banco conserva el diálogo y permite reintentar", accountPairwiseScenarios, async ({input}, page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
-  await page.setViewportSize({width: viewport.width, height: viewport.height});
-  await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
   let connectionPresent = true;
   let bootstrapPayload: Promise<Record<string, unknown>> | null = null;
   await page.route("**/api/bootstrap/", async (route) => {
@@ -306,24 +311,19 @@ addAccountMatrix("Desconectar banco conserva el diálogo y permite reintentar", 
   });
 
   let requestCount = 0;
-  let releaseFailure!: () => void;
-  let reachFailure!: () => void;
-  let releaseSuccess!: () => void;
-  let reachSuccess!: () => void;
-  const failureReached = new Promise<void>((resolve) => {reachFailure = resolve;});
-  const failureReleased = new Promise<void>((resolve) => {releaseFailure = resolve;});
-  const successReached = new Promise<void>((resolve) => {reachSuccess = resolve;});
-  const successReleased = new Promise<void>((resolve) => {releaseSuccess = resolve;});
+  const failure = requestGate();
+  const success = requestGate();
   await page.route("**/api/bank-connections/444/disconnect/", async (route) => {
+    expect(route.request().method()).toBe("POST");
     requestCount += 1;
     if (requestCount === 1) {
-      reachFailure();
-      await failureReleased;
+      failure.start();
+      await failure.released;
       await route.fulfill({status: 503, contentType: "application/json", body: JSON.stringify({error: "No se pudo confirmar la revocación remota. El estado local no ha cambiado; puedes volver a intentarlo."})});
       return;
     }
-    reachSuccess();
-    await successReleased;
+    success.start();
+    await success.released;
     connectionPresent = false;
     await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({ok: true})});
   });
@@ -340,13 +340,13 @@ addAccountMatrix("Desconectar banco conserva el diálogo y permite reintentar", 
   const panelTopBefore = await page.locator("#bank-connections").evaluate((element) => element.getBoundingClientRect().top);
   if (input === "teclado") await confirm.press("Enter");
   else await confirm.click();
-  await failureReached;
+  await failure.started;
   await expect(confirm).toHaveAttribute("aria-busy", "true");
   await expect(confirm).toHaveAttribute("aria-disabled", "true");
   expect(await confirm.evaluate((element: HTMLButtonElement) => element.disabled)).toBe(false);
   await confirm.evaluate((element) => element.dispatchEvent(new MouseEvent("click", {bubbles: true})));
   expect(requestCount).toBe(1);
-  releaseFailure();
+  failure.release();
 
   const alert = dialog.getByRole("alert");
   await expect(alert).toContainText("No se pudo confirmar la revocación remota. El estado local no ha cambiado; puedes volver a intentarlo.");
@@ -359,11 +359,11 @@ addAccountMatrix("Desconectar banco conserva el diálogo y permite reintentar", 
 
   if (input === "teclado") await confirm.press("Enter");
   else await confirm.click();
-  await successReached;
+  await success.started;
   expect(requestCount).toBe(2);
   await expect(confirm).toHaveAttribute("aria-busy", "true");
   await expect(alert).toHaveCount(0);
-  releaseSuccess();
+  success.release();
 
   await expect(dialog).not.toBeVisible();
   await expect(row).toHaveCount(0);
@@ -375,10 +375,8 @@ addAccountMatrix("Desconectar banco conserva el diálogo y permite reintentar", 
   assertNoPageErrors();
 });
 
-addAccountMatrix("Autorización bancaria conserva foco y permite reintentar", accountPairwiseScenarios, async ({viewport, input, reducedMotion}, page) => {
+addAccountMatrix("Autorización bancaria conserva foco y permite reintentar", accountPairwiseScenarios, async ({input}, page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
-  await page.setViewportSize({width: viewport.width, height: viewport.height});
-  await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
   await page.route("**/api/bootstrap/", async (route) => {
     const response = await route.fetch();
     const payload = await response.json() as {review: {has_banking_configured: boolean}};
@@ -388,33 +386,21 @@ addAccountMatrix("Autorización bancaria conserva foco y permite reintentar", ac
 
   let directoryRequests = 0;
   let authorizationRequests = 0;
-  let releaseDirectoryFailure!: () => void;
-  let reachDirectoryFailure!: () => void;
-  let releaseDirectorySuccess!: () => void;
-  let reachDirectorySuccess!: () => void;
-  let releaseAuthorizationFailure!: () => void;
-  let reachAuthorizationFailure!: () => void;
-  let releaseAuthorizationSuccess!: () => void;
-  let reachAuthorizationSuccess!: () => void;
-  const directoryFailureReached = new Promise<void>((resolve) => {reachDirectoryFailure = resolve;});
-  const directoryFailureReleased = new Promise<void>((resolve) => {releaseDirectoryFailure = resolve;});
-  const directorySuccessReached = new Promise<void>((resolve) => {reachDirectorySuccess = resolve;});
-  const directorySuccessReleased = new Promise<void>((resolve) => {releaseDirectorySuccess = resolve;});
-  const authorizationFailureReached = new Promise<void>((resolve) => {reachAuthorizationFailure = resolve;});
-  const authorizationFailureReleased = new Promise<void>((resolve) => {releaseAuthorizationFailure = resolve;});
-  const authorizationSuccessReached = new Promise<void>((resolve) => {reachAuthorizationSuccess = resolve;});
-  const authorizationSuccessReleased = new Promise<void>((resolve) => {releaseAuthorizationSuccess = resolve;});
+  const directoryFailure = requestGate();
+  const directorySuccess = requestGate();
+  const authorizationFailure = requestGate();
+  const authorizationSuccess = requestGate();
   await page.route("**/api/bank-connect/**", async (route) => {
     if (route.request().method() === "GET") {
       directoryRequests += 1;
       if (directoryRequests === 1) {
-        reachDirectoryFailure();
-        await directoryFailureReleased;
+        directoryFailure.start();
+        await directoryFailure.released;
         await route.fulfill({status: 503, contentType: "application/json", body: JSON.stringify({error: "No se pudo cargar el directorio bancario."})});
         return;
       }
-      reachDirectorySuccess();
-      await directorySuccessReleased;
+      directorySuccess.start();
+      await directorySuccess.released;
       const country = directoryRequests === 2 ? "ES" : "FR";
       const banks = [{name: "Banco Estable E2E", country}];
       if (country === "FR") {
@@ -423,18 +409,19 @@ addAccountMatrix("Autorización bancaria conserva foco y permite reintentar", ac
       await route.fulfill({json: {ok: true, configured: true, countries: ["ES", "FR"], country, banks}});
       return;
     }
+    expect(route.request().method()).toBe("POST");
     authorizationRequests += 1;
     const input = route.request().postDataJSON() as {return_to: string};
     expect(input).toMatchObject({bank_country: "FR", bank_name: "Banco Estable E2E"});
     expect(input.return_to).toBe(`${new URL(page.url()).origin}/?tab=accounts`);
     if (authorizationRequests === 1) {
-      reachAuthorizationFailure();
-      await authorizationFailureReleased;
+      authorizationFailure.start();
+      await authorizationFailure.released;
       await route.fulfill({status: 503, contentType: "application/json", body: JSON.stringify({error: "No se pudo autorizar con el banco."})});
       return;
     }
-    reachAuthorizationSuccess();
-    await authorizationSuccessReleased;
+    authorizationSuccess.start();
+    await authorizationSuccess.released;
     await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({ok: true, url: "https://bank.example.test/authorize?state=e2e"})});
   });
   await page.route("https://bank.example.test/**", (route) => route.fulfill({status: 200, contentType: "text/html", body: "<title>Bank authorization</title>"}));
@@ -446,11 +433,11 @@ addAccountMatrix("Autorización bancaria conserva foco y permite reintentar", ac
   await openBank.focus();
   if (input === "teclado") await openBank.press("Enter");
   else await openBank.click();
-  await directoryFailureReached;
+  await directoryFailure.started;
   await expect(closeBank).toBeFocused();
   await expect(panel.locator('[aria-busy="true"]')).toBeVisible();
   const directoryScroll = await page.evaluate(() => window.scrollY);
-  releaseDirectoryFailure();
+  directoryFailure.release();
 
   await expect(panel.getByRole("alert")).toContainText("No se pudo cargar el directorio bancario.");
   const retryDirectory = panel.getByRole("button", {name: /Reintentar carga de bancos|Cargando bancos/});
@@ -461,12 +448,12 @@ addAccountMatrix("Autorización bancaria conserva foco y permite reintentar", ac
     await retryDirectory.focus();
     await retryDirectory.press("Enter");
   } else await retryDirectory.click();
-  await directorySuccessReached;
+  await directorySuccess.started;
   await expect(retryDirectory).toHaveAttribute("aria-busy", "true");
   await expect(retryDirectory).toHaveAttribute("aria-disabled", "true");
   expect(await retryDirectory.evaluate((element: HTMLButtonElement) => element.disabled)).toBe(false);
   await expect(retryDirectory).toBeFocused();
-  releaseDirectorySuccess();
+  directorySuccess.release();
   const bankSelect = panel.getByRole("combobox", {name: "Banco", exact: true});
   await expect(bankSelect).toHaveValue("Banco Estable E2E");
   await expect(bankSelect).toBeFocused();
@@ -476,7 +463,10 @@ addAccountMatrix("Autorización bancaria conserva foco y permite reintentar", ac
   await country.selectOption("FR");
   await changed;
   await expect(country).toHaveValue("FR");
+  const options = bankSelect.locator("option");
+  await expect(options).toHaveCount(13);
   await panel.getByRole("searchbox", {name: "Buscar banco"}).fill("estable");
+  await expect(options).toHaveText(["Banco Estable E2E"]);
   await expect(bankSelect).toHaveValue("Banco Estable E2E");
 
   const submit = panel.getByRole("button", {name: /Autorizar con mi banco|Redirigiendo/});
@@ -485,7 +475,7 @@ addAccountMatrix("Autorización bancaria conserva foco y permite reintentar", ac
   const submitScroll = await page.evaluate(() => window.scrollY);
   if (input === "teclado") await submit.press("Enter");
   else await submit.click();
-  await authorizationFailureReached;
+  await authorizationFailure.started;
   await expect(submit).toHaveAttribute("aria-busy", "true");
   await expect(submit).toHaveAttribute("aria-disabled", "true");
   expect(await submit.evaluate((element: HTMLButtonElement) => element.disabled)).toBe(false);
@@ -493,7 +483,7 @@ addAccountMatrix("Autorización bancaria conserva foco y permite reintentar", ac
   await form.evaluate(submitAgain);
   expect(authorizationRequests).toBe(1);
   await expect(submit).toBeFocused();
-  releaseAuthorizationFailure();
+  authorizationFailure.release();
 
   await expect(form.getByRole("alert")).toContainText("No se pudo autorizar con el banco.");
   await expect(bankSelect).toHaveValue("Banco Estable E2E");
@@ -504,19 +494,17 @@ addAccountMatrix("Autorización bancaria conserva foco y permite reintentar", ac
 
   if (input === "teclado") await submit.press("Enter");
   else await submit.click();
-  await authorizationSuccessReached;
+  await authorizationSuccess.started;
   expect(authorizationRequests).toBe(2);
   await expect(submit).toHaveAttribute("aria-busy", "true");
-  releaseAuthorizationSuccess();
+  authorizationSuccess.release();
   await page.waitForURL("https://bank.example.test/authorize?state=e2e");
   await expect(page).toHaveTitle("Bank authorization");
   assertNoPageErrors();
 });
 
-addAccountMatrix("Alta de cuenta conserva foco y borrador", accountMotionScenarios, async ({viewport, reducedMotion}, page) => {
+addAccountMatrix("Alta de cuenta conserva foco y borrador", accountMotionScenarios, async ({reducedMotion}, page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
-  await page.setViewportSize({width: viewport.width, height: viewport.height});
-  await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
   await page.clock.install();
   let accountTemplate: Record<string, unknown> | null = null;
   let createdAccount: Record<string, unknown> | null = null;
@@ -529,20 +517,14 @@ addAccountMatrix("Alta de cuenta conserva foco y borrador", accountMotionScenari
   });
 
   let requestCount = 0;
-  let releaseFailure!: () => void;
-  let reachFailure!: () => void;
-  let releaseSuccess!: () => void;
-  let reachSuccess!: () => void;
-  const failureReached = new Promise<void>((resolve) => {reachFailure = resolve;});
-  const failureReleased = new Promise<void>((resolve) => {releaseFailure = resolve;});
-  const successReached = new Promise<void>((resolve) => {reachSuccess = resolve;});
-  const successReleased = new Promise<void>((resolve) => {releaseSuccess = resolve;});
+  const failure = requestGate();
+  const success = requestGate();
   await page.route("**/api/accounts/", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     requestCount += 1;
     if (requestCount === 1) {
-      reachFailure();
-      await failureReleased;
+      failure.start();
+      await failure.released;
       await route.fulfill({status: 503, contentType: "application/json", body: JSON.stringify({error: "No se pudo crear la cuenta."})});
       return;
     }
@@ -561,8 +543,8 @@ addAccountMatrix("Alta de cuenta conserva foco y borrador", accountMotionScenari
       active: input.active,
       bank_link: null,
     };
-    reachSuccess();
-    await successReleased;
+    success.start();
+    await success.released;
     await route.fulfill({status: 201, contentType: "application/json", body: JSON.stringify({ok: true, account: createdAccount})});
   });
 
@@ -575,22 +557,8 @@ addAccountMatrix("Alta de cuenta conserva foco y borrador", accountMotionScenari
   await submit.evaluate((element) => element.scrollIntoView({block: "center", behavior: "auto"}));
   await submit.focus();
   await submit.press("Enter");
-  await failureReached;
-  let submitTopDuringFailure = 0;
-  try {
-    await expect(submit).toBeFocused();
-    await expect(submit).not.toHaveAttribute("disabled");
-    await expect(submit).toHaveAttribute("aria-disabled", "true");
-    await expect(submit).toHaveAttribute("aria-busy", "true");
-    await expect(nameInput).toHaveAttribute("readonly", "");
-    submitTopDuringFailure = await submit.evaluate((element) => element.getBoundingClientRect().top);
-    const pendingBox = await submit.boundingBox();
-    if (!pendingBox) throw new Error("El botón Guardar cuenta no está visible durante el envío.");
-    await page.mouse.click(pendingBox.x + pendingBox.width / 2, pendingBox.y + pendingBox.height / 2);
-    expect(requestCount).toBe(1);
-  } finally {
-    releaseFailure();
-  }
+  await failure.started;
+  const submitTopDuringFailure = await checkPendingEditor(submit, nameInput, () => requestCount, failure, "el envío");
 
   await expect(page.getByRole("alert")).toContainText("No se pudo crear la cuenta.");
   await expect(nameInput).toHaveValue("Cuenta temporal de estabilidad");
@@ -602,7 +570,7 @@ addAccountMatrix("Alta de cuenta conserva foco y borrador", accountMotionScenari
   expect(Math.abs(submitTopAfterError - submitTopDuringFailure)).toBeLessThanOrEqual(5);
 
   await submit.press("Enter");
-  await successReached;
+  await success.started;
   try {
     await expect(submit).toBeFocused();
     await expect(submit).toHaveAttribute("aria-busy", "true");
@@ -639,7 +607,7 @@ addAccountMatrix("Alta de cuenta conserva foco y borrador", accountMotionScenari
       });
     }, "Cuenta temporal de estabilidad");
   } finally {
-    releaseSuccess();
+    success.release();
   }
 
   const newAccount = page.locator(".account-card").filter({hasText: "Cuenta temporal de estabilidad"});
@@ -655,46 +623,45 @@ addAccountMatrix("Alta de cuenta conserva foco y borrador", accountMotionScenari
   const intermediateOpacities = opacities.filter((opacity) => opacity > 0.01 && opacity < 0.99);
   if (reducedMotion) expect(intermediateOpacities).toHaveLength(0);
   else expect(intermediateOpacities.length).toBeGreaterThan(0);
+  const layout = page.locator(".account-card-layout").filter({has: newAccount});
+  await layout.evaluate(async (card) => {
+    await Promise.allSettled(card.getAnimations().map((animation) => animation.finished));
+  });
+  await expect(layout).toHaveCSS("opacity", "1");
   assertNoPageErrors();
 });
 
-addAccountMatrix("Edición de cuenta conserva foco y borrador", accountMotionScenarios, async ({viewport, reducedMotion}, page) => {
+addAccountMatrix("Edición de cuenta conserva foco y borrador", accountMotionScenarios, async (_, page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
-  await page.setViewportSize({width: viewport.width, height: viewport.height});
-  await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
   let accountTemplate: Record<string, unknown> | null = null;
   let updatedAccount: Record<string, unknown> | null = null;
   await page.route("**/api/bootstrap/", async (route) => {
     const response = await route.fetch();
     const payload = await response.json() as {accounts: Array<Record<string, unknown>>};
     accountTemplate ||= payload.accounts.find((account) => account.name === "Cuenta diaria E2E") || payload.accounts[0] || null;
-    if (updatedAccount) payload.accounts = payload.accounts.map((account) => account.id === updatedAccount?.id ? updatedAccount : account);
+    const edited = updatedAccount;
+    if (edited) payload.accounts = payload.accounts.map((account) => account.id === edited.id ? edited : account);
     await route.fulfill({response, body: JSON.stringify(payload)});
   });
 
   let requestCount = 0;
-  let releaseFailure!: () => void;
-  let reachFailure!: () => void;
-  let releaseSuccess!: () => void;
-  let reachSuccess!: () => void;
-  const failureReached = new Promise<void>((resolve) => {reachFailure = resolve;});
-  const failureReleased = new Promise<void>((resolve) => {releaseFailure = resolve;});
-  const successReached = new Promise<void>((resolve) => {reachSuccess = resolve;});
-  const successReleased = new Promise<void>((resolve) => {releaseSuccess = resolve;});
+  const failure = requestGate();
+  const success = requestGate();
   await page.route("**/api/accounts/**", async (route) => {
     if (route.request().method() !== "PATCH") return route.continue();
+    expect(new URL(route.request().url()).pathname).toBe("/api/accounts/1/");
     requestCount += 1;
     if (requestCount === 1) {
-      reachFailure();
-      await failureReleased;
+      failure.start();
+      await failure.released;
       await route.fulfill({status: 503, contentType: "application/json", body: JSON.stringify({error: "No se pudo actualizar la cuenta."})});
       return;
     }
     const input = route.request().postDataJSON() as Record<string, unknown>;
     if (!accountTemplate) throw new Error("Falta la plantilla de cuenta de la fixture.");
     updatedAccount = {...accountTemplate, ...input};
-    reachSuccess();
-    await successReleased;
+    success.start();
+    await success.released;
     await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({ok: true, account: updatedAccount})});
   });
 
@@ -709,22 +676,8 @@ addAccountMatrix("Edición de cuenta conserva foco y borrador", accountMotionSce
   await submit.evaluate((element) => element.scrollIntoView({block: "center", behavior: "auto"}));
   await submit.focus();
   await submit.click();
-  await failureReached;
-  let submitTopDuringFailure = 0;
-  try {
-    await expect(submit).toBeFocused();
-    await expect(submit).not.toHaveAttribute("disabled");
-    await expect(submit).toHaveAttribute("aria-disabled", "true");
-    await expect(submit).toHaveAttribute("aria-busy", "true");
-    await expect(nameInput).toHaveAttribute("readonly", "");
-    submitTopDuringFailure = await submit.evaluate((element) => element.getBoundingClientRect().top);
-    const pendingBox = await submit.boundingBox();
-    if (!pendingBox) throw new Error("El botón Guardar cuenta no está visible durante la edición.");
-    await page.mouse.click(pendingBox.x + pendingBox.width / 2, pendingBox.y + pendingBox.height / 2);
-    expect(requestCount).toBe(1);
-  } finally {
-    releaseFailure();
-  }
+  await failure.started;
+  const submitTopDuringFailure = await checkPendingEditor(submit, nameInput, () => requestCount, failure, "la edición");
 
   await expect(page.getByRole("alert")).toContainText("No se pudo actualizar la cuenta.");
   await expect(nameInput).toHaveValue("Cuenta diaria E2E editada");
@@ -736,13 +689,13 @@ addAccountMatrix("Edición de cuenta conserva foco y borrador", accountMotionSce
   expect(Math.abs(submitTopAfterError - submitTopDuringFailure)).toBeLessThanOrEqual(5);
 
   await submit.click();
-  await successReached;
+  await success.started;
   try {
     await expect(submit).toBeFocused();
     await expect(submit).toHaveAttribute("aria-busy", "true");
     expect(requestCount).toBe(2);
   } finally {
-    releaseSuccess();
+    success.release();
   }
 
   await expect(page.locator(".account-card").filter({hasText: "Cuenta diaria E2E editada"}).first()).toBeVisible();
@@ -765,8 +718,9 @@ test("los saldos largos del detalle caben en su columna y la privacidad oculta s
   await expect(summary.getByLabel(/Saldo actual: -1\.234\.567,89/)).toBeVisible();
   for (const width of [320, 390, 768, 1024]) {
     await page.setViewportSize({width, height: 800});
-    const overlaps = await summary.locator("dl > div").evaluateAll((cells) => cells.some((cell) => cell.scrollWidth > cell.clientWidth + 1));
-    expect(overlaps, `Saldos solapados a ${width}px`).toBe(false);
+    const overflow = await summary.locator("dl > div").evaluateAll((cells) => cells.map((cell) => cell.scrollWidth - cell.clientWidth));
+    expect(overflow).toHaveLength(4);
+    expect(Math.max(...overflow), `Saldos solapados a ${width}px`).toBeLessThanOrEqual(1);
   }
   await toggleAmounts(page, true);
   await expect(summary.locator("[data-long-amount]")).toHaveCount(0);
@@ -805,7 +759,7 @@ test("el detalle recupera las comprobaciones por fecha sin recortar los importes
   expect(await result.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
   const activity = detail.locator(".account-detail-activity");
   await expect(activity.getByRole("heading", {name: "Movimientos recientes"})).toBeVisible();
-  expect(await activity.evaluate((node) => node.parentElement!.clientWidth - node.offsetWidth)).toBeLessThanOrEqual(1);
+  expect(await activity.evaluate((node: HTMLElement) => node.parentElement!.clientWidth - node.offsetWidth)).toBeLessThanOrEqual(1);
   await toggleAmounts(page, true);
   await expect(detail).not.toContainText(/4321,98|1234,56/);
   await historyTrigger.click();
@@ -867,14 +821,11 @@ addAccountStep("@chromium-only", "los diagnósticos de conciliación abren las c
   });
 
   const openAccountDetail = async () => {
+    await openApp(page, "/?tab=accounts");
     await page.locator(".account-card").filter({hasText: "Cuenta diaria E2E"}).getByRole("button", {name: "Abrir detalle"}).click();
     await expect(page.getByRole("heading", {name: "Cuenta diaria E2E"})).toBeVisible();
   };
-  const returnToAccount = async () => {
-    await openApp(page, "/?tab=accounts");
-  };
 
-  await openApp(page, "/?tab=accounts");
   await openAccountDetail();
   await page.getByRole("button", {name: "Revisar movimientos bancarios pendientes (2)"}).click();
   await expect(page).toHaveURL(/tab=review/);
@@ -883,7 +834,6 @@ addAccountStep("@chromium-only", "los diagnósticos de conciliación abren las c
   await expect(page.locator('[data-review-item^="csv:"]')).toHaveCount(0);
   await expect(page.getByText("Compra bancaria con señal E2E")).toBeVisible();
 
-  await returnToAccount();
   await openAccountDetail();
   await page.getByRole("button", {name: "Revisar importaciones pendientes (3)"}).click();
   await expect(page).toHaveURL(/tab=review/);
@@ -892,7 +842,6 @@ addAccountStep("@chromium-only", "los diagnósticos de conciliación abren las c
   await expect(page.locator('[data-review-item^="bank:"]')).toHaveCount(0);
   await expect(page.getByText("Compra CSV duplicada E2E")).toBeVisible();
 
-  await returnToAccount();
   await openAccountDetail();
   await page.getByRole("button", {name: "Revisar posibles duplicados (1)"}).click();
   await expect(page).toHaveURL(/tab=review/);
@@ -909,13 +858,7 @@ addAccountStep("@webkit-only", "el detalle conserva estructura, borrador, foco y
   const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 700});
 
-  const gates = [0, 1].map(() => {
-    let release!: () => void;
-    let start!: () => void;
-    const released = new Promise<void>((resolve) => { release = resolve; });
-    const started = new Promise<void>((resolve) => { start = resolve; });
-    return {release, start, released, started};
-  });
+  const gates = [requestGate(), requestGate()];
   let detailReads = 0;
   await openApp(page, "/?tab=accounts");
   await page.locator(".account-card").filter({hasText: "Cuenta diaria E2E"}).getByRole("button", {name: "Abrir detalle"}).click();
@@ -936,7 +879,10 @@ addAccountStep("@webkit-only", "el detalle conserva estructura, borrador, foco y
     }
     return route.fulfill({status: 503, contentType: "application/json", body: JSON.stringify({error: "Fallo de refresco simulado."})});
   });
-  await page.route("**/api/bank-connections/1/sync/async/", (route) => route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({ok: true})}));
+  await page.route("**/api/bank-connections/1/sync/async/", (route) => {
+    expect(route.request().method()).toBe("POST");
+    return route.fulfill({json: {ok: true}});
+  });
 
   const draft = page.getByLabel("Saldo según el extracto");
   await draft.fill("1000");
@@ -959,11 +905,11 @@ addAccountStep("@webkit-only", "el detalle conserva estructura, borrador, foco y
     gates[attempt].release();
     if (attempt === 0) {
       await expect(page.locator(".account-detail")).toHaveAttribute("aria-busy", "false");
-      await expect(page.locator(".account-detail .accounts-summary").getByRole("img", {name: "Saldo actual: 7777,77 €", exact: true})).toBeVisible();
     } else {
       await expect(page.getByRole("alert")).toContainText(/Fallo de refresco simulado.*Se mantienen los datos anteriores/);
       await expect(page.getByRole("heading", {name: "Cuenta diaria E2E"})).toBeVisible();
     }
+    await expect(page.locator(".account-detail .accounts-summary").getByRole("img", {name: "Saldo actual: 7777,77 €", exact: true})).toBeVisible();
     await expect(draft).toHaveValue("1000");
     await expect(trigger).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
@@ -972,14 +918,9 @@ addAccountStep("@webkit-only", "el detalle conserva estructura, borrador, foco y
   assertNoPageErrors();
 });
 
-addAccountMatrix("G12-H1 Cuentas conciliación conserva foco", motionScenarios([{label: "móvil", width: 390, height: 700}, accountFocusViewports[1]]), async ({viewport, reducedMotion}, page) => {
+addAccountMatrix("G12-H1 Cuentas conciliación conserva foco", motionScenarios([{label: "móvil", width: 390, height: 700}, accountFocusViewports[1]]), async ({reducedMotion}, page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
-  await page.setViewportSize({width: viewport.width, height: viewport.height});
-  await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
-  let releaseSave!: () => void;
-  let markSaveStarted!: () => void;
-  const saveGate = new Promise<void>((resolve) => {releaseSave = resolve;});
-  const saveStarted = new Promise<void>((resolve) => {markSaveStarted = resolve;});
+  const save = requestGate();
   let saveRequests = 0;
   await openApp(page, "/?tab=accounts");
   await page.locator(".account-card").filter({hasText: "Cuenta diaria E2E"}).getByRole("button", {name: "Abrir detalle"}).click();
@@ -988,9 +929,10 @@ addAccountMatrix("G12-H1 Cuentas conciliación conserva foco", motionScenarios([
   await expect(page.getByText("Sin comprobaciones", {exact: true})).toBeVisible();
   await page.route("**/api/accounts/1/reconciliations/", async (route) => {
     if (route.request().method() !== "POST") return route.fallback();
+    expect(route.request().postDataJSON()).toEqual({date: "2026-07-16", statement_balance: "1000"});
     saveRequests += 1;
-    markSaveStarted();
-    await saveGate;
+    save.start();
+    await save.released;
     await route.fulfill({json: {ok: true, snapshot: {id: 93, date: "2026-07-16", statement_balance: 1000, ledger_balance: 990, difference: 10, status: "difference", status_display: "Con diferencia", created_at: "2026-07-16T10:00:00+02:00"}}});
   });
   const form = page.locator(".account-detail-reconciliation-form");
@@ -1002,34 +944,21 @@ addAccountMatrix("G12-H1 Cuentas conciliación conserva foco", motionScenarios([
   await submit.focus();
   const scrollBefore = await page.evaluate(() => window.scrollY);
   const submitTop = (await submit.boundingBox())?.y;
-  const startResultMotionSamples = () => page.evaluate(() => {
-    const auditWindow = window as typeof window & {__accountResultHeights?: Array<{height: number; connected: boolean}>};
-    auditWindow.__accountResultHeights = [];
-    const begin = (element: HTMLElement) => {
-      let frame = 0;
-      const sample = () => {
-        auditWindow.__accountResultHeights!.push({height: element.getBoundingClientRect().height, connected: element.isConnected});
-        frame += 1;
-        if (frame < 24) requestAnimationFrame(sample);
-      };
-      requestAnimationFrame(sample);
+  const startResultMotionSamples = () => page.evaluateHandle(() => {
+    const heights: number[] = [];
+    const sample = () => {
+      const result = document.querySelector(".account-detail-reconciliation-result");
+      const panel = result?.parentElement;
+      if (panel?.isConnected) heights.push(panel.getBoundingClientRect().height);
+      if (heights.length < 24) requestAnimationFrame(sample);
     };
-    const result = document.querySelector<HTMLElement>(".account-detail-reconciliation-result");
-    if (result?.parentElement) begin(result.parentElement);
-    else {
-      const observer = new MutationObserver(() => {
-        const mounted = document.querySelector<HTMLElement>(".account-detail-reconciliation-result");
-        if (!mounted?.parentElement) return;
-        observer.disconnect();
-        begin(mounted.parentElement);
-      });
-      observer.observe(document.body, {childList: true, subtree: true});
-    }
+    requestAnimationFrame(sample);
+    return heights;
   });
 
   try {
     await submit.press("Enter");
-    await saveStarted;
+    await save.started;
     await expect(submit).toHaveAttribute("aria-disabled", "true");
     await expect(submit).toHaveAttribute("aria-busy", "true");
     expect(await submit.evaluate((button) => (button as HTMLButtonElement).disabled)).toBe(false);
@@ -1041,14 +970,14 @@ addAccountMatrix("G12-H1 Cuentas conciliación conserva foco", motionScenarios([
     await form.evaluate(submitAgain);
     expect(saveRequests).toBe(1);
 
-    await startResultMotionSamples();
-    releaseSave();
+    const samples = await startResultMotionSamples();
+    save.release();
     await expect(page.getByText("Hay una diferencia pendiente de revisar.")).toBeVisible();
     await expect(page.getByText("Extracto · 16/07/2026")).toBeVisible();
-    await page.waitForFunction(() => (window as typeof window & {__accountResultHeights?: unknown[]}).__accountResultHeights?.length === 24);
-    const heights = await page.evaluate(() => (window as typeof window & {__accountResultHeights?: Array<{height: number; connected: boolean}>}).__accountResultHeights || []);
-    const resultHeights = heights.filter((sample) => sample.connected).map((sample) => sample.height);
-    const heightRange = resultHeights.length ? Math.max(...resultHeights) - Math.min(...resultHeights) : 0;
+    await page.waitForFunction((heights) => heights.length === 24, samples);
+    const resultHeights = await samples.jsonValue();
+    expect(resultHeights).toHaveLength(24);
+    const heightRange = Math.max(...resultHeights) - Math.min(...resultHeights);
     if (reducedMotion) expect(heightRange).toBeLessThan(1);
     else expect(heightRange).toBeGreaterThan(10);
     await expect(submit).toHaveAccessibleName("Comprobar saldo");
@@ -1057,7 +986,7 @@ addAccountMatrix("G12-H1 Cuentas conciliación conserva foco", motionScenarios([
     expect((await submit.boundingBox())?.y).toBeCloseTo(submitTop!, 0);
     assertNoPageErrors();
   } finally {
-    releaseSave();
+    save.release();
   }
 });
 

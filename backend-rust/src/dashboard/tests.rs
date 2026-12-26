@@ -274,6 +274,10 @@ fn no_change_put_still_updates_timestamp_without_changing_preference_values() {
     assert_eq!(next.widget_order, initial.widget_order);
     assert_eq!(next.created_at, initial.created_at);
     assert_ne!(next.updated_at, initial.updated_at);
+    assert_eq!(
+        get_preferences(&connection, Some(7), api_timestamp).unwrap(),
+        next
+    );
 }
 
 #[test]
@@ -322,6 +326,10 @@ fn review_activation_and_queue_are_derived_from_current_sqlite_rows() {
     assert_eq!(review.bank_connections_needing_reconnect, 1);
     assert_eq!(review.bank_accounts_linked, 2);
     assert_eq!(review.pending_import_batches, 1);
+    let tasks = widgets::priority_tasks(&review, false, 0, false);
+    let csv = tasks.iter().find(|task| task["id"] == "csv").unwrap();
+    assert_eq!(csv["count"], 2);
+    assert_eq!(csv["label"], "Filas CSV pendientes");
     assert!(review.has_pending_review && review.has_banking_configured);
     assert_eq!(review.last_bank_imported_date, "2026-09-08");
 
@@ -521,23 +529,27 @@ fn preference_owner_is_resolved_once_and_a_late_failure_preserves_the_snapshot()
         now,
     )
     .unwrap();
-    assert!(
-        get_snapshot(&db, Some(8), "2026-09", api_timestamp)
-            .unwrap()
-            .is_none()
-    );
+    for other in [None, Some(3), Some(9)] {
+        assert_eq!(
+            get_snapshot(&db, other, "2026-09", api_timestamp).unwrap(),
+            None
+        );
+        assert_eq!(
+            get_preferences(&db, other, api_timestamp)
+                .unwrap()
+                .last_snapshot_month,
+            ""
+        );
+    }
+    let private = get_preferences(&db, Some(8), api_timestamp).unwrap();
+    assert_eq!(private.content_mode, "balance");
+    assert_eq!(private.last_snapshot_month, "2026-09");
     assert_eq!(
-        get_snapshot(&db, None, "2026-09", api_timestamp)
+        get_snapshot(&db, Some(8), "2026-09", api_timestamp)
             .unwrap()
             .unwrap()
             .payload["metrics"]["income"],
         11
-    );
-    assert_eq!(
-        get_preferences(&db, Some(3), api_timestamp)
-            .unwrap()
-            .last_snapshot_month,
-        ""
     );
     db.execute_batch(
         "CREATE TRIGGER reject_pointer BEFORE UPDATE OF last_snapshot_month ON ledger_dashboardpreferences
@@ -569,12 +581,160 @@ fn preference_owner_is_resolved_once_and_a_late_failure_preserves_the_snapshot()
 }
 
 #[test]
+fn authenticated_writes_leave_imported_preferences_and_anonymous_snapshots_intact() {
+    let mut db = database();
+    let now = "2026-09-10 08:00:00";
+    let api = api_timestamp(now);
+    let month = "2026-09";
+    save_snapshot(&mut db, None, month, &snapshot(month, 1), now, &api).unwrap();
+    let user = Some(8);
+    assert_eq!(
+        get_preferences(&db, None, api_timestamp)
+            .unwrap()
+            .last_snapshot_month,
+        month
+    );
+    assert_eq!(
+        get_preferences(&db, user, api_timestamp)
+            .unwrap()
+            .last_snapshot_month,
+        ""
+    );
+    let private = update_preferences(
+        &mut db,
+        user,
+        &json!({"density":"compact"}),
+        now,
+        &api,
+        api_timestamp,
+    )
+    .unwrap();
+    assert_eq!(private.last_snapshot_month, "");
+    assert_eq!(
+        get_preferences(&db, user, api_timestamp)
+            .unwrap()
+            .last_snapshot_month,
+        ""
+    );
+    assert!(
+        get_snapshot(&db, user, month, api_timestamp)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        get_preferences(&db, None, api_timestamp).unwrap().density,
+        "normal"
+    );
+    let saved = save_snapshot(&mut db, user, month, &snapshot(month, 2), now, &api).unwrap();
+    assert!(!saved.replaced);
+    assert_eq!(
+        get_snapshot(&db, user, month, api_timestamp).unwrap(),
+        Some(saved.snapshot)
+    );
+    assert_eq!(
+        get_snapshot(&db, None, month, api_timestamp)
+            .unwrap()
+            .unwrap()
+            .payload["metrics"]["income"],
+        1
+    );
+}
+
+#[test]
+fn skipped_writes_report_errors_and_only_late_pointer_failure_keeps_the_capture() {
+    fn assert_skipped<T>(result: Result<T, DashboardError>) {
+        assert!(matches!(
+            result,
+            Err(DashboardError::Database(
+                rusqlite::Error::StatementChangedRows(0)
+            ))
+        ));
+    }
+    let mut db = database();
+    let now = "2026-09-10 08:00:00";
+    let month = "2026-09";
+    let save = |db: &mut Connection, income| {
+        save_snapshot(
+            db,
+            Some(8),
+            month,
+            &snapshot(month, income),
+            now,
+            &api_timestamp(now),
+        )
+    };
+    db.execute_batch(
+        "CREATE TRIGGER skip_preferences BEFORE UPDATE OF density ON ledger_dashboardpreferences
+             BEGIN SELECT RAISE(IGNORE); END;
+         CREATE TRIGGER skip_insert BEFORE INSERT ON ledger_monthlydashboardsnapshot
+             BEGIN SELECT RAISE(IGNORE); END;
+         CREATE TRIGGER skip_update BEFORE UPDATE OF payload ON ledger_monthlydashboardsnapshot
+             BEGIN SELECT RAISE(IGNORE); END;
+         CREATE TRIGGER skip_pointer BEFORE UPDATE OF last_snapshot_month ON ledger_dashboardpreferences
+             BEGIN SELECT RAISE(IGNORE); END;"
+    ).unwrap();
+    let update = update_preferences(
+        &mut db,
+        Some(8),
+        &json!({"density":"compact"}),
+        now,
+        &api_timestamp(now),
+        api_timestamp,
+    );
+    assert_skipped(update);
+    assert_skipped(save(&mut db, 1));
+    assert_eq!(
+        get_snapshot(&db, Some(8), month, api_timestamp).unwrap(),
+        None
+    );
+    assert_eq!(
+        get_preferences(&db, Some(8), api_timestamp).unwrap(),
+        DashboardPreferences::default()
+    );
+    db.execute_batch("DROP TRIGGER skip_insert;").unwrap();
+    assert_skipped(save(&mut db, 2));
+    db.execute_batch("DROP TRIGGER skip_pointer;").unwrap();
+    assert_skipped(save(&mut db, 3));
+    assert_eq!(
+        get_snapshot(&db, Some(8), month, api_timestamp)
+            .unwrap()
+            .unwrap()
+            .payload["metrics"]["income"],
+        2
+    );
+    assert_eq!(
+        get_preferences(&db, Some(8), api_timestamp)
+            .unwrap()
+            .last_snapshot_month,
+        ""
+    );
+}
+
+#[test]
 fn invalid_preference_fields_preserve_the_entire_previous_patch() {
     let mut db = database();
     let now = "2026-09-10 08:00:00";
-    let before = update_preferences(&mut db,Some(1),
-        &json!({"density":"compact","widget_order":["accounts","balance"], "hidden_widgets":["actions"]}),
-        now,now,api_timestamp).unwrap();
+    save_snapshot(
+        &mut db,
+        Some(1),
+        "2026-08",
+        &snapshot("2026-08", 1),
+        now,
+        &api_timestamp(now),
+    )
+    .unwrap();
+    let before = update_preferences(
+        &mut db,
+        Some(1),
+        &json!({
+            "density":"compact","content_mode":"review",
+            "widget_order":["accounts","balance"],"hidden_widgets":["actions"]
+        }),
+        now,
+        &api_timestamp(now),
+        api_timestamp,
+    )
+    .unwrap();
     for patch in [
         json!({"density":"normal","hidden_widgets":[true]}),
         json!({"widget_order":["balance"],"density":"small"}),
@@ -586,16 +746,13 @@ fn invalid_preference_fields_preserve_the_entire_previous_patch() {
             &mut db,
             Some(1),
             &patch,
-            "2026-09-10 09:00:00",
-            now,
+            "2026-09-10 08:01:00",
+            &api_timestamp("2026-09-10 08:01:00"),
             api_timestamp,
         );
         assert!(matches!(result, Err(DashboardError::Invalid(_))), "{patch}");
         let after = get_preferences(&db, Some(1), api_timestamp).unwrap();
-        assert_eq!(after.widget_order, before.widget_order);
-        assert_eq!(after.hidden_widgets, before.hidden_widgets);
-        assert_eq!(after.density, before.density);
-        assert_eq!(after.updated_at, api_timestamp(now));
+        assert_eq!(after, before, "{patch}");
     }
 }
 
@@ -624,6 +781,12 @@ fn staleness_uses_the_exact_23_hour_boundary_and_activation_keeps_microseconds()
     );
     let activation = activation_summary(&db, &summary).unwrap();
     assert_eq!(activation.time_to_first_reviewed_movement_seconds, Some(1));
+    db.execute("DELETE FROM ledger_bankaccount WHERE connection_id=4", [])
+        .unwrap();
+    let without_now =
+        review_summary(&db, "2026-09-10 08:00:00.500000", false, format_timestamp).unwrap();
+    assert_eq!(without_now.bank_connections_active, 4);
+    assert_eq!(without_now.bank_connections_stale, 3);
 }
 
 #[test]

@@ -25,7 +25,7 @@ export const StatisticsSummaryPanel = memo(function StatisticsSummaryPanel({data
         </div>
       </dl>
       <div className="stats-primary-result">
-        <span>{t("stats.incomeMinusExpenses")}</span>
+        <span>{t("dashboard.incomeMinusExpenses")}</span>
         <strong>{known ? <MoneyAmount value={summary.analytical_result} privateAmounts={privateAmounts} label={t("stats.periodResult")} /> : t("stats.unknown")}</strong>
       </div>
     </section>

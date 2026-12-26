@@ -86,11 +86,10 @@ type Params = {
   filters: CatalogFilters;
   tree: Tree;
   onRefresh: (activation?: Category) => Promise<void>;
-  onCategoryUpdated?: (category: Category) => void;
-  setOrder: (next: Category[] | null) => void;
+  setOrder: (next: Category[]) => void;
 };
 
-export function useCatalogActions({categories, visibleIds, filters, tree, onRefresh, onCategoryUpdated, setOrder}: Params) {
+export function useCatalogActions({categories, visibleIds, filters, tree, onRefresh, setOrder}: Params) {
   const menu = useCatalogMenu(tree, filters, visibleIds);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -144,7 +143,7 @@ export function useCatalogActions({categories, visibleIds, filters, tree, onRefr
     try {
       await api.categoryOrder(buildCategoryOrderPayload(outcome.categories));
     } catch {
-      setOrder(null);
+      setOrder(categories);
       error(t("settings.cat.errSaveOrder"));
       return;
     }
@@ -166,7 +165,6 @@ export function useCatalogActions({categories, visibleIds, filters, tree, onRefr
         if (document.activeElement === document.body) tree.current?.focus({preventScroll: true});
       }});
     }
-    onCategoryUpdated?.(response.category);
     row(id, {kind: "status", message});
     try {
       await onRefresh();
@@ -201,7 +199,6 @@ export function useCatalogActions({categories, visibleIds, filters, tree, onRefr
     }
     if (origin === document.activeElement && tree.current?.contains(origin)) tree.current.focus({preventScroll: true});
     setPreview(null);
-    onCategoryUpdated?.(response.category);
     status(t("settings.cat.deactivated"));
     await refresh(t("settings.cat.errRefreshDeactivated"), response.category);
   });
@@ -216,7 +213,6 @@ export function useCatalogActions({categories, visibleIds, filters, tree, onRefr
       const focused = document.activeElement === trigger;
       removals.current.set(id, {trigger, filters, finish: () => restore(focused)});
     }
-    onCategoryUpdated?.(response.category);
     status(t("settings.cat.reactivated"));
     await refresh(t("settings.cat.errRefreshReactivated"), response.category);
   }));

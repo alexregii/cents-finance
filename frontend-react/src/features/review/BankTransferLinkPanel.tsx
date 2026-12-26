@@ -21,7 +21,6 @@ type Props = {
 
 export function UnlinkedTransferRows({rows, activeId, privateAmounts, onLink}: {rows: readonly BankReviewRow[]; activeId: number | null; privateAmounts: boolean; onLink: (id: number) => void}) {
   const {t: tr} = useI18n();
-  if (!rows.length) return null;
   return <section className="bank-transfer-unlinked" aria-label={tr("review.unlinkedTransfers")}>
     <h3>{tr("review.unlinkedTransfers")}</h3>
     <div className="bank-transfer-unlinked__list">

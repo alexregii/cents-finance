@@ -30,9 +30,6 @@
 .ui-category-combobox-options button:is(:hover, .active, [aria-selected="true"]) { background: var(--accent-soft); color: var(--accent-strong); }
 .ui-category-combobox-empty { padding: .65rem; color: var(--muted); }
 
-.ui-review-inline__field .ui-category-combobox { min-width: 0; }
-.ui-review-inline__field .ui-category-combobox input { min-height: 2.5rem; }
-
 .ui-review-choice-combobox button,
 .ui-review-transaction-card .ui-category-combobox button {
   display: flex;

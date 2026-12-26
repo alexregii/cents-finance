@@ -19,10 +19,21 @@ afterEach(resetScenario);
 
 function installServiceWorkerHarness(controller: ServiceWorker | null = {} as ServiceWorker) {
   const worker = Object.assign(new EventTarget(), {postMessage: vi.fn(), state: "installing"});
-  const registration = Object.assign(new EventTarget(), {installing: worker, waiting: null as ServiceWorker | null});
+  const registration = Object.assign(new EventTarget(), {installing: null as typeof worker | null, waiting: null as ServiceWorker | null});
   const container = Object.assign(new EventTarget(), {controller, register: vi.fn().mockResolvedValue(registration)});
   Object.defineProperty(window.navigator, "serviceWorker", {configurable: true, value: container});
   return {container, registration, worker};
+}
+
+async function discoverUpdate({registration, worker}: ReturnType<typeof installServiceWorkerHarness>) {
+  expect(screen.getByTestId("update-state")).toHaveTextContent("idle");
+  registration.installing = worker;
+  act(() => registration.dispatchEvent(new Event("updatefound")));
+  registration.installing = null;
+  registration.waiting = worker as unknown as ServiceWorker;
+  worker.state = "installed";
+  act(() => worker.dispatchEvent(new Event("statechange")));
+  await waitFor(() => expect(screen.getByTestId("update-state")).toHaveTextContent("available"));
 }
 
 function UpdateProbe() {
@@ -53,6 +64,7 @@ describe("PWA update lifecycle", () => {
     await waitFor(() => expect(claimHarness.container.register).toHaveBeenCalledWith("/sw.js"));
     claimHarness.container.controller = {} as ServiceWorker;
     act(() => claimHarness.container.dispatchEvent(new Event("controllerchange")));
+    expect(screen.getByTestId("update-state")).toHaveTextContent("idle");
     expect(reload).not.toHaveBeenCalled();
     act(() => {
       claimHarness.container.dispatchEvent(new Event("controllerchange"));
@@ -83,11 +95,7 @@ describe("PWA update lifecycle", () => {
     const approveHarness = installServiceWorkerHarness();
     render(<UpdateProbe />);
     await waitFor(() => expect(approveHarness.container.register).toHaveBeenCalledWith("/sw.js"));
-    act(() => approveHarness.registration.dispatchEvent(new Event("updatefound")));
-    approveHarness.registration.waiting = approveHarness.worker as unknown as ServiceWorker;
-    approveHarness.worker.state = "installed";
-    act(() => approveHarness.worker.dispatchEvent(new Event("statechange")));
-    expect(await screen.findByTestId("update-state")).toHaveTextContent("available");
+    await discoverUpdate(approveHarness);
     fireEvent.click(screen.getByRole("button", {name: "Actualizar ahora"}));
     expect(approveHarness.worker.postMessage).toHaveBeenCalledWith({type: "SKIP_WAITING"});
     act(() => {
@@ -100,11 +108,7 @@ describe("PWA update lifecycle", () => {
     const blockedHarness = installServiceWorkerHarness();
     render(<UpdateProbe />);
     await waitFor(() => expect(blockedHarness.container.register).toHaveBeenCalledWith("/sw.js"));
-    act(() => blockedHarness.registration.dispatchEvent(new Event("updatefound")));
-    blockedHarness.registration.waiting = blockedHarness.worker as unknown as ServiceWorker;
-    blockedHarness.worker.state = "installed";
-    act(() => blockedHarness.worker.dispatchEvent(new Event("statechange")));
-    await screen.findByTestId("update-state");
+    await discoverUpdate(blockedHarness);
     const input = screen.getByLabelText("Concepto");
     fireEvent.pointerDown(input);
     fireEvent.input(input, {target: {value: "Pendiente"}});
@@ -183,6 +187,7 @@ describe("PWA update lifecycle", () => {
 
   it("watches an installation already in progress when registration resolves", async () => {
     const {container, registration, worker} = installServiceWorkerHarness();
+    registration.installing = worker;
     render(<UpdateProbe />);
     await waitFor(() => expect(container.register).toHaveBeenCalledWith("/sw.js"));
     expect(screen.getByTestId("update-state")).toHaveTextContent("idle");
@@ -193,18 +198,29 @@ describe("PWA update lifecycle", () => {
     expect(worker.postMessage).not.toHaveBeenCalled();
   });
 
-  it("checks the live draft before reloading on a controller change in the same tick", () => {
-    const {container} = installServiceWorkerHarness(null);
+  it("protects a draft started in the same tick as an approved update takes control", async () => {
+    const {container, registration, worker} = installServiceWorkerHarness();
+    registration.waiting = worker as unknown as ServiceWorker;
     render(<UpdateProbe />);
-    container.controller = {} as ServiceWorker;
-    act(() => container.dispatchEvent(new Event("controllerchange")));
+    await waitFor(() => expect(screen.getByTestId("update-state")).toHaveTextContent("available"));
+    const apply = screen.getByRole("button", {name: "Actualizar ahora"});
+    fireEvent.click(apply);
+    expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith({type: "SKIP_WAITING"});
     const input = screen.getByLabelText("Concepto");
-    fireEvent.focusIn(input);
+    input.focus();
+    registration.waiting = null;
     act(() => {
       fireEvent.input(input, {target: {value: "Pendiente"}});
       container.dispatchEvent(new Event("controllerchange"));
     });
     expect(reload).not.toHaveBeenCalled();
+    expect(input).toHaveValue("Pendiente");
     expect(screen.getByTestId("update-state")).toHaveTextContent("available");
+    await waitFor(() => expect(apply).toBeDisabled());
+    fireEvent.input(input, {target: {value: ""}});
+    await waitFor(() => expect(apply).toBeEnabled());
+    expect(reload).not.toHaveBeenCalled();
+    fireEvent.click(apply);
+    expect(reload).toHaveBeenCalledOnce();
   });
 });

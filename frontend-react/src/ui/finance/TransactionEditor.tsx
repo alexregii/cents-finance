@@ -132,7 +132,7 @@ export function TransactionEditor(props: TransactionEditorProps) {
     }
   };
 
-  const categoryOptions = input.kind === "transfer" ? [] : props.categoriesByKind[input.kind];
+  const categoryOptions = input.kind === "transfer" ? null : props.categoriesByKind[input.kind];
   const errorId = (name: string) => errors?.[name]?.length ? `${formId}-${name}-error` : undefined;
 
   function error(name: TransactionEditorField | "attachment") {
@@ -252,7 +252,7 @@ export function TransactionEditor(props: TransactionEditorProps) {
             ))}
           </div>}
         </>}
-        {props.categoryEditor ?? <>
+        {props.categoryEditor ?? (categoryOptions && <>
           <label>
             {uiText("Categoría", "Category", locale)}
             <select {...field("category")}>
@@ -279,7 +279,7 @@ export function TransactionEditor(props: TransactionEditorProps) {
               </button>
             ))}
           </div>
-        </>}
+        </>)}
       </> : null}
       {!secondaryOnly && input.kind === "income" ? (
         <label className="ui-transaction-editor__full full">

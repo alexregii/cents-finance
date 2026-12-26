@@ -14,14 +14,6 @@
   min-height: 1.8rem;
 }
 
-.ui-overflow-menu.is-suspended {
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(-.2rem);
-  visibility: hidden;
-  transition-delay: 0s, 0s, 150ms;
-}
-
 .ui-overflow-menu__trigger {
   box-sizing: border-box;
   display: inline-grid;
@@ -142,7 +134,6 @@
   .ui-overflow-menu,
   .ui-overflow-menu__panel {
     animation: none;
-    transition: none;
   }
 }
 

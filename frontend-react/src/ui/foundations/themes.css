@@ -19,7 +19,6 @@
   --positive: #427658;
   --danger: #a25049;
   --warning: #7d6539;
-  --info: #4a6c82;
   --app-page: color-mix(in srgb, var(--paper) 69%, var(--accent-soft));
   --ui-card-surface: var(--surface-strong);
   --ui-segment-selected: var(--surface-strong);
@@ -66,7 +65,6 @@
   --positive: #73a588;
   --danger: #c5837d;
   --warning: #bfa97d;
-  --info: #84a1b3;
   --app-page: color-mix(in srgb, var(--paper) 86%, var(--accent-soft));
   --ui-card-surface: var(--surface);
   --ui-segment-selected: color-mix(in srgb, var(--accent) 25%, var(--surface-strong));
@@ -105,7 +103,6 @@
   --accent-surface: var(--accent-soft);
   --income: var(--ink);
   --expense: var(--ink);
-  --balance: var(--accent);
   --income-soft: color-mix(in srgb, var(--positive) 13%, var(--surface));
   --expense-soft: color-mix(in srgb, var(--danger) 13%, var(--surface));
   --warning-soft: color-mix(in srgb, var(--warning) 14%, var(--surface));
@@ -119,41 +116,8 @@
   --ui-overlay: var(--overlay);
   --ui-separator: var(--rule);
   --form-control-border: color-mix(in srgb, var(--ink-2) 72%, var(--ui-surface));
-  --chart-1: var(--accent);
-  --chart-2: var(--entity-2);
-  --chart-3: var(--entity-3);
-  --chart-4: var(--entity-4);
-  --chart-5: var(--entity-6);
-  --chart-6: var(--entity-7);
   --ui-overlay-shadow: 0 14px 32px color-mix(in srgb, var(--ink) 12%, transparent);
 
-  /* Legacy aliases derive from the canonical theme instead of defining a second palette. */
-  --system-background: var(--paper);
-  --secondary-system-background: var(--surface);
-  --tertiary-system-background: var(--surface-soft);
-  --grouped-background: var(--paper);
-  --label: var(--ink);
-  --secondary-label: var(--ink-2);
-  --tertiary-label: var(--muted);
-  --separator: var(--rule);
-  --separator-strong: var(--rule-strong);
-  --system-blue: var(--accent);
-  --system-blue-pressed: var(--accent-strong);
-  --system-blue-soft: var(--accent-soft);
-  --system-green: var(--positive);
-  --system-green-soft: var(--income-soft);
-  --system-red: var(--danger);
-  --system-red-soft: var(--expense-soft);
-  --system-orange: var(--warning);
-  --system-orange-soft: var(--warning-soft);
-  --shadow: var(--ui-overlay-shadow);
-  --shadow-tight: none;
-  --glass: var(--surface);
-  --glass-strong: var(--surface-strong);
-  --glass-frost: var(--surface-soft);
-  --glass-line: var(--rule);
-  --glass-ink-shadow: none;
-  --glass-inset: none;
 }
 
 :root,

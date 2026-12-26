@@ -1,14 +1,7 @@
 import type {Page, TestInfo} from "playwright/test";
 import {expect, installPageErrorGuard, openApp, runAppSteps, test} from "./helpers";
 
-const visiblePrimaryLabels = [
-  {visible: "Resumen", accessible: "Resumen"},
-  {visible: "Movimientos", accessible: "Movimientos"},
-  {visible: "Revisión", accessible: "Revisión"},
-  {visible: "Estadísticas", accessible: "Estadísticas"},
-] as const;
-
-const scenarioTimeout = 30_000;
+const visiblePrimaryLabels = ["Resumen", "Movimientos", "Revisión", "Estadísticas"] as const;
 
 test("la navegación móvil compartida conserva labels, temas y movimiento reducido", async ({browser}, testInfo) => {
   const steps: Array<{title: string; run: (page: Page, info: TestInfo) => Promise<void>}> = [
@@ -23,7 +16,8 @@ test("la navegación móvil compartida conserva labels, temas y movimiento reduc
           await openApp(page);
           await expect(nav).toBeVisible();
           await expect(nav.getByRole("button")).toHaveCount(5);
-          await expect(nav.locator(".nav-label")).toHaveText(["Resumen", "Movimientos", "Revisión", "Estadísticas", "Más"]);
+          await expect(nav.locator(".nav-label")).toHaveText([...visiblePrimaryLabels, "Más"]);
+          await expect(nav.getByRole("button", {name: "Más", exact: true})).toBeVisible();
           await expect(nav).toHaveCSS("height", "56px");
           await page.screenshot({path: info.outputPath(`mobile-navigation-${width}.png`), animations: "disabled"});
 
@@ -31,7 +25,7 @@ test("la navegación móvil compartida conserva labels, temas y movimiento reduc
           expect(documentWidth, `la vista de ${width}px no debe desbordarse`).toBeLessThanOrEqual(width);
 
           for (const label of visiblePrimaryLabels) {
-            const button = nav.locator("button").filter({hasText: label.visible}).first();
+            const button = nav.getByRole("button", {name: label, exact: true});
             await expect(button).toBeVisible();
             const metrics = await button.evaluate((element) => {
               const button = element.getBoundingClientRect();
@@ -50,13 +44,13 @@ test("la navegación móvil compartida conserva labels, temas y movimiento reduc
                 textOverflow: style.textOverflow,
               };
             });
-            expect.soft(metrics.buttonWidth, `${label.accessible} a ${width}px`).toBeGreaterThanOrEqual(44);
-            expect.soft(metrics.buttonHeight, `${label.accessible} a ${width}px`).toBeGreaterThanOrEqual(44);
-            expect.soft(metrics.labelScrollWidth, `${label.accessible} no debe truncarse a ${width}px`).toBeLessThanOrEqual(metrics.labelClientWidth);
-            expect.soft(metrics.textOverflow, `${label.accessible} no debe depender de elipsis`).toBe("clip");
+            expect.soft(metrics.buttonWidth, `${label} a ${width}px`).toBeGreaterThanOrEqual(44);
+            expect.soft(metrics.buttonHeight, `${label} a ${width}px`).toBeGreaterThanOrEqual(44);
+            expect.soft(metrics.labelScrollWidth, `${label} no debe truncarse a ${width}px`).toBeLessThanOrEqual(metrics.labelClientWidth);
+            expect.soft(metrics.textOverflow, `${label} no debe depender de elipsis`).toBe("clip");
             expect.soft(metrics.labelLeft).toBeGreaterThanOrEqual(metrics.buttonLeft);
             expect.soft(metrics.labelRight).toBeLessThanOrEqual(metrics.buttonRight);
-            expect.soft(await button.getAttribute("aria-label"), `${label.visible} debe publicar su nombre accesible completo`).toBe(label.accessible);
+            expect.soft(await button.getAttribute("aria-label"), `${label} debe publicar su nombre accesible completo`).toBe(label);
           }
 
           for (const button of await nav.getByRole("button").all()) {
@@ -94,9 +88,34 @@ test("la navegación móvil compartida conserva labels, temas y movimiento reduc
 
             const nav = page.locator(".bottom-nav");
             const more = nav.getByRole("button", {name: "Más", exact: true});
+            const motion = await page.evaluateHandle(() => ({
+              positions: new Promise<number[]>((resolve) => {
+                const observer = new MutationObserver(() => {
+                  const sheet = document.getElementById("more-sheet");
+                  if (!sheet) return;
+                  observer.disconnect();
+                  const tops: number[] = [];
+                  const sample = () => {
+                    tops.push(sheet.getBoundingClientRect().top);
+                    if (tops.length < 24) requestAnimationFrame(sample);
+                    else resolve(tops);
+                  };
+                  sample();
+                });
+                observer.observe(document.body, {childList: true, subtree: true});
+              }),
+            }));
             await more.click();
-            const sheet = page.getByRole("dialog", {name: "Más secciones"});
+            const sheet = page.getByRole("dialog", {name: "Más secciones", exact: true});
             await expect(sheet).toBeVisible();
+            const tops = await motion.evaluate(({positions}) => positions);
+            expect(tops.length).toBeGreaterThan(20);
+            if (reducedMotion) expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(1);
+            else {
+              const end = tops[tops.length - 1];
+              expect(tops[0] - end).toBeGreaterThan(20);
+              expect(tops.some((top) => top < tops[0] - 1 && top > end + 1)).toBe(true);
+            }
             await page.screenshot({path: info.outputPath(`mobile-navigation-${theme}-${reducedMotion ? "reduced" : "normal"}.png`), animations: "disabled"});
             await page.keyboard.press("Escape");
             await expect(sheet).toBeHidden();
@@ -109,7 +128,7 @@ test("la navegación móvil compartida conserva labels, temas y movimiento reduc
     },
   ];
 
-  await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page, testInfo), {defaultTimeoutMs: scenarioTimeout});
+  await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page, testInfo));
 });
 
 test("las rutas secundarias tardan dos pulsaciones como máximo y la hoja anuncia la activa @chromium-only", async ({page}) => {
@@ -135,8 +154,7 @@ test("las rutas secundarias tardan dos pulsaciones como máximo y la hoja anunci
     await expect(page).toHaveURL((url) => url.searchParams.get("tab") === tab);
 
     await more.click();
-    const currentSection = sheet.getByRole("button", {name: label, exact: true});
-    expect.soft(await currentSection.getAttribute("aria-current"), `${label} debe anunciar la ruta activa`).toBe("page");
+    expect.soft(await section.getAttribute("aria-current"), `${label} debe anunciar la ruta activa`).toBe("page");
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
     await expect(more).toBeFocused();
@@ -224,7 +242,16 @@ test("Movimientos y Revisión conservan filtros, detalle y fila de lectura al ca
   await expect(review.locator(".nav-count")).toHaveCount(0);
   await expect(page.locator("[data-review-item]")).toHaveCount(4);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
-  await page.locator(".review-identity").first().click();
+  const card = page.locator("[data-review-item]").first();
+  const reviewId = await card.getAttribute("data-review-item");
+  const expandedReview = page.locator('[data-review-item]:has(.review-identity[aria-expanded="true"])');
+  const expectReviewDetail = async () => {
+    await expect(expandedReview).toHaveCount(1);
+    await expect(expandedReview).toHaveAttribute("data-review-item", reviewId!);
+    await expect(expandedReview.locator('.review-identity[aria-expanded="true"]')).toBeVisible();
+  };
+  await card.locator(".review-identity").click();
+  await expectReviewDetail();
   await page.evaluate(() => window.scrollTo(0, 94));
   const reviewTop = await page.evaluate(() => window.scrollY);
   expect(reviewTop).toBeGreaterThan(0);
@@ -236,7 +263,7 @@ test("Movimientos y Revisión conservan filtros, detalle y fila de lectura al ca
   await expect(expanded).toHaveAttribute("data-ledger-item-id", id!);
   await expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(1);
   await review.click();
-  await expect(page.locator('.review-identity[aria-expanded="true"]')).toBeVisible();
+  await expectReviewDetail();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(reviewTop);
   assertNoPageErrors();
 });

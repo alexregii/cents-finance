@@ -2,12 +2,12 @@
 use super::{Error, Result as Outcome, django_form, strict_id};
 use crate::server::review::rules::{Rule, StoredRule, load_rule, load_rules, stored_cents};
 use backend_rust::json_body::body_json;
-use backend_rust::ledger::read_snapshot;
 use backend_rust::ledger::{
     accounts::{account_reference_json, category_json},
     django_form_integer, django_money_field, format_cents as amount_text, money_json,
+    read_snapshot, timestamp_utc,
 };
-use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
+use chrono::{NaiveDateTime, Utc};
 use django_form::{INVALID_CHOICE, REQUIRED};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
@@ -61,22 +61,19 @@ fn api_datetime(raw: Option<&str>) -> String {
     let Some(raw) = raw else {
         return String::new();
     };
-    if let Ok(value) = DateTime::parse_from_rfc3339(raw) {
-        return value
-            .with_timezone(&backend_rust::ledger::calendar::zone())
-            .format("%Y-%m-%dT%H:%M:%S%.f%:z")
-            .to_string();
-    }
-    let naive = NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S%.f")
-        .or_else(|_| NaiveDateTime::parse_from_str(raw, "%Y-%m-%dT%H:%M:%S%.f"));
-    naive
+    timestamp_utc(raw)
+        .or_else(|| {
+            NaiveDateTime::parse_from_str(raw, "%Y-%m-%dT%H:%M:%S%.f")
+                .ok()
+                .map(|dt| dt.and_utc())
+        })
         .map(|value| {
-            backend_rust::ledger::calendar::zone()
-                .from_utc_datetime(&value)
+            value
+                .with_timezone(&backend_rust::ledger::calendar::zone())
                 .format("%Y-%m-%dT%H:%M:%S%.f%:z")
                 .to_string()
         })
-        .unwrap_or_else(|_| raw.to_owned())
+        .unwrap_or_else(|| raw.to_owned())
 }
 
 pub fn history(db: &Connection, limit: i64, offset: i64) -> Outcome {
@@ -149,14 +146,14 @@ pub fn save(tx: &Connection, body: &[u8], id: Option<i64>) -> Outcome {
         ),
         None => None,
     };
-    let mut payload = body_json(body).map_err(Error::Invalid)?;
+    let mut payload = input(body)?;
     if let Some(record) = &existing {
         let rule = &record.rule;
         let fields = payload
             .as_object_mut()
             .expect("body_json validates an object");
         for (key, value) in [
-            ("description", json!(rule.description)),
+            ("account", json!(rule.account_id)),
             ("kind", json!(rule.kind)),
             ("category", json!(rule.category_id)),
             ("active", json!(record.active)),
@@ -165,21 +162,23 @@ pub fn save(tx: &Connection, body: &[u8], id: Option<i64>) -> Outcome {
         }
     }
     let mut errors = Map::new();
-    let description = super::text_field(
-        &payload["description"],
-        "description",
-        180,
-        true,
-        &mut errors,
-    );
-    let kind = django_form::string(&payload["kind"]);
-    if kind.is_empty() {
-        errors.insert("kind".into(), json!([REQUIRED]));
-    } else if !matches!(kind.as_ref(), "income" | "expense") {
-        errors.insert("kind".into(), json!([invalid_rule_choice(&kind)]));
-    }
-    let category_id = rule_relation(tx, &payload["category"], "category", None, &mut errors)?;
     let existing = existing.map(|record| record.rule);
+    let (description, normalized) = match (&existing, payload.get("description")) {
+        (Some(rule), None) => (rule.description.clone(), rule.normalized.clone()),
+        _ => {
+            let text = super::text_field(
+                &payload["description"],
+                "description",
+                180,
+                true,
+                &mut errors,
+            );
+            let normalized = backend_rust::ledger::rule_concept(&text);
+            (text, normalized)
+        }
+    };
+    let kind = super::kind_field(&payload["kind"], &mut errors);
+    let category_id = rule_relation(tx, &payload["category"], "category", None, &mut errors)?;
     let account_id = rule_relation(
         tx,
         &payload["account"],
@@ -188,13 +187,11 @@ pub fn save(tx: &Connection, body: &[u8], id: Option<i64>) -> Outcome {
         &mut errors,
     )?;
     let active = django_form::checkbox(&payload["active"]);
-    let priority = match payload.get("priority") {
+    let priority = match payload.get("priority").filter(|v| !django_form::empty(v)) {
         None => Some(existing.as_ref().map_or(100, |rule| rule.priority)),
-        Some(value) if django_form::empty(value) => None,
         Some(value) => {
             let raw = django_form::string(value);
-            let priority = django_form_integer(&raw, true);
-            match priority {
+            match django_form_integer(&raw, true) {
                 Ok(value) if value >= 0 => Some(value),
                 other => {
                     let message = match other {
@@ -219,17 +216,29 @@ pub fn save(tx: &Connection, body: &[u8], id: Option<i64>) -> Outcome {
                 .map_or("exact", |rule| &rule.match_mode)
                 .into()
         });
-    if !matches!(
+    if match_mode.is_empty() {
+        errors.insert("match_mode".into(), json!([REQUIRED]));
+    } else if !matches!(
         match_mode.as_ref(),
-        "" | "exact" | "contains" | "starts_with" | "ends_with"
+        "exact" | "contains" | "starts_with" | "ends_with"
     ) {
         errors.insert(
             "match_mode".into(),
-            json!([invalid_rule_choice(&match_mode)]),
+            json!([django_form::invalid_choice(&match_mode)]),
         );
     }
-    let amount_min = parse_optional_amount(&payload, "amount_min", &mut errors);
-    let amount_max = parse_optional_amount(&payload, "amount_max", &mut errors);
+    let amount_min = parse_optional_amount(
+        &payload,
+        "amount_min",
+        existing.as_ref().and_then(|r| r.amount_min.as_deref()),
+        &mut errors,
+    );
+    let amount_max = parse_optional_amount(
+        &payload,
+        "amount_max",
+        existing.as_ref().and_then(|r| r.amount_max.as_deref()),
+        &mut errors,
+    );
 
     let model_kind = if errors.contains_key("kind") {
         existing.as_ref().map_or("", |rule| &rule.kind)
@@ -268,18 +277,8 @@ pub fn save(tx: &Connection, body: &[u8], id: Option<i64>) -> Outcome {
         })
         .transpose()?
         .flatten();
-    let minimum = model_rule_amount(
-        &errors,
-        "amount_min",
-        amount_min.as_deref(),
-        existing.as_ref().and_then(|r| r.amount_min.as_deref()),
-    );
-    let maximum = model_rule_amount(
-        &errors,
-        "amount_max",
-        amount_max.as_deref(),
-        existing.as_ref().and_then(|r| r.amount_max.as_deref()),
-    );
+    let minimum = amount_min.as_deref().and_then(stored_cents);
+    let maximum = amount_max.as_deref().and_then(stored_cents);
     if category
         .as_ref()
         .is_some_and(|(category_kind, _)| category_kind != model_kind)
@@ -320,7 +319,7 @@ pub fn save(tx: &Connection, body: &[u8], id: Option<i64>) -> Outcome {
         sql,
         params![
             description,
-            backend_rust::ledger::rule_concept(&description),
+            normalized,
             kind.as_ref(),
             category_id,
             active,
@@ -332,17 +331,22 @@ pub fn save(tx: &Connection, body: &[u8], id: Option<i64>) -> Outcome {
             now_db(),
             id
         ],
-    )?;
+    )
+    .map_err(|error| match error.sqlite_error() {
+        Some(e) if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE => {
+            super::error_field(
+                "description",
+                "Ya existe una regla con esta descripción y tipo.",
+            )
+        }
+        _ => error.into(),
+    })?;
     let id = id.unwrap_or_else(|| tx.last_insert_rowid());
     let saved = load_rule(tx, id)
         .map_err(unavailable)?
         .ok_or(Error::Unavailable("Regla no disponible."))?;
     let rule = rule_json(tx, &saved).map_err(unavailable)?;
     Ok(json!({"ok":true,"rule":rule}))
-}
-
-fn invalid_rule_choice(value: &str) -> String {
-    format!("Escoja una opción válida. {value} no es una de las opciones disponibles.")
 }
 
 fn rule_relation(
@@ -377,30 +381,20 @@ fn rule_relation(
     Ok(None)
 }
 
-fn model_rule_amount(
-    errors: &Map<String, Value>,
-    field: &str,
-    parsed: Option<&str>,
-    previous: Option<&str>,
-) -> Option<i128> {
-    let value = if errors.contains_key(field) {
-        previous
-    } else {
-        parsed
-    };
-    value.and_then(stored_cents)
-}
-
 fn parse_optional_amount(
     payload: &Value,
     key: &str,
+    previous: Option<&str>,
     errors: &mut Map<String, Value>,
 ) -> Option<String> {
-    match django_money_field(payload.get(key)) {
+    let Some(value) = payload.get(key) else {
+        return previous.map(str::to_owned);
+    };
+    match django_money_field(Some(value)) {
         Ok(value) => value.map(amount_text),
         Err(message) => {
             errors.insert(key.into(), json!([message]));
-            None
+            previous.map(str::to_owned)
         }
     }
 }
@@ -419,13 +413,8 @@ pub fn delete(db: &Connection, id: i64) -> Outcome {
 }
 
 pub fn order(db: &mut Connection, payload: &Value) -> Outcome {
-    let ids = match payload.get("rule_ids") {
-        None => Some(Vec::new()),
-        Some(ids) => ids
-            .as_array()
-            .and_then(|list| list.iter().map(strict_id).collect::<Option<Vec<_>>>()),
-    }
-    .ok_or_else(|| Error::Invalid("El orden de reglas no es válido.".into()))?;
+    let ids = super::strict_ids(payload.get("rule_ids"))
+        .ok_or_else(|| Error::Invalid("El orden de reglas no es válido.".into()))?;
     if ids.iter().collect::<std::collections::HashSet<_>>().len() != ids.len() {
         return Err(Error::Invalid(
             "Cada regla solo puede aparecer una vez.".into(),
@@ -445,6 +434,38 @@ pub fn order(db: &mut Connection, payload: &Value) -> Outcome {
     .map_err(|error| error.storage("Reglas no disponibles."))
 }
 
+// A combined pattern must fit in the 180 characters kept by rule_concept.
+fn can_join(left: &str, right: &str) -> bool {
+    let right_len = right.chars().count();
+    left.chars().count() + right_len <= 180
+        || left
+            .char_indices()
+            .enumerate()
+            .take_while(|(prefix_len, _)| prefix_len + right_len <= 180)
+            .any(|(_, (i, _))| right.starts_with(&left[i..]))
+}
+
+fn patterns_overlap(a: &Rule, b: &Rule) -> bool {
+    let x = &a.normalized;
+    let y = &b.normalized;
+    match (a.match_mode.as_str(), b.match_mode.as_str()) {
+        ("exact", _) => b.applies_to(x, &b.kind, b.account_id),
+        (_, "exact") => a.applies_to(y, &a.kind, a.account_id),
+        ("starts_with", "starts_with") => x.starts_with(y) || y.starts_with(x),
+        ("ends_with", "ends_with") => x.ends_with(y) || y.ends_with(x),
+        ("starts_with", "ends_with") => can_join(x, y),
+        ("ends_with", "starts_with") => can_join(y, x),
+        ("contains", "contains") => {
+            x.contains(y) || y.contains(x) || can_join(x, y) || can_join(y, x)
+        }
+        ("starts_with", "contains") => x.contains(y) || can_join(x, y),
+        ("contains", "starts_with") => y.contains(x) || can_join(y, x),
+        ("ends_with", "contains") => x.contains(y) || can_join(y, x),
+        ("contains", "ends_with") => y.contains(x) || can_join(x, y),
+        _ => false,
+    }
+}
+
 pub fn conflicts(db: &Connection) -> Outcome {
     let _snapshot = read_snapshot(db)?;
     let rules = load_rules(db, true)?;
@@ -457,9 +478,6 @@ pub fn conflicts(db: &Connection) -> Outcome {
                 && (a.account_id.is_none()
                     || b.account_id.is_none()
                     || a.account_id == b.account_id);
-            let exact = a.normalized == b.normalized;
-            let partial = (a.match_mode != "exact" && b.normalized.contains(&a.normalized))
-                || (b.match_mode != "exact" && a.normalized.contains(&b.normalized));
             let ranges = a
                 .amount_min
                 .as_deref()
@@ -471,7 +489,7 @@ pub fn conflicts(db: &Connection) -> Outcome {
                     .and_then(stored_cents)
                     .zip(a.amount_max.as_deref().and_then(stored_cents))
                     .is_none_or(|(min, max)| min <= max);
-            if same_scope && (exact || partial) && ranges && a.category_id != b.category_id {
+            if same_scope && ranges && a.category_id != b.category_id && patterns_overlap(a, b) {
                 let rule_a = rule_json(db, &rules[i])?;
                 let rule_b = rule_json(db, &rules[j])?;
                 conflicts.push(json!({"rule_a":rule_a,"rule_b":rule_b,"reason":"Condiciones solapadas con categorías distintas."}));
@@ -600,11 +618,7 @@ fn impact_version(stored: &StoredRule, destination: &Value, records: &[MatchReco
 }
 
 fn input(body: &[u8]) -> Outcome {
-    if body.is_empty() {
-        Ok(Value::Null)
-    } else {
-        body_json(body).map_err(Error::Invalid)
-    }
+    body_json(body).map_err(Error::Invalid)
 }
 
 pub fn preview(tx: &Connection, id: i64, body: &[u8]) -> Outcome {
@@ -668,7 +682,7 @@ pub fn apply_review(tx: &Connection, id: i64, body: &[u8]) -> Outcome {
 
     let invalid =
         || Error::Invalid("Selecciona filas pendientes de banco o CSV sin repetirlas.".into());
-    let input = body_json(body).map_err(Error::Invalid)?;
+    let input = input(body)?;
     let rows = input["rows"]
         .as_array()
         .filter(|v| !v.is_empty())
@@ -710,6 +724,9 @@ fn apply_records(
     let mut result = counts(records.clone().map(|(source, _, _)| source));
     let mut affected = Vec::with_capacity(records.len());
     for (source, row_id, previous) in records {
+        if previous == Some(rule.category_id) {
+            continue;
+        }
         write_category(tx, source, row_id, Some(rule.category_id))?;
         affected.push(json!({
             "type": source, "id": row_id,
@@ -717,6 +734,7 @@ fn apply_records(
         }));
     }
     let now = now_db();
+    let changes = affected.len();
     let affected = Value::Array(affected).to_string();
     tx.execute(
             "INSERT INTO ledger_categoryruleapplication
@@ -735,7 +753,7 @@ fn apply_records(
         )?;
     result["application_id"] = json!(application_id);
     Ok(
-        json!({"ok":true,"result":result,"message":format!("Regla aplicada. {} registros actualizados.",result["total"])}),
+        json!({"ok":true,"result":result,"message":format!("Regla aplicada. {changes} registros actualizados.")}),
     )
 }
 
@@ -765,9 +783,7 @@ pub fn undo(tx: &Connection, rule_id: i64, application_id: i64) -> Outcome {
         serde_json::from_str(&raw_records).map_err(|_| rusqlite::Error::InvalidQuery)?;
     let mut partial = false;
     for record in records.unwrap_or_default() {
-        if !restore_record(tx, &record)? {
-            partial = true;
-        }
+        partial |= !restore_record(tx, &record)?;
     }
     let status = if partial { "partial" } else { "undone" };
     tx.execute(
@@ -853,8 +869,8 @@ fn write_category(
 }
 
 fn now_db() -> String {
-    Utc::now()
-        .naive_utc()
-        .format("%Y-%m-%d %H:%M:%S%.6f")
-        .to_string()
+    Utc::now().format("%Y-%m-%d %H:%M:%S%.6f").to_string()
 }
+
+#[cfg(test)]
+mod tests;

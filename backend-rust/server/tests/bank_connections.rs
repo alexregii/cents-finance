@@ -65,12 +65,9 @@ impl Browser {
 
     fn status(&self, action: &str) -> Value {
         let path = format!("/api/bank-connections/1/{action}/");
-        let (status, data, _) = self
-            .server
-            .exchange("GET", &path, None, &[], None, None)
-            .into_json();
-        assert_eq!(status, 200);
-        data
+        let response = self.server.exchange("GET", &path, None, &[], None, None);
+        assert_eq!(response.status, 200);
+        serde_json::from_slice(&response.body).expect("JSON response")
     }
 }
 
@@ -196,6 +193,7 @@ fn manual_and_async_requests_report_an_existing_worker_without_restarting_it() {
         let posted = browser.post("/api/bank-connections/1/sync/async/", b"");
         assert_eq!(posted.status, 200);
         let posted = posted.json();
+        assert_eq!(posted["connection"]["id"], 1);
         assert_eq!(posted["job_id"], run.id);
         assert_eq!(posted["job_status"], "running");
         let immediate = browser.post("/api/bank-connections/1/sync/", b"");
@@ -219,8 +217,9 @@ fn manual_sync_and_disconnect_preserve_the_job_and_the_order_of_conflicts() {
         let enqueue = "/api/bank-connections/1/sync/async/";
         let disconnect = "/api/bank-connections/1/disconnect/";
         let initial = browser.status("sync/status");
-        assert_eq!(initial["job_id"], Value::Null);
-        assert_eq!(initial["job_status"], Value::Null);
+        assert_eq!(initial["connection"]["id"], 1);
+        assert_eq!(initial.get("job_id"), Some(&Value::Null));
+        assert_eq!(initial.get("job_status"), Some(&Value::Null));
         assert_eq!(
             initial["connection"],
             browser.status("status")["connection"]
@@ -259,7 +258,9 @@ fn manual_sync_and_disconnect_preserve_the_job_and_the_order_of_conflicts() {
             .unwrap();
         let queued = browser.post(enqueue, b"");
         assert_eq!(queued.status, 202);
+        let run = bank_sync::latest_sync_run(db, 1).unwrap().unwrap();
         let job = queued.json();
+        assert_eq!(job["job_id"], run.id);
         assert_eq!(job["status_url"], "/api/bank-connections/1/sync/status/");
         assert_eq!(browser.post(enqueue, b"").json(), job);
         assert_eq!(browser.post(disconnect, b"").status, 409);
@@ -268,6 +269,7 @@ fn manual_sync_and_disconnect_preserve_the_job_and_the_order_of_conflicts() {
         assert_eq!(failed.json()["status"], "failed");
         let latest = browser.status("sync/status");
         assert_eq!(latest["job_id"], job["job_id"]);
+        assert_eq!(latest["job_id"], run.id);
         assert_eq!(latest["job_status"], "failed");
         assert_eq!(
             latest["error"],
@@ -287,18 +289,6 @@ fn bank_conflicts_expose_only_fixed_messages() {
         api_bank_error(&format!("{message} private")),
         "No se pudo sincronizar con el banco. Inténtalo de nuevo."
     );
-}
-
-impl Response {
-    pub fn into_json(self) -> (u16, Value, String) {
-        let body = if self.status == 405 {
-            assert!(self.body.is_empty(), "expected an empty 405 response");
-            Value::Null
-        } else {
-            serde_json::from_slice(&self.body).expect("JSON response")
-        };
-        (self.status, body, self.headers)
-    }
 }
 
 #[test]

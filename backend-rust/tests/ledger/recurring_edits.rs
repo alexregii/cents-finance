@@ -22,6 +22,11 @@ fn fixture(due: NaiveDate, frequency: &str) -> Connection {
     c
 }
 
+fn monthly_payment(date: NaiveDate) -> Value {
+    json!({"account":1,"kind":"expense","amount":"30.00",
+           "date":date.to_string(),"category":1,"description":"Monthly"})
+}
+
 fn post(c: &mut Connection, data: &Value) -> i64 {
     let r = create_transaction_json(c, data, Path::new("."), None).unwrap();
     assert_eq!(r.status, 201, "{}", r.body);
@@ -62,7 +67,7 @@ fn extended_recurring_history_equivalence() {
         let due: NaiveDate = raw.parse().unwrap();
         for offset in -7..=7 {
             let when = due + Duration::days(offset);
-            let start = json!({"account":1,"kind":"expense","amount":"30.00","date":when.to_string(),"category":1,"description":"Monthly"});
+            let start = monthly_payment(when);
             for (i, key) in ["kind", "account", "date", "amount", "notes", "archive"]
                 .into_iter()
                 .enumerate()
@@ -111,6 +116,28 @@ fn extended_recurring_history_equivalence() {
                     assert_eq!(r.status, 200, "{}", r.body);
                     assert_eq!(r.body["occurrence_reopened"] == true, i < 4);
                 }
+                if matches!(key, "archive" | "notes") {
+                    let saved: (bool, Option<i64>, String, i64, String) = edited
+                        .query_row(
+                            "SELECT t.archived, t.recurring_occurrence_id, t.notes, o.id, o.status
+                         FROM ledger_transaction t CROSS JOIN ledger_recurringoccurrence o
+                         WHERE t.id=?1 AND o.rule_id=1 AND o.due_date=?2",
+                            params![id, due.to_string()],
+                            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                        )
+                        .unwrap();
+                    let (archived, link, notes, occurrence, status) = saved;
+                    if key == "archive" {
+                        assert!(archived);
+                        assert_eq!(link, None);
+                        assert_eq!(status, "pending");
+                    } else {
+                        assert!(!archived);
+                        assert_eq!(notes, "receipt");
+                        assert_eq!(link, Some(occurrence));
+                        assert_eq!(status, "confirmed");
+                    }
+                }
                 let actual = projected(&mut edited, due);
                 assert_eq!(actual, correct, "{raw} offset={offset} field={key}");
                 if i < 4 {
@@ -134,11 +161,7 @@ fn extended_recurring_history_equivalence() {
 fn edit_keeps_seven_days_and_reopens_once_at_eight_even_on_a_retry() {
     let due: NaiveDate = "2024-02-29".parse().unwrap();
     let mut db = fixture(due, "monthly");
-    let id = post(
-        &mut db,
-        &json!({"account":1,"kind":"expense","amount":"30.00",
-        "date":due.to_string(),"category":1,"description":"Monthly"}),
-    );
+    let id = post(&mut db, &monthly_payment(due));
     for offset in [-7, 7, -8] {
         let list = backend_rust::transaction_queries::transaction_list_get_with_preference(
             &db,
@@ -191,11 +214,7 @@ fn historical_edits_respect_a_rule_change_and_unconfirmed_legacy_links() {
     let due: NaiveDate = "2026-01-15".parse().unwrap();
     for state in ["confirmed", "pending", "skipped"] {
         let mut db = fixture(due, "monthly");
-        let id = post(
-            &mut db,
-            &json!({"account":1,"kind":"expense","amount":"30.00",
-            "date":due.to_string(),"category":1,"description":"Monthly"}),
-        );
+        let id = post(&mut db, &monthly_payment(due));
         if state == "confirmed" {
             // Moving future debits to a different account must not move this payment.
             db.execute(
@@ -249,11 +268,7 @@ fn all_history_flags_old_incompatible_links_without_rewriting_them() {
     use backend_rust::audit_finances::{AuditOptions, audit};
     let due: NaiveDate = "2026-03-20".parse().unwrap();
     let mut db = fixture(due, "monthly");
-    let id = post(
-        &mut db,
-        &json!({"account":1,"kind":"expense","amount":"30.00",
-        "date":due.to_string(),"category":1,"description":"Monthly"}),
-    );
+    let id = post(&mut db, &monthly_payment(due));
     let check = |db: &mut Connection| {
         audit(
             db,

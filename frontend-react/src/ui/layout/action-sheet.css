@@ -53,8 +53,6 @@
   color: var(--ink-2);
   background: var(--ui-faint);
   border: none;
-  width: var(--control-height);
-  min-height: var(--control-height);
   flex: none;
 }
 

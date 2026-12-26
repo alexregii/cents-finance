@@ -166,15 +166,15 @@ mod tests {
 
     #[test]
     fn django_pbkdf2_passwords_are_checked() {
+        let salt = "abcdefghijklmnopqrstuv";
         let mut d = [0u8; 32];
-        pbkdf2_hmac::<Sha256>(b"test-password", b"salt", 1000, &mut d);
-        let encoded = format!("pbkdf2_sha256$1000$salt${}", STANDARD.encode(d));
-        assert!(verify_password("test-password", &encoded).is_some());
+        pbkdf2_hmac::<Sha256>(b"test-password", salt.as_bytes(), 1000, &mut d);
+        let encoded = format!("pbkdf2_sha256$1000${salt}${}", STANDARD.encode(d));
+        assert_eq!(verify_password("test-password", &encoded), Some(true));
         assert!(verify_password("wrong", &encoded).is_none());
     }
     #[test]
     fn django_standard_pbkdf2_rounds_are_preserved() {
-        let started = std::time::Instant::now();
         assert!(
             verify_password(
                 "test-password",
@@ -182,7 +182,6 @@ mod tests {
             )
             .unwrap()
         );
-        eprintln!("PBKDF2 870000 rounds: {} ms", started.elapsed().as_millis());
     }
 
     #[test]

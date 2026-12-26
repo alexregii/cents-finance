@@ -45,9 +45,3 @@
     min-height: var(--control-height);
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .ui-segmented__item {
-    transition-duration: 1ms;
-  }
-}

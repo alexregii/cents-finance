@@ -152,39 +152,31 @@ mod tests {
             }
             for code in 0..6usize.pow(n) {
                 let mut ordered: Vec<_> = digits(code, n, 6).iter().map(|&i| edges[i]).collect();
-                let entries: Vec<_> = ordered
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &(from, to))| BalanceEntry {
-                        day: NaiveDate::MIN,
-                        reference: i.to_string(),
-                        signed_cents: to - from,
-                        after_cents: Some(to),
-                    })
-                    .collect();
-                let close = unique_daily_close(&entries.iter().collect::<Vec<_>>());
+                let close = close_for_edges(NaiveDate::MIN, &ordered);
                 ordered.sort_unstable();
                 assert_eq!(close, paths.get(&ordered).copied().flatten(), "{ordered:?}");
             }
         }
     }
 
+    fn close_for_edges(day: NaiveDate, edges: &[(i128, i128)]) -> Option<i128> {
+        let entries: Vec<_> = edges
+            .iter()
+            .enumerate()
+            .map(|(i, &(from, to))| BalanceEntry {
+                day,
+                reference: i.to_string(),
+                signed_cents: to - from,
+                after_cents: Some(to),
+            })
+            .collect();
+        unique_daily_close(&entries.iter().collect::<Vec<_>>())
+    }
+
     #[test]
     fn only_a_single_complete_balance_path_proves_a_daily_close() {
         let day = NaiveDate::from_ymd_opt(2024, 6, 10).unwrap();
-        let close = |edges: &[(i128, i128)]| {
-            let entries: Vec<_> = edges
-                .iter()
-                .enumerate()
-                .map(|(i, &(from, to))| BalanceEntry {
-                    day,
-                    reference: i.to_string(),
-                    signed_cents: to - from,
-                    after_cents: Some(to),
-                })
-                .collect();
-            unique_daily_close(&entries.iter().collect::<Vec<_>>())
-        };
+        let close = |edges: &[(i128, i128)]| close_for_edges(day, edges);
         assert_eq!(close(&[(50, 80), (100, 50)]), Some(80));
         assert_eq!(close(&[(1, 2), (2, 1), (1, 2)]), Some(2));
         assert_eq!(close(&[(1, 2), (2, 1)]), None);

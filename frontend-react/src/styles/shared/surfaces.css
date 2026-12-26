@@ -1,12 +1,7 @@
 .panel,
-.list-card,
-.bulk-toolbar {
+.list-card {
   border: 1px solid var(--rule);
   background: var(--surface);
-}
-
-.panel,
-.list-card {
   border-radius: var(--ui-radius-surface);
 }
 
@@ -71,12 +66,6 @@
   background: var(--accent);
 }
 
-.bulk-toolbar {
-  margin-bottom: 0.8rem;
-  padding: 0.75rem 0.85rem;
-  border-radius: var(--ui-radius-control);
-}
-
 .list-card {
   width: 100%;
   min-width: 0;
@@ -96,3 +85,36 @@
   margin-top: 0.18rem;
   color: var(--muted);
 }
+
+.stats-summary-pair dt,
+.dashboard-metrics dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .855rem;
+  font-weight: 510;
+  color: var(--ink-2);
+}
+
+.stats-summary-pair svg,
+.dashboard-metrics svg {
+  color: var(--positive);
+  background: var(--income-soft);
+  border-radius: 50%;
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.1;
+  padding: 2px;
+}
+
+.stats-summary-pair > div + div svg,
+.dashboard-metrics div + div svg { color: var(--danger); background: var(--expense-soft); }
+.stats-summary-pair dd,
+.dashboard-metrics dd {
+  margin: 6px 0 0;
+  font-size: clamp(1.075rem, 4.6vw, 1.34rem);
+  font-weight: 625;
+}
+
+.stats-summary-pair .ui-money-amount,
+.dashboard-metrics .ui-money-amount { letter-spacing: -.032em; }

@@ -4,7 +4,7 @@ import {useEffect} from "react";
 import {StatisticsView} from "../features/statistics/StatisticsView";
 import {StatisticsInsightsPanel} from "../features/statistics/components/StatisticsInsights";
 import {setPrivacyMode, todayInputValue} from "../format";
-import type {MonthlyCloseState, MonthStatisticsPayload, StatisticsPayload, StatisticsPeriod} from "../features/statistics/types";
+import type {MonthStatisticsPayload, StatisticsPayload, StatisticsPeriod} from "../features/statistics/types";
 import {clearOfflineData} from "../shared/api/client";
 import {navigateRoute} from "../shared/lib/navigation";
 
@@ -12,7 +12,6 @@ const apiMock = vi.hoisted(() => ({
   statistics: vi.fn(),
   monthStatistics: vi.fn(),
   monthlyClose: vi.fn(),
-  createMonthlyClose: vi.fn(),
 }));
 
 const chart = vi.hoisted(() => ({connect: vi.fn(), disconnect: vi.fn(), renderLine: vi.fn(), renderDonut: vi.fn()}));
@@ -43,13 +42,16 @@ const summary = {
   savings_rate: 45,
 };
 
+const reportStart = (period: StatisticsPeriod) => period === "custom" ? "2026-01-01" : "2025-08-01";
+const reportEnd = "2026-07-13";
+
 const report = (period: StatisticsPeriod = "12", basis: "analytics" | "all" = "analytics"): StatisticsPayload => ({
   scope: {
     period,
     basis,
     basis_label: basis === "analytics" ? "Categorías analíticas" : "Todas las categorías",
-    date_from: period === "custom" ? "2026-01-01" : "2025-08-01",
-    date_to: "2026-07-13",
+    date_from: reportStart(period),
+    date_to: reportEnd,
     label: period === "custom" ? "01/01/2026–13/07/2026" : `${period} meses hasta hoy`,
     is_partial: true,
   },
@@ -94,7 +96,7 @@ const report = (period: StatisticsPeriod = "12", basis: "analytics" | "all" = "a
     ...summary,
     is_partial: false,
     is_complete: true,
-    detail_url: "/api/statistics/2026/6/?basis=analytics&date_from=2026-06-01&date_to=2026-06-30",
+    detail_url: `/api/statistics/2026/6/?basis=${basis}&date_from=${reportStart(period)}&date_to=${reportEnd}`,
     movements_url: "/?tab=transactions&date_from=2026-06-01&date_to=2026-06-30",
   }],
   categories: [{
@@ -193,61 +195,18 @@ const monthReport: MonthStatisticsPayload = {
   },
 };
 
-const monthlyCloseReportState = (): MonthlyCloseState => ({
-  ok: true,
-  preview: {
-    month: "2026-06",
-    cutoff: "2026-06-30",
-    basis: "analytics",
-    source_digest: "a".repeat(64),
-    report: {
-      scope: {month: "2026-06", date_from: "2026-06-01", date_to: "2026-06-30", cutoff: "2026-06-30", basis: "analytics", basis_label: "Categorías analíticas"},
-      activity_status: "recorded",
-      summary: {income: "2000.00", net_expense: "1100.00", refunds_applied: "100.00", analytical_result: "900.00", savings_rate: 45},
-      daily_series: [{date: "2026-06-03", income: "700.00", net_expense: "240.00", refunds_applied: "0.00", analytical_result: "460.00", source_movements_url: "/?tab=transactions&date_from=2026-06-03&date_to=2026-06-03"}],
-      source_movements_url: "/?tab=transactions&date_from=2026-06-01&date_to=2026-06-30",
-    },
-    accounts: [],
-    issues: [],
-  },
-  versions: [],
-});
-
 function resetScenario(url = "/?tab=statistics") {
   cleanup();
   apiMock.statistics.mockReset();
   apiMock.monthStatistics.mockReset();
   apiMock.monthlyClose.mockReset();
-  apiMock.createMonthlyClose.mockReset();
-  Object.defineProperty(window, "scrollTo", {value: vi.fn(), writable: true});
   setPrivacyMode(false);
-  Object.defineProperty(window.navigator, "onLine", {value: true, configurable: true});
   window.history.replaceState({}, "", url);
   apiMock.statistics.mockImplementation((params: URLSearchParams) => Promise.resolve(report(
     (params.get("period") || "12") as StatisticsPeriod,
     params.get("basis") === "all" ? "all" : "analytics",
   )));
   apiMock.monthStatistics.mockResolvedValue(monthReport);
-  apiMock.monthlyClose.mockResolvedValue(monthlyCloseReportState());
-  apiMock.createMonthlyClose.mockImplementation(async (payload) => ({
-    ...monthlyCloseReportState(),
-    created: true,
-    versions: [{
-      month: payload.month,
-      basis: payload.basis,
-      version: 1,
-      status_at_close: "clean",
-      origin: "native",
-      source_verification: "current",
-      source_digest: payload.source_digest,
-      report: monthlyCloseReportState().preview.report,
-      accounts: [],
-      issues: [],
-      declarations: [],
-      correction_reason: "",
-      created_at: "2026-07-01T12:00:00Z",
-    }],
-  }));
 }
 
 describe("StatisticsView", () => {
@@ -281,7 +240,9 @@ describe("StatisticsView", () => {
     expect(categories.getByRole("link", {name: /Nómina.*75 %/})).toHaveAttribute("href", data.income_categories[0].movements_url);
     expect(categories.getByRole("link", {name: /Sin categoría.*25 %/})).toHaveAttribute("href", data.income_categories[1].movements_url);
     expect(categories.getByRole("link", {name: "Ver todos los movimientos"})).toHaveAttribute("href", data.movements_url);
-    expect(summary.textContent).toBe(summaryBefore);
+    const incomeSummary = screen.getByRole("region", {name: "Resultado del periodo"});
+    expect(incomeSummary).toBeVisible();
+    expect(incomeSummary.textContent).toBe(summaryBefore);
     fireEvent.click(expenses);
     expect(expensesLink()).toHaveAttribute("href", data.categories[0].movements_url);
     expect(window.location.href).toBe(route);
@@ -347,7 +308,8 @@ describe("StatisticsView", () => {
       expect(screen.getAllByRole("dialog")).toHaveLength(1);
       expect(container).not.toHaveTextContent(/\d[\d.,\s]*[€%]/);
       for (const element of container.querySelectorAll("[aria-label], [title]")) {
-        expect(element.getAttribute("aria-label") ?? element.getAttribute("title")).not.toMatch(/\d[\d.,\s]*[€%]/);
+        expect(element.getAttribute("aria-label") ?? "").not.toMatch(/\d[\d.,\s]*[€%]/);
+        expect(element.getAttribute("title") ?? "").not.toMatch(/\d[\d.,\s]*[€%]/);
       }
     };
     fireEvent.click(await screen.findByText("Importes exactos y subcategorías"));
@@ -414,7 +376,7 @@ describe("StatisticsView", () => {
     expect(apiMock.statistics).toHaveBeenCalledWith(expect.any(URLSearchParams), {signal: expect.any(AbortSignal)});
     const restoredParams = apiMock.statistics.mock.calls[0][0] as URLSearchParams;
     expect(Object.fromEntries(restoredParams)).toEqual({period: "6", basis: "all"});
-    await waitFor(() => expect(apiMock.monthStatistics).toHaveBeenCalledWith(report("6", "all").monthly_series[0].detail_url, expect.any(AbortSignal)));
+    await waitFor(() => expect(apiMock.monthStatistics).toHaveBeenCalledWith("/api/statistics/2026/6/?basis=all&date_from=2025-08-01&date_to=2026-07-13", expect.any(AbortSignal)));
     expect(await screen.findByRole("region", {name: /Detalle mensual de junio de 2026/i})).toBeInTheDocument();
     expect(window.location.search).toContain("month=2026-06");
 
@@ -464,6 +426,7 @@ describe("StatisticsView", () => {
   it("applies custom range explicitly and preserves focus across pending and error states", async () => {
     render(<StatisticsView />);
     await screen.findByRole("button", {name: "Cambiar informe"});
+    expect(await screen.findByTestId("category-donut")).toBeVisible();
     chart.renderLine.mockClear();
     chart.renderDonut.mockClear();
     expect(apiMock.statistics).toHaveBeenCalledTimes(1);
@@ -549,7 +512,6 @@ describe("StatisticsView", () => {
   });
 
   it("defers monthly detail until month selection", async () => {
-    resetScenario();
     render(<StatisticsView />);
     await screen.findByRole("heading", {name: "Resultado del periodo"});
     expect(apiMock.monthStatistics).not.toHaveBeenCalled();
@@ -711,10 +673,11 @@ describe("StatisticsView", () => {
     fireEvent.change(selector, {target: {value: "2026-06"}});
     fireEvent.change(selector, {target: {value: ""}});
     fireEvent.change(selector, {target: {value: "2026-06"}});
-    const link = await screen.findByRole("link", {name: "Ver movimientos de junio de 2026"});
+    const june = {name: "Ver movimientos de junio de 2026"};
+    expect(await screen.findByRole("link", june)).toHaveAttribute("href", monthReport.movements_url);
     expect(apiMock.monthStatistics.mock.calls.map(([, signal]) => signal.aborted)).toEqual([true, false]);
     await act(async () => finish({...monthReport, movements_url: "/antiguo"}));
-    expect(link).toHaveAttribute("href", monthReport.movements_url);
+    expect(screen.getByRole("link", june)).toHaveAttribute("href", monthReport.movements_url);
   });
 
   it("takes the monthly table action to the detail, including a previously selected month", async () => {
@@ -800,12 +763,15 @@ describe("StatisticsView", () => {
     chart.connect.mockClear();
     chart.disconnect.mockClear();
     const {rerender} = render(<StatisticsView isActive={false} />);
-    await screen.findByText("Cambiar informe");
+    expect(await screen.findByText("Resultado del periodo", {selector: "h2"})).not.toBeVisible();
     expect(apiMock.statistics).toHaveBeenCalledOnce();
+    expect(apiMock.monthStatistics).not.toHaveBeenCalled();
     expect(apiMock.monthlyClose).not.toHaveBeenCalled();
     expect(chart.connect).not.toHaveBeenCalled();
 
     await act(async () => rerender(<StatisticsView />));
+    await waitFor(() => expect(apiMock.monthStatistics).toHaveBeenCalledWith(report().monthly_series[0].detail_url, expect.any(AbortSignal)));
+    expect(await screen.findByRole("link", {name: "Ver movimientos de junio de 2026"})).toBeVisible();
     const table = await screen.findByRole("button", {name: /Tabla mensual completa/});
     fireEvent.click(table);
     const sheet = screen.getByRole("dialog", {name: "Evolución mensual"});
@@ -821,7 +787,6 @@ describe("StatisticsView", () => {
   });
 
   it("does not restore focus a frame after the report filters have closed", async () => {
-    resetScenario("/?tab=statistics");
     const page = (active: boolean) => <><button>Destino</button><StatisticsView isActive={active} /></>;
     const {rerender} = render(page(true));
     fireEvent.click(await screen.findByRole("button", {name: "Cambiar informe"}));
@@ -846,6 +811,13 @@ describe("StatisticsView", () => {
   });
 
   it("distinguishes unknown coverage from zero activity in the overview, detail and legacy cache", async () => {
+    const unknownDetail = (): MonthStatisticsPayload => ({
+      ...monthReport,
+      activity_status: "unknown",
+      summary: {income: 0, net_expense: 0, refunds_applied: 0, analytical_result: 0, savings_rate: null},
+      daily_series: [{date: "2026-06-01", income: 0, net_expense: 0, refunds_applied: 0, analytical_result: 0, savings_rate: null}],
+      categories: [],
+    });
     const unknownReport = report();
     unknownReport.monthly_series[0] = {
       ...unknownReport.monthly_series[0],
@@ -858,13 +830,7 @@ describe("StatisticsView", () => {
     };
     resetScenario("/?tab=statistics&month=2026-06");
     apiMock.statistics.mockResolvedValueOnce(unknownReport);
-    apiMock.monthStatistics.mockResolvedValueOnce({
-      ...monthReport,
-      activity_status: "unknown",
-      summary: {income: 0, net_expense: 0, refunds_applied: 0, analytical_result: 0, savings_rate: null},
-      daily_series: [{date: "2026-06-01", income: 0, net_expense: 0, refunds_applied: 0, analytical_result: 0, savings_rate: null}],
-      categories: [],
-    });
+    apiMock.monthStatistics.mockResolvedValueOnce(unknownDetail());
     render(<StatisticsView />);
     expect(await screen.findByText("Sin actividad en este mes.", {}, {timeout: 3_000})).toBeInTheDocument();
     expect(screen.queryByRole("table", {name: "Datos diarios del mes seleccionado"})).not.toBeInTheDocument();
@@ -872,13 +838,7 @@ describe("StatisticsView", () => {
     expect(detailPanel?.querySelector("[data-testid=finance-chart]")).toBeNull();
 
     resetScenario("/?tab=statistics&month=2026-06");
-    apiMock.monthStatistics.mockResolvedValueOnce({
-      ...monthReport,
-      activity_status: "unknown",
-      summary: {income: 0, net_expense: 0, refunds_applied: 0, analytical_result: 0, savings_rate: null},
-      daily_series: [{date: "2026-06-01", income: 0, net_expense: 0, refunds_applied: 0, analytical_result: 0, savings_rate: null}],
-      categories: [],
-    });
+    apiMock.monthStatistics.mockResolvedValueOnce(unknownDetail());
     render(<StatisticsView />);
     expect(await screen.findByText("Sin actividad en este mes.")).toBeInTheDocument();
     const cachedDetailPanel = document.getElementById("statistics-month-detail");
@@ -888,7 +848,6 @@ describe("StatisticsView", () => {
     const cachedOverview = report();
     cachedOverview.monthly_series[0].activity_status = "unknown";
     apiMock.statistics.mockResolvedValueOnce(cachedOverview);
-    apiMock.monthStatistics.mockResolvedValueOnce(monthReport);
     render(<StatisticsView />);
     expect(await screen.findByRole("link", {name: "Ver movimientos de junio de 2026"})).toBeInTheDocument();
     expect(screen.queryByText("Sin actividad en este mes.")).not.toBeInTheDocument();
@@ -990,7 +949,7 @@ describe("StatisticsView", () => {
     const summaryRegion = await screen.findByRole("region", {name: "Resultado del periodo"});
     expect(within(summaryRegion).getAllByLabelText("Importe oculto")).toHaveLength(3);
     expect(within(screen.getByRole("region", {name: "Resumen complementario"})).getAllByLabelText("Importe oculto")).toHaveLength(1);
-    expect(summaryRegion).not.toHaveTextContent("2.000,00 €");
+    expect(summaryRegion).not.toHaveTextContent(/2\.?000,00\s*€/);
     expect(summaryRegion).toHaveTextContent("••••••");
   });
 
@@ -1044,7 +1003,10 @@ describe("StatisticsView", () => {
     fireEvent.click(within(analysis).getByRole("button", {name: "Patrones"}));
     expect(screen.getByText("Patrones observados")).toBeInTheDocument();
     expect(screen.getByRole("link", {name: "Revisar suscripciones en Plan"})).toHaveAttribute("href", "/?tab=planning#planning-candidates-heading");
-    expect(screen.getAllByRole("link", {name: "Ver movimientos de Mercado"}).some((link) => link.getAttribute("href") === "/?tab=transactions&description=Mercado")).toBe(true);
+    for (const name of ["Conceptos que concentran gasto", "Gastos repetidos"]) {
+      const list = within(analysis).getByRole("region", {name});
+      expect(within(list).getByRole("link", {name: "Ver movimientos de Mercado"})).toHaveAttribute("href", "/?tab=transactions&description=Mercado");
+    }
     fireEvent(analysis, new Event("cancel", {cancelable: true}));
     expect(advanced).toHaveFocus();
 
@@ -1077,10 +1039,20 @@ describe("StatisticsView", () => {
       expect(tables).toHaveLength(2);
       expect(region.querySelectorAll("tbody td")).toHaveLength(monthCount);
       expect(within(region).getAllByRole("link").map(link => link.getAttribute("href"))).toEqual(months.map(month => `/?tab=transactions&month=${month.month}`));
-      tables.forEach(table => expect(within(table).getAllByRole("columnheader").length).toBeLessThanOrEqual(7));
-      region.querySelectorAll("td[headers]").forEach(cell => {
-        cell.getAttribute("headers")!.split(" ").forEach(id => expect(document.getElementById(id)).toHaveAttribute("scope"));
-      });
+      for (const table of tables) {
+        const columns = within(table).getAllByRole("columnheader");
+        expect(columns.length).toBeLessThanOrEqual(7);
+        for (const cell of table.querySelectorAll<HTMLTableCellElement>("tbody td")) {
+          const row = within(cell.closest("tr")!).getByRole("rowheader");
+          const column = columns[cell.cellIndex];
+          expect(row).toHaveAttribute("scope", "row");
+          expect(column).toHaveAttribute("scope", "col");
+          const headers = cell.headers.split(/\s+/).map(id => document.getElementById(id));
+          expect(headers).toHaveLength(2);
+          expect(headers).toContain(row);
+          expect(headers).toContain(column);
+        }
+      }
     }
   });
 
@@ -1093,17 +1065,19 @@ describe("StatisticsView", () => {
     expect(screen.queryByRole("heading", {name: /Cierre del mes/})).not.toBeInTheDocument();
     expect(screen.queryByText(/pronóstico|previsión|predecir/i)).not.toBeInTheDocument();
 
-    resetScenario("/?tab=statistics&month=2026-06");
-    apiMock.monthStatistics.mockResolvedValueOnce({
-      ...monthReport,
-      insights: {
-        ...monthReport.insights,
-        spikes: {comparison_months: 12, available_sample_months: 2, minimum_sample_size: 3, items: []},
-      },
-    });
-    render(<StatisticsView />);
-    await screen.findByRole("link", {name: "Ver movimientos de junio de 2026"});
-    expect(screen.queryByRole("heading", {name: "Picos de gasto"})).not.toBeInTheDocument();
+    for (const available_sample_months of [2, 3]) {
+      resetScenario("/?tab=statistics&month=2026-06");
+      apiMock.monthStatistics.mockResolvedValueOnce({
+        ...monthReport,
+        insights: {
+          ...monthReport.insights,
+          spikes: {comparison_months: 12, available_sample_months, minimum_sample_size: 3, items: []},
+        },
+      });
+      render(<StatisticsView />);
+      await screen.findByRole("link", {name: "Ver movimientos de junio de 2026"});
+      expect(screen.queryByRole("heading", {name: "Picos de gasto"})).not.toBeInTheDocument();
+    }
 
     resetScenario("/?tab=statistics&month=2026-06");
     const navigate = vi.fn();

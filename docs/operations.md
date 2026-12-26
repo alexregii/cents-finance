@@ -236,17 +236,25 @@ offline snapshot, download the new Compose file from the desired release.
 Review the differences before replacing your existing file. Preserve the project
 name, volume mapping, overrides and any external keys. Run
 `docker compose pull && docker compose up -d --wait`. The release file pins
-the image by digest. For a build from a checkout, repeat
-[the source build command](../CONTRIBUTING.md#local-development).
+the image by digest. For a source build, use the same project name, file
+paths and environment as the original installation. The contributor example
+uses separate development volumes.
 Check `docker compose ps` and the ledger. For rollback, pair the old image with the
 pre-upgrade snapshot in a fresh volume. Never downgrade a migrated database
 in place. Avoid `docker compose down -v` on any installation you want to keep.
 
-Finish pending edits before upgrading. An older client can read data but
-receives `write_upgrade` if it tries to save without the required key or
-revision. Copy any unsaved text before reloading. On a phone use **More →
-Update app**. On a desktop use the sidebar. Closing all app tabs also lets
-a waiting update activate. Open editors keep drafts in memory only.
+Finish pending edits before upgrading. Open editors keep drafts in memory
+only. Copy any unsaved text before reloading. On a phone running v0.1.0,
+tap the floating **Update** button when it appears. In newer clients use
+**More → Update app**. On desktop use the sidebar. Closing all app tabs
+also lets a waiting update activate.
+
+### Builds after v0.1.0
+
+These steps apply to builds that include the [unreleased changes](../CHANGELOG.md).
+The v0.1.0 image lacks the write receipt checks, the recurring link counter
+and the legacy aggregate command below. With a newer server an older client
+receives `write_upgrade` when saving without the required key or revision.
 
 The payment checks apply to future edits. An earlier payment keeps its
 original account and direction if only the date is corrected within the
@@ -257,7 +265,9 @@ A rule may have changed since payment. This count is advisory and does
 not change payments or monthly closes.
 
 The container queues older monthly statistics for recalculation on startup.
-Live reports use the corrected refund history immediately. The worker rebuilds
+Live reports use the corrected refund history immediately. Calculation version 3
+also excludes fully refunded purchases from merchant counts and active
+months. The worker rebuilds
 whole months in batches. A saved monthly close keeps its original figures and
 can appear out of date if its new preview differs. Review the difference before
 creating a corrected version.
@@ -272,12 +282,15 @@ for each batch of up to 24 pending months until none remain.
 
 On a connected computer, download `compose.yml`, `SHA256SUMS` and the archive
 for the server's Linux architecture from the [release](https://github.com/alexregii/cents-finance/releases/tag/v0.1.0).
-Transfer them to an empty directory on the Docker host. For ARM64 choose
-`cents-linux-arm64.tar.gz` in both commands below.
+Transfer them to an empty directory on the Docker host. Set the archive once for the target host.
 
 ```sh
 set -e
-archive=cents-linux-amd64.tar.gz
+case "$(uname -m)" in
+  x86_64|amd64) archive=cents-linux-amd64.tar.gz ;;
+  aarch64|arm64) archive=cents-linux-arm64.tar.gz ;;
+  *) echo "Unsupported CPU" >&2; exit 1 ;;
+esac
 sha256sum --ignore-missing -c SHA256SUMS
 grep -Fq "$(sha256sum "$archive")" SHA256SUMS
 grep -Fq "$(sha256sum compose.yml)" SHA256SUMS

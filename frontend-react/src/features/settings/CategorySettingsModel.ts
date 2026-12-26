@@ -48,9 +48,6 @@ export type CategorySettingsPanelsProps = {
   load: (change?: RuleChange) => Promise<void>;
   setStatus: (message: string) => void;
   accounts?: Account[];
-  showRules?: boolean;
-  showCategoryList?: boolean;
-  categoryIntent?: {id: number | null; parentId?: number | null; token: number};
   openRule?: boolean;
   openRuleList?: boolean;
   selectedRuleId?: number | null;

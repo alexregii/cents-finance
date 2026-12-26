@@ -6,6 +6,10 @@ pub const REQUIRED: &str = "Este campo es obligatorio.";
 pub const INVALID_CHOICE: &str =
     "Escoja una opción válida. Esa opción no está entre las disponibles.";
 
+pub fn invalid_choice(value: &str) -> String {
+    format!("Escoja una opción válida. {value} no es una de las opciones disponibles.")
+}
+
 pub fn empty(value: &Value) -> bool {
     match value {
         Value::Null => true,

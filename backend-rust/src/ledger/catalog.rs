@@ -1,7 +1,7 @@
 //! Read models for entry forms and command search.
 use super::{
     SqlCents,
-    accounts::{AccountResult, account_options},
+    accounts::{AccountResult, active_account_options},
     category_summary::{CategoryList, ParentName},
     money_json, read_snapshot,
 };
@@ -11,10 +11,7 @@ use serde_json::{Value, json};
 
 pub fn options(connection: &Connection, localize: &dyn Fn(&str) -> String) -> AccountResult<Value> {
     let _snapshot = read_snapshot(connection)?;
-    let accounts = account_options(connection, None, localize)?
-        .into_iter()
-        .filter(|account| account["active"] == true)
-        .collect::<Vec<_>>();
+    let accounts = active_account_options(connection, localize)?;
     let categories = CategoryList::Active(ParentName::BlankIfMissing)
         .load(connection)?
         .into_iter()

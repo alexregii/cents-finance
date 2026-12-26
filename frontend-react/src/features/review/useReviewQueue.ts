@@ -28,7 +28,7 @@ export function useReviewQueue(source: ReviewAdapterSource, entries: ReviewEntry
   const batchDisabled = loading || actions.size > 0;
   const categories = csv ? review.rows?.categories : review.bank?.categories;
   const refunds = csv ? undefined : review.bank?.refund_candidates;
-  const editor = useMemo(() => prepareReviewEditorOptions([], categories ?? [], refunds ?? []), [categories, refunds]);
+  const editor = useMemo(() => prepareReviewEditorOptions(categories ?? [], refunds ?? []), [categories, refunds]);
   const [selection, setSelection] = useState<{page: typeof page; ids: Set<number>} | null>(null);
   const selectable = useMemo(() => new Map(categoriesOutdated ? [] :
     exit.rows.filter(reviewBatchSelectable).map((row) => [row.sourceId, row.draft.category])), [categoriesOutdated, exit.rows]);
@@ -49,9 +49,7 @@ export function useReviewQueue(source: ReviewAdapterSource, entries: ReviewEntry
     });
   };
 
-  function finish(candidates: readonly number[], removed: readonly number[]) {
-    exit.beginExit(candidates, removed);
-  }
+  const finish = exit.beginExit;
 
   async function submit(action: BankReviewBulkInput["action"], ids: Iterable<number>, category?: string) {
     const rows = [...ids];

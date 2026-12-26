@@ -176,11 +176,11 @@ export function CommandPalette({
   const shortcuts = [
     ["apply", tr("palette.shortcutApply"), "review", "focus=review-rules"],
     ["rules", tr("palette.shortcutRules"), "settings", "focus=rules"],
-    ["new-rule", tr("palette.shortcutNewRule"), "settings", "focus=new-rule"],
-    ["csv", tr("palette.shortcutCsv"), "review", "focus=csv-import"],
-    ["profiles", tr("palette.shortcutProfiles"), "settings", "settings_section=imports"],
-    ["categories", tr("palette.shortcutCategories"), "settings", "settings_section=classification"],
-    ["data", tr("palette.shortcutData"), "settings", "settings_section=data"],
+    ["new-rule", tr("settings.rules.titleNew"), "settings", "focus=new-rule"],
+    ["csv", tr("nav.importCsv"), "review", "focus=csv-import"],
+    ["profiles", tr("settings.csv.title"), "settings", "settings_section=imports"],
+    ["categories", tr("settings.categories"), "settings", "settings_section=classification"],
+    ["data", tr("settings.section.data.description"), "settings", "settings_section=data"],
     ["security", tr("settings.section.security.title"), "settings", "settings_section=security"],
     ["mcp", tr("settings.section.mcp.title"), "settings", "settings_section=mcp"],
   ] as const;

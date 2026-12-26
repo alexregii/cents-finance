@@ -334,6 +334,15 @@ fn plan_canonicalizes_legacy_rule_dates_accepted_by_the_sqlite_adapter() {
     }
 }
 
+fn stored_dates(db: &rusqlite::Connection) -> (String, String) {
+    db.query_row(
+        "SELECT start_date, end_date FROM ledger_recurringrule WHERE id=1",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .unwrap()
+}
+
 #[test]
 fn editing_a_legacy_rule_keeps_its_dates_in_canonical_form() {
     let (_dir, mut db) = ledger();
@@ -343,13 +352,7 @@ fn editing_a_legacy_rule_keeps_its_dates_in_canonical_form() {
     assert_eq!(edited["rule"]["start_date"], "2024-01-15");
     assert_eq!(edited["rule"]["end_date"], "2025-02-03");
     assert_eq!(edited["rule"]["lifecycle"], "expired");
-    let dates: (String, String) = db
-        .query_row(
-            "SELECT start_date, end_date FROM ledger_recurringrule WHERE id=1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
+    let dates = stored_dates(&db);
     assert_eq!(dates, ("2024-01-15".to_owned(), "2025-02-03".to_owned()));
 }
 
@@ -410,13 +413,7 @@ fn recurring_patch_cannot_clear_a_date_with_whitespace_or_invalid_input() {
                 panic!("unexpected result for {field}={input:?}: {result:?}");
             };
             assert_eq!(errors[field], json!(["Introduzca una fecha válida."]));
-            let bounds: (String, String) = db
-                .query_row(
-                    "SELECT start_date, end_date FROM ledger_recurringrule WHERE id=1",
-                    [],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .unwrap();
+            let bounds = stored_dates(&db);
             assert_eq!(bounds, ("2026-01-15".into(), "2026-03-15".into()));
         }
     }

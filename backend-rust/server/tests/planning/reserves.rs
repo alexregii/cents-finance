@@ -12,6 +12,16 @@ fn create_reserve(db: &mut Connection) -> planning::Result<(bool, Value)> {
     )
 }
 
+fn assert_no_objectives(db: &Connection) {
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM ledger_savingsobjective", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .unwrap(),
+        0
+    );
+}
+
 #[test]
 fn ignored_savings_writes_cannot_succeed_or_consume_the_revision() {
     let (_dir, mut db) = ledger();
@@ -106,13 +116,7 @@ fn annual_reserve_rejects_an_exhausted_rule_and_respects_pending_overrides() {
         create_reserve(&mut db),
         Err(planning::Problem::Invalid(_))
     ));
-    assert_eq!(
-        db.query_row("SELECT COUNT(*) FROM ledger_savingsobjective", [], |row| {
-            row.get::<_, i64>(0)
-        })
-        .unwrap(),
-        0
-    );
+    assert_no_objectives(&db);
     db.execute(
         "UPDATE ledger_recurringoccurrence SET status='pending' WHERE due_date='2026-01-15'",
         [],
@@ -223,7 +227,7 @@ fn annual_reserve_ends_when_all_remaining_cycles_are_closed() {
     let reserve = &plan["savings_objectives"]["items"][0]["annual_reserve"];
     assert_eq!(reserve["status"], "ended");
     assert_eq!(reserve["due_date"], "");
-    assert_eq!(reserve["monthly_amount"], Value::Null);
+    assert_eq!(reserve.get("monthly_amount"), Some(&Value::Null));
 }
 
 #[test]
@@ -240,24 +244,25 @@ fn savings_objectives_reject_non_object_inputs_without_panicking() {
 #[test]
 fn savings_objectives_reject_invalid_target_dates_without_writes() {
     let (_dir, mut db) = ledger();
-    for date in ["0000-01-01", "2026-02-29", "2026-1-01", "+10000-01-01"] {
-        let fields = json!({
+    let fields = |date: &str| {
+        json!({
             "name":"Proyecto", "target_amount":20, "target_date":date, "priority":2,
             "idempotency_key":"00000000-0000-4000-8000-000000000007",
-        });
+        })
+    };
+    for date in ["0000-01-01", "2026-02-29", "2026-1-01", "+10000-01-01"] {
         assert!(
             matches!(
-                planning::savings_objectives::save(&mut db, Change::Create, &fields, today()),
-                Err(planning::Problem::Invalid(_))
+                planning::savings_objectives::save(&mut db, Change::Create, &fields(date), today()),
+                Err(planning::Problem::Invalid(message)) if message.starts_with("target_date:")
             ),
             "{date}"
         );
     }
-    assert_eq!(
-        db.query_row("SELECT COUNT(*) FROM ledger_savingsobjective", [], |row| {
-            row.get::<_, i64>(0)
-        })
-        .unwrap(),
-        0
-    );
+    assert_no_objectives(&db);
+    let (created, saved) =
+        planning::savings_objectives::save(&mut db, Change::Create, &fields("2026-02-28"), today())
+            .unwrap();
+    assert!(created);
+    assert_eq!(saved["objective"]["target_date"], "2026-02-28");
 }

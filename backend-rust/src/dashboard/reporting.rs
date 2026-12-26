@@ -12,7 +12,7 @@ use crate::subscriptions::PendingSubscription;
 use chrono::NaiveDate;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 pub struct Movement {
     pub id: i64,
@@ -133,25 +133,22 @@ pub(super) fn displayed_subscriptions(
     }
     // Bootstrap already loaded all active categories. A capture (or an
     // inactive reference) needs only the missing ids, in one query.
-    let mut categories: HashMap<_, _> = catalog
-        .iter()
-        .map(|category| (category.id, category))
-        .collect();
     let missing: Vec<_> = visible
         .iter()
         .filter_map(|item| item.category_id)
-        .filter(|id| !categories.contains_key(id))
+        .filter(|id| !catalog.iter().any(|category| category.id == *id))
         .collect();
     let extra = CategorySummary::for_ids(db, &missing, ParentName::RequireLinked)?;
-    categories.extend(extra.iter().map(|category| (category.id, category)));
     visible
         .iter()
         .map(|item| {
             let category = item
                 .category_id
                 .map(|id| {
-                    categories
-                        .get(&id)
+                    catalog
+                        .iter()
+                        .chain(&extra)
+                        .find(|row| row.id == id)
                         .map(|row| row.api_json(&format_timestamp))
                         .ok_or(rusqlite::Error::QueryReturnedNoRows)
                 })

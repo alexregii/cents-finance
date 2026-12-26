@@ -45,7 +45,10 @@ fn output_overlaps_protected_paths(
 ) -> std::io::Result<bool> {
     let database = std::fs::canonicalize(database)?;
     let media = std::fs::canonicalize(media)?;
-    let parent = destination.parent().unwrap_or_else(|| Path::new("."));
+    let parent = destination
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
     let parent = std::fs::canonicalize(parent)?;
     let destination = parent.join(destination.file_name().unwrap_or_default());
     Ok(destination == database || destination.starts_with(&media))

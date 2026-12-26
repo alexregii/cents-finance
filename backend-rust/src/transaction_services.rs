@@ -1,4 +1,4 @@
-//! SQLite lifecycle operations corresponding to `ledger/transaction_services.py`.
+//! SQLite operations for creating transfers, archiving movements and reopening imports.
 //!
 //! Each operation opens a `BEGIN IMMEDIATE` transaction for a connection, or a
 //! savepoint when composed into an existing rusqlite transaction. The caller
@@ -215,17 +215,16 @@ pub fn archive_transaction(
             }
         }
         let mut ids = Vec::new();
-        for leg in transfer.legs {
-            if !leg.movement.archived {
-                archive_id(tx, leg.movement.id)?;
+        for movement in transfer
+            .legs
+            .into_iter()
+            .map(|leg| leg.movement)
+            .chain(fees)
+        {
+            if !movement.archived {
+                archive_id(tx, movement.id)?;
             }
-            ids.push(leg.movement.id);
-        }
-        for fee in fees {
-            if !fee.archived {
-                archive_id(tx, fee.id)?;
-            }
-            ids.push(fee.id);
+            ids.push(movement.id);
         }
         Ok(ids)
     })
@@ -475,7 +474,7 @@ pub(crate) fn lifecycle_actions(
             END,
             CASE WHEN p.kind='expense' THEN
               (SELECT max(archived=0) FROM ledger_transaction WHERE refund_for_id=p.id)
-            END
+            END, NULL
         FROM page p WHERE p.pair IS NULL
         UNION ALL
         SELECT p.id,
@@ -483,7 +482,7 @@ pub(crate) fn lifecycle_actions(
             AND count(DISTINCT leg.account_id)=2 AND count(DISTINCT leg.amount)=1
             AND max(leg.archived)=0 AND max(leg.kind='transfer_in') AND max(leg.kind='transfer_out')
             AND p.pair<>'',
-            max(r.archived=0)
+            max(r.archived=0), CAST(max(leg.amount) AS TEXT)
         FROM page p
         JOIN ledger_transaction leg ON leg.transfer_group=p.pair
         LEFT JOIN ledger_banktransaction b ON b.transaction_id=leg.id
@@ -492,7 +491,10 @@ pub(crate) fn lifecycle_actions(
     )?;
     statement
         .query_map([serde_json::json!(ids).to_string()], |row| {
-            let linked: bool = row.get(1)?;
+            let linked = row.get::<_, bool>(1)?
+                && row
+                    .get::<_, Option<SqlCents>>(3)?
+                    .is_none_or(|amount| (1..=MAX_TRANSACTION_CENTS).contains(&amount.0));
             let refunds = Refunds(row.get(2)?);
             Ok((
                 row.get(0)?,

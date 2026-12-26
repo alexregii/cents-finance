@@ -14,6 +14,8 @@ use serde_json::{Map, Value, json};
 
 mod annual;
 
+const MAX_NAME_LENGTH: usize = 100;
+
 type Fields = Map<String, Value>;
 
 pub enum Change {
@@ -276,7 +278,6 @@ fn edit(transaction: &Transaction<'_>, id: i64, fields: &Fields) -> Result<i64> 
     let confirm = confirmation(fields)?;
     let current = objective(transaction, id)?;
     let updates = [
-        "confirmed_snapshot",
         "name",
         "target_amount",
         "target_date",
@@ -285,8 +286,10 @@ fn edit(transaction: &Transaction<'_>, id: i64, fields: &Fields) -> Result<i64> 
         "recurring_rule_id",
     ];
     let updates_valid = fields.keys().all(|key| {
-        matches!(key.as_str(), "expected_revision" | "confirm_overallocation")
-            || updates.contains(&key.as_str())
+        matches!(
+            key.as_str(),
+            "expected_revision" | "confirm_overallocation" | "confirmed_snapshot"
+        ) || updates.contains(&key.as_str())
     });
     if !updates_valid || !updates.iter().any(|key| fields.contains_key(*key)) {
         return Err(invalid(
@@ -473,7 +476,7 @@ fn name(value: Option<&str>) -> Result<String> {
     let value = value
         .ok_or_else(|| invalid("name: introduce un nombre."))?
         .trim();
-    if value.is_empty() || value.chars().count() > 100 {
+    if value.is_empty() || value.chars().count() > MAX_NAME_LENGTH {
         return Err(invalid("name: debe contener entre 1 y 100 caracteres."));
     }
     Ok(value.to_owned())
@@ -544,17 +547,9 @@ fn amount(value: &Value, field: &str, positive: bool) -> Result<Cents> {
         Ok(amount) if amount > 0 || !positive && amount == 0 => return Ok(amount),
         Ok(_) if positive => "debe ser mayor que cero.",
         Ok(_) => "no puede ser negativo.",
-        Err(AmountParseError::Invalid)
-            if !matches!(
-                raw.trim()
-                    .to_ascii_lowercase()
-                    .trim_start_matches(['-', '+']),
-                "nan" | "snan" | "inf" | "infinity"
-            ) =>
-        {
-            "introduce un importe válido."
-        }
-        Err(_) => "el importe admite como máximo dos decimales.",
+        Err(AmountParseError::Invalid) => "introduce un importe válido.",
+        Err(AmountParseError::DecimalPlaces) => "el importe admite como máximo dos decimales.",
+        Err(error) => error.form_message(),
     };
     Err(invalid(format!("{field}: {message}")))
 }
@@ -580,11 +575,7 @@ fn sql_decimal_scale(value: &SqlValue) -> Option<usize> {
         SqlValue::Null | SqlValue::Integer(0) | SqlValue::Real(0.0) => None,
         SqlValue::Integer(_) => Some(0),
         SqlValue::Real(value) => Some(python_decimal_scale(*value)),
-        SqlValue::Text(value) => value
-            .split_once('.')
-            .map(|(_, fraction)| fraction.trim_end_matches('0').len())
-            .or(Some(0)),
-        SqlValue::Blob(_) => None,
+        SqlValue::Text(_) | SqlValue::Blob(_) => None,
     }
 }
 
@@ -621,7 +612,28 @@ fn snapshot_money_text(cents: i128, scale: usize) -> String {
 
 #[cfg(test)]
 mod snapshot_tests {
-    use super::{python_decimal_scale, snapshot_money_text};
+    use super::{Failure, amount, json, python_decimal_scale, snapshot_money_text};
+
+    #[test]
+    fn objective_amount_distinguishes_range_precision_and_invalid_input() {
+        assert_eq!(
+            amount(&json!("123456789012"), "target_amount", true).unwrap(),
+            12_345_678_901_200
+        );
+        for (input, message) in [
+            ("1234567890123", "12 dígitos"),
+            ("123456789012345", "14 dígitos"),
+            ("1.234", "dos decimales"),
+            ("NaN", "importe válido"),
+            ("Infinity", "importe válido"),
+        ] {
+            assert!(
+                matches!(amount(&json!(input), "assigned_amount", false),
+                Err(Failure::Invalid(error)) if error.contains(message)),
+                "{input}"
+            );
+        }
+    }
 
     #[test]
     fn snapshot_balance_keeps_django_decimal_aggregate_scale() {

@@ -30,13 +30,14 @@ pub fn delete(
     if !access.allows(model, "delete") {
         return Ok(BulkResult::List);
     }
-    if selection.ids.is_empty() {
+    let across = selection.across && !selection.confirmed;
+    if !across && selection.ids.is_empty() {
         return Ok(BulkResult::NoSelection);
     }
     let rows = changelist::action_rows(&transaction, model, query)?;
     let selected: Vec<_> = rows
         .into_iter()
-        .filter(|(id, _)| selection.across || selection.ids.contains(id))
+        .filter(|(id, _)| across || selection.ids.contains(id))
         .collect();
     if selected.is_empty() {
         return Ok(BulkResult::NoSelection);

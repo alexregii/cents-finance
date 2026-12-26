@@ -1,6 +1,6 @@
 //! Effective per-user preferences and monthly snapshots.
 use super::DashboardError;
-use crate::ledger::write;
+use crate::ledger::{write, write_one};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -127,7 +127,7 @@ fn find_preferences(
 ) -> Result<Option<PreferencesRow>, DashboardError> {
     Ok(connection.query_row(
         "SELECT id, widget_order, hidden_widgets, density, content_mode, created_at, updated_at,
-                last_snapshot_month, user_id
+                CASE WHEN user_id IS ?1 THEN last_snapshot_month ELSE '' END, user_id
          FROM ledger_dashboardpreferences WHERE user_id IS ?1 OR user_id IS NULL
          ORDER BY user_id IS NULL, id LIMIT 1",
         [user_id], preferences_from_row
@@ -158,7 +158,19 @@ fn preferences_for_write(
     now: &str,
 ) -> Result<PreferencesRow, DashboardError> {
     if let Some(row) = find_preferences(connection, user_id)? {
-        return Ok(row);
+        if row.user_id == user_id {
+            return Ok(row);
+        }
+        // Imported defaults are shared on read. Give each writer a private copy.
+        return Ok(connection.query_row(
+            "INSERT INTO ledger_dashboardpreferences (user_id, widget_order, hidden_widgets, density, content_mode,
+                last_snapshot_month, created_at, updated_at)
+             SELECT ?1, widget_order, hidden_widgets, density, content_mode, '', created_at, updated_at
+             FROM ledger_dashboardpreferences WHERE id = ?2
+             RETURNING id, widget_order, hidden_widgets, density, content_mode, created_at, updated_at,
+                last_snapshot_month, user_id",
+            params![user_id, row.id], preferences_from_row,
+        )?);
     }
     // A partial PUT persists only the explicit order. Missing widgets are appended on read.
     Ok(connection.query_row(
@@ -245,7 +257,8 @@ pub fn update_preferences(
         if let Some(mode) = mode {
             current.content_mode = mode.into();
         }
-        tx.execute(
+        write_one(
+            tx,
             "UPDATE ledger_dashboardpreferences SET widget_order = ?1, hidden_widgets = ?2,
               density = ?3, content_mode = ?4, updated_at = ?5 WHERE id = ?6",
             params![
@@ -372,13 +385,15 @@ pub(super) fn write_snapshot(
             .optional()?;
         let raw = serde_json::to_string(&payload)?;
         if let Some(id) = existing {
-            tx.execute(
+            write_one(
+                tx,
                 "UPDATE ledger_monthlydashboardsnapshot
                  SET payload = ?1, captured_at = ?2 WHERE id = ?3",
                 params![raw, now_db, id],
             )?;
         } else {
-            tx.execute(
+            write_one(
+                tx,
                 "INSERT INTO ledger_monthlydashboardsnapshot
                  (user_id, month, payload, captured_at) VALUES (?1, ?2, ?3, ?4)",
                 params![owner.user_id, month, raw, now_db],
@@ -396,7 +411,8 @@ pub(super) fn write_snapshot(
         Ok((owner.id, saved))
     })?;
     // The historical API keeps the captured month even if this follow-up update fails.
-    connection.execute(
+    write_one(
+        connection,
         "UPDATE ledger_dashboardpreferences SET last_snapshot_month = ?1, updated_at = ?2 WHERE id = ?3",
         params![month, now_db, preference_id],
     )?;

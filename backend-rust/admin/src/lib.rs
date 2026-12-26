@@ -188,6 +188,10 @@ pub fn application_index(
     render_index(conn, identity, Some(app))
 }
 
+fn show_add_link(access: &Permissions, model: &Model) -> bool {
+    access.allows(model, "add") && (model.name != "user" || access.allows(model, "change"))
+}
+
 fn render_index(
     conn: &Connection,
     identity: &Identity,
@@ -218,7 +222,7 @@ fn render_index(
                 } else {
                     rows.push_str(title);
                 }
-                if can_add {
+                if show_add_link(&access, model) {
                     let _ = write!(rows, " <a href=\"{path}add/\">Añadir</a>");
                 }
                 rows.push_str("</li>");
@@ -283,7 +287,7 @@ pub fn model_list(
         query,
         actions.then_some(&identity.csrf_token),
     )?);
-    if access.allows(model, "add") {
+    if show_add_link(&access, model) {
         let _ = write!(body, "<a href=\"/admin/{app}/{name}/add/\">Añadir</a>");
     }
     Ok(page(model.plural, &body))

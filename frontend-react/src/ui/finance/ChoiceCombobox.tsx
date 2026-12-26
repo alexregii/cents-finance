@@ -102,7 +102,7 @@ export function ChoiceCombobox(props: ChoiceComboboxProps) {
       aria-invalid={ariaInvalid || undefined}
       aria-describedby={ariaDescribedBy}
       aria-expanded={Boolean(search)}
-      aria-controls={listboxId}
+      aria-controls={search ? listboxId : undefined}
       aria-autocomplete="list"
       aria-activedescendant={active ? `${listboxId}-${index}` : undefined}
       value={search ? query : options.find(selected)?.label || (allowUncategorized ? uncategorized.label : "")}

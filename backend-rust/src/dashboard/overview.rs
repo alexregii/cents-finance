@@ -4,7 +4,7 @@ use crate::dashboard_metrics::DashboardMetricsError;
 use crate::ledger::{
     Cents, SqlCents,
     balances::total_balance,
-    calendar::{complete_date, month_start},
+    calendar::{complete_date, madrid_date, month_start},
     money_json, read_snapshot, signed_amount,
 };
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
@@ -13,9 +13,7 @@ use serde_json::{Value, json};
 
 pub fn live_overview(db: &Connection, now: DateTime<Utc>) -> Result<Value, DashboardError> {
     let _snapshot = read_snapshot(db)?;
-    let today = now
-        .with_timezone(&crate::ledger::calendar::zone())
-        .date_naive();
+    let today = madrid_date(now);
     let (active, objectives): (bool, i64) = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM ledger_account WHERE active = 1),
                 COUNT(*) FROM ledger_savingsobjective WHERE archived = 0",

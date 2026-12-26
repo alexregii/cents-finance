@@ -70,10 +70,8 @@ fn by_id(
     input: RouteInput<'_>,
     operation: fn(RouteInput<'_>, i64, &AccountContext<'_>) -> AccountResult<JsonResponse>,
 ) -> HttpResponse {
-    match input.params.pk {
-        Some(id) => respond(input, |req, ctx| operation(req, id, ctx)),
-        None => not_found(),
-    }
+    let id = input.params.pk.expect("account route has {pk}");
+    respond(input, |req, ctx| operation(req, id, ctx))
 }
 
 fn respond(
@@ -82,10 +80,7 @@ fn respond(
 ) -> HttpResponse {
     let context = input.context;
     let now = Utc::now();
-    let local_today = now
-        .with_timezone(&backend_rust::ledger::calendar::zone())
-        .date_naive()
-        .to_string();
+    let local_today = backend_rust::ledger::calendar::madrid_date(now).to_string();
     let created_at_utc = now.format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string();
     let banking_key_path = env::var("ENABLE_BANKING_PRIVATE_KEY_PATH")
         .unwrap_or_else(|_| "/run/secrets/enable_banking_private_key".to_owned());
@@ -123,11 +118,7 @@ mod tests {
 
     #[test]
     fn banking_configuration_requires_redirect_even_with_key_and_app_id() {
-        let key = std::env::temp_dir().join(format!(
-            "backend-rust-banking-config-{}",
-            std::process::id()
-        ));
-        std::fs::write(&key, "synthetic private key fixture").unwrap();
+        let key = tempfile::NamedTempFile::new().unwrap().into_temp_path();
         assert!(key.is_file());
         assert!(!banking_is_configured("synthetic-app", "", &key));
         assert!(banking_is_configured(
@@ -135,7 +126,7 @@ mod tests {
             "https://example.test/return",
             &key
         ));
-        std::fs::remove_file(key).unwrap();
+        key.close().unwrap();
     }
 
     #[test]

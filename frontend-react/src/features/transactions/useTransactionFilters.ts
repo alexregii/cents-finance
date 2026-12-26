@@ -2,7 +2,7 @@ import {useEffect, useEffectEvent, useMemo, useState} from "react";
 import {ensureCurrentHistoryEntryId, historyEntryId, navigateRoute, useRouteKey} from "../../shared/lib/navigation";
 import {formatDate, formatMonth} from "../../format";
 import type {BootstrapPayload} from "../../shared/model/bootstrap";
-import type {LedgerActiveFilter, LedgerFilterField} from "../../ui/finance/LedgerFilterStrip";
+import type {LedgerActiveFilter} from "../../ui/finance/LedgerFilterStrip";
 import type {TransactionListPayload} from "./types";
 import type {Category} from "../../shared/model/categories";
 import {
@@ -109,12 +109,9 @@ export function prepareLedgerFilters(filters: TransactionUrlFilters, query: stri
   };
   const mode = statisticsAttribution || availableAttribution({...filters, query}, bootstrap.categories);
   const refundLabel = t(mode === "income" ? "tx.refundExcessIncome" : "tx.refundPurchaseDate");
-  const fields: LedgerFilterField<TransactionFilterKey>[] = [
-    {key: "exactDescription", label: t("tx.exactConcept"), value: exactDescription},
-    {key: "refundDate", label: t("stats.refunds"), value: statisticsAttribution, options: [
-      {value: "", label: t("tx.refundTxDate")},
-      {value: mode || "purchase", label: refundLabel, disabled: !mode},
-    ]},
+  const refundOptions = [
+    {value: "", label: t("tx.refundTxDate")},
+    {value: mode || "purchase", label: refundLabel, disabled: !mode},
   ];
   const activeFilters: LedgerActiveFilter<TransactionFilterKey>[] = [
     query ? {key: "query", label: t("tx.searchLabel"), value: query} : null,
@@ -131,5 +128,5 @@ export function prepareLedgerFilters(filters: TransactionUrlFilters, query: stri
     statisticsAttribution ? {key: "refundDate", label: t("stats.refunds"), value: refundLabel} : null,
   ].filter((item): item is LedgerActiveFilter<TransactionFilterKey> => item !== null);
 
-  return {values, options, fields, activeFilters};
+  return {values, options, refundOptions, activeFilters};
 }

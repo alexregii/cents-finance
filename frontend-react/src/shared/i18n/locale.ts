@@ -6,7 +6,6 @@ export type LocaleStorage = Pick<Storage, "getItem" | "setItem">;
 export type NavigatorLanguageLike = {languages?: readonly string[]; language?: string};
 
 export const LOCALE_STORAGE_KEY = "app.locale.v1";
-export const SUPPORTED_LOCALES: readonly AppLocale[] = ["es", "en"];
 
 function browserStorage(): LocaleStorage | null {
   try {

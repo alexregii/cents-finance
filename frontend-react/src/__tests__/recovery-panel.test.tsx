@@ -1,6 +1,6 @@
 import {ApiError} from "../shared/api/client";
 import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {beforeEach, describe, expect, it, vi} from "vitest";
 import type {RecoveryPayload, ScheduledBackupStatus} from "../features/settings/api";
 import {RecoveryPanel} from "../features/settings/RecoveryPanel";
 
@@ -24,25 +24,19 @@ const populatedRecovery: RecoveryPayload = {
   restore: {available: false, status: null},
 };
 
-function renderPanel() {
-  render(<RecoveryPanel />);
-}
-
 function resetScenario() {
   cleanup();
-  vi.useRealTimers();
   vi.clearAllMocks();
   apiMock.recovery.mockResolvedValue(emptyRecovery);
   apiMock.createBackup.mockResolvedValue(populatedRecovery);
 }
 
 beforeEach(resetScenario);
-afterEach(resetScenario);
 
 describe("RecoveryPanel", () => {
   it("keeps backup creation unavailable while checking the installation and in the disposable demo", async () => {
     apiMock.recovery.mockResolvedValueOnce({...emptyRecovery, demo_mode: true});
-    renderPanel();
+    render(<RecoveryPanel />);
     expect(screen.queryByRole("button", {name: "Crear copia ahora"})).not.toBeInTheDocument();
     expect(await screen.findByText(/Modo demo/)).toBeInTheDocument();
     expect(screen.queryByRole("button", {name: "Crear copia ahora"})).not.toBeInTheDocument();
@@ -53,15 +47,17 @@ describe("RecoveryPanel", () => {
   it("renders export links, hides maintenance restore actions, distinguishes loading from missing backup, and surfaces stale workers and failures", async () => {
     let resolveRecovery!: (value: RecoveryPayload) => void;
     apiMock.recovery.mockImplementationOnce(() => new Promise((resolve) => {resolveRecovery = resolve;}));
-    renderPanel();
+    render(<RecoveryPanel />);
     expect(screen.getByRole("link", {name: "Excel"})).toHaveAttribute("href", "/exportar/excel/");
     expect(screen.getByRole("link", {name: "Exportación portable"})).toHaveAttribute("href", "/api/recovery/export/");
     expect(screen.queryByLabelText("Archivo ZIP de copia")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", {name: /Restaurar copia/i})).not.toBeInTheDocument();
     expect(screen.getByText("Consultando copias…")).toBeInTheDocument();
     expect(screen.queryByText("Todavía no hay una copia programada")).not.toBeInTheDocument();
-    resolveRecovery(emptyRecovery);
+    resolveRecovery({...emptyRecovery, restore: {available: true, status: null}});
     expect(await screen.findByText("Todavía no hay una copia programada")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Archivo ZIP de copia")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: /Restaurar copia/i})).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", {name: /MCP/i})).not.toBeInTheDocument();
 
     resetScenario();
@@ -75,7 +71,7 @@ describe("RecoveryPanel", () => {
         last_success_at: "2026-10-19T07:00:00Z",
       },
     });
-    renderPanel();
+    render(<RecoveryPanel />);
     expect(await screen.findByText("El servicio de copias lleva un tiempo sin enviar señales")).toBeInTheDocument();
     expect(screen.getByText(/Última señal: .*Último intento fallido:/)).toBeInTheDocument();
     expect(screen.getByText("Crea una copia manual y comprueba el servicio de copias del servidor.")).toBeInTheDocument();
@@ -93,7 +89,7 @@ describe("RecoveryPanel", () => {
         last_success_at: "2026-10-20T09:00:00Z",
       },
     });
-    renderPanel();
+    render(<RecoveryPanel />);
     expect(await screen.findByText("Falló la última copia programada")).toBeInTheDocument();
     expect(screen.getByText(/Último fallo: .*Última copia válida:/)).toBeInTheDocument();
     expect(screen.getByText(/El servicio volverá a intentarlo automáticamente/)).toBeInTheDocument();
@@ -101,7 +97,7 @@ describe("RecoveryPanel", () => {
 
   it("handles initial query retry and backup creation lock/recovery", async () => {
     apiMock.recovery.mockRejectedValueOnce(new Error("Storage no disponible."));
-    renderPanel();
+    render(<RecoveryPanel />);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("No se pudo consultar el estado de las copias.");
     expect(document.querySelector(".recovery-status")).toHaveTextContent("No se pudo consultar el estado de las copias.");
@@ -127,7 +123,7 @@ describe("RecoveryPanel", () => {
     resetScenario();
     let resolveBackup!: (value: RecoveryPayload) => void;
     apiMock.createBackup.mockImplementationOnce(() => new Promise((resolve) => {resolveBackup = resolve;}));
-    renderPanel();
+    render(<RecoveryPanel />);
     const create = await screen.findByRole("button", {name: "Crear copia ahora"});
     await waitFor(() => expect(create).toBeEnabled());
     create.focus();
@@ -145,25 +141,34 @@ describe("RecoveryPanel", () => {
     fireEvent.click(create);
     expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo crear la copia de seguridad. Inténtalo otra vez.");
     expect(create).toBeEnabled();
+    expect(create).not.toHaveAttribute("aria-disabled", "true");
     expect(create).toHaveFocus();
+    fireEvent.click(create);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(apiMock.createBackup).toHaveBeenCalledTimes(3);
   });
 
   it("distinguishes a missing attachment without hiding the previous backup", async () => {
     apiMock.recovery.mockResolvedValueOnce(populatedRecovery);
     apiMock.createBackup.mockRejectedValueOnce(new ApiError("failed", 500, undefined, "backup_attachment"));
-    renderPanel();
+    render(<RecoveryPanel />);
     const create = await screen.findByRole("button", {name: "Crear copia ahora"});
     fireEvent.click(create);
     expect(await screen.findByRole("alert")).toHaveTextContent("adjunto ausente o ilegible");
     expect(screen.getByText(/manual-fixture.zip/)).toBeInTheDocument();
     expect(create).toBeEnabled();
+    expect(create).not.toHaveAttribute("aria-disabled", "true");
+    expect(create).toHaveFocus();
+    fireEvent.click(create);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(apiMock.createBackup).toHaveBeenCalledTimes(2);
   });
 
   it("respects focus moved away while retrying the recovery query", async () => {
     let finish!: (payload: RecoveryPayload) => void;
     apiMock.recovery.mockRejectedValueOnce(new Error("Sin respuesta"))
       .mockImplementationOnce(() => new Promise((resolve) => {finish = resolve;}));
-    renderPanel();
+    render(<RecoveryPanel />);
     fireEvent.click(await screen.findByRole("button", {name: "Reintentar consulta"}));
     const download = screen.getByRole("link", {name: "Excel"});
     download.focus();

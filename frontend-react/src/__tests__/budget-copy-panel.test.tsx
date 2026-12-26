@@ -1,6 +1,5 @@
 import {useAsyncAction} from "../shared/hooks/useAsyncAction";
 import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
-import type {ComponentProps} from "react";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {ApiError} from "../shared/api/client";
 import {setPrivacyMode} from "../format";
@@ -22,12 +21,11 @@ const preview: BudgetCopyPreview = {
   ],
 };
 
-const renderPanel = (overrides: Partial<ComponentProps<typeof BudgetCopyPanel>> = {}) => {
+const renderPanel = () => {
   const props = {
     targetMonth: "2026-08",
     onClose: vi.fn(),
     onApplied: vi.fn().mockResolvedValue(undefined),
-    ...overrides,
   };
   function Panel({month = props.targetMonth}: {month?: string}) {
     const [copying, copy] = useAsyncAction();
@@ -36,6 +34,11 @@ const renderPanel = (overrides: Partial<ComponentProps<typeof BudgetCopyPanel>> 
   const view = render(<Panel />);
   return {...props, changeMonth: (month: string) => view.rerender(<Panel month={month} />)};
 };
+
+function previewJuly() {
+  fireEvent.change(screen.getByLabelText("Mes de origen"), {target: {value: "2026-07"}});
+  fireEvent.click(screen.getByRole("button", {name: "Ver vista previa"}));
+}
 
 function resetScenario() {
   cleanup();
@@ -52,8 +55,7 @@ describe("BudgetCopyPanel", () => {
   it("does not offer to copy a preview signed for a different destination", async () => {
     apiMock.previewBudgetCopy.mockResolvedValueOnce({...preview, target_month: "2026-09"});
     renderPanel();
-    fireEvent.change(screen.getByLabelText("Mes de origen"), {target: {value: "2026-07"}});
-    fireEvent.click(screen.getByRole("button", {name: "Ver vista previa"}));
+    previewJuly();
     expect(await screen.findByText(/Vista previa:|La vista previa corresponde/)).toHaveRole("alert");
     expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
     expect(apiMock.copyBudgets).not.toHaveBeenCalled();
@@ -62,8 +64,7 @@ describe("BudgetCopyPanel", () => {
   it("requires an explicit choice for overwrites even when the preview marks all categories by default", async () => {
     apiMock.previewBudgetCopy.mockResolvedValueOnce({...preview, items: preview.items.map((item) => ({...item, selected_by_default: true}))});
     renderPanel();
-    fireEvent.change(screen.getByLabelText("Mes de origen"), {target: {value: "2026-07"}});
-    fireEvent.click(screen.getByRole("button", {name: "Ver vista previa"}));
+    previewJuly();
     const [food, housing, archived] = await screen.findAllByRole("checkbox");
     expect(food).toBeChecked();
     expect(housing).not.toBeChecked();
@@ -83,8 +84,7 @@ describe("BudgetCopyPanel", () => {
       finishCopy = () => resolve({created: 1, budget_ids: [11]});
     }));
     const {changeMonth, onApplied, onClose} = renderPanel();
-    fireEvent.change(screen.getByLabelText("Mes de origen"), {target: {value: "2026-07"}});
-    fireEvent.click(screen.getByRole("button", {name: "Ver vista previa"}));
+    previewJuly();
     const signal: AbortSignal = apiMock.previewBudgetCopy.mock.calls[0][2];
     expect(signal.aborted).toBe(false);
     changeMonth("2026-09");
@@ -105,8 +105,7 @@ describe("BudgetCopyPanel", () => {
 
   it("previews new/existing/inactive limits, hides amounts under privacy, and applies selected copies with focus", async () => {
     renderPanel();
-    fireEvent.change(screen.getByLabelText("Mes de origen"), {target: {value: "2026-07"}});
-    fireEvent.click(screen.getByRole("button", {name: "Ver vista previa"}));
+    previewJuly();
     expect(await screen.findByText("Vista previa: 1 presupuesto nuevo, 1 presupuesto existente y 1 categoría inactiva.")).toBeInTheDocument();
     expect(apiMock.previewBudgetCopy).toHaveBeenCalledWith("2026-07", "2026-08", expect.any(AbortSignal));
     expect(apiMock.copyBudgets).not.toHaveBeenCalled();
@@ -120,8 +119,7 @@ describe("BudgetCopyPanel", () => {
       finishCopy = () => resolve({ok: true, created: 1, updated: 1, unchanged: 0, budget_ids: [21, 22]});
     }));
     const props = renderPanel();
-    fireEvent.change(screen.getByLabelText("Mes de origen"), {target: {value: "2026-07"}});
-    fireEvent.click(screen.getByRole("button", {name: "Ver vista previa"}));
+    previewJuly();
     await screen.findByText("Vista previa: 1 presupuesto nuevo, 1 presupuesto existente y 1 categoría inactiva.");
     fireEvent.click(screen.getByRole("checkbox", {name: "Sobrescribir presupuesto de Vivienda"}));
     const copy = screen.getByRole("button", {name: "Copiar 2 presupuestos"});
@@ -140,14 +138,14 @@ describe("BudgetCopyPanel", () => {
     setPrivacyMode(true);
     apiMock.previewBudgetCopy.mockResolvedValueOnce({...preview, items: preview.items.filter((item) => item.status === "existing")});
     renderPanel();
-    fireEvent.change(screen.getByLabelText("Mes de origen"), {target: {value: "2026-07"}});
-    fireEvent.click(screen.getByRole("button", {name: "Ver vista previa"}));
+    previewJuly();
     await screen.findByText("Vista previa: 0 presupuestos nuevos, 1 presupuesto existente y 0 categorías inactivas.");
-    expect(screen.queryByText(/125\.00|300\.00|275\.00|40\.00/)).not.toBeInTheDocument();
+    const panel = screen.getByRole("region", {name: "Copiar presupuestos de otro mes"});
+    expect(panel).not.toHaveTextContent(/(?:125|300|275|40)[.,]00/);
     expect(screen.getByRole("button", {name: "Selecciona presupuestos"})).toHaveAttribute("aria-disabled", "true");
-    const amounts = [...document.querySelectorAll(".budget-copy-item-copy small")].map((item) => item.textContent || "");
-    expect(amounts).toHaveLength(1);
-    expect(amounts.every((value) => value.includes("•••• €"))).toBe(true);
+    const housing = screen.getByRole("listitem");
+    expect(housing).toHaveTextContent("Vivienda");
+    expect(housing).toHaveTextContent("Origen: •••• € · Destino: •••• €");
   });
 
   it("clears a stale preview without moving focus into the inactive plan", async () => {
@@ -187,17 +185,19 @@ describe("BudgetCopyPanel", () => {
       .mockRejectedValueOnce(new Error("Sin conexión."))
       .mockResolvedValueOnce({ok: true, created: 0, updated: 0, unchanged: 1, budget_ids: [21]});
     const retryProps = renderPanel();
-    fireEvent.change(screen.getByLabelText("Mes de origen"), {target: {value: "2026-07"}});
-    fireEvent.click(screen.getByRole("button", {name: "Ver vista previa"}));
+    previewJuly();
     await screen.findByText("Vista previa: 1 presupuesto nuevo, 1 presupuesto existente y 1 categoría inactiva.");
+    fireEvent.click(screen.getByRole("checkbox", {name: "Copiar presupuesto de Comida"}));
+    fireEvent.click(screen.getByRole("checkbox", {name: "Sobrescribir presupuesto de Vivienda"}));
     fireEvent.click(screen.getByRole("button", {name: "Copiar 1 presupuesto"}));
-    await screen.findByRole("alert");
-    expect(screen.getByRole("checkbox", {name: "Copiar presupuesto de Comida"})).toBeChecked();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sin conexión.");
+    expect(screen.getByRole("checkbox", {name: "Copiar presupuesto de Comida"})).not.toBeChecked();
+    expect(screen.getByRole("checkbox", {name: "Sobrescribir presupuesto de Vivienda"})).toBeChecked();
     expect(screen.getByText("Vista previa: 1 presupuesto nuevo, 1 presupuesto existente y 1 categoría inactiva.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", {name: "Copiar 1 presupuesto"}));
     await waitFor(() => expect(retryProps.onApplied).toHaveBeenCalledWith(21, "Copia completada: 1 presupuesto ya coincidía con el origen."));
     expect(apiMock.copyBudgets).toHaveBeenCalledTimes(2);
-    expect(apiMock.copyBudgets).toHaveBeenNthCalledWith(1, "signed-preview", [1]);
-    expect(apiMock.copyBudgets).toHaveBeenNthCalledWith(2, "signed-preview", [1]);
+    expect(apiMock.copyBudgets).toHaveBeenNthCalledWith(1, "signed-preview", [2]);
+    expect(apiMock.copyBudgets).toHaveBeenNthCalledWith(2, "signed-preview", [2]);
   });
 });

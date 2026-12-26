@@ -37,6 +37,7 @@ test("el historial de reglas conserva aplicación y undo tras navegar y volver a
     });
   });
   await page.route("**/api/category-rules/3/undo/17/", (route) => {
+    expect(route.request().method()).toBe("POST");
     status = "undone";
     return route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({ok: true, partial: false, application_id: 17})});
   });
@@ -56,14 +57,11 @@ test("el historial de reglas conserva aplicación y undo tras navegar y volver a
   await expect(page.getByText("Aplicación deshecha.")).toBeVisible();
 
   await page.reload();
-  const reopenedSettings = page.locator(".settings-view");
-  await reopenedSettings.getByRole("button", {name: "Reglas", exact: true}).click();
-  const persisted = reopenedSettings.locator(".rule-application-history");
-  await persisted.getByRole("button", {name: "Cargar más aplicaciones"}).click();
-  const persistedRow = persisted.locator(".list-card", {hasText: "Regla Mercado demo"});
-  await expect(persistedRow.getByText("Regla Mercado demo")).toBeVisible();
-  await expect(persistedRow.getByText("2 movimientos · 1 operación bancaria", {exact: true})).toBeVisible();
-  await expect(persistedRow.getByRole("button", {name: "Deshecha"})).toBeVisible();
-  await expect(persistedRow.getByRole("button", {name: "Deshacer aplicación"})).toHaveCount(0);
+  await settings.getByRole("button", {name: "Reglas", exact: true}).click();
+  await historyPanel.getByRole("button", {name: "Cargar más aplicaciones"}).click();
+  await expect(targetRow.getByText("Regla Mercado demo")).toBeVisible();
+  await expect(targetRow.getByText("2 movimientos · 1 operación bancaria", {exact: true})).toBeVisible();
+  await expect(targetRow.getByRole("button", {name: "Deshecha"})).toBeVisible();
+  await expect(targetRow.getByRole("button", {name: "Deshacer aplicación"})).toHaveCount(0);
   assertNoPageErrors();
 });

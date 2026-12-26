@@ -1,7 +1,6 @@
 import type {TransactionEditorInput} from "../../../ui/finance/TransactionEditor";
 import type {ReviewChange, ReviewField} from "../../../ui/finance/ReviewItem";
-import {changeTransactionEditorKind} from "../../../shared/model/transactionEditorOptions";
-import type {BankConfirmPayload, CsvConfirmPayload, ReviewDraft, ReviewDraftKind} from "./reviewAdapterTypes";
+import type {BankConfirmPayload, CsvConfirmPayload, ReviewDraft} from "./reviewAdapterTypes";
 
 export type ReviewDraftPatch = Partial<ReviewDraft>;
 
@@ -26,11 +25,6 @@ export function reviewDraftFromEditorInput(input: TransactionEditorInput, patch:
     new_subcategory: "",
     ...patch,
   };
-}
-
-export function reviewDraftToEditorInput(draft: ReviewDraft): TransactionEditorInput {
-  const {remember_category, new_category, new_subcategory, ...input} = draft;
-  return input;
 }
 
 function comparableDraftValue(field: ReviewField, value: ReviewDraft[keyof ReviewDraft]) {
@@ -68,8 +62,4 @@ export function toBankConfirmMutation(draft: ReviewDraft): BankConfirmPayload {
 
 export function toCsvMutation(draft: ReviewDraft): CsvConfirmPayload {
   return {category: draft.category, new_category: draft.new_category, new_subcategory: draft.new_subcategory};
-}
-
-export function changeReviewDraftKind(draft: ReviewDraft, kind: ReviewDraftKind): ReviewDraft {
-  return {...draft, ...changeTransactionEditorKind(draft, kind)};
 }

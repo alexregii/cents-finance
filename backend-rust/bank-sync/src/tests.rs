@@ -1,8 +1,8 @@
 use super::*;
 use std::{
     fs,
-    path::PathBuf,
-    sync::{Arc, Barrier},
+    path::{Path, PathBuf},
+    sync::Barrier,
     thread,
     time::Duration,
 };
@@ -16,6 +16,39 @@ fn schema(db: &Connection) {
         CREATE TABLE ledger_bankaccount(id INTEGER PRIMARY KEY AUTOINCREMENT, connection_id bigint NOT NULL REFERENCES ledger_bankconnection(id) ON DELETE CASCADE, account_id bigint NOT NULL REFERENCES ledger_account(id) ON DELETE RESTRICT);
         CREATE TABLE ledger_banksyncrun(id INTEGER PRIMARY KEY AUTOINCREMENT, connection_id bigint REFERENCES ledger_bankconnection(id) ON DELETE SET NULL, status varchar(12) NOT NULL DEFAULT 'running', imported_count integer NOT NULL DEFAULT 0, pending_count integer NOT NULL DEFAULT 0, error varchar(240) NOT NULL DEFAULT '', started_at datetime NOT NULL, finished_at datetime);
         CREATE UNIQUE INDEX unique_active_bank_sync_connection ON ledger_banksyncrun(connection_id) WHERE status IN ('queued', 'running');") .unwrap();
+}
+
+fn memory_db() -> Connection {
+    let db = Connection::open_in_memory().unwrap();
+    schema(&db);
+    db
+}
+
+#[test]
+fn configure_preserves_delete_journal_and_enables_full_sync_and_foreign_keys() {
+    let path = db_path();
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "PRAGMA journal_mode=DELETE; PRAGMA synchronous=OFF; PRAGMA foreign_keys=OFF;",
+    )
+    .unwrap();
+    configure_connection(&db, DEFAULT_BUSY_TIMEOUT).unwrap();
+    assert_eq!(
+        db.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "delete"
+    );
+    assert_eq!(
+        db.query_row("PRAGMA synchronous", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    assert!(
+        db.query_row("PRAGMA foreign_keys", [], |r| r.get::<_, bool>(0))
+            .unwrap()
+    );
+    drop(db);
+    fs::remove_file(path).unwrap();
 }
 
 fn connection(db: &Connection, status: &str, sync_status: &str) -> i64 {
@@ -35,8 +68,7 @@ fn connection(db: &Connection, status: &str, sync_status: &str) -> i64 {
 
 #[test]
 fn enqueue_is_idempotent_and_claim_and_finalize_are_atomic() {
-    let mut db = Connection::open_in_memory().unwrap();
-    schema(&db);
+    let mut db = memory_db();
     let id = connection(&db, "authorized", "idle");
     let queued = enqueue_connection_sync(&mut db, id, NOW).unwrap();
     let same = enqueue_connection_sync(&mut db, id, "2026-12-09 12:01:00.000000").unwrap();
@@ -75,8 +107,7 @@ fn enqueue_is_idempotent_and_claim_and_finalize_are_atomic() {
 
 #[test]
 fn failed_completion_rolls_back_both_connection_and_run() {
-    let mut db = Connection::open_in_memory().unwrap();
-    schema(&db);
+    let mut db = memory_db();
     let id = connection(&db, "authorized", "idle");
     enqueue_connection_sync(&mut db, id, NOW).unwrap();
     let run = claim_next_bank_sync(&mut db, NOW).unwrap().unwrap();
@@ -99,8 +130,7 @@ fn failed_completion_rolls_back_both_connection_and_run() {
 
 #[test]
 fn unauthorized_connection_is_not_enqueued_and_local_failure_is_idempotent() {
-    let mut db = Connection::open_in_memory().unwrap();
-    schema(&db);
+    let mut db = memory_db();
     let id = connection(&db, "disconnected", "idle");
     assert!(matches!(
         enqueue_connection_sync(&mut db, id, NOW),
@@ -135,13 +165,11 @@ fn unauthorized_connection_is_not_enqueued_and_local_failure_is_idempotent() {
     assert_eq!(stored.status, "failed");
     assert_eq!(stored.error.chars().count(), 240);
     assert_eq!(get_sync_run(&db, run.id).unwrap().unwrap().id, run.id);
-    let _ = run;
 }
 
 #[test]
 fn disconnected_worker_cannot_finalize_and_history_remains() {
-    let mut db = Connection::open_in_memory().unwrap();
-    schema(&db);
+    let mut db = memory_db();
     let id = connection(&db, "authorized", "idle");
     enqueue_connection_sync(&mut db, id, NOW).unwrap();
     let run = claim_next_bank_sync(&mut db, NOW).unwrap().unwrap();
@@ -160,13 +188,11 @@ fn disconnected_worker_cannot_finalize_and_history_remains() {
         .unwrap(),
         "disconnected"
     );
-    let _ = run;
 }
 
 #[test]
 fn stale_disconnect_confirmation_cannot_revoke_a_reconnected_session() {
-    let mut db = Connection::open_in_memory().unwrap();
-    schema(&db);
+    let mut db = memory_db();
     let id = connection(&db, "authorized", "idle");
     let run = enqueue_connection_sync(&mut db, id, NOW).unwrap();
     db.execute(
@@ -192,8 +218,7 @@ fn stale_disconnect_confirmation_cannot_revoke_a_reconnected_session() {
 
 #[test]
 fn due_selection_matches_daily_account_and_latest_attempt_rules() {
-    let mut db = Connection::open_in_memory().unwrap();
-    schema(&db);
+    let mut db = memory_db();
     let due = connection(&db, "authorized", "idle");
     let current = connection(&db, "authorized", "idle");
     let inactive_account = connection(&db, "authorized", "idle");
@@ -216,8 +241,7 @@ fn due_selection_matches_daily_account_and_latest_attempt_rules() {
 
 #[test]
 fn enqueue_reports_existing_work_but_auto_sync_only_reports_new_claims() {
-    let mut db = Connection::open_in_memory().unwrap();
-    schema(&db);
+    let mut db = memory_db();
     let id = connection(&db, "authorized", "idle");
     db.execute("INSERT INTO ledger_account DEFAULT VALUES", [])
         .unwrap();
@@ -243,8 +267,7 @@ fn enqueue_reports_existing_work_but_auto_sync_only_reports_new_claims() {
 
 #[test]
 fn reconcile_fails_stale_run_but_respects_grace_and_recent_worker() {
-    let mut db = Connection::open_in_memory().unwrap();
-    schema(&db);
+    let mut db = memory_db();
     let stale = connection(&db, "authorized", "syncing");
     db.execute(
         "UPDATE ledger_bankconnection SET sync_started_at='2026-12-09 11:40:00.000000' WHERE id=?1",
@@ -281,8 +304,7 @@ fn reconcile_fails_stale_run_but_respects_grace_and_recent_worker() {
 
 #[test]
 fn reconciliation_honors_the_inclusive_django_cutoffs_at_microsecond_precision() {
-    let mut db = Connection::open_in_memory().unwrap();
-    schema(&db);
+    let mut db = memory_db();
     for (running, started, expected) in [
         (true, "2026-12-09 11:50:00.123456", "syncing"),
         (true, "2026-12-09 11:50:00.123455", "error"),
@@ -323,39 +345,24 @@ fn concurrent_enqueue_and_claim_have_one_winner() {
     schema(&db);
     let id = connection(&db, "authorized", "idle");
     drop(db);
-    let barrier = Arc::new(Barrier::new(2));
-    let ids = (0..2)
-        .map(|_| {
-            let barrier = barrier.clone();
-            let path = path.clone();
-            thread::spawn(move || {
+    fn race<T: Send>(path: &Path, operation: impl Fn(&mut Connection) -> T + Sync) -> [T; 2] {
+        let barrier = Barrier::new(2);
+        thread::scope(|scope| {
+            let run = || {
                 let mut db = Connection::open(path).unwrap();
-                configure_connection(&db, Duration::from_secs(5)).unwrap();
+                configure_connection(&db, DEFAULT_BUSY_TIMEOUT).unwrap();
                 barrier.wait();
-                enqueue_connection_sync(&mut db, id, NOW).unwrap().id
-            })
+                operation(&mut db)
+            };
+            [scope.spawn(run), scope.spawn(run)].map(|worker| worker.join().unwrap())
         })
-        .collect::<Vec<_>>()
-        .into_iter()
-        .map(|t| t.join().unwrap())
-        .collect::<Vec<_>>();
+    }
+
+    let ids = race(&path, |db| enqueue_connection_sync(db, id, NOW).unwrap().id);
     assert_eq!(ids[0], ids[1]);
-    let barrier = Arc::new(Barrier::new(2));
-    let claims = (0..2)
-        .map(|_| {
-            let barrier = barrier.clone();
-            let path = path.clone();
-            thread::spawn(move || {
-                let mut db = Connection::open(path).unwrap();
-                configure_connection(&db, Duration::from_secs(5)).unwrap();
-                barrier.wait();
-                claim_next_bank_sync(&mut db, NOW).unwrap().map(|r| r.id)
-            })
-        })
-        .collect::<Vec<_>>()
-        .into_iter()
-        .map(|t| t.join().unwrap())
-        .collect::<Vec<_>>();
+    let claims = race(&path, |db| {
+        claim_next_bank_sync(db, NOW).unwrap().map(|r| r.id)
+    });
     assert_eq!(claims.iter().filter(|item| item.is_some()).count(), 1);
     let db = Connection::open(&path).unwrap();
     assert_eq!(
@@ -382,8 +389,7 @@ fn db_path() -> PathBuf {
 
 #[test]
 fn immediate_sync_promotes_one_queued_run_and_fifo_skips_unauthorized_connections() {
-    let mut db = Connection::open_in_memory().unwrap();
-    schema(&db);
+    let mut db = memory_db();
     let first = connection(&db, "authorized", "idle");
     let second = connection(&db, "authorized", "idle");
     let third = connection(&db, "authorized", "idle");
@@ -414,8 +420,7 @@ fn immediate_sync_promotes_one_queued_run_and_fifo_skips_unauthorized_connection
 
 #[test]
 fn rejected_terminal_update_never_commits_only_the_connection() {
-    let mut db = Connection::open_in_memory().unwrap();
-    schema(&db);
+    let mut db = memory_db();
     let id = connection(&db, "authorized", "idle");
     let (run, _) = begin_connection_sync(&mut db, id, NOW).unwrap();
     db.execute_batch(
@@ -449,8 +454,7 @@ fn rejected_terminal_update_never_commits_only_the_connection() {
 #[test]
 fn rejected_invalidation_cannot_leave_a_running_job_with_a_disconnected_or_failed_connection() {
     for queued in [true, false] {
-        let mut db = Connection::open_in_memory().unwrap();
-        schema(&db);
+        let mut db = memory_db();
         let id = connection(&db, "authorized", "idle");
         let run = if queued {
             enqueue_connection_sync(&mut db, id, NOW).unwrap()
@@ -533,15 +537,15 @@ fn scheduled_sync_slot_uses_madrid_morning_and_evening_windows() {
     use chrono::TimeZone;
     // 2026-12-17 in Europe/Madrid is CET (UTC+1).
     let early = Utc.with_ymd_and_hms(2026, 12, 17, 6, 30, 0).unwrap(); // 07:30 Madrid
-    assert_eq!(scheduled_sync_slot(early).0, "2026-12-16-2030");
+    assert_eq!(scheduled_sync_slot_in(early, Madrid).0, "2026-12-16-2030");
 
     let morning = Utc.with_ymd_and_hms(2026, 12, 17, 7, 5, 0).unwrap(); // 08:05 Madrid
-    let (slot, due) = scheduled_sync_slot(morning);
+    let (slot, due) = scheduled_sync_slot_in(morning, Madrid);
     assert_eq!(slot, "2026-12-17-0800");
     assert_eq!(due, "2026-12-17 05:00:00.000000"); // 07:00 UTC - 2h
 
     let evening = Utc.with_ymd_and_hms(2026, 12, 17, 19, 45, 0).unwrap(); // 20:45 Madrid
-    let (slot, due) = scheduled_sync_slot(evening);
+    let (slot, due) = scheduled_sync_slot_in(evening, Madrid);
     assert_eq!(slot, "2026-12-17-2030");
     assert_eq!(due, "2026-12-17 17:30:00.000000"); // 19:30 UTC - 2h
 }
@@ -555,11 +559,8 @@ fn psu_context_requires_both_valid_ip_and_user_agent() {
     assert_eq!(valid.user_agent, "Mozilla/5.0");
 }
 
-#[test]
-fn rate_limit_cooldown_backs_off_adaptively_and_blocks_due_and_auto_syncs() {
-    use chrono::TimeZone;
-    let mut db = Connection::open_in_memory().unwrap();
-    schema(&db);
+fn active_connection() -> (Connection, i64) {
+    let db = memory_db();
     let id = connection(&db, "authorized", "idle");
     db.execute("INSERT INTO ledger_account(id, active) VALUES (1, 1)", [])
         .unwrap();
@@ -569,17 +570,51 @@ fn rate_limit_cooldown_backs_off_adaptively_and_blocks_due_and_auto_syncs() {
     )
     .unwrap();
 
+    (db, id)
+}
+
+#[test]
+fn auto_sync_waits_until_the_first_full_minute_after_retry_after() {
+    let (mut db, id) = active_connection();
+    let now = Utc.with_ymd_and_hms(2026, 12, 17, 10, 0, 59).unwrap();
+    let run = begin_connection_sync(&mut db, id, "2026-12-17 10:00:00")
+        .unwrap()
+        .0;
+    let message = rate_limit_message(&db, id, Some(14_400), now);
+    assert!(
+        finish_sync_failure(
+            &mut db,
+            run.id,
+            &message,
+            FailureDisposition::KeepAuthorized,
+            "2026-12-17 10:00:59"
+        )
+        .unwrap()
+    );
+    let cutoff = "2026-12-17 11:00:00";
+    assert!(
+        claim_due_auto_syncs(&mut db, cutoff, "2026-12-17 14:00:01")
+            .unwrap()
+            .is_empty()
+    );
+    let claimed = claim_due_auto_syncs(&mut db, cutoff, "2026-12-17 14:01:00").unwrap();
+    assert_eq!(claimed.len(), 1);
+    assert_eq!(claimed[0].connection_id, Some(id));
+}
+
+#[test]
+fn rate_limit_cooldown_backs_off_adaptively_and_blocks_due_and_auto_syncs() {
+    use chrono::TimeZone;
+    let (mut db, id) = active_connection();
     let t0 = Utc.with_ymd_and_hms(2026, 12, 17, 10, 0, 0).unwrap();
     // Honors explicit Retry-After (clamped to [15m, 24h]).
-    let msg_explicit = rate_limit_message(&db, id, Some(3600), t0);
-    assert_eq!(
-        parse_rate_limit_until(&msg_explicit),
-        Some(
-            Utc.with_ymd_and_hms(2026, 12, 17, 11, 0, 0)
-                .unwrap()
-                .naive_utc()
-        )
-    );
+    for (seconds, expected) in [(1, 900), (3600, 3600), (90_000, 86_400)] {
+        let message = rate_limit_message(&db, id, Some(seconds), t0);
+        assert_eq!(
+            parse_rate_limit_until(&message),
+            Some((t0 + TimeDelta::seconds(expected)).naive_utc())
+        );
+    }
     // 1st adaptive 429 -> +4h.
     let msg_first = rate_limit_message(&db, id, None, t0);
     assert_eq!(

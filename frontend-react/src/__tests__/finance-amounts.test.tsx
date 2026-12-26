@@ -1,11 +1,10 @@
-import {cleanup, fireEvent, render, screen} from "@testing-library/react";
+import {fireEvent, render, screen} from "@testing-library/react";
 import {afterEach, expect, it, vi} from "vitest";
 import {displayCompactEuro, displayEuro, maskedEuro, setPrivacyMode} from "../format";
 import {MoneyAmountPrivacy, TransactionAmount} from "../ui/finance/TransactionAmount";
 import {ReviewRuleReceipt} from "../ui/finance/ReviewRuleReceipt";
 
 afterEach(() => {
-  cleanup();
   setPrivacyMode(false);
 });
 
@@ -19,11 +18,11 @@ it("keeps explicit, scoped and global masks out of the animated amount, includin
   const {container, rerender} = render(amount(false));
   const visible = displayCompactEuro(value);
   expect(screen.getByRole("img")).toHaveAttribute("aria-label", `Saldo: ${visible}`);
-  for (const [scoped, explicit, global] of [[true, false, false], [true, true, true], [false, false, true]]) {
+  for (const [scoped, explicit, global] of [[false, true, false], [true, false, false], [true, true, true], [false, false, true]]) {
     setPrivacyMode(global);
     rerender(amount(scoped, explicit));
     expect(screen.queryByRole("img")).toBeNull();
-    expect(screen.getByLabelText("Importe oculto").textContent).toBe(explicit ? displayEuro(value, true) : maskedEuro);
+    expect(screen.getByLabelText("Importe oculto").textContent).toBe(explicit ? "••••••" : maskedEuro);
     expect(container.innerHTML).not.toContain(visible.split(/\s/)[0]);
     expect(container.innerHTML).not.toContain(String(value));
   }

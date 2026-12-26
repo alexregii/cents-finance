@@ -13,7 +13,7 @@ import {SecurityPanel} from "./SecurityPanel";
 import {useSettingsData} from "./useSettingsData";
 import type {Category} from "../../shared/model/categories";
 import type {Account, Connection} from "../../shared/model/accounts";
-import {QuickPreferences, usePreferenceControls, type GlobalPreferencesPanelProps} from "./GlobalPreferencesPanel";
+import {QuickPreferences, type GlobalPreferencesPanelProps} from "./GlobalPreferencesPanel";
 import {Button} from "../../ui/controls/Button";
 import {SegmentedControl, SegmentedItem} from "../../ui/controls/SegmentedControl";
 import {visibleSectionsFor, visit, type ClassificationView, type SettingsSection} from "./settingsRoute";
@@ -46,7 +46,7 @@ function CategoryCatalog({catalog, setStatus, onViewCategory, navigateSettings, 
   return <>
     {visible && <CategoryEditor {...editor} />}
     <AdvancedCatalog
-      categories={categories} rules={[]} setStatus={setStatus} showRules={false}
+      categories={categories} onIncludeInactive={catalog.loadAll} catalogLoading={catalog.catalogLoading}
       onViewCategory={onViewCategory} onRefresh={refresh}
       onLocateCategory={navigateSettings && ((id) => navigateSettings(new URLSearchParams({category: String(id)}), "push"))}
       focusCategoryId={categoryId}
@@ -61,7 +61,6 @@ export function SettingsView({
   onReviewRule, onViewCategory, onImport, onCategoriesChanged = async () => undefined, globalPreferences,
 }: SettingsViewProps) {
   const {t} = useI18n();
-  const controls = usePreferenceControls(globalPreferences);
   const visibleSections = visibleSectionsFor(demoMode);
   const source = routeKey || window.location.href;
   const [page, setPage] = useState(() => visit(source, undefined, source, demoMode));
@@ -121,6 +120,10 @@ export function SettingsView({
         <div className="settings-catalog-context" {...hidden(classification !== "categories")}>
           <h2 className="sr-status">{t("settings.categories")}</h2>
           {catalog.status === "loading" && <p className="sr-status" role="status">{t("settings.loadingCategory")}</p>}
+          {catalog.catalogError && <div role="alert" className="inline-confirm">
+            <p>{t("settings.cat.loadError")}</p>
+            <Button variant="secondary" onClick={catalog.retry}>{t("common.retry")}</Button>
+          </div>}
           {unavailable && <div role="alert" className="inline-confirm">
             <p>{t(catalog.status === "missing" ? "settings.categoryNotFound" : "settings.categoryCheckError")}</p>
             <div className="inline-actions">
@@ -139,8 +142,8 @@ export function SettingsView({
           <AutomationsView
             categories={catalog.categories} accounts={accounts} routeKey={source}
             visible={isActive && section === "classification" && classification === "rules"}
-            privateAmounts={controls?.preferences.privacyMode}
-            onReviewRule={onReviewRule} embedded showCategorySettings={false} showCategoryList={false} onCategoriesChanged={onCategoriesChanged}
+            privateAmounts={globalPreferences?.preferences.privacyMode}
+            onReviewRule={onReviewRule} onCategoriesChanged={onCategoriesChanged}
           />
         </div>
       )}
@@ -161,7 +164,7 @@ export function SettingsView({
     <div className="view-stack settings-view" aria-busy={section === "imports" && loading}>
       {status && <StatusBanner message={status} />}
       <div className="settings-index" {...hidden(section !== null)}>
-        {controls && <QuickPreferences {...controls} />}
+        {globalPreferences && <QuickPreferences {...globalPreferences} />}
         <nav aria-label={t("settings.navLabel")}>
           <h2>{t("settings.preferences")}</h2>
           <div className="settings-options">

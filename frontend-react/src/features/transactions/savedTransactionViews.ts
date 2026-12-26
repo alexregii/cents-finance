@@ -28,6 +28,7 @@ const isSavedTransactionView = (value: unknown): value is SavedTransactionView =
   const filters = value.filters;
   if (!isRecord(filters) || !filterStringKeys.every((key) => typeof filters[key] === "string")) return false;
   if (filters.hasAttachment !== undefined && filters.hasAttachment !== "" && filters.hasAttachment !== "1") return false;
+  if (filters.matchSubscription !== undefined && typeof filters.matchSubscription !== "boolean") return false;
   if (filters.exactDescription !== undefined && typeof filters.exactDescription !== "string") return false;
   if (!["all", "included", "excluded"].includes(filters.analytics as string)) return false;
   if (!["", "purchase", "report", "income"].includes(filters.statisticsAttribution as string)) return false;

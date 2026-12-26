@@ -14,8 +14,6 @@ const categories = [
 
 afterEach(() => {
   setPrivacyMode(false);
-  cleanup();
-  vi.clearAllMocks();
 });
 
 describe("TransactionForm category allocations", () => {
@@ -76,15 +74,16 @@ describe("TransactionForm category allocations", () => {
 
   it("preserves legacy categories unless explicitly changed and retains explicit allocation revisions", async () => {
     const legacySubmit = vi.fn().mockResolvedValue(undefined);
-    render(<TransactionForm
+    const renderLegacy = (onSubmit: typeof legacySubmit) => render(<TransactionForm
       title="Editar movimiento"
       submitLabel="Guardar cambios"
       accounts={[account]}
       categories={categories}
       refundCandidates={[]}
       initial={{...emptyTransaction(), amount: "42.35", account: "1", date: "2026-10-23", description: "Compra semanal", category: "1", expected_allocation_revision: 0}}
-      onSubmit={legacySubmit}
+      onSubmit={onSubmit}
     />);
+    renderLegacy(legacySubmit);
     fireEvent.change(screen.getByLabelText("Concepto"), {target: {value: "Compra actualizada"}});
     fireEvent.click(screen.getByRole("button", {name: "Guardar cambios"}));
     await waitFor(() => expect(legacySubmit).toHaveBeenCalled());
@@ -95,15 +94,7 @@ describe("TransactionForm category allocations", () => {
 
     cleanup();
     const recatSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<TransactionForm
-      title="Editar movimiento"
-      submitLabel="Guardar cambios"
-      accounts={[account]}
-      categories={categories}
-      refundCandidates={[]}
-      initial={{...emptyTransaction(), amount: "42.35", account: "1", date: "2026-10-23", description: "Compra semanal", category: "1", expected_allocation_revision: 0}}
-      onSubmit={recatSubmit}
-    />);
+    renderLegacy(recatSubmit);
     fireEvent.change(screen.getByLabelText("Categoría de la partida 1"), {target: {value: "2"}});
     fireEvent.click(screen.getByRole("button", {name: "Guardar cambios"}));
     await waitFor(() => expect(recatSubmit).toHaveBeenCalled());
@@ -160,21 +151,24 @@ describe("TransactionForm category allocations", () => {
     expect(screen.getByLabelText("Categoría de la partida 2")).toHaveFocus();
     fireEvent.change(screen.getByLabelText("Categoría de la partida 2"), {target: {value: "2"}});
     fireEvent.change(screen.getByLabelText("Importe de la partida 2"), {target: {value: "40.00"}});
-    expect(screen.getByRole("alert")).toHaveTextContent("debe coincidir con el importe");
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", {name: "Guardar movimiento"}));
-      await Promise.resolve();
-    });
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("debe coincidir con el importe"));
-    expect(splitSubmit).not.toHaveBeenCalled();
+    const expectMismatch = async () => {
+      expect(screen.getByRole("alert")).toHaveTextContent("debe coincidir con el importe");
+      await act(async () => { fireEvent.click(screen.getByRole("button", {name: "Guardar movimiento"})); });
+      expect(screen.getByRole("alert")).toHaveTextContent("debe coincidir con el importe");
+      expect(splitSubmit).not.toHaveBeenCalled();
+    };
+    await expectMismatch();
+    const firstAmount = screen.getByLabelText("Importe de la partida 1");
+    fireEvent.change(firstAmount, {target: {value: "60.01"}});
+    await expectMismatch();
 
-    fireEvent.change(screen.getByLabelText("Importe de la partida 1"), {target: {value: "60.00"}});
+    fireEvent.change(firstAmount, {target: {value: "60.00"}});
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", {name: "Guardar movimiento"}));
       await Promise.resolve();
     });
-    await waitFor(() => expect(splitSubmit).toHaveBeenCalledWith(expect.objectContaining({
+    await waitFor(() => expect(splitSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       amount: "100.00",
       category: "",
       allocations: [

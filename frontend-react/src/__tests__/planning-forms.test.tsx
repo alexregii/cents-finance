@@ -1,4 +1,4 @@
-import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {act, fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {afterEach, expect, it, vi} from "vitest";
 import type {ComponentProps} from "react";
 import {PlanningForms as Forms} from "../features/planning/PlanningForms";
@@ -25,10 +25,7 @@ function PlanningForms(props: Omit<ComponentProps<typeof Forms>, "actions">) {
   return <Forms {...props} actions={actions} />;
 }
 
-afterEach(() => {
-  cleanup();
-  vi.clearAllMocks();
-});
+afterEach(() => { vi.clearAllMocks(); });
 
 it("protects only changed drafts, including after closing or switching editors", () => {
   const {container} = render(<PlanningForms {...props} request={{kind: "recurring"}} />);
@@ -109,6 +106,8 @@ it("edits a suggested budget once, keeps changes on rerender and resets after sa
   props.onSaved.mockImplementationOnce(async () => view.rerender(<PlanningForms {...props} />));
   fireEvent.click(screen.getByRole("button", {name: "Guardar presupuesto"}));
   await waitFor(() => expect(props.onClose).toHaveBeenCalledTimes(1));
+  expect(props.onSaved).toHaveBeenCalledOnce();
+  expect(props.onSaved).toHaveBeenCalledWith("budget", 11, "Presupuesto actualizado.");
   expect(api.updateBudget).toHaveBeenCalledWith(11, {month, category: "3", limit: "42"});
   expect(api.updateBudget).toHaveBeenCalledTimes(1);
   view.rerender(<PlanningForms {...props} selectedMonth="2026-04" />);
@@ -199,7 +198,10 @@ it("focuses an invalid end date as soon as the error appears and keeps budget er
   render(<PlanningForms {...props} preparedBudget={suggestion} />);
   fireEvent.change(limit(), {target: {value: "12"}});
   api.createBudget.mockRejectedValueOnce(new ApiError("Revisa los importes", 400, {limit: ["Límite insuficiente"]}));
-  fireEvent.submit(limit().form!);
+  const save = screen.getByRole("button", {name: "Guardar presupuesto"});
+  save.focus();
+  expect(save).toHaveFocus();
+  fireEvent.click(save);
   await screen.findByText("Límite insuficiente");
   await waitFor(() => expect(document.activeElement).toBe(limit()));
 
@@ -243,10 +245,10 @@ it("keeps the opening month until closed and only carries edited budgets across 
 });
 
 it("defaults both recurring dates to the plan's reference day, even for a different selected month", () => {
-  const plan = {...planning, period: {...planning.period, as_of: "2026-08-01"}};
+  const plan = {...planning, period: {...planning.period, as_of: "2026-08-17"}};
   render(<PlanningForms {...props} planning={plan} request={{kind: "recurring"}} />);
-  expect(screen.getByLabelText("Inicio")).toHaveValue("2026-08-01");
-  expect(screen.getByLabelText("Día")).toHaveValue(1);
+  expect(screen.getByLabelText("Inicio")).toHaveValue("2026-08-17");
+  expect(screen.getByLabelText("Día")).toHaveValue(17);
 });
 
 it("keeps a historical rule's inactive references visible and unchanged when editing its name", async () => {

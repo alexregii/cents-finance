@@ -46,6 +46,12 @@ test("parseo de selectores, manifiestos, propietarios y tokens CSS", async (t) =
       '[data-label="a, b"]',
     ]);
     assert.equal(normalizeSelector(".card  >  .title + [data-x='a b']"), ".card>.title+[data-x='a b']");
+    const literal = '.ui-row[data-label="a/*x*/b"]';
+    const spaced = '.ui-row[data-label="a b"]';
+    const escaped = String.raw`.ui-row[data-label="a\"/*x*/b"]`;
+    assert.equal(normalizeSelector(literal), literal);
+    assert.deepEqual(parseCssSelectors(`${literal}, ${spaced}, /* fuera */ ${escaped} {}`).map(({normalized}) => normalized),
+      [literal, spaced, escaped]);
   });
 
   await t.test("asigna propietarios por ruta semántica", () => {
@@ -72,6 +78,12 @@ test("parseo de selectores, manifiestos, propietarios y tokens CSS", async (t) =
       "./ui/ui-system.css",
       "../features/themes.css",
     ]);
+    const comments = '/* @import "./gone.css"; --ui-missing: red; var(--ui-orphan); [data-theme="basalt"] {} */';
+    assert.deepEqual(parseLocalCssImports(comments + '@import "./real.css";'), ["./real.css"]);
+    assert.deepEqual(parseLocalCssImports(`.ui-row { content: '@import "./fake.css";'; }`), []);
+    assert.deepEqual([...extractStableUiTokenDefinitions(comments)], []);
+    assert.deepEqual([...extractStableUiTokenUses(comments)], []);
+    assert.deepEqual([...extractCanonicalThemeNames(comments)], []);
     assert.deepEqual([...extractStableUiTokenUses(".ui-row { color: var(--ui-surface); box-shadow: var(--ui-missing); }")], [
       "--ui-surface",
       "--ui-missing",
@@ -120,6 +132,31 @@ test("auditoría de propiedad CSS y fronteras de themes", async (t) => {
     } finally {
       await rm(frontendRoot, { recursive: true, force: true });
     }
+  });
+
+  await t.test("distingue hojas homónimas del manifiesto e imports TS y exige ambos temas activos", async (t) => {
+    const root = await mkdtemp(path.join(tmpdir(), "css-themes-"));
+    t.after(() => rm(root, {recursive: true, force: true}));
+    const src = path.join(root, "src");
+    for (const dir of ["ui/foundations", "ui/controls"]) await mkdir(path.join(src, dir), {recursive: true});
+    await writeFile(path.join(src, "styles.css"), '@import "./ui/ui-system.css";');
+    await writeFile(path.join(src, "ui/ui-system.css"),
+      '@import "./foundations/themes.css"; /* @import "./controls/themes.css"; */');
+    const themes = path.join(src, "ui/foundations/themes.css");
+    const control = path.join(src, "ui/controls/Row.tsx");
+    await writeFile(control, 'import "../foundations/themes.css"; // import "./themes.css";');
+    await writeFile(path.join(src, "ui/controls/themes.css"),
+      '.ui-row { color: var(--ui-missing); } /* [data-theme="mineral"] { color: var(--ui-orphan); } */');
+    await writeFile(themes, '[data-theme="mineral"] {} /* [data-theme="basalt"] { --ui-missing: red; } */');
+    const {issues} = await auditCssOwnership(root);
+    assert.equal(issues.length, 3);
+    assert(issues.includes("CSS ui sin importar: ui/controls/themes.css"));
+    assert(issues.some((issue) => issue.includes("Theme basalt")));
+    assert(issues.some((issue) => issue.includes("--ui-missing")));
+
+    await writeFile(themes, '[data-theme="mineral"] {} [data-theme="basalt"] { --ui-missing: red; }');
+    await writeFile(control, 'import "./themes.css";');
+    assert.deepEqual((await auditCssOwnership(root)).issues, []);
   });
 
   await t.test("falla ante token sin foundation, CSS de feature en UI y theme duplicado", async () => {

@@ -7,6 +7,7 @@ import type {Connection} from "../../shared/model/accounts";
 import {Button, IconButton} from "../../ui/controls/Button";
 import {BankTransferLinkPanel, UnlinkedTransferRows} from "./BankTransferLinkPanel";
 import {reviewAlertSummary, toPreparedBankReview} from "./adapters/bankReviewAdapter";
+import {hasWarning} from "./ReviewList";
 import type {TransferLink} from "./ReviewActions";
 import {useReviewQueue, type ReviewOptions} from "./useReviewQueue";
 import {useI18n} from "../../shared/i18n/catalog";
@@ -87,13 +88,14 @@ export function BankReviewPanel({connections, queue, onOpenBankConnections}: {
   const duplicates = bankRows.filter((row) => row.possible_duplicate).length;
   const independent = bankRows.filter((row) => row.possibly_independent).length;
   const transfers = bankRows.filter((row) => row.possible_transfer).length + unlinked.length;
+  const warnings = bank?.summary?.warnings ?? queue.rows.filter(hasWarning).length;
   const alerts = reviewAlertSummary(duplicates, transfers, independent);
   const net = bank?.summary?.net;
   const summary: Array<[string, React.ReactNode]> = [
     [t("review.pending"), bankRows.length],
     [t("review.netImpact"), net === undefined ? "—" : displayEuro(net, privateAmounts)],
     [t("review.suggestions"), bank?.summary?.suggestions ?? bankRows.filter((row) => row.suggested_category || row.prediction).length],
-    [t("review.alerts"), <>{bank?.summary ? bank.summary.warnings + unlinked.length : duplicates + transfers + independent}{alerts && <span className="sr-only">{alerts}</span>}</>],
+    [t("review.alerts"), <>{warnings + unlinked.length}{alerts && <span className="sr-only">{alerts}</span>}</>],
   ];
 
   return <div className="bank-review-summary">

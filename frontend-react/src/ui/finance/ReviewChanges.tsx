@@ -22,10 +22,8 @@ function changeValue(field: ReviewChange["field"], value: unknown, privateAmount
     if (field.includes("account")) return uiText("Sin cuenta", "No account", locale);
     return uiText("Sin dato", "No value", locale);
   }
-  if (field === "amount" || field === "kind") return reviewInlineDisplayValue(field, value, privateAmounts);
   if (field === "date") return formatDate(String(value));
-  if (typeof value === "object" && "name" in value) return String(value.name);
-  return String(value);
+  return reviewInlineDisplayValue(field, value, privateAmounts);
 }
 
 function ChangeRow({change, privateAmounts, locale}: {change: ReviewChange; privateAmounts: boolean; locale: UiLocale}) {

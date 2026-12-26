@@ -278,7 +278,14 @@ impl Signal<'_> {
 
 fn transaction_url(filters: &Value) -> String {
     let mut url = "/?tab=transactions".to_owned();
-    for key in ["account", "category", "description", "kind", "analytics"] {
+    for key in [
+        "account",
+        "category",
+        "category_family",
+        "description",
+        "kind",
+        "analytics",
+    ] {
         let value = &filters[key];
         if !value.is_null() && !value.as_str().is_some_and(str::is_empty) {
             url.push('&');
@@ -329,6 +336,29 @@ mod tests {
         assert_eq!(
             transaction_url(&json!({"description":"","category":42})),
             "/?tab=transactions&category=42"
+        );
+    }
+
+    #[test]
+    fn watchlist_and_signal_link_to_uncategorized_expenses_only() {
+        let item = CategoryWatchlistItem {
+            category_id: None,
+            label: "Sin categoría".into(),
+            projected_numerator_cents: 6000 * 30,
+            projected_denominator_days: 15,
+            baseline_half_cents: 2000,
+            difference_numerator_half_cents: 22000 * 15,
+            difference_denominator_days: 15,
+        };
+        let signal = Signal::Category(&item).api_json();
+        assert_eq!(
+            item.api_json()["filters"],
+            json!({"category_family":"uncategorized","kind":"expense","analytics":"included"})
+        );
+        assert_eq!(signal["filters"], item.api_json()["filters"]);
+        assert_eq!(
+            signal["url"],
+            "/?tab=transactions&category_family=uncategorized&kind=expense&analytics=included"
         );
     }
 
@@ -396,6 +426,15 @@ mod tests {
                 .unwrap()
                 .1
         };
+        db.execute_batch(
+            "UPDATE ledger_transaction SET date='2024-03-03' WHERE date='2024-04-03';",
+        )
+        .unwrap();
+        assert!(missing(10).is_empty());
+        db.execute_batch(
+            "UPDATE ledger_transaction SET date='2024-04-03' WHERE date='2024-03-03';",
+        )
+        .unwrap();
         assert!(missing(9).is_empty());
         let alerts = missing(10);
         assert_eq!(alerts.len(), 1);

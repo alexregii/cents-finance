@@ -72,7 +72,7 @@ impl Panel {
     }
 }
 
-fn priority_tasks(
+pub(super) fn priority_tasks(
     review: &DashboardReviewSummary,
     negative_margin: bool,
     overdue: i64,
@@ -103,7 +103,7 @@ fn priority_tasks(
     add(
         review.csv_pending_count,
         "csv",
-        "Lotes CSV pendientes",
+        "Filas CSV pendientes",
         "high",
         "/?tab=settings&focus=csv",
     );

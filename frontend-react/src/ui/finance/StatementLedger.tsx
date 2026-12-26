@@ -5,9 +5,9 @@ import {formatDate} from "../../format";
 import {MovementIllustration} from "./MovementIllustration";
 import {TransactionAmount} from "./TransactionAmount";
 import {transactionKindLabels} from "./TransactionIdentity";
-import {TransactionMetadata} from "./TransactionMetadata";
+import {attachmentLabel, TransactionMetadata} from "./TransactionMetadata";
 import type {LedgerItem, LedgerItemCapabilities} from "./LedgerItem";
-import {ledgerItemAccessibleContext} from "./ledgerItemAccessibility";
+import {useLedgerItemAccessibleContext} from "./ledgerItemAccessibility";
 import {transactionActions, type TransactionRowAction} from "./transactionActions";
 import {joinClasses} from "../controls/joinClasses";
 import {OverflowMenu, OverflowMenuItem} from "../controls/OverflowMenu";
@@ -60,7 +60,7 @@ function LedgerDetail({item, ledger}: {item: LedgerItem; ledger: StatementLedger
   const {onAction, onOpenAttachments, keepActionMenuOpen} = ledger;
   const actions = onAction ? transactionActions(ledger.capabilitiesFor(item), actionOrder) : [];
   const feedback = ledger.actionFeedback?.id === item.id ? ledger.actionFeedback : null;
-  const context = ledgerItemAccessibleContext(item, ledger.privateAmounts);
+  const context = useLedgerItemAccessibleContext(item, ledger.privateAmounts);
   const primary = actions.find(({action}) => action === "edit");
   const button = ({action, label, Icon}: typeof actions[number]) => <OverflowMenuItem
     key={action}
@@ -93,7 +93,7 @@ function LedgerDetail({item, ledger}: {item: LedgerItem; ledger: StatementLedger
     {item.attachmentCount > 0 && onOpenAttachments && <OverflowMenuItem keepOpen={keepActionMenuOpen} focusOnSelect="trigger"
       aria-label={uiText(`Ver adjuntos de ${item.description}`, `View attachments for ${item.description}`, locale)} aria-description={context}
       onClick={() => onOpenAttachments(item.id)}>
-      <Paperclip aria-hidden="true" />{item.attachmentCount} {locale === "en" ? (item.attachmentCount === 1 ? "attachment" : "attachments") : (item.attachmentCount === 1 ? "adjunto" : "adjuntos")}
+      <Paperclip aria-hidden="true" />{attachmentLabel(item.attachmentCount, locale)}
     </OverflowMenuItem>}
     {feedback && <div className={`message ${feedback.kind === "error" ? "error" : "success"}`}
       role={feedback.kind === "error" ? "alert" : "status"} aria-atomic="true">{feedback.message}</div>}
@@ -116,7 +116,7 @@ type RowProps = {
 // Closed rows have no action tree and receive no per-render callbacks from the feature.
 const StatementRow = memo(function StatementRow({item, privateAmounts, expanded, selected, pending, trigger, reduced, onSelect, expand, children}: RowProps) {
   const locale = useUiLocale();
-  const context = ledgerItemAccessibleContext(item, privateAmounts);
+  const context = useLedgerItemAccessibleContext(item, privateAmounts);
   const summary = <span className="ui-statement-ledger__summary">
     {onSelect ? <input type="checkbox" checked={selected} readOnly aria-label={uiText(`Seleccionar ${item.description}`, `Select ${item.description}`, locale)}
       aria-description={context} onClick={(event) => onSelect(item.id, event.shiftKey)} />
@@ -125,7 +125,7 @@ const StatementRow = memo(function StatementRow({item, privateAmounts, expanded,
     <span className="ui-statement-ledger__category">{item.category?.name || (item.kind === "transfer" ? uiText("Traspaso", "Transfer", locale) : uiText("Sin categoría", "Uncategorized", locale))}</span>
     <span className="ui-statement-ledger__account">{item.account.name}</span>
     <span className="ui-statement-ledger__amount">
-      <TransactionAmount value={item.signedAmount} privateAmounts={privateAmounts} label={uiText("Importe", "Amount", locale)} animated={false}
+      <TransactionAmount value={item.signedAmount} privateAmounts={privateAmounts} animated={false}
         tone={item.kind === "income" && item.signedAmount > 0 ? "income" : "neutral"} showPlus />
     </span>
   </span>;

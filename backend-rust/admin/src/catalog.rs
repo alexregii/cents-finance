@@ -201,12 +201,8 @@ pub(super) const MODELS: &[Model] = &[
             field("is_active", "Activo", Check)
                 .initial("1")
                 .log_as("Active"),
-            field("is_staff", "Es staff", Check)
-                .initial("0")
-                .log_as("Staff status"),
-            field("is_superuser", "Estado de superusuario", Check)
-                .initial("0")
-                .log_as("Superuser status"),
+            field("is_staff", "Es staff", Check).log_as("Staff status"),
+            field("is_superuser", "Estado de superusuario", Check).log_as("Superuser status"),
             field("groups", "Grupos", Multiple("group")).log_as("Groups"),
             field(
                 "user_permissions",
@@ -258,7 +254,7 @@ pub(super) const MODELS: &[Model] = &[
         ordering: "m.id DESC",
         fields: &[
             field("llm_enabled", "Llm enabled", Check).initial("1"),
-            field("auto_apply_enabled", "Auto apply enabled", Check).initial("0"),
+            field("auto_apply_enabled", "Auto apply enabled", Check),
             field("confidence_threshold", "Confidence threshold", Thousandths).initial("0.900"),
         ],
     },
@@ -359,11 +355,10 @@ pub(super) const MODELS: &[Model] = &[
                 "balance_after_conflicted",
                 "Balance after conflicted",
                 Check,
-            )
-            .initial("0"),
+            ),
             field("fingerprint", "Fingerprint", Text(64)),
-            field("possible_duplicate", "Possible duplicate", Check).initial("0"),
-            field("possible_transfer", "Possible transfer", Check).initial("0"),
+            field("possible_duplicate", "Possible duplicate", Check),
+            field("possible_transfer", "Possible transfer", Check),
             field("status", "Status", Choice(ROW_STATUSES)).initial("pending"),
             field("category_id", "Category", Related("category")).optional(),
             field("transaction_id", "Transaction", Related("transaction"))
@@ -408,9 +403,9 @@ pub(super) const MODELS: &[Model] = &[
             field("color", "Color", Text(7)).initial("#8E8E93"),
             field("icon", "Icono", Text(30)).optional(),
             field("active", "Activa", Check).initial("1"),
-            field("exclude_from_analytics", "Excluir de estadísticas", Check).initial("0"),
+            field("exclude_from_analytics", "Excluir de estadísticas", Check),
             field("sort_order", "Orden", Number(false)).initial("0"),
-            field("is_favorite", "Favorita", Check).initial("0"),
+            field("is_favorite", "Favorita", Check),
             field("merged_into_id", "Merged into", Related("category")).optional(),
             field("deactivated_at", "Desactivada el", DateTime).optional(),
         ],
@@ -488,7 +483,7 @@ pub(super) const MODELS: &[Model] = &[
             field("kind", "Kind", Choice(KINDS)),
             field("category_id", "Category", Related("category")).optional(),
             field("fingerprint", "Fingerprint", Text(64)),
-            field("possible_duplicate", "Possible duplicate", Check).initial("0"),
+            field("possible_duplicate", "Possible duplicate", Check),
             field("status", "Status", Choice(ROW_STATUSES)).initial("pending"),
             field("transaction_id", "Transaction", Related("transaction"))
                 .optional()
@@ -591,7 +586,7 @@ pub(super) const MODELS: &[Model] = &[
             .optional(),
             field("fingerprint", "Fingerprint", Text(64)).optional(),
             field("allocation_revision", "Allocation revision", Number(true)).initial("0"),
-            field("archived", "Archivado", Check).initial("0"),
+            field("archived", "Archivado", Check),
         ],
     },
 ];

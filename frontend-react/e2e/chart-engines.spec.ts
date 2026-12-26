@@ -2,11 +2,13 @@ import {expect, test, type BrowserContext, type Page} from "playwright/test";
 import {installPageErrorGuard, toggleAmounts} from "./helpers";
 import type {StatisticsPayload} from "../src/features/statistics/types";
 
+const seededStatistics = "/?tab=statistics&period=custom&date_from=2026-01-01&date_to=2026-08-31";
 const isAgAsset = (url: string) => /(?:engines\/ag|ag-charts|AgCategoryDonut|agChartSetup)/i.test(url);
 const isSvgAsset = (url: string) => /SvgCategoryDonut/i.test(url);
 
 async function expectSeriesColors(page: Page) {
   const panel = page.locator(".stats-trend-panel");
+  await expect(panel.locator(".svg-flow-net-line")).toHaveCount(6);
   for (const [tone, selector, property] of [
     ["income", ".svg-flow-bar-income", "fill"],
     ["expense", ".svg-flow-bar-expense", "fill"],
@@ -51,7 +53,7 @@ async function inspectEngine(context: BrowserContext, origin: string, engine: "s
     if (request.resourceType() === "script") scripts.push(request.url());
   });
 
-  await page.goto(`${origin}/?tab=statistics${requested === "ag-charts" ? "&statisticsChartEngine=ag-charts" : ""}`);
+  await page.goto(`${origin}${seededStatistics}${requested === "ag-charts" ? "&statisticsChartEngine=ag-charts" : ""}`);
   await expect(page.getByRole("heading", {name: "Resultado del periodo"})).toBeVisible();
   await expect(
     page.locator(`.stats-view[data-chart-engine="${engine}"][aria-busy="false"]`),
@@ -91,11 +93,13 @@ async function inspectUnknownMonth(context: BrowserContext, origin: string, engi
   const page = await context.newPage();
   const assertNoPageErrors = installPageErrorGuard(page);
   const report = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/statistics/");
-  await page.goto(`${origin}/?tab=statistics${requested === "ag-charts" ? "&statisticsChartEngine=ag-charts" : ""}`);
+  await page.goto(`${origin}${seededStatistics}${requested === "ag-charts" ? "&statisticsChartEngine=ag-charts" : ""}`);
   const {monthly_series} = await (await report).json() as StatisticsPayload;
-  const unknownMonth = monthly_series.find((item, index, months) => item.activity_status === "unknown"
-    && (months[index - 1]?.activity_status === "recorded" || months[index + 1]?.activity_status === "recorded"))?.month;
-  if (!unknownMonth) throw new Error("La semilla debe incluir meses adyacentes con y sin actividad.");
+  const unknownMonth = "2026-08";
+  expect(monthly_series.slice(-2)).toMatchObject([
+    {month: "2026-07", activity_status: "recorded"},
+    {month: unknownMonth, activity_status: "unknown"},
+  ]);
   await expect(page.locator(`.stats-view[data-chart-engine="${engine}"][aria-busy="false"]`)).toBeVisible({timeout: 30_000});
   await expect(page.getByRole("status", {name: "Cobertura estadística"})).toContainText(/mes(es)? sin datos/);
   const unknownMonthLabel = new Intl.DateTimeFormat("es-ES", {month: "long", year: "numeric"}).format(new Date(`${unknownMonth}-01T00:00:00`));
@@ -151,7 +155,7 @@ test("motores de gráficos cargan aislados, cubren cobertura parcial/vacía y cu
       run: async (context) => {
         const page = await context.newPage();
         const assertNoPageErrors = installPageErrorGuard(page);
-        await page.goto(`${svgOrigin}/?tab=statistics`);
+        await page.goto(`${svgOrigin}${seededStatistics}`);
         const chart = page.locator('.svg-flow-shell[role="img"][tabindex="0"]').first();
         await expect(chart).toBeVisible();
         const box = await chart.boundingBox();
@@ -170,8 +174,10 @@ test("motores de gráficos cargan aislados, cubren cobertura parcial/vacía y cu
         await chart.press("ArrowLeft");
         await chart.press("Space");
         await expect(picker).toHaveValue(tapped);
+        const sectors = page.locator(".donut-segment, .donut-segment-link");
+        await expect(sectors.first()).toBeVisible();
         await toggleAmounts(page, true);
-        await expect(page.locator(".donut-segment-link")).toHaveCount(0);
+        await expect(sectors).toHaveCount(0);
         await expect(page.locator(".stats-overview .donut-empty-ring")).toBeVisible();
         await expect(page.locator(".stats-overview")).not.toContainText(/\d[\d.,\s]*[€%]/u);
         await expect(page.locator(".stats-category-quick-links a").first()).toHaveAttribute("href", /tab=transactions/);
@@ -192,17 +198,15 @@ test("motores de gráficos cargan aislados, cubren cobertura parcial/vacía y cu
       title: "SVG dibuja discontinuo el extremo del periodo parcial",
       run: async (context) => {
         const page = await context.newPage();
-        await page.route("**/api/statistics/?**", async (route) => {
-          const response = await route.fetch();
-          const payload = await response.json() as StatisticsPayload;
-          if (!payload.monthly_series[0]) throw new Error("La semilla estadística debe contener al menos un mes.");
-          payload.monthly_series[0].is_partial = true;
-          await route.fulfill({response, json: payload});
-        });
-        await page.goto(`${svgOrigin}/?tab=statistics`);
+        await page.goto(`${svgOrigin}/?tab=statistics&period=custom&date_from=2026-01-02&date_to=2026-03-31`);
         await expect(page.locator('.stats-view[data-chart-engine="svg"][aria-busy="false"]')).toBeVisible({timeout: 30_000});
         await expect(page.locator(".chart-partial-description")).toContainText("segmentos discontinuos");
-        await expect(page.locator(".svg-flow-net-line.is-partial").first()).toHaveCSS("stroke-dasharray", "4px, 3px");
+        await expect(page.locator(".chart-legend-inline .legend-chip.partial")).toHaveText("Mes parcial");
+        const segments = page.locator(".stats-trend-panel .svg-flow-net-line");
+        await expect(segments).toHaveCount(2);
+        await expect(segments.first()).toHaveClass(/is-partial/);
+        await expect(segments.first()).toHaveCSS("stroke-dasharray", "4px, 3px");
+        await expect(segments.last()).toHaveCSS("stroke-dasharray", "none");
         await page.close();
       },
     },
@@ -225,7 +229,7 @@ test("motores de gráficos cargan aislados, cubren cobertura parcial/vacía y cu
             },
           });
         });
-        const documentResponse = await page.goto(`${svgOrigin}/?tab=statistics`);
+        const documentResponse = await page.goto(`${svgOrigin}${seededStatistics}`);
         expect(await documentResponse?.headerValue("content-security-policy")).toContain("default-src 'self'");
         await expect(page.locator('.stats-view[data-chart-engine="svg"][aria-busy="false"]')).toBeVisible({timeout: 30_000});
         await expect(page.locator(".svg-flow-chart").first()).toBeVisible();

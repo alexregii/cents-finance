@@ -148,11 +148,6 @@ fn preparing_the_month_rolls_back_generated_dates_and_earlier_matches_on_failure
 #[test]
 fn annual_match_consumes_the_available_reserve_and_advances_its_due_date() {
     let mut db = native::with_expense_categories();
-    let result = match_annual_reserve(&mut db);
-    assert_eq!(result["objective"], json!([0, "2027-03-20", 2]));
-}
-
-fn match_annual_reserve(db: &mut Connection) -> Value {
     db.execute(
         "INSERT INTO ledger_recurringrule
          (name,kind,amount,account_id,category_id,frequency,day_of_month,start_date,end_date,active,notes)
@@ -172,7 +167,7 @@ fn match_annual_reserve(db: &mut Connection) -> Value {
     .unwrap();
     let transaction_id = 1;
     native::movement(
-        db,
+        &db,
         transaction_id,
         "expense",
         "4.00",
@@ -215,23 +210,11 @@ fn match_annual_reserve(db: &mut Connection) -> Value {
     assert_eq!(occurrence.0, "confirmed");
     assert_eq!(occurrence.1, "3.5");
     assert_eq!(occurrence.2, 1);
-    let rust = json!({
-        "transaction": [occurrence_id, category_id],
-        "occurrence": [
-            occurrence.0,
-            cents_from_sqlite_text(&occurrence.1).unwrap(),
-            occurrence.2
-        ],
-        "objective": [
-            cents_from_sqlite_text(&objective.0).unwrap(),
-            objective.1,
-            objective.2
-        ],
-    });
+    assert_eq!(cents_from_sqlite_text(&occurrence.1).unwrap(), 350);
+    assert_eq!(cents_from_sqlite_text(&objective.0).unwrap(), 0);
     assert_eq!(objective.1, "2027-03-20");
     assert_eq!(objective.2, 2);
     tx.commit().unwrap();
-    rust
 }
 
 #[test]
@@ -255,18 +238,14 @@ fn refund_creation_and_edit_recheck_the_purchase_after_waiting_for_an_archive() 
         );
     }
     let writer = native::copy_to_file(&db, &dir.path().join("refunds.sqlite3"));
-    let responses = refunds_after_archive(writer, dir.path());
-    for response in responses {
-        assert!(response[1]["errors"]["refund_for"].is_array(), "{response}");
-    }
+    refunds_after_archive(writer, dir.path());
 }
 
-fn refunds_after_archive(mut writer: Connection, media: &Path) -> Vec<Value> {
+fn refunds_after_archive(mut writer: Connection, media: &Path) {
     use backend_rust::transaction_services::archive_transaction;
     use rusqlite::TransactionBehavior;
 
     writer.pragma_update(None, "journal_mode", "WAL").unwrap();
-    let mut responses = Vec::new();
     for (expense, edit) in [(1, None), (2, Some(3))] {
         let mut archive = writer
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -295,7 +274,11 @@ fn refunds_after_archive(mut writer: Connection, media: &Path) -> Vec<Value> {
         })
         .unwrap();
         assert_eq!(response.status, 400);
-        responses.push(json!([response.status, response.body]));
+        assert!(
+            response.body["errors"]["refund_for"].is_array(),
+            "{}",
+            response.body
+        );
     }
 
     let persisted_after_races: (i64, i64, i64) = writer
@@ -328,7 +311,6 @@ fn refunds_after_archive(mut writer: Connection, media: &Path) -> Vec<Value> {
         )
         .unwrap();
     assert_eq!(persisted, (false, 4));
-    responses
 }
 
 #[test]
@@ -339,6 +321,32 @@ fn failed_upload_removes_the_file_and_rolls_back_before_a_successful_retry() {
 }
 
 const RECEIPT: &str = "%PDF-1.7 synthetic";
+
+#[test]
+fn receipt_names_limit_unicode_characters_in_the_basename() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = native::with_expense_categories();
+    let payload = json!({"kind":"expense","amount":"2.00","account":"1",
+        "date":"2026-03-20","description":"Ticket","category":"1"});
+    let name = format!("{}.pdf", "ñ".repeat(251));
+    let mut file = UploadedAttachment {
+        name: format!("folder/x{name}"),
+        content_type: "application/pdf".into(),
+        bytes: RECEIPT.as_bytes().to_vec(),
+    };
+    let mut save = |f: &UploadedAttachment| {
+        create_transaction(&mut db, &payload, Some(f), dir.path(), None).unwrap()
+    };
+    assert_eq!(save(&file).status, 400);
+    file.name = format!("folder/{name}");
+    assert_eq!(save(&file).status, 201);
+    let stored: String = db
+        .query_row("SELECT original_name FROM ledger_attachment", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(stored, name);
+}
 
 fn upload_after_rollback(db: &mut Connection, media: &Path) -> u16 {
     db.execute_batch(

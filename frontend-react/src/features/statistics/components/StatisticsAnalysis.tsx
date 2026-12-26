@@ -19,7 +19,7 @@ type AnalysisSectionKey = typeof analysisSectionKeys[number];
 const matrixFamilyKey = (family: Pick<StatisticsAnalysis["category_matrix"]["rows"][number], "family_id" | "family_name">) => `${family.family_id ?? "uncategorized"}-${family.family_name}`;
 const formatMatrixMonth = (month: string, intlLocale: string) => new Intl.DateTimeFormat(intlLocale, {month: "short", year: "numeric"}).format(new Date(`${month}T00:00:00`));
 const matrixIntensity = (amount: number, maximum: number) => maximum > 0 ? Math.sqrt(amount / maximum) : 0;
-const matrixLink = (amount: string, familyName: string, month: string, url: string, label: string) => (
+const matrixLink = (amount: string, url: string, label: string) => (
   <a href={url} aria-label={label}>{amount}</a>
 );
 
@@ -134,7 +134,7 @@ function MatrixMobileExplorer({rows, months, maximum, colors}: Pick<StatisticsAn
         const month = months.find((item) => item.month === value.month);
         const unknown = month?.activity_status === "unknown";
         const monthLabel = formatMonth(value.month);
-        return <li key={value.month} data-empty={!unknown && value.net_expense === 0 ? "true" : undefined} data-unknown={unknown ? "true" : undefined} style={{"--matrix-intensity": matrixIntensity(value.net_expense, maximum)} as CSSProperties}><span>{monthLabel}{month?.is_partial ? t("stats.partialSuffix") : ""}{unknown ? ` · ${t("stats.noCoverage").toLowerCase()}` : ""}</span>{unknown ? <b title={t("stats.analysis.unknownMonthTitle")}><span className="sr-only">{t("stats.analysis.unknownMonthSr", {month: monthLabel})}</span><span aria-hidden="true">?</span></b> : value.net_expense > 0 ? matrixLink(euro(value.net_expense), row.family_name, value.month, value.movements_url, t("stats.analysis.matrixLink", {amount: euro(value.net_expense), name: row.family_name, month: monthLabel})) : <b><span className="sr-only">{t("stats.analysis.noReportableSr", {month: monthLabel})}</span><span aria-hidden="true">—</span></b>}</li>;
+        return <li key={value.month} data-empty={!unknown && value.net_expense === 0 ? "true" : undefined} data-unknown={unknown ? "true" : undefined} style={{"--matrix-intensity": matrixIntensity(value.net_expense, maximum)} as CSSProperties}><span>{monthLabel}{month?.is_partial ? t("stats.partialSuffix") : ""}{unknown ? ` · ${t("stats.noCoverage").toLowerCase()}` : ""}</span>{unknown ? <b title={t("stats.analysis.unknownMonthTitle")}><span className="sr-only">{t("stats.analysis.unknownMonthSr", {month: monthLabel})}</span><span aria-hidden="true">?</span></b> : value.net_expense > 0 ? matrixLink(euro(value.net_expense), value.movements_url, t("stats.analysis.matrixLink", {amount: euro(value.net_expense), name: row.family_name, month: monthLabel})) : <b><span className="sr-only">{t("stats.analysis.noReportableSr", {month: monthLabel})}</span><span aria-hidden="true">—</span></b>}</li>;
       })}</ul>
     </div>
   );
@@ -159,7 +159,7 @@ function StatisticsCategoryMatrixTable({rows, months, maximum, colors}: {rows: S
                 const unknown = month?.activity_status === "unknown";
                 const monthLabel = formatMonth(value.month);
                 return <td key={value.month} headers={`${matrixId}-${groupIndex}-${index} ${matrixId}-${value.month}`} data-empty={!unknown && value.net_expense === 0 ? "true" : undefined} data-unknown={unknown ? "true" : undefined} style={{"--matrix-intensity": matrixIntensity(value.net_expense, maximum)} as CSSProperties}>
-                  {unknown ? <span title={t("stats.analysis.unknownMonthTitle")}><span className="sr-only">{t("stats.analysis.unknownMonthSr", {month: monthLabel})}</span><span aria-hidden="true">?</span></span> : value.net_expense > 0 ? matrixLink(euro(value.net_expense), row.family_name, value.month, value.movements_url, t("stats.analysis.matrixLink", {amount: euro(value.net_expense), name: row.family_name, month: monthLabel})) : <span><span className="sr-only">{t("stats.analysis.noReportableSr", {month: monthLabel})}</span><span aria-hidden="true">—</span></span>}
+                  {unknown ? <span title={t("stats.analysis.unknownMonthTitle")}><span className="sr-only">{t("stats.analysis.unknownMonthSr", {month: monthLabel})}</span><span aria-hidden="true">?</span></span> : value.net_expense > 0 ? matrixLink(euro(value.net_expense), value.movements_url, t("stats.analysis.matrixLink", {amount: euro(value.net_expense), name: row.family_name, month: monthLabel})) : <span><span className="sr-only">{t("stats.analysis.noReportableSr", {month: monthLabel})}</span><span aria-hidden="true">—</span></span>}
                 </td>;
               })}
             </tr>)}

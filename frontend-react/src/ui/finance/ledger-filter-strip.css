@@ -64,7 +64,6 @@
 .ui-ledger-filter-strip__input button svg { width: .9rem; }
 
 .ui-ledger-filter-strip__bar > button { font-size: .84375rem; min-width: 0; }
-.ui-ledger-filter-strip__bar > button svg { width: 1rem; height: 1rem; }
 
 .ui-ledger-filter-strip__period-menu {
   display: grid;

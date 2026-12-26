@@ -1,9 +1,8 @@
 use super::{Connection, Problem, Result, form_field, money, money_text, required_money};
 use crate::{
+    dashboard::format_timestamp,
     django_form::{REQUIRED, checkbox},
-    ledger::{
-        Cents, SqlCents, django_decimal_input, format_category_datetime, timestamp_utc, write,
-    },
+    ledger::{Cents, SqlCents, django_decimal_input, write, write_one},
 };
 use chrono::Utc;
 use rusqlite::{OptionalExtension, params};
@@ -51,14 +50,9 @@ impl Default for SavingsGoal {
 
 impl SavingsGoal {
     fn payload(&self) -> Value {
-        let updated = timestamp_utc(&self.updated)
-            .map(|date| {
-                format_category_datetime(date.with_timezone(&crate::ledger::calendar::zone()))
-            })
-            .unwrap_or_default();
         json!({
             "id":self.id,"percentage":money(self.percentage),"minimum":money(self.minimum),
-            "active":self.active,"updated_at":updated,
+            "active":self.active,"updated_at":format_timestamp(&self.updated),
         })
     }
 }
@@ -111,16 +105,18 @@ fn store(
         )?;
         let bindings = (money_text(percentage), money_text(minimum));
         let id = if let Some(id) = id {
-            transaction.execute(
-            "UPDATE ledger_savingsgoal SET percentage=?1,minimum=?2,active=?3,updated_at=?4 WHERE id=?5",
-            params![bindings.0, bindings.1, active, updated, id],
-        )?;
+            write_one(
+                transaction,
+                "UPDATE ledger_savingsgoal SET percentage=?1,minimum=?2,active=?3,updated_at=?4 WHERE id=?5",
+                params![bindings.0, bindings.1, active, updated, id],
+            )?;
             id
         } else {
-            transaction.execute(
-            "INSERT INTO ledger_savingsgoal (percentage,minimum,active,updated_at) VALUES (?1,?2,?3,?4)",
-            params![bindings.0, bindings.1, active, updated],
-        )?;
+            write_one(
+                transaction,
+                "INSERT INTO ledger_savingsgoal (percentage,minimum,active,updated_at) VALUES (?1,?2,?3,?4)",
+                params![bindings.0, bindings.1, active, updated],
+            )?;
             transaction.last_insert_rowid()
         };
         Ok(SavingsGoal {

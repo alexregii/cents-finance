@@ -2,7 +2,7 @@ import {errorMessage} from "../../shared/lib/errors";
 import {useLatestTask} from "../../shared/hooks/useLatestRead";
 import {useCallback, useEffect, useState} from "react";
 import {ruleDestination} from "./settingsRoute";
-import {CategorySettingsPanels, RuleSettingsPanels} from "./CategorySettingsPanels";
+import {RuleSettingsPanels} from "./CategorySettingsPanels";
 import type {RuleChange} from "./CategorySettingsModel";
 import {settingsApi as api} from "./api";
 import type {CategoryRule} from "./types";
@@ -10,7 +10,6 @@ import {ErrorBanner, LoadingPanel, Panel, SectionHeader, StatusBanner} from "../
 import {ViewLoadError} from "../../shared/components/ViewLoadError";
 import type {Category} from "../../shared/model/categories";
 import type {Account} from "../../shared/model/accounts";
-import {PageHeader} from "../../ui/layout/PageHeader";
 import {t, useI18n} from "../../shared/i18n/catalog";
 
 type RuleConflict = {rule_a: CategoryRule; rule_b: CategoryRule; reason: string};
@@ -31,18 +30,14 @@ type Props = {
   categories: Category[];
   accounts?: Account[];
   routeKey?: string;
-  embedded?: boolean;
   visible?: boolean;
   privateAmounts?: boolean;
-  showCategorySettings?: boolean;
-  showCategoryList?: boolean;
   onReviewRule?: (id: number) => void;
   onCategoriesChanged?: () => Promise<void>;
 };
 
 export function AutomationsView({
-  categories, accounts = [], routeKey, embedded = false, showCategorySettings = true,
-  showCategoryList = true, onCategoriesChanged, onReviewRule, visible = true, privateAmounts,
+  categories, accounts = [], routeKey, onCategoriesChanged, onReviewRule, visible = true, privateAmounts,
 }: Props) {
   const {t: tr} = useI18n();
   const routeSearchKey = routeKey || window.location.href;
@@ -66,21 +61,19 @@ export function AutomationsView({
   useEffect(() => {if (visible) void refresh();}, [refresh, visible]);
 
   if (!data) return error
-    ? <ViewLoadError title={tr(embedded ? "settings.automations.embeddedTitle" : "settings.automations.title")} message={error} onRetry={refresh} />
-    : <LoadingPanel label={tr(embedded ? "settings.automations.loadingEmbedded" : "settings.automations.loading")} />;
+    ? <ViewLoadError title={tr("settings.automations.embeddedTitle")} message={error} onRetry={refresh} />
+    : <LoadingPanel label={tr("settings.automations.loadingEmbedded")} />;
 
   const {rules, conflicts} = data;
-  const Panels = showCategorySettings ? CategorySettingsPanels : RuleSettingsPanels;
   const missingRule = selectedRuleId !== null && !rules.some((rule) => rule.id === selectedRuleId);
 
   return (
-    <div className={embedded ? "view-stack settings-category-rules-section" : "view-stack"} aria-busy={refreshing}>
-      {!embedded ? <PageHeader title={tr("settings.automations.title")} description={tr("settings.automations.description")} /> : null}
+    <div className="view-stack settings-category-rules-section" aria-busy={refreshing}>
       {error ? <ErrorBanner message={error} /> : null}
       {status ? <StatusBanner message={status} /> : null}
       {missingRule ? <p className="settings-rule-unavailable" role="status">{tr("settings.automations.ruleUnavailable")}</p> : null}
 
-      <Panels
+      <RuleSettingsPanels
         categories={categories}
         accounts={accounts}
         rules={rules}
@@ -90,7 +83,6 @@ export function AutomationsView({
           await onCategoriesChanged?.();
         }}
         setStatus={setStatus}
-        showCategoryList={showCategoryList}
         openRule={openRule}
         openRuleList={openRuleList || missingRule}
         selectedRuleId={selectedRuleId}

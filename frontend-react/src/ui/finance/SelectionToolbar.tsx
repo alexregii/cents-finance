@@ -1,4 +1,4 @@
-import {useId, useLayoutEffect, useState, type ReactNode, type RefObject} from "react";
+import {useId, useState, type ReactNode} from "react";
 import {joinClasses} from "../controls/joinClasses";
 import {useInputModality} from "../foundations/useInputModality";
 import {uiText, useUiLocale} from "../foundations/locale";
@@ -19,15 +19,13 @@ type SelectionToolbarProps = {
   selectedCount: number;
   actions: readonly SelectionToolbarAction[];
   feedback?: {kind: "status" | "error"; message: string} | null;
-  selectionToggleRef?: RefObject<HTMLButtonElement | null>;
-  idleAction?: ReactNode;
   children?: ReactNode;
 };
 
 export function SelectionToolbar(props: SelectionToolbarProps) {
   const locale = useUiLocale();
-  const {selectionMode, selectionAvailable = true, onToggleSelection, selectionToggleRef} = props;
-  const {selectedCount, actions, feedback, idleAction, children} = props;
+  const {selectionMode, selectionAvailable = true, onToggleSelection} = props;
+  const {selectedCount, actions, feedback, children} = props;
   const modalityRef = useInputModality();
   const [revealedReasonId, setRevealedReasonId] = useState<string | null>(null);
   const contextualReasonId = useId();
@@ -39,10 +37,6 @@ export function SelectionToolbar(props: SelectionToolbarProps) {
   const explanation = showActions && actions.find(
     (action) => action.id === revealedReasonId && !action.available && action.reason,
   );
-
-  useLayoutEffect(() => {
-    if (!selectionMode && feedback) selectionToggleRef?.current?.focus({preventScroll: true});
-  }, [feedback, selectionMode, selectionToggleRef]);
 
   function activate(action: SelectionToolbarAction) {
     // Unavailable actions stay focusable so users can ask why.
@@ -70,9 +64,7 @@ export function SelectionToolbar(props: SelectionToolbarProps) {
         </>}
       </p>
       <div className="ui-selection-toolbar__toggle-row">
-        {idleAction && <div hidden={selectionMode}>{idleAction}</div>}
         <button
-          ref={selectionToggleRef}
           className="ui-selection-toolbar__toggle"
           type="button"
           aria-label={selectionMode ? uiText("Cancelar selección", "Cancel selection", locale) : uiText("Seleccionar", "Select", locale)}

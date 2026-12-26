@@ -3,7 +3,7 @@ import {t} from "../../shared/i18n/catalog";
 import {jsonBody, request} from "../../shared/api/client";
 import type {PublicKeyCredentialCreationOptionsJSON, RegistrationResponseJSON} from "../../shared/lib/webauthn";
 import type {Category} from "../../shared/model/categories";
-import type {AutomationSettings, CategoryRule, CategoryRuleApplication, CategoryRuleApplyResult, CategoryRulePreview} from "./types";
+import type {CategoryRule, CategoryRuleApplication, CategoryRuleApplyResult, CategoryRulePreview} from "./types";
 
 export type RestoreStatus = "idle" | "staged" | "validating" | "backing_up_current" | "quiescing" | "restoring" | "starting" | "verifying" | "completed" | "rolling_back" | "failed";
 export type RuntimeHealth = {status: "ok"; date: string};
@@ -105,9 +105,6 @@ export const settingsApi = {
   categoryRuleApplications: (offset = 0, limit = 20) => request<{applications: CategoryRuleApplication[]; next_offset: number | null}>(`/api/category-rule-applications/?limit=${limit}&offset=${offset}`),
   categoryRuleOrder: (rule_ids: number[]) => request<{ok: true}>("/api/category-rules/order/", {method: "PUT", body: jsonBody({rule_ids})}),
   categoryRuleConflicts: () => request<{conflicts: Array<Record<string, unknown>>}>("/api/category-rules/conflicts/"),
-  automation: () => request<{ok: true; automation: AutomationSettings}>("/api/settings/automation/"),
-  updateAutomation: (input: Record<string, unknown>) =>
-    request<{ok: true; automation: AutomationSettings}>("/api/settings/automation/", {method: "PUT", body: jsonBody(input)}),
   recovery: () => request<RecoveryPayload>("/api/recovery/"),
   runtimeHealth: () => request<RuntimeHealth>("/health/", {cache: "no-store"}),
   createBackup: () => request<RecoveryPayload>("/api/recovery/", {method: "POST"}),

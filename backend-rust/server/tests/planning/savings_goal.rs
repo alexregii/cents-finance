@@ -89,4 +89,41 @@ fn savings_goals_keep_percentage_precision_separate_from_money() {
     .unwrap();
     assert_eq!(response["goal"]["percentage"], 10.20);
     assert_eq!(response["goal"]["minimum"], 0.01);
+    let saved = planning::savings_goal::get(&db).unwrap();
+    assert_eq!(saved["goal"]["percentage"], 10.20);
+    assert_eq!(saved["goal"]["minimum"], 0.01);
+}
+
+#[test]
+fn ignored_savings_goal_writes_leave_the_previous_values_intact() {
+    let (_dir, mut db) = ledger();
+    let fields = json!({"percentage":"35.50","minimum":"2.75","active":true});
+    for operation in ["INSERT", "UPDATE OF percentage"] {
+        let before = planning::savings_goal::get(&db).unwrap();
+        db.execute_batch(&format!(
+            "CREATE TEMP TRIGGER skip_goal BEFORE {operation} ON ledger_savingsgoal
+             BEGIN SELECT RAISE(IGNORE); END;"
+        ))
+        .unwrap();
+        assert!(
+            matches!(
+                planning::savings_goal::update(&mut db, &fields),
+                Err(planning::Problem::Storage(
+                    rusqlite::Error::StatementChangedRows(0)
+                ))
+            ),
+            "{operation}"
+        );
+        assert!(db.is_autocommit());
+        assert_eq!(
+            planning::savings_goal::get(&db).unwrap(),
+            before,
+            "{operation}"
+        );
+        db.execute_batch("DROP TRIGGER skip_goal").unwrap();
+        if operation == "INSERT" {
+            let initial = json!({"percentage":"10.20","minimum":"0.01","active":true});
+            planning::savings_goal::update(&mut db, &initial).unwrap();
+        }
+    }
 }

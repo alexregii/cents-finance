@@ -154,14 +154,17 @@ fn split_three() {
     let target = Cents::from(kani::any::<u8>() & 15);
     kani::assume(target <= total);
     let parts = [a, b, c];
-    let rows =
-        proportional_parts(target, &[(Some(0), a, 0), (Some(1), b, 1), (Some(2), c, 2)]).unwrap();
+    let mut remaining = [(Some(0), a, 0), (Some(1), b, 1), (Some(2), c, 2)];
+    let rows = proportional_parts(target, &mut remaining).unwrap();
     let mut paid = [0; 3];
     for (id, value) in rows {
         let i = usize::try_from(id.unwrap()).unwrap();
         assert!(value > 0 && value <= parts[i]);
         assert_eq!(paid[i], 0);
         paid[i] = value;
+    }
+    for i in 0..3 {
+        assert_eq!(remaining[i].1, parts[i] - paid[i]);
     }
     assert_eq!(paid[0] + paid[1] + paid[2], target);
     let error = |i: usize| paid[i] * total - target * parts[i];

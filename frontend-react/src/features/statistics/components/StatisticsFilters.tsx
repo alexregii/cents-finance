@@ -153,7 +153,7 @@ export function StatisticsFilters({controls, scope, isActive, reportPending, chi
                 />
               </FormField>
             ))}
-            <Button variant="primary" type="submit" aria-disabled={customApplyPending || undefined} aria-busy={customApplyPending || undefined} onClick={(event) => event.currentTarget.focus({preventScroll: true})}>{tr(customApplyPending ? "stats.applying" : "stats.applyRange")}</Button>
+            <Button variant="primary" type="submit" aria-disabled={customApplyPending || undefined} aria-busy={customApplyPending || undefined} onClick={(event) => event.currentTarget.focus({preventScroll: true})}>{tr(customApplyPending ? "shared.applying" : "stats.applyRange")}</Button>
           </form>
         ) : null}
 

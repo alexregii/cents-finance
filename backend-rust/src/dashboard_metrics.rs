@@ -14,7 +14,7 @@ use crate::ledger::{
     reporting::{self, Categories, Entry as MetricMovement, Report},
     round_div_even,
 };
-use crate::recurrence_schedule::{Forecast, View, active_rules};
+use crate::recurrence_schedule::{Forecast, View, active_rules, read_date};
 use chrono::{Datelike, Months, NaiveDate as Date};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, HashMap};
@@ -127,7 +127,7 @@ pub struct DashboardRecurringSummary {
 }
 
 impl DashboardMetrics {
-    /// The seven values consumed by `mis_cuentas_excel::SummaryMetrics`.
+    /// The seven values consumed by `export_xlsx`.
     pub fn summary_metrics(&self) -> SummaryMetrics {
         SummaryMetrics {
             total_balance: self.total_balance,
@@ -254,10 +254,6 @@ pub(crate) struct Overview {
     pub recurring: DashboardRecurringSummary,
 }
 
-fn recurring_date(raw: &str) -> rusqlite::Result<Date> {
-    date(raw).ok_or(rusqlite::Error::InvalidQuery)
-}
-
 /// Calculate metrics for `month` (`YYYY-MM`), or the month containing `as_of`.
 /// `as_of` is explicit so callers control Django's local-date boundary.
 pub fn dashboard_metrics(
@@ -268,13 +264,7 @@ pub fn dashboard_metrics(
     let _snapshot = crate::ledger::read_snapshot(connection)?;
     let as_of = date(as_of).ok_or(DashboardMetricsError::InvalidDate)?;
     let start = match month {
-        Some(value) => {
-            let date = date(&format!("{value}-01")).ok_or(DashboardMetricsError::InvalidDate)?;
-            if date.format("%Y-%m").to_string() != value {
-                return Err(DashboardMetricsError::InvalidDate);
-            }
-            date
-        }
+        Some(value) => date(&format!("{value}-01")).ok_or(DashboardMetricsError::InvalidDate)?,
         None => month_start(as_of),
     };
     let window = Window::new(start, as_of);
@@ -304,8 +294,8 @@ pub(crate) fn overview(
     let previous = start - Months::new(1);
     Ok(Overview {
         metrics,
-        current: category_totals(&data, start, window.end, CategoryView::Widget)?,
-        previous: category_totals(&data, previous, month_end(previous), CategoryView::Widget)?,
+        current: category_totals(&data, start, window.end)?,
+        previous: category_totals(&data, previous, month_end(previous))?,
         recurring: schedule.summary,
     })
 }
@@ -374,7 +364,7 @@ pub fn dashboard_category_totals(
         return Err(DashboardMetricsError::InvalidDate);
     }
     let data = load_ledger_data(connection, start, end)?;
-    category_totals(&data, start, end, CategoryView::Widget)
+    category_totals(&data, start, end)
 }
 
 /// Scheduled pending occurrence facts for the dashboard widgets.
@@ -400,7 +390,7 @@ fn pending_schedule(
     } else {
         (until, View::Commitments)
     };
-    let rules = active_rules(connection, start, end, recurring_date)?;
+    let rules = active_rules(connection, start, end, read_date)?;
     let forecast = Forecast::load(connection, start, end, view)?;
     let mut schedule = Schedule::default();
     let mut next = None;
@@ -548,7 +538,7 @@ fn historical_month(
     let metrics = period_metrics(data, start, end, "analytics")?;
     let categories = if for_watchlist {
         // The watchlist uses the largest amount when display labels coincide.
-        category_totals(data, start, end, CategoryView::Projection)?
+        category_totals(data, start, end)?
             .into_iter()
             .rev()
             .map(|row| (row.label, row.amount))
@@ -562,48 +552,23 @@ fn historical_month(
     })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum CategoryView {
-    Budget,
-    Widget,
-    Projection,
-}
-
 fn category_amounts(
     data: &LedgerData,
     start: Date,
     end: Date,
-    view: CategoryView,
+    basis: &str,
 ) -> MetricsResult<BTreeMap<Option<i64>, Cents>> {
     let (start, end) = (start.to_string(), end.to_string());
     let in_range = |date: &str| (start.as_str()..=end.as_str()).contains(&date);
     let mut amounts = BTreeMap::<Option<i64>, Cents>::new();
-    let in_basis = |id| view == CategoryView::Budget || data.categories.allows(id, "analytics");
+    let in_basis = |id| data.categories.allows(id, basis);
     for row in data.movements.values().filter(|row| {
         !row.movement.archived && row.movement.kind == "expense" && in_range(&row.movement.date)
     }) {
-        // Only Django's projection uses a second allocation join. Each included
-        // part repeats the entire annotated split, even excluded parts.
-        let parts = &row.movement.allocations;
-        let copies = if view == CategoryView::Projection {
-            parts
-                .iter()
-                .filter(|part| in_basis(part.category_id))
-                .count()
-        } else {
-            1
-        };
-        if copies == 0 {
-            continue;
-        }
-        for part in parts {
-            if view == CategoryView::Projection || in_basis(part.category_id) {
+        for part in &row.movement.allocations {
+            if in_basis(part.category_id) {
                 let value = amounts.entry(part.category_id).or_default();
-                let joined = part
-                    .amount
-                    .checked_mul(copies as i128)
-                    .ok_or(DashboardMetricsError::Overflow)?;
-                *value = checked_add(*value, joined)?;
+                *value = checked_add(*value, part.amount)?;
             }
         }
     }
@@ -624,13 +589,8 @@ fn category_amounts(
     Ok(amounts)
 }
 
-fn category_totals(
-    data: &LedgerData,
-    start: Date,
-    end: Date,
-    view: CategoryView,
-) -> MetricsResult<Vec<CategoryTotal>> {
-    let mut rows = category_amounts(data, start, end, view)?
+fn category_totals(data: &LedgerData, start: Date, end: Date) -> MetricsResult<Vec<CategoryTotal>> {
+    let mut rows = category_amounts(data, start, end, "analytics")?
         .into_iter()
         .map(|(category_id, amount)| CategoryTotal {
             category_id,
@@ -684,22 +644,17 @@ fn build_projection(
         || expected_income_pending != 0;
 
     if end <= as_of {
-        let actual_savings = actual.analytical_result;
+        let expense_half = cents_to_half(actual.net_expense)?;
+        let savings_half = cents_to_half(actual.analytical_result)?;
         return Ok(ProjectionSummary {
             actual_expense: actual.net_expense,
-            projected_expense_half_cents: cents_to_half(actual.net_expense)?,
-            projected_savings_half_cents: cents_to_half(actual_savings)?,
+            projected_expense_half_cents: expense_half,
+            projected_savings_half_cents: savings_half,
             expense_median_half_cents: expense_median,
-            delta_vs_median_half_cents: checked_sub(
-                cents_to_half(actual.net_expense)?,
-                expense_median,
-            )?,
+            delta_vs_median_half_cents: checked_sub(expense_half, expense_median)?,
             normalized_income_half_cents: normalized_income,
-            normalized_savings_half_cents: cents_to_half(actual_savings)?,
-            normalized_savings_rate_tenths: ratio_rate_tenths(
-                cents_to_half(actual_savings)?,
-                normalized_income,
-            )?,
+            normalized_savings_half_cents: savings_half,
+            normalized_savings_rate_tenths: ratio_rate_tenths(savings_half, normalized_income)?,
             expense_expected_to_date: actual.net_expense,
             expense_delta_vs_pace: 0,
             method: "Mes cerrado. La proyección coincide con el cierre real.".to_owned(),
@@ -776,7 +731,7 @@ fn build_projection(
     )?;
     let projected_expense_half = cents_to_half(projected_expense)?;
     let normalized_savings_half = checked_sub(normalized_income, projected_expense_half)?;
-    let current_categories = category_totals(data, start, as_of, CategoryView::Projection)?;
+    let current_categories = category_totals(data, start, as_of)?;
     let category_watchlist = build_watchlist(&current_categories, &history, day as u8, days as u8)?;
 
     Ok(ProjectionSummary {
@@ -787,7 +742,7 @@ fn build_projection(
             projected_expense,
         )?)?,
         expense_median_half_cents: expense_median,
-        delta_vs_median_half_cents: checked_sub(cents_to_half(projected_expense)?, expense_median)?,
+        delta_vs_median_half_cents: checked_sub(projected_expense_half, expense_median)?,
         normalized_income_half_cents: normalized_income,
         normalized_savings_half_cents: normalized_savings_half,
         normalized_savings_rate_tenths: ratio_rate_tenths(
@@ -837,9 +792,8 @@ fn build_watchlist(
             .checked_mul(HALF_CENT_SCALE)
             .ok_or(DashboardMetricsError::Overflow)?;
         let denominator = i128::from(day);
-        let threshold_150 = baseline
+        let threshold_150 = baseline_scaled
             .checked_mul(3)
-            .and_then(|value| value.checked_mul(denominator))
             .ok_or(DashboardMetricsError::Overflow)?;
         if candidate_scaled
             .checked_mul(2)
@@ -915,15 +869,14 @@ fn budget_progress(
         .collect::<HashMap<_, _>>();
     let mut spending = HashMap::<i64, Cents>::new();
     if let Some(end) = actual_end {
-        for (category, amount) in category_amounts(data, start, end, CategoryView::Budget)? {
+        for (category, amount) in category_amounts(data, start, end, DASHBOARD_BASIS)? {
             let Some(id) = category else {
                 continue;
             };
             // A budget covers the selected category and its direct children.
             let parent = data
                 .categories
-                .facts(Some(id))
-                .family_id
+                .family_id(Some(id))
                 .filter(|&parent| parent != id);
             for target in std::iter::once(id).chain(parent) {
                 let spent = spending.entry(target).or_default();
@@ -1142,6 +1095,71 @@ fn checked_sub(left: Cents, right: Cents) -> MetricsResult<Cents> {
 #[cfg(test)]
 mod unit_tests {
     use super::*;
+
+    #[test]
+    fn projection_counts_each_included_part_once_and_preserves_budget_totals() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE ledger_category(id INTEGER PRIMARY KEY,name,color,parent_id,exclude_from_analytics);
+             INSERT INTO ledger_category VALUES(1,'Casa','',NULL,0),(2,'Luz','',NULL,0),(3,'Privado','',NULL,1);
+             CREATE TABLE ledger_transaction(id INTEGER PRIMARY KEY,kind,amount,date,created_at,account_id,archived,transfer_group,category_id,refund_for_id,recurring_occurrence_id);
+             CREATE TABLE ledger_transactionallocation(id INTEGER PRIMARY KEY,transaction_id,category_id,amount,position);
+             WITH RECURSIVE m(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM m WHERE i<6)
+             INSERT INTO ledger_transaction
+             SELECT i,'expense',CASE WHEN i=6 THEN 145 ELSE 25 END,date('2025-12-01','+'||i||' months'),'',1,0,NULL,NULL,NULL,NULL FROM m;
+             INSERT INTO ledger_transactionallocation(transaction_id,category_id,amount,position)
+             SELECT id,1,CASE WHEN id=6 THEN 40 ELSE 10 END,0 FROM ledger_transaction UNION ALL
+             SELECT id,2,5,1 FROM ledger_transaction UNION ALL
+             SELECT id,3,CASE WHEN id=6 THEN 100 ELSE 10 END,2 FROM ledger_transaction;"
+        ).unwrap();
+        let start = date("2026-06-01").unwrap();
+        let window = Window::new(start, date("2026-06-15").unwrap());
+        let data = load_ledger_data(&db, window.history_start(), window.end).unwrap();
+        let projection = build_projection(&data, window, &Schedule::default()).unwrap();
+        assert_eq!(projection.actual_expense, 4500);
+        let [item] = projection.category_watchlist.as_slice() else {
+            panic!("only Casa should rise")
+        };
+        assert_eq!(item.category_id, Some(1));
+        assert_eq!(item.baseline_half_cents, 2000);
+        assert_eq!(item.projected_numerator_cents, 4000 * 30);
+        assert_eq!(item.projected_denominator_days, 15);
+        let budgets = category_amounts(&data, start, window.end, DASHBOARD_BASIS).unwrap();
+        assert_eq!(budgets[&Some(3)], 10000);
+    }
+
+    #[test]
+    fn malformed_months_fail_before_reading_the_ledger() {
+        let db = Connection::open_in_memory().unwrap();
+        for month in [
+            "0000-01", "-001-01", "+001-01", "2025-+1", "2025-1", "2025-13",
+        ] {
+            assert!(
+                matches!(
+                    dashboard_metrics(&db, Some(month), "2026-06-15"),
+                    Err(DashboardMetricsError::InvalidDate)
+                ),
+                "{month}"
+            );
+        }
+    }
+
+    #[test]
+    fn watchlist_rejects_an_overflowing_threshold() {
+        let current = CategoryTotal {
+            category_id: Some(1),
+            label: "Casa".into(),
+            amount: 100,
+        };
+        let historical = HistoricalMonth {
+            metrics: PeriodMetrics::default(),
+            categories: HashMap::from([("Casa".into(), i128::MAX / (2 * 15 * 3) + 1)]),
+        };
+        assert!(matches!(
+            build_watchlist(&[current], &[historical], 15, 30),
+            Err(DashboardMetricsError::Overflow)
+        ));
+    }
 
     #[test]
     fn exact_storage_and_medians_fail_closed_before_presentation() {

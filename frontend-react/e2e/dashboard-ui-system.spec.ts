@@ -1,6 +1,8 @@
-import type {Browser, Page, TestInfo} from "playwright/test";
+import type {Locator, Page, TestInfo} from "playwright/test";
 import type {BootstrapPayload} from "../src/shared/model/bootstrap";
 import type {DashboardOverview} from "../src/shared/model/dashboard";
+import {controlGeometry, expectDailyBalanceControl, mockSnapshotRead, registerAppStepGroup, septemberSnapshot, type AppStep} from "./dashboard-helpers";
+import {expectDialogDismissal} from "./dialog-helpers";
 import {e2eApiOrigin, expect, focusMotionPairwiseStates, installPageErrorGuard, notifyOnline, openApp, resetE2eDatabase, runAppSteps, test, toggleAmounts} from "./helpers";
 
 function assignedBrowser(viewport: {width: number}, reducedMotion: boolean) {
@@ -14,7 +16,6 @@ const dashboardViewports = [
 const dashboardMotionScenarios = dashboardViewports.flatMap((viewport) =>
   [false, true].map((reducedMotion) => ({viewport, reducedMotion})),
 );
-const scenarioTimeout = 30_000;
 
 test("Resumen carga una sola serie al entrar, la recorre por teclado y abre el movimiento correcto", {tag: "@app-critical"}, async ({page}) => {
   const assertNoPageErrors = installPageErrorGuard(page);
@@ -22,43 +23,33 @@ test("Resumen carga una sola serie al entrar, la recorre por teclado y abre el m
   const requests: string[] = [];
   page.on("request", (request) => {if (request.url().endsWith(endpoint)) requests.push(request.url());});
   await page.setViewportSize({width: 375, height: 844});
-  await openApp(page, "/?tab=transactions");
-  await expect(page.locator("[data-ledger-item-id]").first()).toBeVisible();
-  expect(requests).toHaveLength(0);
-  const loaded = page.waitForResponse((response) => response.url().endsWith(endpoint));
-  await page.locator(".bottom-nav").getByRole("button", {name: "Resumen", exact: true}).click();
-  const overview: DashboardOverview = await (await loaded).json();
-  const bootstrap: BootstrapPayload = await page.request.get("/api/bootstrap/").then((response) => response.json());
-  expect(overview.total_balance).toBe(bootstrap.metrics.total_balance);
-  expect(overview.daily_balances[0].date).toBe(bootstrap.metrics.start);
-  const daily = page.getByRole("slider", {name: "Saldo al cierre de cada día"});
-  const cover = page.locator(".dashboard-cover");
-  if (overview.daily_balances.length > 1) {
-    await daily.focus();
-    await daily.press("Home");
-    const first = overview.daily_balances[0];
-    const amount = first.balance.toLocaleString("es-ES", {style: "currency", currency: "EUR"});
-    await expect(daily).toHaveValue("0");
-    const date = new Date(`${first.date}T00:00:00`).toLocaleDateString("es-ES", {day: "numeric", month: "short"});
-    await expect(cover.getByRole("img")).toHaveAccessibleName(`Saldo del ${date}: ${amount}`);
-    await daily.press("ArrowRight");
-    await expect(daily).toHaveValue("1");
-    await daily.press("End");
-    await expect(daily).toHaveValue(String(overview.daily_balances.length - 1));
-    const box = (await daily.boundingBox())!;
-    await page.mouse.move(box.x + box.width - 1, box.y + 3);
-    await page.mouse.down();
-    await page.mouse.move(box.x + 1, box.y + 4, {steps: 6});
-    await page.mouse.up();
-    await expect(daily).toHaveValue("0");
-    await expect(daily).toBeFocused();
-    await page.mouse.click(box.x + box.width - 1, box.y + box.height / 2);
-    await expect(daily).toHaveValue(String(overview.daily_balances.length - 1));
-    await daily.press("Tab");
-    await expect(cover.getByRole("heading", {name: "Saldo total"})).toBeVisible();
-  } else {
-    await expect(daily).toHaveCount(0);
+  const enterDashboard = async () => {
+    const initial = page.waitForResponse("**/api/bootstrap/");
+    await openApp(page, "/?tab=transactions");
+    await expect(page.locator("[data-ledger-item-id]").first()).toBeVisible();
+    expect(requests).toHaveLength(0);
+    const loaded = page.waitForResponse((response) => response.url().endsWith(endpoint));
+    await page.locator(".bottom-nav").getByRole("button", {name: "Resumen", exact: true}).click();
+    const bootstrap: BootstrapPayload = await (await initial).json();
+    const overview: DashboardOverview = await (await loaded).json();
+    expect(requests).toHaveLength(1);
+    return {bootstrap, overview};
+  };
+  // Repeat only if midnight in Madrid fell between the two server reads.
+  const madrid = new Intl.DateTimeFormat("es-ES", {timeZone: "Europe/Madrid"});
+  const before = madrid.format();
+  let {bootstrap, overview} = await enterDashboard();
+  if (madrid.format() !== before) {
+    requests.length = 0;
+    ({bootstrap, overview} = await enterDashboard());
   }
+  expect(overview.total_balance).toBe(bootstrap.metrics.total_balance);
+  const asOf = bootstrap.metrics.projection!.as_of;
+  expect(overview.daily_balances[0]?.date).toBe(bootstrap.metrics.start);
+  expect(overview.daily_balances.map(({date}) => date)).toEqual(
+    Array.from({length: Number(asOf.slice(-2))}, (_, day) => `${asOf.slice(0, 8)}${String(day + 1).padStart(2, "0")}`),
+  );
+  await expectDailyBalanceControl(page, overview.daily_balances);
   await expect(page.locator(".dashboard-columns .dashboard-movement")).toHaveCount(4);
   expect(requests).toHaveLength(1);
   const latest = bootstrap.recent[0];
@@ -111,6 +102,7 @@ test("Resumen lleva del aviso de patrones al apartado de suscripciones de Plan",
   await page.route("**/api/bootstrap/", async (route) => {
     const response = await route.fetch();
     const bootstrap = await response.json();
+    bootstrap.dashboard.pending_subscription_count = 4;
     bootstrap.dashboard.subscriptions = [{description: "Servicio reservado", median_amount: 49, months_seen: 5, typical_day: 2}];
     await route.fulfill({response, json: bootstrap});
   });
@@ -118,6 +110,7 @@ test("Resumen lleva del aviso de patrones al apartado de suscripciones de Plan",
   await openDashboardMore(page);
   const notice = page.getByRole("link", {name: "Revisar suscripciones en Plan"});
   await expect(notice).toHaveAttribute("href", "/?tab=planning#planning-candidates-heading");
+  await expect(page.getByText("4 patrones pendientes de confirmar")).toBeVisible();
   await expect(page.locator(".dashboard-shell")).not.toContainText("Servicio reservado");
   await notice.click();
   await expect(page.locator("#planning-candidates-heading")).toBeFocused();
@@ -126,7 +119,7 @@ test("Resumen lleva del aviso de patrones al apartado de suscripciones de Plan",
   assertNoPageErrors();
 });
 
-test("Los avisos de Resumen abren el gasto pendiente de categorizar y las colas correctas", {tag: "@app-critical"}, async ({page}, testInfo) => {
+test("Los avisos de Resumen abren el gasto pendiente de categorizar y las colas correctas", {tag: "@app-critical"}, async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await openApp(page);
   const csrf = (await page.context().cookies()).find(({name}) => name === "csrftoken")?.value;
@@ -192,44 +185,13 @@ test("Los avisos de Resumen abren el gasto pendiente de categorizar y las colas 
   await expect(expired.getByText("Regla vencida E2E")).toBeVisible();
 });
 
-type DashboardStep = {
-  title: string;
-  run: (page: Page, testInfo: TestInfo) => Promise<void>;
-};
-
-const dashboardStepsByBrowser: Record<"@chromium-only" | "@webkit-only", DashboardStep[]> = {
+const dashboardStepsByBrowser: Record<"@chromium-only" | "@webkit-only", AppStep[]> = {
   "@chromium-only": [],
   "@webkit-only": [],
 };
 
 function addDashboardStep(browserTag: "@chromium-only" | "@webkit-only", title: string, run: (page: Page, testInfo: TestInfo) => Promise<void>) {
   dashboardStepsByBrowser[browserTag].push({title, run});
-}
-
-async function runDashboardStepList(
-  browser: Browser,
-  testInfo: TestInfo,
-  steps: readonly DashboardStep[],
-) {
-  await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page, testInfo), {defaultTimeoutMs: scenarioTimeout});
-}
-
-function testDashboardScenarios<Scenario>(
-  title: string,
-  scenarios: readonly Scenario[],
-  describeScenario: (scenario: Scenario) => string,
-  run: (scenario: Scenario, page: Page) => Promise<void>,
-) {
-  test(title, async ({browser}, testInfo) => {
-    await runDashboardStepList(
-      browser,
-      testInfo,
-      scenarios.map((scenario) => ({
-        title: describeScenario(scenario),
-        run: (page) => run(scenario, page),
-      })),
-    );
-  });
 }
 
 function addDashboardMotion(title: string, run: (scenario: typeof dashboardMotionScenarios[number], page: Page) => Promise<void>) {
@@ -245,49 +207,22 @@ function addDashboardMotion(title: string, run: (scenario: typeof dashboardMotio
 }
 
 function registerDashboardStepGroup(title: string, browserTag: "@chromium-only" | "@webkit-only") {
-  const steps = dashboardStepsByBrowser[browserTag];
-  const midpoint = Math.ceil(steps.length / 2);
-  const chunks = steps.length >= 4
-    ? [
-      {suffix: " (1/2)", slice: steps.slice(0, midpoint)},
-      {suffix: " (2/2)", slice: steps.slice(midpoint)},
-    ]
-    : [{suffix: "", slice: steps}];
-  for (const chunk of chunks) {
-    test(`${title}${chunk.suffix} ${browserTag}`, async ({browser}, testInfo) => {
-      await runDashboardStepList(browser, testInfo, chunk.slice);
-    });
-  }
+  registerAppStepGroup(`${title} ${browserTag}`, dashboardStepsByBrowser[browserTag]);
 }
 
-async function dashboardGeometry(page: import("playwright/test").Page) {
-  return page.locator("#main-content").evaluate((main) => {
-    const visible = (element: Element) => {
-      const style = getComputedStyle(element);
-      return style.display !== "none" && style.visibility !== "hidden" && element.getClientRects().length > 0;
-    };
-    const controls = [...main.querySelectorAll<HTMLElement>(".ui-button, .ui-icon-button, .ui-text-button, .ui-segmented__item")].filter(visible);
-    return {
-      heights: controls.map((control) => control.getBoundingClientRect().height),
-      legacyControls: main.querySelectorAll(".button, .icon-button, .text-button, .action-link, .primary-action").length,
-      documentWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
-      viewportWidth: document.documentElement.clientWidth,
-    };
-  });
+function dashboardGeometry(page: Page) {
+  return controlGeometry(page, ".ui-button, .ui-icon-button, .ui-text-button, .ui-segmented__item",
+    ".button, .icon-button, .text-button, .action-link, .primary-action");
 }
 
-async function viewportAnchor(element: import("playwright/test").Locator) {
-  return element.evaluate((target) => {
+async function expectFocusTargetVisible(element: Locator) {
+  expect(await element.evaluate((target) => {
     const rect = target.getBoundingClientRect();
-    return {fullyVisible: rect.top >= 0 && rect.bottom <= window.innerHeight};
-  });
+    return rect.top >= 0 && rect.bottom <= window.innerHeight;
+  })).toBe(true);
 }
 
-function expectFocusTargetVisible(anchor: Awaited<ReturnType<typeof viewportAnchor>>) {
-  expect(anchor.fullyVisible).toBe(true);
-}
-
-async function openDashboardMore(page: import("playwright/test").Page) {
+async function openDashboardMore(page: Page) {
   const trigger = page.getByRole("button", {name: "Más información"});
   await trigger.click();
   await expect(page.getByRole("region", {name: "Más información"})).toBeVisible();
@@ -345,15 +280,19 @@ for (const width of [320, 375, 390, 1024, 1280]) {
 }
 
 
+function signal() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {resolve = done;});
+  return {promise, resolve};
+}
+
 addDashboardStep("@chromium-only", "el dashboard conserva el resumen y el foco mientras se actualiza el bootstrap", async (page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: 390, height: 844});
   await openApp(page, "/");
 
-  let releaseBootstrap!: () => void;
-  let markRefreshStarted!: () => void;
-  const allowRefresh = new Promise<void>((resolve) => {releaseBootstrap = resolve;});
-  const refreshStarted = new Promise<void>((resolve) => {markRefreshStarted = resolve;});
+  const {promise: allowRefresh, resolve: releaseBootstrap} = signal();
+  const {promise: refreshStarted, resolve: markRefreshStarted} = signal();
   let originalBalance = 0;
   await page.route("**/api/bootstrap/", async (route) => {
     const response = await route.fetch();
@@ -445,10 +384,8 @@ for (const reducedMotion of [false, true] as const) {
     await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
     await openApp(page, "/");
 
-    let releaseRefresh!: () => void;
-    let markRefreshStarted!: () => void;
-    const refreshGate = new Promise<void>((resolve) => {releaseRefresh = resolve;});
-    const refreshStarted = new Promise<void>((resolve) => {markRefreshStarted = resolve;});
+    const {promise: refreshGate, resolve: releaseRefresh} = signal();
+    const {promise: refreshStarted, resolve: markRefreshStarted} = signal();
     await page.route("**/api/bootstrap/", async (route) => {
       // This test covers refresh geometry; proxy behavior has separate coverage.
       const response = await page.request.get(`${apiOrigin}/api/bootstrap/`);
@@ -507,50 +444,58 @@ addDashboardStep("@webkit-only", "reemplazar el snapshot devuelve el foco al dis
   await openDashboardMore(page);
 
   const saveSnapshot = page.getByRole("button", {name: "Guardar cierre"});
-  await saveSnapshot.scrollIntoViewIfNeeded();
-  await saveSnapshot.focus();
-  const keyboardScroll = await page.evaluate(() => window.scrollY);
-  await saveSnapshot.press("Enter");
   const dialog = page.getByRole("dialog", {name: "¿Reemplazar el cierre mensual?"});
-  await expect(dialog).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-  await expect(saveSnapshot).toBeFocused();
-  expect(await page.evaluate(() => window.scrollY)).toBe(keyboardScroll);
-
-  await saveSnapshot.click();
-  await expect(dialog).toBeVisible();
-  const pointerScroll = await page.evaluate(() => window.scrollY);
-  await dialog.getByRole("button", {name: "Cancelar"}).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(saveSnapshot).toBeFocused();
-  expect(await page.evaluate(() => window.scrollY)).toBe(pointerScroll);
+  await expectDialogDismissal(page, saveSnapshot, dialog);
   assertNoPageErrors();
 });
+
+async function setLastSnapshotMonth(page: Page, month: string) {
+  await page.route("**/api/bootstrap/", async (route) => {
+    const response = await route.fetch();
+    const bootstrap: BootstrapPayload = await response.json();
+    bootstrap.preferences.last_snapshot_month = month;
+    await route.fulfill({response, json: bootstrap});
+  });
+}
+
+async function trackPreviewMotion(page: Page, reducedMotion: boolean) {
+  await expect(page.locator(".snapshot-preview")).toHaveCount(0);
+  const probe = await page.evaluateHandle(() => ({
+    heights: new Promise<number[]>((resolve) => {
+      const heights: number[] = [];
+      let frames = 0;
+      const sample = () => {
+        const preview = document.querySelector(".snapshot-preview");
+        if (preview) heights.push(preview.getBoundingClientRect().height);
+        if (frames++ < 30) requestAnimationFrame(sample);
+        else resolve(heights);
+      };
+      requestAnimationFrame(sample);
+    }),
+  }));
+  return async () => {
+    const heights = await probe.evaluate(({heights}) => heights);
+    expect(heights.length).toBeGreaterThan(20);
+    const range = Math.max(...heights) - Math.min(...heights);
+    if (reducedMotion) expect(range).toBeLessThan(1);
+    else expect(range).toBeGreaterThan(2);
+  };
+}
 
 addDashboardMotion("Guardar snapshot conserva foco, lectura y reintento", async ({viewport, reducedMotion}, page) => {
   const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
-  await page.route("**/api/bootstrap/", async (route) => {
-    const response = await route.fetch();
-    const bootstrap = await response.json() as {preferences: {last_snapshot_month: string}};
-    bootstrap.preferences.last_snapshot_month = "";
-    await route.fulfill({response, body: JSON.stringify(bootstrap)});
-  });
+  await setLastSnapshotMonth(page, "");
 
-  let postCount = 0;
-  let releaseFirstPost!: () => void;
-  let reachedFirstPost!: () => void;
-  let releaseSuccess!: () => void;
-  let reachedSuccess!: () => void;
-  const firstPostReached = new Promise<void>((resolve) => {reachedFirstPost = resolve;});
-  const firstPostReleased = new Promise<void>((resolve) => {releaseFirstPost = resolve;});
-  const successReached = new Promise<void>((resolve) => {reachedSuccess = resolve;});
-  const successReleased = new Promise<void>((resolve) => {releaseSuccess = resolve;});
+  const methods: string[] = [];
+  const {promise: firstPostReached, resolve: reachedFirstPost} = signal();
+  const {promise: firstPostReleased, resolve: releaseFirstPost} = signal();
+  const {promise: successReached, resolve: reachedSuccess} = signal();
+  const {promise: successReleased, resolve: releaseSuccess} = signal();
   await page.route("**/api/dashboard/snapshot/", async (route) => {
-    postCount += 1;
-    if (postCount === 1) {
+    methods.push(route.request().method());
+    if (methods.length === 1) {
       reachedFirstPost();
       await firstPostReleased;
       await route.fulfill({status: 503, contentType: "application/json", body: JSON.stringify({error: "No se pudo guardar el cierre."})});
@@ -558,15 +503,7 @@ addDashboardMotion("Guardar snapshot conserva foco, lectura y reintento", async 
     }
     reachedSuccess();
     await successReleased;
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ok: true, replaced: false, snapshot: {
-        month: "2026-09",
-        captured_at: "2026-09-24T00:00:00Z",
-        payload: {metrics: {total_balance: 1234, income: 4567, expense: 3333}},
-      }}),
-    });
+    await route.fulfill({json: {ok: true, replaced: false, snapshot: septemberSnapshot}});
   });
 
   await openApp(page, "/");
@@ -584,7 +521,7 @@ addDashboardMotion("Guardar snapshot conserva foco, lectura y reintento", async 
   const pendingButtonBox = await saveSnapshot.boundingBox();
   if (!pendingButtonBox) throw new Error("El botón de guardado desapareció durante la petición.");
   await page.mouse.click(pendingButtonBox.x + pendingButtonBox.width / 2, pendingButtonBox.y + pendingButtonBox.height / 2);
-  expect(postCount).toBe(1);
+  expect(methods).toEqual(["POST"]);
   releaseFirstPost();
 
   await expect(page.getByRole("alert")).toContainText("No se pudo guardar el cierre.");
@@ -597,22 +534,8 @@ addDashboardMotion("Guardar snapshot conserva foco, lectura y reintento", async 
   await successReached;
   await expect(saveSnapshot).toBeFocused();
   await expect(saveSnapshot).toHaveAttribute("aria-busy", "true");
-  expect(postCount).toBe(2);
-  await page.evaluate(() => {
-    const probe = window as Window & {snapshotPreviewHeights?: number[]; snapshotPreviewFinished?: Promise<void>};
-    const heights: number[] = [];
-    probe.snapshotPreviewHeights = heights;
-    probe.snapshotPreviewFinished = new Promise<void>((resolve) => {
-      let frames = 0;
-      const sample = () => {
-        const preview = document.querySelector(".snapshot-preview");
-        if (preview) heights.push(preview.getBoundingClientRect().height);
-        if (frames++ < 30) requestAnimationFrame(sample);
-        else resolve();
-      };
-      requestAnimationFrame(sample);
-    });
-  });
+  expect(methods).toEqual(["POST", "POST"]);
+  const checkPreviewMotion = await trackPreviewMotion(page, reducedMotion);
   releaseSuccess();
 
   const preview = page.locator(".snapshot-preview");
@@ -620,46 +543,26 @@ addDashboardMotion("Guardar snapshot conserva foco, lectura y reintento", async 
   await expect(preview).toContainText("Saldo");
   await expect(saveSnapshot).toBeFocused();
   await expect(saveSnapshot).toHaveAccessibleName("Guardar cierre");
+  expect(methods).toEqual(["POST", "POST"]);
   await expect(preview).toContainText("Cierre guardado.");
-  await page.evaluate(async () => {
-    const probe = window as Window & {snapshotPreviewFinished?: Promise<void>};
-    await probe.snapshotPreviewFinished;
-  });
-  const previewHeights = await page.evaluate(() => (window as Window & {snapshotPreviewHeights?: number[]}).snapshotPreviewHeights || []);
-  expect(previewHeights.length).toBeGreaterThan(20);
-  const heightRange = Math.max(...previewHeights) - Math.min(...previewHeights);
-  if (reducedMotion) expect(heightRange).toBeLessThan(1);
-  else expect(heightRange).toBeGreaterThan(2);
+  await checkPreviewMotion();
   const closeSnapshot = preview.getByRole("button", {name: "Cerrar vista previa"});
   await closeSnapshot.focus();
   await closeSnapshot.press("Enter");
   await expect(preview).toHaveCount(0);
   await expect(saveSnapshot).toBeFocused();
   await expect(page.getByRole("button", {name: "Ver cierre"})).toBeVisible();
-  expectFocusTargetVisible(await viewportAnchor(saveSnapshot));
+  await expectFocusTargetVisible(saveSnapshot);
   assertNoPageErrors();
 });
 
-for (const viewport of [{label: "móvil", width: 390, height: 844}, {label: "desktop", width: 1280, height: 900}]) {
+for (const viewport of dashboardViewports) {
   const browserTag = viewport.width <= 480 ? "@webkit-only" : "@chromium-only";
   addDashboardStep(browserTag, `cerrar snapshot restaura el foco visible en ${viewport.label} con teclado y puntero`, async (page) => {
     const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
-    await page.route("**/api/bootstrap/", async (route) => {
-      const response = await route.fetch();
-      const bootstrap = await response.json() as {preferences: {last_snapshot_month: string}};
-      bootstrap.preferences.last_snapshot_month = "2026-09";
-      await route.fulfill({response, body: JSON.stringify(bootstrap)});
-    });
-    await page.route("**/api/dashboard/snapshot/**", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({snapshot: {
-        month: "2026-09",
-        captured_at: "2026-09-24T00:00:00Z",
-        payload: {metrics: {total_balance: 1234, income: 4567, expense: 3333}},
-      }}),
-    }));
+    await setLastSnapshotMonth(page, septemberSnapshot.month);
+    await mockSnapshotRead(page);
 
     await openApp(page, "/");
     await openDashboardMore(page);
@@ -673,7 +576,7 @@ for (const viewport of [{label: "móvil", width: 390, height: 844}, {label: "des
     await closeSnapshot.press("Enter");
     await expect(page.locator(".snapshot-preview")).toHaveCount(0);
     await expect(viewSnapshot).toBeFocused();
-    expectFocusTargetVisible(await viewportAnchor(viewSnapshot));
+    await expectFocusTargetVisible(viewSnapshot);
 
     await viewSnapshot.click();
     await expect(closeSnapshot).toBeVisible();
@@ -681,7 +584,7 @@ for (const viewport of [{label: "móvil", width: 390, height: 844}, {label: "des
     await closeSnapshot.click();
     await expect(page.locator(".snapshot-preview")).toHaveCount(0);
     await expect(viewSnapshot).toBeFocused();
-    expectFocusTargetVisible(await viewportAnchor(viewSnapshot));
+    await expectFocusTargetVisible(viewSnapshot);
     await expect(page.locator(".snapshot-widget").getByText("Guardado · septiembre de 2026")).toBeVisible();
     assertNoPageErrors();
   });
@@ -692,22 +595,13 @@ addDashboardMotion("Ver cierre conserva foco y lectura", async ({viewport, reduc
   const assertNoPageErrors = installPageErrorGuard(page);
   await page.setViewportSize({width: viewport.width, height: viewport.height});
   await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
-  await page.route("**/api/bootstrap/", async (route) => {
-    const response = await route.fetch();
-    const bootstrap = await response.json() as {preferences: {last_snapshot_month: string}};
-    bootstrap.preferences.last_snapshot_month = "2026-09";
-    await route.fulfill({response, body: JSON.stringify(bootstrap)});
-  });
+  await setLastSnapshotMonth(page, septemberSnapshot.month);
 
   let requestCount = 0;
-  let releaseFailure!: () => void;
-  let reachFailure!: () => void;
-  let releaseSuccess!: () => void;
-  let reachSuccess!: () => void;
-  const failureReached = new Promise<void>((resolve) => {reachFailure = resolve;});
-  const failureReleased = new Promise<void>((resolve) => {releaseFailure = resolve;});
-  const successReached = new Promise<void>((resolve) => {reachSuccess = resolve;});
-  const successReleased = new Promise<void>((resolve) => {releaseSuccess = resolve;});
+  const {promise: failureReached, resolve: reachFailure} = signal();
+  const {promise: failureReleased, resolve: releaseFailure} = signal();
+  const {promise: successReached, resolve: reachSuccess} = signal();
+  const {promise: successReleased, resolve: releaseSuccess} = signal();
   await page.route("**/api/dashboard/snapshot/**", async (route) => {
     requestCount += 1;
     if (requestCount === 1) {
@@ -718,15 +612,7 @@ addDashboardMotion("Ver cierre conserva foco y lectura", async ({viewport, reduc
     }
     reachSuccess();
     await successReleased;
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({snapshot: {
-        month: "2026-09",
-        captured_at: "2026-09-24T00:00:00Z",
-        payload: {metrics: {total_balance: 1234, income: 4567, expense: 3333}},
-      }}),
-    });
+    await route.fulfill({json: {snapshot: septemberSnapshot}});
   });
 
   await openApp(page, "/");
@@ -759,21 +645,7 @@ addDashboardMotion("Ver cierre conserva foco y lectura", async ({viewport, reduc
   await expect(viewSnapshot).toBeFocused();
   await expect(viewSnapshot).toHaveAttribute("aria-busy", "true");
   expect(requestCount).toBe(2);
-  await page.evaluate(() => {
-    const probe = window as Window & {snapshotPreviewHeights?: number[]; snapshotPreviewFinished?: Promise<void>};
-    const heights: number[] = [];
-    probe.snapshotPreviewHeights = heights;
-    probe.snapshotPreviewFinished = new Promise<void>((resolve) => {
-      let frames = 0;
-      const sample = () => {
-        const preview = document.querySelector(".snapshot-preview");
-        if (preview) heights.push(preview.getBoundingClientRect().height);
-        if (frames++ < 30) requestAnimationFrame(sample);
-        else resolve();
-      };
-      requestAnimationFrame(sample);
-    });
-  });
+  const checkPreviewMotion = await trackPreviewMotion(page, reducedMotion);
   releaseSuccess();
 
   const preview = page.locator(".snapshot-preview");
@@ -783,43 +655,24 @@ addDashboardMotion("Ver cierre conserva foco y lectura", async ({viewport, reduc
   await expect(page.getByRole("alert")).toHaveCount(0);
   const buttonTopAfterSuccess = await viewSnapshot.evaluate((element) => element.getBoundingClientRect().top);
   expect(Math.abs(buttonTopAfterSuccess - buttonTopBefore)).toBeLessThan(1);
-  await page.evaluate(async () => {
-    const probe = window as Window & {snapshotPreviewFinished?: Promise<void>};
-    await probe.snapshotPreviewFinished;
-  });
-  const previewHeights = await page.evaluate(() => (window as Window & {snapshotPreviewHeights?: number[]}).snapshotPreviewHeights || []);
-  expect(previewHeights.length).toBeGreaterThan(20);
-  const heightRange = Math.max(...previewHeights) - Math.min(...previewHeights);
-  if (reducedMotion) expect(heightRange).toBeLessThan(1);
-  else expect(heightRange).toBeGreaterThan(2);
+  await checkPreviewMotion();
   await expect(page.locator(".snapshot-widget").getByText("Guardado · septiembre de 2026")).toBeVisible();
   assertNoPageErrors();
 });
 
-for (const viewport of [{label: "móvil", width: 390, height: 844}, {label: "desktop", width: 1280, height: 900}]) {
+for (const viewport of dashboardViewports) {
   const browserTag = viewport.width <= 480 ? "@webkit-only" : "@chromium-only";
   addDashboardStep(browserTag, `Ver cierre conserva el preview anterior si falla la recarga en ${viewport.label}`, async (page) => {
     const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
-    await page.route("**/api/bootstrap/", async (route) => {
-      const response = await route.fetch();
-      const bootstrap = await response.json() as {preferences: {last_snapshot_month: string}};
-      bootstrap.preferences.last_snapshot_month = "2026-09";
-      await route.fulfill({response, body: JSON.stringify(bootstrap)});
-    });
+    await setLastSnapshotMonth(page, septemberSnapshot.month);
     let requestCount = 0;
-    let releaseRefresh!: () => void;
-    let reachRefresh!: () => void;
-    const refreshReached = new Promise<void>((resolve) => {reachRefresh = resolve;});
-    const refreshReleased = new Promise<void>((resolve) => {releaseRefresh = resolve;});
+    const {promise: refreshReached, resolve: reachRefresh} = signal();
+    const {promise: refreshReleased, resolve: releaseRefresh} = signal();
     await page.route("**/api/dashboard/snapshot/**", async (route) => {
       requestCount += 1;
       if (requestCount === 1) {
-        await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({snapshot: {
-          month: "2026-09",
-          captured_at: "2026-09-24T00:00:00Z",
-          payload: {metrics: {total_balance: 1234, income: 4567, expense: 3333}},
-        }})});
+        await route.fulfill({json: {snapshot: septemberSnapshot}});
         return;
       }
       reachRefresh();
@@ -865,65 +718,53 @@ test("Dashboard conserva el foco al abrir y cerrar desde la campana de avisos", 
   await expect(back).toBeFocused();
   await back.press("Enter");
   await expect(bell).toBeFocused();
-  expectFocusTargetVisible(await viewportAnchor(bell));
+  await expectFocusTargetVisible(bell);
 });
 
 // DX-48 keeps all four pairwise rows in each engine; the open debt covers triples only.
-testDashboardScenarios(
-  "Dashboard Más información conserva el foco y devuelve a la posición inicial",
-  focusMotionPairwiseStates(dashboardViewports),
-  ({viewport, input, reducedMotion}) => `Dashboard Más información conserva foco con ${input} en ${viewport.label} (movimiento ${reducedMotion ? "reducido" : "normal"})`,
-  async ({viewport, input, reducedMotion}, page) => {
-    const assertNoPageErrors = installPageErrorGuard(page);
-    await page.setViewportSize({width: viewport.width, height: viewport.height});
-    await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
-    await openApp(page, "/");
-    const trigger = page.getByRole("button", {name: "Más información"});
-    await trigger.scrollIntoViewIfNeeded();
-    await trigger.focus();
-    const triggerTopBefore = await trigger.evaluate((element) => element.getBoundingClientRect().top);
-    const main = page.getByRole("region", {name: "Estado del mes"});
-    const region = page.getByRole("region", {name: "Más información"});
-    const back = page.getByRole("button", {name: "Volver al resumen"});
-    if (input === "teclado") await trigger.press("Enter");
-    else await trigger.click();
-    await expect(region).toBeVisible();
-    await expect(main).toBeHidden();
-    await expect(back).toBeFocused();
-    expectFocusTargetVisible(await viewportAnchor(back));
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
-    if (input === "teclado") await back.press("Enter");
-    else await back.click();
-    await expect(trigger).toBeFocused();
-    await expect(region).toBeHidden();
-    await expect(main).toBeVisible();
-    expectFocusTargetVisible(await viewportAnchor(trigger));
-    const top = await trigger.evaluate((element) => element.getBoundingClientRect().top);
-    expect(Math.abs(top - triggerTopBefore)).toBeLessThan(2);
-    assertNoPageErrors();
-  },
-);
+test("Dashboard Más información conserva el foco y devuelve a la posición inicial", async ({browser}, testInfo) => {
+  const steps = focusMotionPairwiseStates(dashboardViewports).map(({viewport, input, reducedMotion}) => ({
+    title: `Dashboard Más información conserva foco con ${input} en ${viewport.label} (movimiento ${reducedMotion ? "reducido" : "normal"})`,
+    run: async (page: Page) => {
+      const assertNoPageErrors = installPageErrorGuard(page);
+      await page.setViewportSize({width: viewport.width, height: viewport.height});
+      await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
+      await openApp(page, "/");
+      const trigger = page.getByRole("button", {name: "Más información"});
+      await trigger.scrollIntoViewIfNeeded();
+      await trigger.focus();
+      const triggerTopBefore = await trigger.evaluate((element) => element.getBoundingClientRect().top);
+      const main = page.getByRole("region", {name: "Estado del mes"});
+      const region = page.getByRole("region", {name: "Más información"});
+      const back = page.getByRole("button", {name: "Volver al resumen"});
+      if (input === "teclado") await trigger.press("Enter");
+      else await trigger.click();
+      await expect(region).toBeVisible();
+      await expect(main).toBeHidden();
+      await expect(back).toBeFocused();
+      await expectFocusTargetVisible(back);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      if (input === "teclado") await back.press("Enter");
+      else await back.click();
+      await expect(trigger).toBeFocused();
+      await expect(region).toBeHidden();
+      await expect(main).toBeVisible();
+      await expectFocusTargetVisible(trigger);
+      const top = await trigger.evaluate((element) => element.getBoundingClientRect().top);
+      expect(Math.abs(top - triggerTopBefore)).toBeLessThan(2);
+      assertNoPageErrors();
+    },
+  }));
+  await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page));
+});
 
-for (const viewport of [{label: "móvil", width: 390, height: 844}, {label: "desktop", width: 1280, height: 900}]) {
+for (const viewport of dashboardViewports) {
   const browserTag = viewport.width <= 480 ? "@webkit-only" : "@chromium-only";
   addDashboardStep(browserTag, `Dashboard mantiene el estado adicional al cerrar y reabrir en ${viewport.label}`, async (page) => {
     const assertNoPageErrors = installPageErrorGuard(page);
     await page.setViewportSize({width: viewport.width, height: viewport.height});
-    await page.route("**/api/bootstrap/", async (route) => {
-      const response = await route.fetch();
-      const bootstrap = await response.json() as {preferences: {last_snapshot_month: string}};
-      bootstrap.preferences.last_snapshot_month = "2026-09";
-      await route.fulfill({response, body: JSON.stringify(bootstrap)});
-    });
-    await page.route("**/api/dashboard/snapshot/**", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({snapshot: {
-        month: "2026-09",
-        captured_at: "2026-09-24T00:00:00Z",
-        payload: {metrics: {total_balance: 1234, income: 4567, expense: 3333}},
-      }}),
-    }));
+    await setLastSnapshotMonth(page, septemberSnapshot.month);
+    await mockSnapshotRead(page);
 
     await openApp(page, "/");
     await openDashboardMore(page);
@@ -1013,19 +854,39 @@ addDashboardStep("@chromium-only", "anima el cambio de tamaño de las regiones c
   await density.getByRole("button", {name: "Normal"}).press("Enter");
   await expect(page.locator(".dashboard-shell")).not.toHaveClass(/is-compact/);
 
-  await page.evaluate(() => {
-    const probe = window as Window & {dashboardLayoutAnimated?: boolean};
-    let frames = 0;
-    const sample = () => {
-      const activity = document.querySelector(".dashboard-activity");
-      if (activity && getComputedStyle(activity).transform !== "none") probe.dashboardLayoutAnimated = true;
-      if (!probe.dashboardLayoutAnimated && frames++ < 45) requestAnimationFrame(sample);
-    };
-    requestAnimationFrame(sample);
+  const activity = page.locator(".dashboard-activity");
+  const compact = density.getByRole("button", {name: "Compacta", exact: true});
+  await compact.focus();
+  const initial = await activity.evaluate(async (element) => {
+    await document.fonts.ready;
+    let height = element.getBoundingClientRect().height;
+    let stable = 0;
+    while (stable < 3) {
+      await new Promise(requestAnimationFrame);
+      const next = element.getBoundingClientRect().height;
+      stable = next === height ? stable + 1 : 0;
+      height = next;
+    }
+    return height;
   });
-  await density.getByRole("button", {name: "Compacta"}).press("Enter");
+  const motion = await activity.evaluateHandle((element) => ({
+    frames: new Promise<Array<{height: number; transform: string}>>((resolve) => {
+      const frames: Array<{height: number; transform: string}> = [];
+      const sample = () => {
+        frames.push({height: element.getBoundingClientRect().height, transform: getComputedStyle(element).transform});
+        if (frames.length < 30) requestAnimationFrame(sample);
+        else resolve(frames);
+      };
+      document.addEventListener("keydown", () => requestAnimationFrame(sample), {once: true, capture: true});
+    }),
+  }));
+  await compact.press("Enter");
   await expect(page.locator(".dashboard-shell")).toHaveClass(/is-compact/);
-  await expect.poll(() => page.evaluate(() => (window as Window & {dashboardLayoutAnimated?: boolean}).dashboardLayoutAnimated)).toBe(true);
+  const frames = await motion.evaluate(({frames}) => frames);
+  const final = frames[frames.length - 1].height;
+  expect(frames.some(({height, transform}) =>
+    transform !== "none" && height < initial - 1 && height > final + 1,
+  )).toBe(true);
   assertNoPageErrors();
 });
 
@@ -1104,8 +965,7 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
     expect(await dialog.evaluate((element) => element.scrollTop)).toBe(dialogScrollBefore);
     expect(await page.evaluate(() => window.scrollY)).toBe(documentScrollBefore);
     await showAccounts.click();
-    const hideAccountsAgain = accountsEditorRow.getByRole("button", {name: "Ocultar Saldo por cuenta"});
-    await expect(hideAccountsAgain).toBeVisible();
+    await expect(hideAccounts).toBeVisible();
     await dialog.getByRole("button", {name: "Listo"}).click();
     await expect(dialog).toBeHidden();
     await openDashboardMore(page);
@@ -1113,12 +973,10 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
     const detailsScroll = await page.evaluate(() => window.scrollY);
     expect(detailsScroll).toBe(0);
     await customize.click();
-    const reopenedDialog = page.getByRole("dialog", {name: "Personalizar resumen"});
-    const reopenedAccountsRow = reopenedDialog.locator(".editor-row").filter({hasText: "Saldo por cuenta"});
-    await reopenedAccountsRow.getByRole("button", {name: "Ocultar Saldo por cuenta"}).click();
-    await expect(reopenedAccountsRow.getByRole("button", {name: "Mostrar Saldo por cuenta"})).toBeVisible();
-    await reopenedDialog.getByRole("button", {name: "Listo"}).click();
-    await expect(reopenedDialog).toBeHidden();
+    await hideAccounts.click();
+    await expect(showAccounts).toBeVisible();
+    await dialog.getByRole("button", {name: "Listo"}).click();
+    await expect(dialog).toBeHidden();
     await expect(customize).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(detailsScroll);
 

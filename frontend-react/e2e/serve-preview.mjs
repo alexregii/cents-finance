@@ -44,7 +44,7 @@ function sleepMs(ms) {
 
 function acquireBuildLock(lockDir) {
   const deadline = Date.now() + 120_000;
-  while (true) {
+  while (Date.now() < deadline) {
     try {
       fs.mkdirSync(lockDir);
       return;
@@ -54,17 +54,14 @@ function acquireBuildLock(lockDir) {
         const stat = fs.statSync(lockDir);
         if (Date.now() - stat.mtimeMs > 120_000) {
           fs.rmSync(lockDir, {recursive: true, force: true});
-          continue;
         }
-      } catch {
-        continue;
-      }
-      if (Date.now() > deadline) {
-        throw new Error(`Timeout esperando el lock de build en ${lockDir}`);
+      } catch (lockError) {
+        if (lockError?.code !== "ENOENT") throw lockError;
       }
       sleepMs(50);
     }
   }
+  throw new Error(`Timeout esperando el lock de build en ${lockDir}`);
 }
 
 function ensureBuiltSnapshot() {
@@ -185,15 +182,12 @@ const server = http.createServer((req, res) => {
       if (!res.headersSent) res.writeHead(502, {"Content-Type": "text/plain; charset=utf-8"});
       if (!res.writableEnded) res.end(`Upstream proxy error: ${error.message}`);
     });
-    req.on("error", () => {
+    const destroyProxyRequest = () => {
       if (!proxyReq.destroyed) proxyReq.destroy();
-    });
-    res.on("close", () => {
-      if (!proxyReq.destroyed) proxyReq.destroy();
-    });
-    res.on("error", () => {
-      if (!proxyReq.destroyed) proxyReq.destroy();
-    });
+    };
+    req.on("error", destroyProxyRequest);
+    res.on("close", destroyProxyRequest);
+    res.on("error", destroyProxyRequest);
     req.pipe(proxyReq);
     return;
   }

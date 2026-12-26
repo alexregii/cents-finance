@@ -95,7 +95,8 @@ mod tests {
             "https://cuentas.example/a/..",
             "https://cuentas.example?",
         ] {
-            assert!(check(invalid, &redirect, "", || panic!("provider called")).is_err());
+            let invalid_redirect = format!("{invalid}{CALLBACK_PATH}");
+            assert!(check(invalid, &invalid_redirect, "", || panic!("provider called")).is_err());
         }
         assert!(
             check(origin, &redirect, "https://other.example", || panic!(
@@ -111,8 +112,15 @@ mod tests {
         );
         assert!(check(origin, &redirect, "", || Ok(json!({"redirect_urls": []}))).is_err());
         assert!(check(origin, &redirect, "", || Err(LOOKUP_FAILED)).is_err());
+        let near = redirect.trim_end_matches('/');
+        assert!(
+            check(origin, &redirect, "", || Ok(
+                json!({"redirect_urls":[near]})
+            ))
+            .is_err()
+        );
         check(&format!("{origin}/"), &redirect, "", || {
-            Ok(json!({"redirect_urls": [&redirect]}))
+            Ok(json!({"redirect_urls": [near, &redirect]}))
         })
         .unwrap();
         let legacy = format!("https://legacy.example{CALLBACK_PATH}");

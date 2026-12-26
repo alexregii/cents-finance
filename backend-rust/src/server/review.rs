@@ -227,17 +227,12 @@ impl<'a> Review<'a> {
             } else if self.source == Source::Bank && row.get::<_, Option<i64>>(1)?.is_some() {
                 return Err(rusqlite::Error::QueryReturnedNoRows.into());
             }
-            // CSV only validates multiple allocations and requires every category.
             let count = row.get::<_, i64>(8)?;
             entry.allocated = count > 0;
-            match (count, self.source) {
-                (0, _) | (1, Source::Csv) => continue,
-                _ => {}
+            if count == 0 || (count == 1 && self.source == Source::Csv) {
+                continue;
             }
-            let category_id = match self.source {
-                Source::Bank => row.get(5)?,
-                Source::Csv => Some(row.get(5)?),
-            };
+            let category_id: Option<i64> = row.get(5)?;
             let category = category_id.map(|id| self.category(id)).transpose()?;
             let amount: String = row.get(6)?;
             let position: i64 = row.get(7)?;
@@ -292,6 +287,7 @@ mod tests {
     use rusqlite::Connection;
     use serde_json::json;
 
+    mod csv_audit;
     mod reserves;
 
     fn ledger() -> (tempfile::TempDir, Connection) {
@@ -1014,31 +1010,79 @@ mod tests {
 
     #[test]
     fn forcing_a_duplicate_never_waives_the_booking_contract() {
-        let (_dir, mut bank_db) = bank_ledger();
-        let (_dir2, mut csv_db) = csv_ledger();
-        for value in ["0", "-0.01", "1000000000000"] {
+        let assert_invalid_bank_entry = |db: &mut Connection| {
+            assert!(matches!(
+                bank::apply(db, 1, "force", &Default::default()),
+                Err(Error::Transfer {
+                    code: "transfer_entry_invalid",
+                    ..
+                })
+            ));
+        };
+        for duplicate in [false, true] {
+            let (_dir, mut bank_db) = bank_ledger();
+            let (_dir2, mut csv_db) = csv_ledger();
+            if duplicate {
+                bank_db.execute_batch("UPDATE ledger_banktransaction SET possible_duplicate=1,possible_transfer=0 WHERE id=1").unwrap();
+                csv_db
+                    .execute_batch("UPDATE ledger_importrow SET possible_duplicate=1 WHERE id=1")
+                    .unwrap();
+            }
+            for value in ["0", "-0.01", "1000000000000"] {
+                bank_db
+                    .execute(
+                        "UPDATE ledger_banktransaction SET amount=?1 WHERE id=1",
+                        [value],
+                    )
+                    .unwrap();
+                csv_db
+                    .execute("UPDATE ledger_importrow SET amount=?1 WHERE id=1", [value])
+                    .unwrap();
+                assert_invalid_bank_entry(&mut bank_db);
+                let csv_result = csv::row_action(&mut csv_db, 1, "force", &Default::default());
+                assert!(matches!(csv_result, Err(Error::Invalid(message))
+                    if message == "La fila 3 tiene un importe fuera del rango permitido."));
+            }
             bank_db
-                .execute(
-                    "UPDATE ledger_banktransaction SET amount=?1 WHERE id=1",
-                    [value],
+                .execute_batch(
+                    "UPDATE ledger_banktransaction SET amount=2.80,currency='USD' WHERE id=1",
+                )
+                .unwrap();
+            assert_invalid_bank_entry(&mut bank_db);
+            bank_db.execute_batch("UPDATE ledger_banktransaction SET currency='EUR',booking_date='2026-02-29' WHERE id=1").unwrap();
+            assert_invalid_bank_entry(&mut bank_db);
+            for (db, table) in [
+                (&bank_db, "ledger_banktransaction"),
+                (&csv_db, "ledger_importrow"),
+            ] {
+                assert_eq!(count(db, "SELECT COUNT(*) FROM ledger_transaction"), 0);
+                assert_eq!(
+                    count(
+                        db,
+                        &format!("SELECT COUNT(*) FROM {table} WHERE id=1 AND status='pending'")
+                    ),
+                    1
+                );
+            }
+            bank_db
+                .execute_batch(
+                    "UPDATE ledger_banktransaction SET booking_date='2026-03-01' WHERE id=1",
                 )
                 .unwrap();
             csv_db
-                .execute("UPDATE ledger_importrow SET amount=?1 WHERE id=1", [value])
+                .execute_batch("UPDATE ledger_importrow SET amount=2.80 WHERE id=1")
                 .unwrap();
-            assert!(bank::apply(&mut bank_db, 1, "force", &Default::default()).is_err());
-            assert!(csv::row_action(&mut csv_db, 1, "force", &Default::default()).is_err());
-        }
-        bank_db
-            .execute_batch(
-                "UPDATE ledger_banktransaction SET amount=2.80,currency='USD' WHERE id=1",
-            )
-            .unwrap();
-        assert!(bank::apply(&mut bank_db, 1, "force", &Default::default()).is_err());
-        bank_db.execute_batch("UPDATE ledger_banktransaction SET currency='EUR',booking_date='2026-02-29' WHERE id=1").unwrap();
-        assert!(bank::apply(&mut bank_db, 1, "force", &Default::default()).is_err());
-        for db in [&bank_db, &csv_db] {
-            assert_eq!(count(db, "SELECT COUNT(*) FROM ledger_transaction"), 0);
+            bank::apply(&mut bank_db, 1, "force", &Default::default()).unwrap();
+            csv::row_action(&mut csv_db, 1, "force", &Default::default()).unwrap();
+            for db in [&bank_db, &csv_db] {
+                assert_eq!(
+                    count(
+                        db,
+                        "SELECT COUNT(*) FROM ledger_transaction WHERE amount=2.80"
+                    ),
+                    1
+                );
+            }
         }
     }
 

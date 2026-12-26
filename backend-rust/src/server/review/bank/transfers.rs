@@ -17,11 +17,7 @@ pub fn transfer_candidates(connection: &Connection, id: i64) -> Result<Vec<Value
     let row = load_bank_row(connection, id)?
         .ok_or_else(|| Error::Missing("Movimiento bancario no encontrado.".into()))?;
     if !reviewable_transfer_row(&row) {
-        return Err(Error::Transfer {
-            status: 409,
-            code: "transfer_unavailable",
-            message: "Este apunte ya no está disponible para vincularlo.",
-        });
+        return Err(unavailable());
     }
     let origin_amount = cents_from_sqlite_text(&row.amount)?;
     if !can_link(&row, origin_amount) {
@@ -29,35 +25,42 @@ pub fn transfer_candidates(connection: &Connection, id: i64) -> Result<Vec<Value
     }
     let date = NaiveDate::parse_from_str(&row.booking_date, "%Y-%m-%d").map_err(storage)?;
     let start = (date - chrono::Duration::days(7)).to_string();
-    let end = (date + chrono::Duration::days(7)).to_string();
+    let end = (date + chrono::Duration::days(7))
+        .min(NaiveDate::from_ymd_opt(9999, 12, 31).unwrap())
+        .to_string();
     let opposite = if row.kind == "expense" {
         "income"
     } else {
         "expense"
     };
-    let mut stmt=connection.prepare("SELECT b.id,b.bank_account_id,a.id,a.name,ba.display_name,b.booking_date,b.description,CAST(b.amount AS TEXT),b.kind,b.status,b.possible_transfer,b.transaction_id,b.fee_transaction_id,b.currency FROM ledger_banktransaction b JOIN ledger_bankaccount ba ON ba.id=b.bank_account_id JOIN ledger_account a ON a.id=ba.account_id WHERE a.active=1 AND b.booking_date BETWEEN ?1 AND ?2 AND b.currency=?3 AND b.kind=?4 AND b.status IN ('pending','skipped') AND (b.status='pending' OR b.possible_transfer=1) AND b.id<>?5 AND a.id<>?6 AND b.transaction_id IS NULL AND b.fee_transaction_id IS NULL")?;
-    let rows = stmt
-        .query_map(
-            params![start, end, row.currency, opposite, id, row.account_id],
-            |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, i64>(1)?,
-                    r.get::<_, i64>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, String>(5)?,
-                    r.get::<_, String>(6)?,
-                    r.get::<_, String>(7)?,
-                    r.get::<_, String>(8)?,
-                ))
-            },
-        )?
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut stmt = connection.prepare(
+        "SELECT b.id,a.id,a.name,b.booking_date,b.description,CAST(b.amount AS TEXT)
+         FROM ledger_banktransaction b
+         JOIN ledger_bankaccount ba ON ba.id=b.bank_account_id
+         JOIN ledger_account a ON a.id=ba.account_id
+         WHERE a.active=1 AND b.booking_date BETWEEN ?1 AND ?2 AND b.currency=?3 AND b.kind=?4
+           AND (b.status='pending' OR (b.status='skipped' AND b.possible_transfer=1))
+           AND b.id<>?5 AND a.id<>?6 AND b.transaction_id IS NULL AND b.fee_transaction_id IS NULL",
+    )?;
+    let rows = stmt.query_map(
+        params![start, end, row.currency, opposite, id, row.account_id],
+        |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+            ))
+        },
+    )?;
     let mut candidates = Vec::new();
-    for (other_id, _bank, account_id, account_name, booking, description, amount, _kind) in rows {
-        if complete_date(&booking).is_none() {
+    for other in rows {
+        let (other_id, account_id, account_name, booking, description, amount) = other?;
+        let Some(other_date) = complete_date(&booking) else {
             continue;
-        }
+        };
         let other_amount = cents_from_sqlite_text(&amount)?;
         let (debit, credit) = if row.kind == "expense" {
             (origin_amount, other_amount)
@@ -90,9 +93,7 @@ pub fn transfer_candidates(connection: &Connection, id: i64) -> Result<Vec<Value
         } else {
             (other, origin)
         };
-        let days = (NaiveDate::parse_from_str(&booking, "%Y-%m-%d").map_err(storage)? - date)
-            .num_days()
-            .unsigned_abs();
+        let days = (other_date - date).num_days().unsigned_abs();
         candidates.push(json!({"candidate_type":"bank_row","candidate_id":other_id.to_string(),"source":"bank","outgoing":outgoing,"incoming":incoming,"transfer_amount":amount_json(credit),"fee_amount":amount_json(fee),"requires_fee_confirmation":fee>0,"days_apart":days}));
     }
     candidates.extend(existing_transfer_candidates(
@@ -142,6 +143,9 @@ fn existing_transfer_candidates(
     for group in groups {
         // A stale or malformed group is not a candidate. Keep storage errors
         // visible, and still reject that group if selected directly.
+        let Some(candidate_id) = canonical_uuid(&group) else {
+            continue;
+        };
         let pair = match load_transfer_pair(connection, &group) {
             Err(Error::Transfer { status: 409, .. }) => continue,
             result => result?,
@@ -164,7 +168,7 @@ fn existing_transfer_candidates(
         let incoming = transfer_movement_side(connection, &pair.1)?;
         let days = abs_date_days(&pair.0.date, &pair.1.date)?;
         candidates.push(json!({
-            "candidate_type":"transfer_group", "candidate_id":canonical_uuid(&group), "source":"existing_pair",
+            "candidate_type":"transfer_group", "candidate_id":candidate_id, "source":"existing_pair",
             "outgoing":outgoing, "incoming":incoming, "transfer_amount":amount_json(pair.1.amount),
             "fee_amount":amount_json(fee), "requires_fee_confirmation":fee>0,
             "days_apart":days,
@@ -211,15 +215,15 @@ fn compact_group(value: &str) -> String {
         .to_ascii_lowercase()
 }
 
-fn canonical_uuid(value: &str) -> String {
+fn canonical_uuid(value: &str) -> Option<String> {
     backend_rust::ledger::canonical_uuid(value.trim_matches(['{', '}']))
-        .unwrap_or_else(|| value.to_owned())
 }
+
 pub(super) fn transfer_action(
     connection: &mut Connection,
     id: i64,
     payload: &Map<String, Value>,
-) -> Result<(Vec<i64>, String, String), Error> {
+) -> Result<(Vec<i64>, String), Error> {
     let confirm_fee = payload
         .get("confirm_fee")
         .map(Value::as_bool)
@@ -263,13 +267,9 @@ pub(super) fn transfer_action(
             validate_transfer_origin(&origin, &pair)?;
             // The public retry contract only recognizes the emitted canonical identifier.
             if candidate_type == "transfer_group"
-                && candidate == Some(canonical_uuid(&group).as_str())
+                && canonical_uuid(&group).is_some_and(|uuid| candidate == Some(&uuid))
             {
-                return Ok((
-                    vec![id],
-                    "El traspaso ya estaba enlazado.".into(),
-                    String::new(),
-                ));
+                return Ok((vec![id], "El traspaso ya estaba enlazado.".into()));
             }
             if let Some(other_id) = other_id {
                 let other = load_bank_row(&tx, other_id)?.ok_or(Error::Transfer {
@@ -278,19 +278,14 @@ pub(super) fn transfer_action(
                     message: "El otro apunte bancario ya no está disponible.",
                 })?;
                 if other.status == "imported" && matches_transfer_leg(&other, &pair) {
-                    return Ok((
-                        vec![id, other_id],
-                        "El traspaso ya estaba enlazado.".into(),
-                        String::new(),
-                    ));
+                    return Ok((vec![id, other_id], "El traspaso ya estaba enlazado.".into()));
                 }
             }
         }
-        return Err(Error::Transfer {
-            status: 409,
-            code: "transfer_unavailable",
-            message: "Este apunte ya no está disponible para vincularlo.",
-        });
+        return Err(unavailable());
+    }
+    if !origin.account_active {
+        return Err(unavailable());
     }
     let origin_amount = cents_from_sqlite_text(&origin.amount)?;
     validate_entry(&origin, origin_amount)?;
@@ -310,7 +305,6 @@ pub(super) fn transfer_action(
         return Ok((
             vec![id],
             "Origen bancario enlazado al traspaso existente.".into(),
-            String::new(),
         ));
     }
     let other_id = other_id.ok_or(Error::Transfer {
@@ -326,6 +320,9 @@ pub(super) fn transfer_action(
     // Check both rows before handling a partially linked transfer.
     let other_amount = cents_from_sqlite_text(&other.amount)?;
     validate_entry(&other, other_amount)?;
+    if !other.account_active && reviewable_transfer_row(&other) {
+        return Err(unavailable());
+    }
     let other_group = linked_transfer_group(&tx, &other)?;
     if origin.transaction_id.is_some() || other.transaction_id.is_some() {
         if origin.transaction_id.is_some()
@@ -356,7 +353,6 @@ pub(super) fn transfer_action(
         return Ok((
             vec![id, other_id],
             "Las dos filas quedaron enlazadas al par existente.".into(),
-            String::new(),
         ));
     }
     if !reviewable_transfer_row(&other) {
@@ -373,9 +369,7 @@ pub(super) fn transfer_action(
             message: "Selecciona un cargo y un abono de cuentas distintas.",
         });
     }
-    let date1 = NaiveDate::parse_from_str(&origin.booking_date, "%Y-%m-%d").map_err(storage)?;
-    let date2 = NaiveDate::parse_from_str(&other.booking_date, "%Y-%m-%d").map_err(storage)?;
-    if (date1 - date2).num_days().unsigned_abs() > 7 {
+    if abs_date_days(&origin.booking_date, &other.booking_date)? > 7 {
         return Err(Error::Transfer {
             status: 400,
             code: "transfer_dates",
@@ -392,13 +386,7 @@ pub(super) fn transfer_action(
         code: "transfer_negative_fee",
         message: "El abono supera al cargo. La diferencia no puede ser una comisión.",
     })?;
-    if fee > 0 && !confirm_fee {
-        return Err(Error::Transfer {
-            status: 400,
-            code: "transfer_confirm_fee",
-            message: "Confirma que la diferencia entre el cargo y el abono es una comisión bancaria.",
-        });
-    }
+    require_fee_confirmation(fee, confirm_fee)?;
     let amount_cents = i64::try_from(in_c).map_err(storage)?;
     let description = movement_description(&out.description);
     let (out_tx, in_tx, _group) = backend_rust::transaction_services::create_transfer(
@@ -425,8 +413,15 @@ pub(super) fn transfer_action(
         } else {
             "Traspaso enlazado; comisión registrada como gasto.".into()
         },
-        String::new(),
     ))
+}
+
+fn unavailable() -> Error {
+    Error::Transfer {
+        status: 409,
+        code: "transfer_unavailable",
+        message: "Este apunte ya no está disponible para vincularlo.",
+    }
 }
 
 pub(super) fn invalid_entry() -> Error {
@@ -453,6 +448,7 @@ fn validate_entry(row: &BankRow, amount: Cents) -> Result<(), Error> {
 
 pub(super) fn can_link(row: &BankRow, amount: Cents) -> bool {
     reviewable_transfer_row(row)
+        && row.account_active
         && validate_entry(row, amount).is_ok()
         && row.transaction_id.is_none()
         && row.fee_transaction_id.is_none()
@@ -607,6 +603,15 @@ fn link_existing_transfer(
     if imported {
         return Ok(());
     }
+    require_fee_confirmation(fee, confirm_fee)?;
+    let fee_id = match row.fee_transaction_id {
+        Some(id) => Some(id),
+        None => create_transfer_fee(tx, row, fee)?,
+    };
+    link_bank_transfer_row(tx, row, matched.id, fee_id)
+}
+
+fn require_fee_confirmation(fee: Cents, confirm_fee: bool) -> Result<(), Error> {
     if fee > 0 && !confirm_fee {
         return Err(Error::Transfer {
             status: 400,
@@ -614,11 +619,7 @@ fn link_existing_transfer(
             message: "Confirma que la diferencia entre el cargo y el abono es una comisión bancaria.",
         });
     }
-    let fee_id = match row.fee_transaction_id {
-        Some(id) => Some(id),
-        None => create_transfer_fee(tx, row, fee)?,
-    };
-    link_bank_transfer_row(tx, row, matched.id, fee_id)
+    Ok(())
 }
 
 fn create_transfer_fee(tx: &Connection, row: &BankRow, fee: Cents) -> Result<Option<i64>, Error> {
@@ -655,11 +656,7 @@ fn link_bank_transfer_row(
     fee_id: Option<i64>,
 ) -> Result<(), Error> {
     if !reviewable_transfer_row(row) {
-        return Err(Error::Transfer {
-            status: 409,
-            code: "transfer_unavailable",
-            message: "Este apunte ya no está disponible para vincularlo.",
-        });
+        return Err(unavailable());
     }
     write_one(
         tx,

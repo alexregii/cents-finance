@@ -1,7 +1,7 @@
 //! Enable Banking HTTP and RS256 client. Secrets never appear in errors or logs.
 
 use crate::connections::authorization::{self, PersonalBank};
-use crate::{BankApi, BankApiError};
+use crate::{BankApi, BankApiError, MAX_RETRY_AFTER_SECS};
 use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use reqwest::blocking::{Client, Response};
@@ -14,7 +14,6 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 pub(super) const DEFAULT_BASE_URL: &str = "https://api.enablebanking.com";
-const MAX_RETRY_AFTER_SECS: u64 = 86_400;
 
 /// Live end-user (PSU) presence headers forwarded only on interactive requests.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -357,9 +356,8 @@ impl BankApi for EnableBankingClient {
     }
 }
 
-fn parse_retry_after(response: &Response, now: DateTime<Utc>) -> Option<u64> {
-    let raw = response
-        .headers()
+fn parse_retry_after(headers: &reqwest::header::HeaderMap, now: DateTime<Utc>) -> Option<u64> {
+    let raw = headers
         .get(reqwest::header::RETRY_AFTER)?
         .to_str()
         .ok()?
@@ -376,7 +374,7 @@ fn parse_response(response: Response) -> Result<Value, BankApiError> {
     let status = response.status();
     if !status.is_success() {
         let retry_after_secs = (status == StatusCode::TOO_MANY_REQUESTS)
-            .then(|| parse_retry_after(&response, Utc::now()))
+            .then(|| parse_retry_after(response.headers(), Utc::now()))
             .flatten();
         let clock_skew = status == StatusCode::UNAUTHORIZED
             && response
@@ -425,4 +423,15 @@ fn is_loopback(url: &Url) -> bool {
                 .parse::<std::net::IpAddr>()
                 .is_ok_and(|addr| addr.is_loopback())
     })
+}
+
+#[test]
+fn retry_after_caps_both_seconds_and_http_dates_at_one_day() {
+    let now = "2026-12-17T10:00:00Z".parse::<DateTime<Utc>>().unwrap();
+    let mut headers = reqwest::header::HeaderMap::new();
+    assert_eq!(parse_retry_after(&headers, now), None);
+    for value in ["90000", "Sat, 19 Dec 2026 10:00:00 GMT"] {
+        headers.insert(reqwest::header::RETRY_AFTER, value.parse().unwrap());
+        assert_eq!(parse_retry_after(&headers, now), Some(86_400));
+    }
 }

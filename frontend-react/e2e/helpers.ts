@@ -126,6 +126,18 @@ export const openApp = async (page: Page, path = "/") => {
   await expect(page.getByText("Cargando la aplicación…")).toHaveCount(0);
 };
 
+export async function expectStableVerticalPosition(element: Locator) {
+  const page = element.page();
+  const measure = async () => ({scroll: await page.evaluate(() => window.scrollY), y: (await element.boundingBox())?.y});
+  await expect.poll(async () => {
+    const before = await measure();
+    await page.waitForTimeout(50);
+    const after = await measure();
+    if (before.y === undefined || after.y === undefined) return Number.POSITIVE_INFINITY;
+    return Math.max(Math.abs(after.y - before.y), Math.abs(after.scroll - before.scroll));
+  }, {timeout: 3000}).toBeLessThanOrEqual(0.5);
+}
+
 export async function apiContext(page: Page) {
   const origin = new URL(page.url()).origin;
   const csrf = (await page.context().cookies()).find((cookie) => cookie.name === "csrftoken")?.value;
@@ -191,4 +203,9 @@ export async function replaceControlledInput(input: Locator, value: string) {
     setter?.call(element, nextValue);
     element.dispatchEvent(new Event("input", {bubbles: true}));
   }, value);
+}
+
+export function submitAgain(element: Element) {
+  if (!(element instanceof HTMLFormElement)) throw new Error("Se esperaba un formulario");
+  element.requestSubmit(element.querySelector<HTMLButtonElement>("button[type=submit]"));
 }

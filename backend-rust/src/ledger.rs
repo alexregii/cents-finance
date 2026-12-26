@@ -812,7 +812,7 @@ fn allocation_rows(movement: &Movement) -> Vec<AllocationPart> {
 
 fn proportional_parts(
     target: Cents,
-    remaining_parts: &[(Option<i64>, Cents, u16)],
+    remaining_parts: &mut [(Option<i64>, Cents, u16)],
 ) -> Result<Vec<CategoryAmount>, LedgerError> {
     let total = remaining_parts.iter().try_fold(0_i128, |total, part| {
         total.checked_add(part.1).ok_or(LedgerError::Overflow)
@@ -822,7 +822,7 @@ fn proportional_parts(
     }
     let mut rounded = Vec::with_capacity(remaining_parts.len());
     let mut rounded_total = 0_i128;
-    for (category, amount, position) in remaining_parts {
+    for (category, amount, position) in remaining_parts.iter() {
         let numerator = target.checked_mul(*amount).ok_or(LedgerError::Overflow)?;
         let quotient = numerator / total;
         let remainder = numerator % total;
@@ -852,9 +852,17 @@ fn proportional_parts(
             .checked_add(1)
             .ok_or(LedgerError::Overflow)?;
     }
+    // Historical splits can repeat a category. Debit each original position
+    // before omitting zero-value rows from the public allocation.
+    for (i, &(_, amount, _, _)) in rounded.iter().enumerate() {
+        if amount > 0 {
+            let part = &mut remaining_parts[i];
+            part.1 = part.1.checked_sub(amount).ok_or(LedgerError::Overflow)?;
+        }
+    }
     Ok(rounded
         .into_iter()
-        .filter_map(|(category, amount, _, _)| (amount > 0).then_some((category, amount as Cents)))
+        .filter_map(|(category, amount, _, _)| (amount > 0).then_some((category, amount)))
         .collect())
 }
 
@@ -863,18 +871,18 @@ fn extra_parts_for_refund(
     extra: Cents,
     fallback_category_id: Option<i64>,
 ) -> Result<(Vec<CategoryAmount>, bool), LedgerError> {
-    let rows = allocation_rows(refund);
     if extra <= 0 {
-        return Ok((Vec::new(), !rows.is_empty()));
+        return Ok((Vec::new(), !refund.allocations.is_empty()));
     }
+    let rows = allocation_rows(refund);
     if rows.is_empty() {
         return Ok((vec![(fallback_category_id, extra)], false));
     }
-    let parts: Vec<_> = rows
+    let mut parts: Vec<_> = rows
         .iter()
         .map(|row| (row.category_id, row.amount, row.position))
         .collect();
-    Ok((proportional_parts(extra, &parts)?, true))
+    Ok((proportional_parts(extra, &mut parts)?, true))
 }
 
 fn refund_order(left: &LinkedRefund, right: &LinkedRefund) -> Ordering {
@@ -1047,14 +1055,6 @@ pub fn allocate_refunds(refunds: &[LinkedRefund]) -> Result<Vec<RefundAllocation
         })?;
         let (applied, extra) = refund_amounts(remaining_total, refund.amount)?;
         let category_applied = proportional_parts(applied, remaining_parts)?;
-        let mut applied_by_category = HashMap::new();
-        for (category, amount) in &category_applied {
-            applied_by_category.insert(*category, *amount);
-        }
-        for part in remaining_parts.iter_mut() {
-            let applied = applied_by_category.get(&part.0).copied().unwrap_or(0);
-            part.1 = part.1.checked_sub(applied).ok_or(LedgerError::Overflow)?;
-        }
         let (extra_by_category, follows) =
             extra_parts_for_refund(&refund, extra, refund.category_id)?;
         allocations.push(RefundAllocation {

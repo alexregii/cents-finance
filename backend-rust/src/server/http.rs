@@ -5,9 +5,9 @@ use tiny_http::Response;
 pub use tiny_http::ResponseBox as HttpResponse;
 pub(super) use tiny_http::{Header, Request};
 
-pub(super) fn read_body(req: &mut Request, limit: usize) -> Option<Vec<u8>> {
+pub(super) fn read_body(reader: impl Read, limit: usize) -> Option<Vec<u8>> {
     let mut body = Vec::new();
-    req.as_reader()
+    reader
         .take(limit.saturating_add(1) as u64)
         .read_to_end(&mut body)
         .ok()?;
@@ -42,11 +42,7 @@ pub(super) fn request_headers<'a>(
 // Repeated field lines are equivalent to one comma-separated list. The
 // usual single Prefer line can be borrowed directly from the request.
 pub(super) fn preferences(request: &Request) -> Option<Cow<'_, str>> {
-    let mut values = request
-        .headers()
-        .iter()
-        .filter(|header| header.field.equiv("Prefer"))
-        .map(|header| header.value.as_str());
+    let mut values = request_headers(request, "Prefer");
     let mut combined = Cow::Borrowed(values.next()?);
     for value in values {
         combined.to_mut().push(',');
@@ -186,4 +182,18 @@ pub(super) fn internal_error() -> HttpResponse {
         500,
         "\n<!doctype html>\n<html lang=\"en\">\n<head>\n  <title>Server Error (500)</title>\n</head>\n<body>\n  <h1>Server Error (500)</h1><p></p>\n</body>\n</html>\n",
     )
+}
+
+#[test]
+fn prefer_combines_repeated_fields_and_borrows_a_single_list() {
+    let list = r#"return=minimal,include="actions""#;
+    let single = tiny_http::TestRequest::new()
+        .with_header(header("Prefer", list))
+        .into();
+    let repeated = tiny_http::TestRequest::new()
+        .with_header(header("Prefer", "return=minimal"))
+        .with_header(header("pReFeR", r#"include="actions""#))
+        .into();
+    assert_eq!(preferences(&repeated).as_deref(), Some(list));
+    assert!(matches!(preferences(&single), Some(Cow::Borrowed(value)) if value == list));
 }

@@ -37,7 +37,6 @@ async function installTransferFixtures(page: Page, {applyFirstTransferBeforeFail
   const feeAmount = outgoing.amount - incoming.amount;
   let linked = false;
   let transferRequests = 0;
-  let appliedTransfers = 0;
   await page.route("**/api/bank-review/41/transfer-options/", (route) => route.fulfill({json: {ok: true, candidates: [{
     candidate_type: "bank_row",
     candidate_id: "42",
@@ -51,16 +50,12 @@ async function installTransferFixtures(page: Page, {applyFirstTransferBeforeFail
   }]}}));
   await page.route("**/api/bank-review/41/transfer/", async (route) => {
     transferRequests += 1;
+    expect(route.request().method()).toBe("POST");
     expect(route.request().postDataJSON()).toEqual({candidate_type: "bank_row", candidate_id: "42", confirm_fee: feeAmount > 0});
+    linked = true;
     if (applyFirstTransferBeforeFailure && transferRequests === 1) {
-      linked = true;
-      appliedTransfers += 1;
       await route.fulfill({status: 503, contentType: "application/json", body: JSON.stringify({error: "Respuesta perdida después de contabilizar."})});
       return;
-    }
-    if (!linked) {
-      linked = true;
-      appliedTransfers += 1;
     }
     await route.fulfill({json: {ok: true, removed: [41, 42], message: "Traspaso bancario enlazado."}});
   });
@@ -70,34 +65,38 @@ async function installTransferFixtures(page: Page, {applyFirstTransferBeforeFail
   return {
     setLinked: (value: boolean) => {linked = value;},
     get transferRequests() { return transferRequests; },
-    get appliedTransfers() { return appliedTransfers; },
   };
 }
 
-async function verifyTransferPreview(page: Page, viewport: {name: string; width: number; height: number}) {
-  const assertNoPageErrors = installPageErrorGuard(page);
-  await page.setViewportSize({width: viewport.width, height: viewport.height});
-  await installTransferFixtures(page);
-  await openApp(page, "/?tab=review");
-
+async function openTransferPanel(page: Page) {
   const origin = page.locator('[data-review-item="bank:41"]');
   await expect(origin).toContainText("Traspaso enviado");
   await origin.getByRole("button", {name: /Posible traspaso Comprobar/}).click();
   await origin.getByRole("button", {name: "Vincular traspaso"}).click();
   const panel = page.locator("#bank-transfer-link-panel-41");
   await expect(panel.getByRole("heading", {name: "Vincular traspaso"})).toBeVisible();
+  return {origin, panel};
+}
+
+async function verifyTransferPreview(page: Page, viewport: {name: string; width: number; height: number}) {
+  const assertNoPageErrors = installPageErrorGuard(page);
+  await page.setViewportSize({width: viewport.width, height: viewport.height});
+  const fixtures = await installTransferFixtures(page);
+  await openApp(page, "/?tab=review");
+
+  const {origin, panel} = await openTransferPanel(page);
   await expect(panel).toContainText("Cuenta origen");
   await expect(panel).toContainText("Cuenta destino");
   await panel.getByRole("button", {name: "Confirmar traspaso"}).click();
 
-  await expect(page.locator('[data-review-item="bank:41"]')).toHaveCount(0);
+  await expect(origin).toHaveCount(0);
   await expect(page.locator('[data-review-item="bank:42"]')).toHaveCount(0);
+  expect(fixtures.transferRequests).toBe(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
   assertNoPageErrors();
 }
 
 test("M08 reintenta respuesta perdida, reabre el par y enlaza en escritorio @chromium-only", async ({browser}, testInfo) => {
-  const scenarioTimeout = 30_000;
   const steps: Array<{title: string; run: (page: Page) => Promise<void>}> = [
     {
       title: "reintenta una respuesta perdida sin duplicar y reabre el par bancario",
@@ -106,23 +105,18 @@ test("M08 reintenta respuesta perdida, reabre el par y enlaza en escritorio @chr
         const fixtures = await installTransferFixtures(page, {applyFirstTransferBeforeFailure: true, includeFee: true});
         await openApp(page, "/?tab=review");
 
-        const origin = page.locator('[data-review-item="bank:41"]');
-        await expect(origin).toContainText("Traspaso enviado");
-        await origin.getByRole("button", {name: /Posible traspaso Comprobar/}).click();
-        await origin.getByRole("button", {name: "Vincular traspaso"}).click();
-        const panel = page.locator("#bank-transfer-link-panel-41");
-        await expect(panel.getByRole("heading", {name: "Vincular traspaso"})).toBeVisible();
+        const {origin, panel} = await openTransferPanel(page);
         await panel.getByRole("combobox", {name: "Vincular con"}).selectOption("bank_row:42");
         await panel.getByRole("checkbox", {name: /Confirmo que (?:Importe: )?1,00\s*€ corresponde a una comisión bancaria del cargo/}).check();
 
         await panel.getByRole("button", {name: "Confirmar traspaso y comisión"}).click();
         await expect(panel.getByRole("alert")).toContainText("No se pudo vincular el traspaso");
         await expect(origin).toBeVisible();
+        expect(fixtures.transferRequests).toBe(1);
 
         await panel.getByRole("button", {name: "Confirmar traspaso y comisión"}).click();
-        await expect(page.locator('[data-review-item="bank:41"]')).toHaveCount(0);
+        await expect(origin).toHaveCount(0);
         expect(fixtures.transferRequests).toBe(2);
-        expect(fixtures.appliedTransfers).toBe(1);
 
         let transactionListed = true;
         await page.route("**/api/transactions/**", async (route) => {
@@ -175,7 +169,7 @@ test("M08 reintenta respuesta perdida, reabre el par y enlaza en escritorio @chr
     },
   ];
 
-  await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page), {defaultTimeoutMs: scenarioTimeout});
+  await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page));
 });
 
 test("M08 preview enlaza dos orígenes bancarios móvil @webkit-only", async ({page}) => {

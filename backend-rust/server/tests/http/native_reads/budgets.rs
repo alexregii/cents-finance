@@ -126,6 +126,7 @@ fn budget_copy_rechecks_selection_in_order_and_rolls_back_the_whole_set() {
         )
         .unwrap();
         let storage = confirm(token, json!([2, 1]), 500);
+        assert_eq!(storage["ok"], false);
         assert!(storage.get("code").is_none());
         assert_eq!(targets(), 0);
         db.execute_batch("DROP TRIGGER refused; BEGIN IMMEDIATE;")

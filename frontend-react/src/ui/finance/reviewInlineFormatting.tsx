@@ -1,6 +1,6 @@
 import {displayEuro, formatDate} from "../../format";
 import {uiText} from "../foundations/locale";
-import type {ReviewChange, ReviewField} from "./ReviewItem";
+import type {ReviewField} from "./ReviewItem";
 import {transactionKindLabels} from "./TransactionIdentity";
 
 export function reviewInlineDisplayValue(field: ReviewField, value: unknown, privateAmounts = false) {
@@ -15,9 +15,4 @@ export function reviewInlineDisplayValue(field: ReviewField, value: unknown, pri
     return uiText("Sin dato", "No value");
   }
   return String(value);
-}
-
-export function reviewInlineValueWithChange(field: ReviewField, current: unknown, change: ReviewChange | undefined, privateAmounts = false, currentLabel = reviewInlineDisplayValue(field, current, privateAmounts)) {
-  if (!change) return <span>{currentLabel}</span>;
-  return <span className="ui-review-inline__change"><del>{reviewInlineDisplayValue(field, change.previous, privateAmounts)}</del><span aria-hidden="true">→</span><strong>{currentLabel}</strong></span>;
 }

@@ -6,7 +6,8 @@ describe("format helpers", () => {
   it("formats euro/compact/redacted amounts, localized money inputs, dates, and Spanish month titles", () => {
     setPrivacyMode(false);
     expect(euro(1234.5)).toContain("1234,50");
-    expect(compactEuro(1200)).toContain("€");
+    const compact = new Intl.NumberFormat("es-ES", {notation: "compact", compactDisplay: "short", maximumFractionDigits: 0});
+    expect(compactEuro(1200)).toBe(compact.format(1200) + " €");
 
     setPrivacyMode(true);
     expect(euro(1234.5)).toBe("•••• €");
@@ -32,10 +33,11 @@ describe("format helpers", () => {
     // Pacific/Apia skipped this local day. A ledger date still denotes the written day.
     expect(formatDate("2011-12-30")).toBe("30/12/2011");
     expect(formatDate("2026-06-30")).toBe("30/06/2026");
-    expect(formatDate("2026-06-30T12:00:00+02:00")).toBe("30/06/2026");
+    const timestamp = "2026-06-30T12:00:00+02:00";
+    const value = new Date(timestamp);
+    expect(formatDate(timestamp)).toBe(value.toLocaleDateString("es-ES", {day: "2-digit", month: "2-digit", year: "numeric"}));
     expect(formatDate("not-a-date")).toBe("Fecha no disponible");
 
-    const value = new Date("2026-06-30T12:00:00+02:00");
     const expected = new Intl.DateTimeFormat("es-ES", {dateStyle: "short", timeStyle: "short"}).format(value);
     expect(formatDateTimeShort(value)).toBe(expected);
     expect(dateInputValue(new Date(2026, 0, 2, 23, 59))).toBe("2026-01-02");

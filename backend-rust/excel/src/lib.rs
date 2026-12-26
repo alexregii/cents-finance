@@ -129,8 +129,9 @@ pub fn export_xlsx(
     let metrics = if selected {
         None
     } else {
+        let today = ledger::calendar::madrid_date(Utc::now()).to_string();
         Some(
-            dashboard_metrics(connection, None, &local_today())
+            dashboard_metrics(connection, None, &today)
                 .map_err(|error| ExportError::new("METRICS_ERROR", error.to_string()))?
                 .summary_metrics(),
         )
@@ -160,7 +161,22 @@ pub fn export_xlsx(
         Cell::Text("Métrica".into()),
         Cell::Text("Valor".into()),
     ]];
-    if selected {
+    if let Some(metrics) = metrics {
+        for (label, value) in [
+            ("Saldo registrado", metrics.total_balance),
+            ("Ingresos del mes", metrics.income),
+            ("Gastos del mes", metrics.expense),
+            ("Resultado del mes", metrics.net_savings),
+            ("Aportes a ahorro", metrics.savings_contributions),
+            ("Compromisos pendientes", metrics.commitments),
+            ("Margen mensual previsto", metrics.safe_to_spend),
+        ] {
+            summary_rows.push(vec![
+                Cell::Text(label.into()),
+                Cell::Number(cents_to_number(value)),
+            ]);
+        }
+    } else {
         let net = movements
             .iter()
             .try_fold(0_i128, |total, movement| {
@@ -177,25 +193,13 @@ pub fn export_xlsx(
             Cell::Text("Importe neto seleccionado".into()),
             Cell::Number(cents_to_number(net)),
         ]);
-    } else {
-        let metrics = metrics.as_ref().expect("full exports calculate metrics");
-        for (label, value) in [
-            ("Saldo registrado", metrics.total_balance),
-            ("Ingresos del mes", metrics.income),
-            ("Gastos del mes", metrics.expense),
-            ("Resultado del mes", metrics.net_savings),
-            ("Aportes a ahorro", metrics.savings_contributions),
-            ("Compromisos pendientes", metrics.commitments),
-            ("Margen mensual previsto", metrics.safe_to_spend),
-        ] {
-            summary_rows.push(vec![
-                Cell::Text(label.into()),
-                Cell::Number(cents_to_number(value)),
-            ]);
-        }
     }
     write_sheet(summary, &summary_rows, &header_format)?;
 
+    let mut add_sheet = |name: &str, headers: &[&str], rows| {
+        let sheet = workbook.add_worksheet().set_name(name)?;
+        write_sheet(sheet, &rows_with_headers(headers, rows), &header_format)
+    };
     let movement_rows = movement_rows(&movements, &finance_by_id);
     let movement_headers = [
         "Fecha",
@@ -212,12 +216,7 @@ pub fn export_xlsx(
         "Notas",
         "Etiquetas",
     ];
-    let sheet = workbook.add_worksheet().set_name("Movimientos")?;
-    write_sheet(
-        sheet,
-        &rows_with_headers(&movement_headers, movement_rows),
-        &header_format,
-    )?;
+    add_sheet("Movimientos", &movement_headers, movement_rows)?;
 
     if !selected {
         let accounts = query_accounts(connection)?;
@@ -242,12 +241,7 @@ pub fn export_xlsx(
             })
             .collect();
         let headers = ["Cuenta", "Tipo", "Saldo inicial", "Saldo actual", "Activa"];
-        let sheet = workbook.add_worksheet().set_name("Cuentas")?;
-        write_sheet(
-            sheet,
-            &rows_with_headers(&headers, account_rows),
-            &header_format,
-        )?;
+        add_sheet("Cuentas", &headers, account_rows)?;
 
         let budget_rows = query_budgets(connection)?
             .into_iter()
@@ -260,12 +254,7 @@ pub fn export_xlsx(
             })
             .collect();
         let headers = ["Mes", "Categoría", "Límite"];
-        let sheet = workbook.add_worksheet().set_name("Presupuestos")?;
-        write_sheet(
-            sheet,
-            &rows_with_headers(&headers, budget_rows),
-            &header_format,
-        )?;
+        add_sheet("Presupuestos", &headers, budget_rows)?;
 
         let recurring_rows = query_recurring(connection)?
             .into_iter()
@@ -290,12 +279,7 @@ pub fn export_xlsx(
             "Frecuencia",
             "Activo",
         ];
-        let sheet = workbook.add_worksheet().set_name("Recurrentes")?;
-        write_sheet(
-            sheet,
-            &rows_with_headers(&headers, recurring_rows),
-            &header_format,
-        )?;
+        add_sheet("Recurrentes", &headers, recurring_rows)?;
     }
 
     let allocations = query_allocations(connection, selected_ids.as_deref())?;
@@ -325,8 +309,7 @@ pub fn export_xlsx(
             "Importe asignado",
             "Posición",
         ];
-        let sheet = workbook.add_worksheet().set_name("Partidas")?;
-        write_sheet(sheet, &rows_with_headers(&headers, rows), &header_format)?;
+        add_sheet("Partidas", &headers, rows)?;
     }
 
     workbook.save_to_buffer().map_err(Into::into)
@@ -457,12 +440,6 @@ fn compute_financials(
 
 fn cents_to_number(cents: ledger::Cents) -> f64 {
     cents as f64 / 100.0
-}
-
-fn local_today() -> String {
-    ledger::calendar::madrid_date(Utc::now())
-        .format("%Y-%m-%d")
-        .to_string()
 }
 
 fn export_rows<T>(
@@ -763,11 +740,9 @@ fn account_kind(value: &str) -> &str {
 
 fn movement_kind(value: &str) -> &str {
     match value {
-        "income" => "Ingreso",
-        "expense" => "Gasto",
         "transfer_in" => "Traspaso recibido",
         "transfer_out" => "Traspaso enviado",
-        _ => value,
+        _ => rule_kind(value),
     }
 }
 
@@ -866,6 +841,25 @@ mod tests {
         );
         let duplicates = std::iter::repeat_n("7", 101).collect::<Vec<_>>().join(",");
         assert_eq!(parse_selection(Some(&duplicates)).unwrap(), Some(vec![7]));
+    }
+
+    #[test]
+    fn only_movement_labels_translate_transfers() {
+        for (kind, label) in [
+            ("income", "Ingreso"),
+            ("expense", "Gasto"),
+            ("legacy", "legacy"),
+        ] {
+            assert_eq!(movement_kind(kind), label);
+            assert_eq!(rule_kind(kind), label);
+        }
+        for (kind, label) in [
+            ("transfer_in", "Traspaso recibido"),
+            ("transfer_out", "Traspaso enviado"),
+        ] {
+            assert_eq!(movement_kind(kind), label);
+            assert_eq!(rule_kind(kind), kind);
+        }
     }
 
     #[test]

@@ -3,6 +3,7 @@
 import {readdir, readFile, stat} from "node:fs/promises";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
+import {importedDependencies} from "./check-architecture-imports.mjs";
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDirectory, "..");
@@ -59,33 +60,8 @@ async function walk(directory) {
   return files;
 }
 
-function addIssue(collection, filePath, message, details = {}) {
-  collection.push({
-    file: relativeName(filePath),
-    message,
-    ...details,
-  });
-}
-
-function importedDependencies(source) {
-  const dependencies = new Map();
-  const patterns = [
-    {pattern: /(?:^|\n)\s*import\s+(type\s+)?(?:[^;]*?\s+from\s+)?["']([^"']+)["']\s*;?/g, typeOnlyGroup: 1, specifierGroup: 2},
-    {pattern: /(?:^|\n)\s*export\s+(type\s+)?(?:\*|\{[^;]*?\})\s+from\s+["']([^"']+)["']\s*;?/g, typeOnlyGroup: 1, specifierGroup: 2},
-    {pattern: /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g, typeOnlyGroup: null, specifierGroup: 1},
-  ];
-
-  for (const {pattern, typeOnlyGroup, specifierGroup} of patterns) {
-    let match;
-    while ((match = pattern.exec(source)) !== null) {
-      const specifier = match[specifierGroup];
-      const runtime = typeOnlyGroup === null || !match[typeOnlyGroup];
-      const current = dependencies.get(specifier);
-      dependencies.set(specifier, {specifier, runtime: runtime || current?.runtime === true});
-    }
-  }
-
-  return [...dependencies.values()];
+function addIssue(collection, filePath, message) {
+  collection.push({file: relativeName(filePath), message});
 }
 
 async function isFile(filePath) {
@@ -142,16 +118,10 @@ export function stableBoundaryViolation(importer, resolved, roots) {
   return null;
 }
 
-function cycleKey(cycle) {
-  const nodes = cycle.slice(0, -1).map(sourceName);
-  const rotations = nodes.map((_, index) => [...nodes.slice(index), ...nodes.slice(0, index)].join(" -> "));
-  return rotations.sort()[0];
-}
-
 function findCycles(files, graph) {
   const states = new Map();
   const stack = [];
-  const cycles = new Map();
+  const cycles = [];
 
   function visit(filePath) {
     states.set(filePath, 1);
@@ -164,7 +134,7 @@ function findCycles(files, graph) {
       } else if (state === 1) {
         const cycleStart = stack.lastIndexOf(dependency);
         const cycle = [...stack.slice(cycleStart), dependency];
-        cycles.set(cycleKey(cycle), cycle);
+        cycles.push(cycle);
       }
     }
 
@@ -176,12 +146,11 @@ function findCycles(files, graph) {
     if ((states.get(filePath) ?? 0) === 0) visit(filePath);
   }
 
-  return [...cycles.values()];
+  return cycles;
 }
 
 const allFiles = await walk(sourceRoot);
 const sourceFiles = allFiles.filter((filePath) => sourceExtensions.has(path.extname(filePath)));
-const sourceFileSet = new Set(sourceFiles);
 const sources = new Map();
 
 for (const filePath of sourceFiles) sources.set(filePath, await readFile(filePath, "utf8"));
@@ -213,7 +182,7 @@ for (const filePath of sourceFiles) {
 const dependencyGraph = new Map(sourceFiles.map((filePath) => [filePath, new Set()]));
 
 for (const [importer, source] of sources) {
-  for (const {specifier, runtime} of importedDependencies(source)) {
+  for (const {specifier, runtime} of importedDependencies(importer, source)) {
     if (!specifier.startsWith(".")) continue;
 
     const resolved = await resolveLocalImport(importer, specifier);
@@ -227,7 +196,7 @@ for (const [importer, source] of sources) {
     }
 
     // Type-only dependencies still enforce layer ownership below, but cannot create an ES module runtime cycle.
-    if (runtime && sourceFileSet.has(resolved.path)) dependencyGraph.get(importer).add(resolved.path);
+    if (runtime && dependencyGraph.has(resolved.path)) dependencyGraph.get(importer).add(resolved.path);
 
     const boundaryViolation = stableBoundaryViolation(
       importer,

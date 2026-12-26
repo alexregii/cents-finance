@@ -15,7 +15,6 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 const BASES: [&str; 2] = ["analytics", "all"];
-type ExpenseTarget = (String, HashMap<Option<i64>, String>, String);
 pub type FinancialReadModelRows = Vec<(String, Value, Cents)>;
 
 #[derive(Debug)]
@@ -118,7 +117,8 @@ fn parse_date(value: &str) -> Result<NaiveDate, FinancialReadModelError> {
     stored_date(value).ok_or_else(|| FinancialReadModelError::InvalidDate(value.into()))
 }
 
-fn month(value: &str) -> Result<String, FinancialReadModelError> {
+/// Calendar month utility exposed for worker adapters.
+pub fn month_start(value: &str) -> Result<String, FinancialReadModelError> {
     Ok(first(parse_date(value)?).to_string())
 }
 
@@ -199,9 +199,8 @@ fn month_of(date: &str) -> rusqlite::Result<&str> {
         .ok_or(rusqlite::Error::InvalidQuery)
 }
 
-// A clean monthly row written before complete refund history was used
-// can depend on the batch in which it was rebuilt. Never reuse such a row.
-const CALCULATION_VERSION: i64 = 2;
+// Version 3 counts merchant purchases only after all linked refunds are applied.
+const CALCULATION_VERSION: i64 = 3;
 
 pub fn invalidate_legacy_aggregates(db: &Connection) -> rusqlite::Result<usize> {
     db.execute(
@@ -209,6 +208,10 @@ pub fn invalidate_legacy_aggregates(db: &Connection) -> rusqlite::Result<usize> 
          WHERE dirty=0 AND COALESCE(json_extract(payload,'$.calculation_version'), 1) < ?1",
         [CALCULATION_VERSION],
     )
+}
+
+fn category_key(id: Option<i64>) -> String {
+    id.map_or_else(|| "null".into(), |id| id.to_string())
 }
 
 fn empty_payload() -> Value {
@@ -223,8 +226,15 @@ fn add(value: &mut Value, key: &str, amount: Cents) -> Result<(), FinancialReadM
     Ok(())
 }
 
+fn add_month(row: &mut Value, date: &str, amount: Cents) -> Result<(), FinancialReadModelError> {
+    let months = &mut row["months"];
+    let key = &date[..7];
+    months[key] = json!(money(checked_add(decimal_field(months, key)?, amount)?));
+    Ok(())
+}
+
 /// Recompute both bases. `expected_versions` enables the worker's dirty-version guard.
-/// A normal call returns the number of rows written; guarded calls return `(written, conflicts)`.
+/// Returns `(written, conflicts)`. Without `expected_versions`, conflicts are always zero.
 pub fn recompute_monthly_financial_aggregates(
     connection: &mut Connection,
     start: Option<&str>,
@@ -288,11 +298,32 @@ pub fn recompute_monthly_financial_aggregates(
     });
     let categories = Categories::load(&snapshot)?;
     let mut payloads: HashMap<(String, String), Value> = HashMap::new();
-    let mut expense_meta: HashMap<(String, i64), ExpenseTarget> = HashMap::new();
     for basis in BASES {
         for month in &months {
             payloads.insert((basis.into(), month.clone()), empty_payload());
         }
+    }
+    // Keep refunds on their purchase until each basis has determined its net expense.
+    let mut applied_by_purchase = HashMap::new();
+    for allocation in allocate_refunds(&refunds)? {
+        for basis in BASES {
+            let extra = allocation
+                .extras(|id| categories.allows(id, basis))
+                .try_fold(0_i128, |s, (_, v)| checked_add(s, v))?;
+            if start <= allocation.refund.date && allocation.refund.date <= end && extra > 0 {
+                let payload = payloads
+                    .get_mut(&(basis.into(), month_start(&allocation.refund.date)?))
+                    .unwrap();
+                let day = day_mut(payload, &allocation.refund.date);
+                add(day, "income", extra)?;
+                add(day, "extra_income", extra)?;
+            }
+        }
+
+        applied_by_purchase
+            .entry(allocation.expense.id)
+            .or_insert_with(Vec::new)
+            .extend(allocation.category_applied);
     }
     for row in movements {
         let movement = &row.movement;
@@ -305,7 +336,7 @@ pub fn recompute_monthly_financial_aggregates(
             if allowed.is_empty() {
                 continue;
             }
-            let month = month(&movement.date)?;
+            let month = month_start(&movement.date)?;
             let payload = payloads.get_mut(&(basis.into(), month)).unwrap();
             let day = day_mut(payload, &movement.date);
             if movement.kind == "income" {
@@ -321,18 +352,13 @@ pub fn recompute_monthly_financial_aggregates(
                 .iter()
                 .try_fold(0_i128, |s, p| checked_add(s, p.amount))?;
             add(day, "gross_expense", gross)?;
-            let mut category_keys = HashMap::new();
             let mut family_set = BTreeSet::new();
             for part in allowed {
-                let key = part
-                    .category_id
-                    .map(|id| id.to_string())
-                    .unwrap_or_else(|| "null".into());
+                let key = category_key(part.category_id);
                 let facts = categories.facts(part.category_id);
                 // The persisted format keeps orphan category ids as family keys.
                 let family = facts.family_id.or(part.category_id);
                 family_set.insert((family, facts.family_name.clone()));
-                category_keys.insert(part.category_id, key.clone());
                 let cats = day["categories"].as_object_mut().unwrap();
                 let row = cats.entry(key).or_insert_with(|| json!({
                     "category_id":part.category_id, "category_name":facts.category_name,
@@ -345,6 +371,29 @@ pub fn recompute_monthly_financial_aggregates(
                     add(unc, "gross_expense", part.amount)?;
                 }
             }
+            let mut applied = 0;
+            if let Some(refunds) = applied_by_purchase.get(&movement.id) {
+                for &(category_id, amount) in refunds {
+                    if !categories.allows(category_id, basis) {
+                        continue;
+                    }
+                    applied = checked_add(applied, amount)?;
+                    let key = category_key(category_id);
+                    add(&mut day["categories"][key], "refunds_applied", amount)?;
+                    if category_id.is_none() {
+                        add(
+                            &mut day["uncategorized_expenses"][movement.id.to_string()],
+                            "refunds_applied",
+                            amount,
+                        )?;
+                    }
+                }
+                add(day, "refunds_applied", applied)?;
+            }
+            let net = checked_sub(gross, applied)?;
+            if net <= 0 {
+                continue;
+            }
             let (family_id, family_name) = if family_set.len() == 1 {
                 family_set.into_iter().next().unwrap()
             } else {
@@ -352,52 +401,9 @@ pub fn recompute_monthly_financial_aggregates(
             };
             let merchant_key = reporting::merchant_name(&row.description).to_owned();
             let merchant=day["merchants"].as_object_mut().unwrap().entry(merchant_key.clone()).or_insert_with(||json!({"description":merchant_key,"family_id":family_id,"family_name":family_name,"net_expense":"0.00","transaction_count":0,"last_date":movement.date}));
-            add(merchant, "net_expense", gross)?;
+            add(merchant, "net_expense", net)?;
             merchant["transaction_count"] =
                 json!(merchant["transaction_count"].as_u64().unwrap_or(0) + 1);
-            if movement.date.as_str() > merchant["last_date"].as_str().unwrap_or("") {
-                merchant["last_date"] = json!(movement.date);
-            }
-            expense_meta.insert(
-                (basis.into(), movement.id),
-                (movement.date.clone(), category_keys, merchant_key),
-            );
-        }
-    }
-    for allocation in allocate_refunds(&refunds)? {
-        for basis in BASES {
-            let target = expense_meta.get(&(basis.into(), allocation.expense.id));
-            if let Some((date, keys, merchant)) = target {
-                let payload = payloads.get_mut(&(basis.into(), month(date)?)).unwrap();
-                let day = day_mut(payload, date);
-                let mut applied = 0;
-                for (category_id, amount) in &allocation.category_applied {
-                    if let Some(key) = keys.get(category_id) {
-                        applied = checked_add(applied, *amount)?;
-                        let cat = &mut day["categories"][key];
-                        add(cat, "refunds_applied", *amount)?;
-                        if category_id.is_none()
-                            && let Some(unc) = day["uncategorized_expenses"]
-                                .get_mut(allocation.expense.id.to_string())
-                        {
-                            add(unc, "refunds_applied", *amount)?;
-                        }
-                    }
-                }
-                add(day, "refunds_applied", applied)?;
-                add(&mut day["merchants"][merchant], "net_expense", -applied)?;
-            }
-            let extra = allocation
-                .extras(|id| categories.allows(id, basis))
-                .try_fold(0_i128, |s, (_, v)| checked_add(s, v))?;
-            if start <= allocation.refund.date && allocation.refund.date <= end && extra > 0 {
-                let payload = payloads
-                    .get_mut(&(basis.into(), month(&allocation.refund.date)?))
-                    .unwrap();
-                let day = day_mut(payload, &allocation.refund.date);
-                add(day, "income", extra)?;
-                add(day, "extra_income", extra)?;
-            }
         }
     }
     let calculated_at: String =
@@ -428,14 +434,7 @@ pub fn recompute_monthly_financial_aggregates(
                     extra = checked_add(extra, decimal_string(&day["extra_income"])?)?;
                     refunds_applied =
                         checked_add(refunds_applied, decimal_string(&day["refunds_applied"])?)?;
-                    for row in day["categories"]
-                        .as_object()
-                        .into_iter()
-                        .flatten()
-                        .map(|(_, v)| v)
-                    {
-                        gross = checked_add(gross, decimal_string(&row["gross_expense"])?)?;
-                    }
+                    gross = checked_add(gross, decimal_string(&day["gross_expense"])?)?;
                 }
             }
             validate_aggregate_field("income", month, basis, income)?;
@@ -470,8 +469,8 @@ pub fn rebuild_dirty_financial_aggregates(
     end: Option<&str>,
 ) -> Result<Value, FinancialReadModelError> {
     let sql = "SELECT DISTINCT month FROM ledger_monthlyfinancialaggregate WHERE dirty=1 AND (?1 IS NULL OR month>=?1) AND (?2 IS NULL OR month<=?2) ORDER BY month LIMIT ?3";
-    let lower = start.map(month).transpose()?;
-    let upper = end.map(month).transpose()?;
+    let lower = start.map(month_start).transpose()?;
+    let upper = end.map(month_start).transpose()?;
     let months = {
         let mut statement = connection.prepare(sql)?;
         statement
@@ -547,18 +546,18 @@ pub fn read_model_payload(
     let months = months_between(start, end)?;
     let mut statement=connection.prepare("SELECT month,payload,CAST(extra_income AS TEXT) FROM ledger_monthlyfinancialaggregate WHERE basis=?1 AND month BETWEEN ?2 AND ?3 AND dirty=0 ORDER BY month")?;
     let rows = statement
-        .query_map(params![basis, month(start)?, month(end)?], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-            ))
-        })?
+        .query_map(
+            params![basis, month_start(start)?, month_start(end)?],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
+        )?
         .collect::<Result<Vec<_>, _>>()?;
-    if rows.len() != months.len()
-        || rows.iter().map(|r| r.0.as_str()).collect::<Vec<_>>()
-            != months.iter().map(String::as_str).collect::<Vec<_>>()
-    {
+    if !rows.iter().map(|r| &r.0).eq(months.iter()) {
         return Ok(None);
     }
     let mut verified = Vec::with_capacity(rows.len());
@@ -615,11 +614,7 @@ pub fn read_model_analysis(
             {
                 let target=uncategorized.entry(transaction_id.clone()).or_insert_with(||json!({"transaction_id":source["transaction_id"],"gross_expense":"0.00","refunds_applied":"0.00","family_id":null}));
                 for field in ["gross_expense", "refunds_applied"] {
-                    let total = checked_add(
-                        decimal_string(&target[field])?,
-                        decimal_field(source, field)?,
-                    )?;
-                    target[field] = json!(money(total));
+                    add(target, field, decimal_field(source, field)?)?;
                 }
             }
             for (key, source) in day["categories"].as_object().into_iter().flatten() {
@@ -644,39 +639,21 @@ pub fn read_model_analysis(
                 let refunds = decimal_field(source, "refunds_applied")?;
                 target.gross_expense = checked_add(target.gross_expense, gross)?;
                 target.refunds_applied = checked_add(target.refunds_applied, refunds)?;
-                let family_key = source["family_id"]
-                    .as_i64()
-                    .map_or_else(|| "null".into(), |id| id.to_string());
-                let family=families.entry(family_key).or_insert_with(||json!({"family_id":source["family_id"],"family_name":source["family_name"],"net_expense":"0.00","months":{}}));
                 let net = checked_sub(gross, refunds)?;
-                family["net_expense"] = json!(money(checked_add(
-                    decimal_string(&family["net_expense"])?,
-                    net
-                )?));
-                if key
-                    == &source["category_id"]
-                        .as_i64()
-                        .map(|id| id.to_string())
-                        .unwrap_or_else(|| "null".into())
-                {
-                    let month_key = &date[..7];
-                    let months = family["months"].as_object_mut().unwrap();
-                    let old = months
-                        .get(month_key)
-                        .and_then(Value::as_str)
-                        .map(parse_money)
-                        .transpose()?
-                        .unwrap_or(0);
-                    months.insert(month_key.into(), json!(money(checked_add(old, net)?)));
+                if net <= 0 {
+                    continue;
+                }
+                let family_key = category_key(source["family_id"].as_i64());
+                let family=families.entry(family_key).or_insert_with(||json!({"family_id":source["family_id"],"family_name":source["family_name"],"net_expense":"0.00","months":{}}));
+                add(family, "net_expense", net)?;
+                if key == &category_key(source["category_id"].as_i64()) {
+                    add_month(family, date, net)?;
                 }
             }
             for (key, source) in day["merchants"].as_object().into_iter().flatten() {
                 let target=merchants.entry(key.clone()).or_insert_with(||json!({"description":source["description"],"net_expense":"0.00","transaction_count":0,"last_date":source["last_date"],"months":{}}));
                 let amount = decimal_field(source, "net_expense")?;
-                target["net_expense"] = json!(money(checked_add(
-                    decimal_string(&target["net_expense"])?,
-                    amount
-                )?));
+                add(target, "net_expense", amount)?;
                 target["transaction_count"] = json!(
                     target["transaction_count"].as_u64().unwrap_or(0)
                         + source["transaction_count"].as_u64().unwrap_or(0)
@@ -686,15 +663,7 @@ pub fn read_model_analysis(
                 {
                     target["last_date"] = source["last_date"].clone();
                 }
-                let months = target["months"].as_object_mut().unwrap();
-                let month_key = &date[..7];
-                let old = months
-                    .get(month_key)
-                    .and_then(Value::as_str)
-                    .map(parse_money)
-                    .transpose()?
-                    .unwrap_or(0);
-                months.insert(month_key.into(), json!(money(checked_add(old, amount)?)));
+                add_month(target, date, amount)?;
             }
         }
     }
@@ -710,17 +679,15 @@ pub fn read_model_analysis(
     let net = checked_sub(gross, refunds)?;
     let result = checked_sub(income, net)?;
     let summary = json!({"income":money(income),"net_expense":money(net),"refunds_applied":money(refunds),"analytical_result":money(result),"savings_rate":if income!=0 {Value::String(crate::ledger::percent_text(percentage_tenths(result,income)?))} else {Value::Null}});
-    let category_result = reporting::family_categories(category_rows.into_values(), |id| {
-        id.map_or_else(|| "null".into(), |id| id.to_string())
-    })?
-    .iter()
-    .map(|row| {
-        row.json(
-            |value| Value::String(money(value)),
-            |p| Value::String(crate::ledger::percent_text(p)),
-        )
-    })
-    .collect::<Vec<_>>();
+    let category_result = reporting::family_categories(category_rows.into_values(), category_key)?
+        .iter()
+        .map(|row| {
+            row.json(
+                |value| Value::String(money(value)),
+                |p| Value::String(crate::ledger::percent_text(p)),
+            )
+        })
+        .collect::<Vec<_>>();
     let by_date_json=by_date.into_iter().map(|(date,amounts)|(date,json!({"income":money(amounts[0]),"gross_expense":money(amounts[1]),"refunds_applied":money(amounts[2])}))).collect::<serde_json::Map<_,_>>();
     let merchants = merchants.into_values().collect::<Vec<_>>();
     let uncategorized = uncategorized
@@ -736,11 +703,6 @@ pub fn read_model_analysis(
         .collect::<Result<Vec<_>, _>>()?;
     let expense_families = Value::Object(families.into_iter().collect());
     Ok(Some(
-        json!({"summary":summary,"by_date":by_date_json,"categories":category_result,"drilldown_ids":[],"refund_attributions":{},"extra_income":money(extra_income),"expense_rows":uncategorized.clone(),"precomputed_expense_analysis":{"merchants":merchants,"families":expense_families,"uncategorized_expenses":uncategorized}}),
+        json!({"summary":summary,"by_date":by_date_json,"categories":category_result,"drilldown_ids":[],"refund_attributions":{},"extra_income":money(extra_income),"expense_rows":uncategorized,"precomputed_expense_analysis":{"merchants":merchants,"families":expense_families,"uncategorized_expenses":uncategorized}}),
     ))
-}
-
-/// Calendar month utility exposed for worker adapters.
-pub fn month_start(date: &str) -> Result<String, FinancialReadModelError> {
-    month(date)
 }

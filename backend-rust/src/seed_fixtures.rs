@@ -17,10 +17,10 @@ const INSERT_MOVEMENT: &str =
      VALUES (?1,?2,?3,?4,?5,?6,'manual',?7,'',?8,?9,?10,?11,?11,0)";
 
 pub fn run(command: &str, args: Vec<OsString>) -> Result<()> {
-    let usage = if command == "seed_e2e" {
-        "Uso: backend-rust seed_e2e [--mobile-review]"
-    } else {
-        "Uso: backend-rust seed_performance_data --dataset S|M|L"
+    let usage = match command {
+        "seed_demo" => "Uso: backend-rust seed_demo",
+        "seed_e2e" => "Uso: backend-rust seed_e2e [--mobile-review]",
+        _ => "Uso: backend-rust seed_performance_data --dataset S|M|L",
     };
     if matches!(args.as_slice(), [flag] if flag == "--help" || flag == "-h") {
         println!("{usage}");
@@ -108,7 +108,7 @@ pub fn reset(args: Vec<OsString>) -> Result<()> {
 fn e2e_root(base: &Path) -> Result<PathBuf> {
     let sandbox = base.join(".e2e");
     let root = sandbox.canonicalize()?;
-    if root != base.canonicalize()?.join(".e2e") || super::is_symlink(&sandbox) {
+    if root != base.canonicalize()?.join(".e2e") || sandbox.is_symlink() {
         return Err("La carpeta .e2e no puede ser un enlace simbólico o junction.".into());
     }
     Ok(root)
@@ -237,7 +237,7 @@ fn seed_e2e(base: &Path, database: &Path, mobile: bool) -> Result<()> {
             }
         }
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            if super::is_symlink(&attachment)
+            if attachment.is_symlink()
                 || cents_storage::read(cents_storage::MEDIA, &attachment)? != attachment_content
             {
                 return Err("El adjunto E2E existente no coincide con la fixture.".into());
@@ -253,7 +253,7 @@ fn seed_e2e(base: &Path, database: &Path, mobile: bool) -> Result<()> {
 fn sandbox_path(path: &Path, root: &Path) -> Result<PathBuf> {
     let path = match path.canonicalize() {
         Ok(path) => path,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound && !super::is_symlink(path) => {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() => {
             let name = path.file_name().ok_or("Ruta E2E inválida.")?;
             sandbox_path(path.parent().ok_or("Ruta E2E inválida.")?, root)?.join(name)
         }

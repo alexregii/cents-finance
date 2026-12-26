@@ -8,7 +8,7 @@ import {toPreparedBankReview} from "../features/review/adapters/bankReviewAdapte
 import {toPreparedCsvReview} from "../features/review/adapters/csvReviewAdapter";
 import {prepareReviewEditorOptions, toReviewEditorInput} from "../features/review/adapters/reviewEditorAdapter";
 import {toReviewDisplayStatus, toReviewPreparation} from "../features/review/adapters/reviewAdapterSemantics";
-import {changeReviewDraftKind, reviewDraftFromEditorInput, toBankConfirmMutation, toCsvMutation} from "../features/review/adapters/reviewDraft";
+import {reviewDraftFromEditorInput, toBankConfirmMutation, toCsvMutation} from "../features/review/adapters/reviewDraft";
 import type {PreparedReview} from "../features/review/adapters/reviewAdapterTypes";
 
 const account = (id: number, name = "Cuenta principal"): Account => ({
@@ -88,14 +88,6 @@ function prepared(value: PreparedReview | null): PreparedReview {
   return value;
 }
 
-function expectActionCapabilityInvariants(value: PreparedReview) {
-  expect(Boolean(value.actions.confirm)).toBe(value.capabilities.confirm);
-  expect(Boolean(value.actions.force)).toBe(value.capabilities.force);
-  expect(Boolean(value.actions.category)).toBe(value.capabilities.category);
-  expect(Boolean(value.actions.skip)).toBe(value.capabilities.skip);
-  expect(Boolean(value.actions.transfer)).toBe(value.capabilities.transfer);
-}
-
 describe("adapters de Revisión", () => {
   it("presenta la posible independencia como aviso y conserva la confirmación individual", () => {
     const value = prepared(toPreparedBankReview(bankRow({possibly_independent: true})));
@@ -118,8 +110,7 @@ describe("adapters de Revisión", () => {
       expect(row.draftIsDirty).toBe(false);
       expect(row.capabilities.editableFields).toEqual([]);
       expect(row.actions.confirm).toBeUndefined();
-      expect(row.actions.force?.input.category).toBe("");
-      expectActionCapabilityInvariants(row);
+      expect(Object.keys(row.actions).sort()).toEqual(["force", "skip"]);
     }
     expect(bank.actions.transfer).toBeUndefined();
     expect(csv.actions.category).toBeUndefined();
@@ -127,16 +118,20 @@ describe("adapters de Revisión", () => {
     expect(bank.actions.force?.input).toEqual({category: "", refund_for: "", remember_category: false});
   });
 
-  it("keeps all blocking bank issues ahead of warnings and never forces an invalid movement", () => {
+  it("separates all blocking bank issues from warnings and never forces an invalid movement", () => {
     const row = bankRow({amount: 0, booking_date: "", description: "  ", possible_duplicate: true, balance_after_conflicted: true});
     const result = prepared(toPreparedBankReview(row));
-    expect(result.issues.map(({code}) => code)).toEqual([
-      "amount-invalid", "date-missing", "description-missing", "possible-duplicate", "balance-after-conflicted",
+    expect(result.blockingIssues.map(({code}) => code)).toEqual([
+      "amount-invalid", "date-missing", "description-missing",
     ]);
+    expect(result.attentionIssues.map(({code}) => code)).toEqual([
+      "possible-duplicate", "balance-after-conflicted",
+    ]);
+    expect(result.item.status).toBe("blocked");
     expect(result.actions.confirm).toBeUndefined();
     expect(result.actions.force).toBeUndefined();
     expect(result.item.issues).toEqual(result.blockingIssues);
-    expectActionCapabilityInvariants(result);
+    expect(Object.keys(result.actions).sort()).toEqual(["skip", "transfer"]);
   });
 
   it("prepares Bank review items across pending, blocked/attention, reopened split, status whitelist, and draft recalculation", () => {
@@ -147,8 +142,8 @@ describe("adapters de Revisión", () => {
       history: "new",
       preparation: "prepared",
       decision: "pending",
-      displayStatus: "new",
       item: {
+        status: "new",
         id: "bank:41",
         signedAmount: -12.5,
         account: {name: "Cuenta principal", color: "#245"},
@@ -157,7 +152,7 @@ describe("adapters de Revisión", () => {
       },
       blockingIssues: [],
       attentionIssues: [],
-      capabilities: {editableFields: ["category"], canPersistStandaloneEdit: false, select: true, confirm: true, skip: true, transfer: true, canChooseRefund: false, canRememberCategory: true},
+      capabilities: {editableFields: ["category"], canPersistStandaloneEdit: false, select: true, canChooseRefund: false, canRememberCategory: true},
     });
     expect(base.item).not.toHaveProperty("bank_account");
     expect(base.item).not.toHaveProperty("prediction");
@@ -165,41 +160,37 @@ describe("adapters de Revisión", () => {
     expect(base.actions.confirm).toEqual({kind: "confirm", source: "bank", sourceId: 41, input: {category: 9, refund_for: "", remember_category: false}});
     expect(base.actions.skip).toEqual({kind: "skip", source: "bank", sourceId: 41});
     expect(base.actions.transfer).toEqual({kind: "transfer", source: "bank", sourceId: 41, input: {}});
-    expect(base.capabilities.editableFields).toEqual(["category"]);
-    expectActionCapabilityInvariants(base);
+    expect(Object.keys(base.actions).sort()).toEqual(["confirm", "skip", "transfer"]);
 
     const blockedWithAttention = prepared(toPreparedBankReview(bankRow({category: null, possible_duplicate: true, possible_transfer: true})));
     expect(blockedWithAttention.item.kind).toBe("expense");
     expect(blockedWithAttention.preparation).toBe("blocked");
-    expect(blockedWithAttention.capabilities.confirm).toBe(false);
+    expect(blockedWithAttention.actions.confirm).toBeUndefined();
     expect(blockedWithAttention.blockingIssues.map(({code}) => code)).toEqual(["category-missing"]);
     expect(blockedWithAttention.attentionIssues.map(({code}) => code)).toEqual(["possible-duplicate", "possible-transfer"]);
-    expect(blockedWithAttention.issues.map(({code}) => code)).toEqual(["category-missing", "possible-duplicate", "possible-transfer"]);
     expect(blockedWithAttention.item.issues.map(({code}) => code)).toEqual(["category-missing"]);
     expect(blockedWithAttention.actions.force).toBeUndefined();
-    expect(blockedWithAttention.capabilities.force).toBe(false);
-    expectActionCapabilityInvariants(blockedWithAttention);
+    expect(Object.keys(blockedWithAttention.actions).sort()).toEqual(["skip", "transfer"]);
 
     const duplicate = prepared(toPreparedBankReview(bankRow({possible_duplicate: true})));
     const possibleTransfer = prepared(toPreparedBankReview(bankRow({possible_transfer: true})));
-    expect(duplicate).toMatchObject({preparation: "needs_attention", displayStatus: "needs_attention", blockingIssues: []});
+    expect(duplicate).toMatchObject({preparation: "needs_attention", item: {status: "needs_attention"}, blockingIssues: []});
     expect(duplicate.attentionIssues.map(({code}) => code)).toEqual(["possible-duplicate"]);
     expect(duplicate.item.issues).toEqual([]);
-    expect(possibleTransfer).toMatchObject({preparation: "needs_attention", displayStatus: "needs_attention", blockingIssues: []});
+    expect(possibleTransfer).toMatchObject({preparation: "needs_attention", item: {status: "needs_attention"}, blockingIssues: []});
     expect(possibleTransfer.attentionIssues.map(({code}) => code)).toEqual(["possible-transfer"]);
     expect(duplicate.actions.confirm).toBeUndefined();
     expect(duplicate.actions.force).toEqual({kind: "force", source: "bank", sourceId: 41, input: {category: 9, refund_for: "", remember_category: false}});
-    expect(duplicate.capabilities.force).toBe(true);
-    expectActionCapabilityInvariants(duplicate);
+    expect(Object.keys(duplicate.actions).sort()).toEqual(["force", "skip", "transfer"]);
 
     const persistedOverSuggested = prepared(toPreparedBankReview(bankRow({category: category(9, "Alimentación"), suggested_category: category(10, "Restaurantes")})));
     expect(persistedOverSuggested.item.category).toMatchObject({name: "Alimentación"});
-    expect(persistedOverSuggested.editorInput.category).toBe("9");
+    expect(persistedOverSuggested.draft.category).toBe("9");
     expect(persistedOverSuggested.actions.confirm?.input.category).toBe(9);
 
     const preselectedSuggestion = prepared(toPreparedBankReview(bankRow({category: null, suggested_category: category(10, "Restaurantes")})));
     expect(preselectedSuggestion.item.category).toMatchObject({name: "Restaurantes"});
-    expect(preselectedSuggestion.editorInput.category).toBe("10");
+    expect(preselectedSuggestion.draft.category).toBe("10");
     expect(preselectedSuggestion.actions.confirm?.input.category).toBe(10);
     expect(preselectedSuggestion.preparation).toBe("prepared");
 
@@ -227,13 +218,13 @@ describe("adapters de Revisión", () => {
       draft: {category: ""},
       preservedAllocationLabels: ["Reembolso", "Compensación"],
       preservedRefundDescription: "Compra original · 08/07/2026",
-      capabilities: {canEditDraft: false, editableFields: [], select: false, confirm: true, transfer: false, canChooseRefund: false},
+      capabilities: {canEditDraft: false, editableFields: [], select: false, canChooseRefund: false},
     });
     expect(reopened.blockingIssues).toEqual([]);
     expect(reopened.suggestion).toBeUndefined();
-    expect(reopened.actions.confirm?.input.category).toBe("");
+    expect(reopened.actions.transfer).toBeUndefined();
     expect(reopened.actions.confirm).toMatchObject({source: "bank", input: {category: "", refund_for: 77}});
-    expectActionCapabilityInvariants(reopened);
+    expect(Object.keys(reopened.actions).sort()).toEqual(["confirm", "skip"]);
 
     const predicted = prepared(toPreparedBankReview(bankRow({
       suggested_category: category(10, "Restaurantes"),
@@ -244,19 +235,17 @@ describe("adapters de Revisión", () => {
 
     const income = prepared(toPreparedBankReview(bankRow({kind: "income", amount: -30})));
     expect(income.item.signedAmount).toBe(30);
-    expect(income.editorInput.amount).toBe("30");
+    expect(income.draft.amount).toBe("30");
     expect(income.capabilities.canChooseRefund).toBe(true);
     expect(income.capabilities.canRememberCategory).toBe(true);
     expect(income.actions.confirm).toMatchObject({input: {refund_for: ""}});
 
     expect(toPreparedBankReview(bankRow({status: "unknown"}))).toBeNull();
     expect(toPreparedBankReview(bankRow({status: "skipped"}))).toBeNull();
-    expect(prepared(toPreparedBankReview(bankRow({status: "pending"}))).decision).toBe("pending");
     const imported = prepared(toPreparedBankReview(bankRow({status: "imported"})));
     expect(imported.decision).toBe("incorporated");
-    expect(imported.actions).toEqual({});
+    expect(imported.actions).toStrictEqual({});
     expect(imported.capabilities.editableFields).toEqual([]);
-    expectActionCapabilityInvariants(imported);
 
     const nextCategory = category(11, "Restaurantes", "income");
     const draftInput = toReviewEditorInput({source: "bank", row: bankRow({kind: "income", category: category(9, "Nómina", "income")})});
@@ -282,7 +271,7 @@ describe("adapters de Revisión", () => {
     expect(value).toMatchObject({source: "csv", sourceId: 51, history: "new", preparation: "prepared", decision: "pending"});
     expect(value.item).toMatchObject({id: "csv:51", signedAmount: -12.5, account: {name: "Cuenta principal"}, category: {name: "Alimentación"}});
     expect(withoutCategory).toMatchObject({preparation: "prepared", blockingIssues: [], actions: {confirm: {input: {category: "", new_category: "", new_subcategory: ""}}}});
-    expectActionCapabilityInvariants(value);
+    expect(Object.keys(value.actions).sort()).toEqual(["category", "confirm", "skip"]);
 
     const reopened = prepared(toPreparedCsvReview(csvRow({
       category_rule_matches: [{id: 8, description: "Compra semanal", kind: "expense", category: category(10, "Ocio"), priority: 1, match_mode: "exact", account_id: null, amount_min: null, amount_max: null}],
@@ -297,24 +286,24 @@ describe("adapters de Revisión", () => {
     }), batch));
     expect(reopened).toMatchObject({history: "reopened", preparation: "prepared", categoryRuleMatches: [], preservedAllocationLabels: ["Alimentación", "Ocio"], preservedRefundDescription: "Compra original CSV · 01/09/2026"});
     expect(reopened.item.category).toBeNull();
-    expect(reopened.capabilities).toMatchObject({canEditDraft: false, editableFields: [], canPersistStandaloneEdit: false, category: false, confirm: true});
+    expect(reopened.capabilities).toMatchObject({canEditDraft: false, editableFields: [], canPersistStandaloneEdit: false});
     expect(reopened.actions.confirm?.input).toEqual({category: "", new_category: "", new_subcategory: ""});
     expect(reopened.actions.category).toBeUndefined();
-    expectActionCapabilityInvariants(reopened);
+    expect(Object.keys(reopened.actions).sort()).toEqual(["confirm", "skip"]);
 
     const duplicate = prepared(toPreparedCsvReview(csvRow({possible_duplicate: true}), batch));
-    expect(duplicate).toMatchObject({preparation: "needs_attention", displayStatus: "needs_attention", blockingIssues: [], attentionIssues: [{code: "possible-duplicate"}]});
+    expect(duplicate).toMatchObject({preparation: "needs_attention", item: {status: "needs_attention"}, blockingIssues: [], attentionIssues: [{code: "possible-duplicate"}]});
     expect(duplicate.actions.confirm).toBeUndefined();
     expect(duplicate.actions.force).toMatchObject({kind: "force", input: {category: "9", new_category: "", new_subcategory: ""}});
     expect(duplicate.actions.category).toMatchObject({kind: "category"});
     expect(duplicate.item.issues).toEqual([]);
     expect(duplicate.actions.skip).toEqual({kind: "skip", source: "csv", sourceId: 51});
-    expectActionCapabilityInvariants(duplicate);
+    expect(Object.keys(duplicate.actions).sort()).toEqual(["category", "force", "skip"]);
 
     const imported = prepared(toPreparedCsvReview(csvRow({status: "imported", status_display: "Importada", transaction_id: 80}), batch));
-    expect(imported).toMatchObject({history: "unchanged", preparation: "prepared", decision: "incorporated", displayStatus: "ready", actions: {}});
+    expect(imported).toMatchObject({history: "unchanged", preparation: "prepared", decision: "incorporated", item: {status: "ready"}});
+    expect(imported.actions).toStrictEqual({});
     expect(toPreparedCsvReview(csvRow({status: "skipped", status_display: "Omitida"}), batch)).toBeNull();
-    expectActionCapabilityInvariants(imported);
 
     const input = toReviewEditorInput({source: "csv", row: csvRow({category: null}), batch});
     const draft = reviewDraftFromEditorInput(input, {category: "12", new_category: "Compras personales", new_subcategory: "Libros"});
@@ -326,7 +315,8 @@ describe("adapters de Revisión", () => {
     expect(normal.actions.force).toBeUndefined();
     expect(dupDraft.actions.confirm).toBeUndefined();
     expect(dupDraft.actions.force?.input).toEqual({category: "12", new_category: "Compras personales", new_subcategory: "Libros"});
-    expect(dupDraft.capabilities).toMatchObject({canEditDraft: true, canPersistStandaloneEdit: true, force: true, category: true});
+    expect(dupDraft.actions.category?.input).toEqual(toCsvMutation(draft));
+    expect(dupDraft.capabilities).toMatchObject({canEditDraft: true, canPersistStandaloneEdit: true});
     expect(dupDraft.capabilities.editableFields).toEqual(["category"]);
   });
 
@@ -343,9 +333,9 @@ describe("adapters de Revisión", () => {
     expect(toReviewDisplayStatus("changed", "blocked")).toBe("blocked");
 
     const editorInput = toReviewEditorInput({source: "bank", row: bankRow({kind: "income", amount: 30, category: null, suggested_category: category(10, "Nómina", "income")})});
-    const options = prepareReviewEditorOptions([account(7)], [category(9), category(10, "Nómina", "income")], [{id: 12, kind: "expense", amount: 24, date: "2026-09-01", description: "Compra"}]);
+    const options = prepareReviewEditorOptions([category(9), category(10, "Nómina", "income")], [{id: 12, kind: "expense", amount: 24, date: "2026-09-01", description: "Compra"}]);
     expect(editorInput).toMatchObject({kind: "income", amount: "30", account: "7", category: "10", date: "2026-09-08"});
-    expect(options.accounts).toEqual([{id: 7, name: "Cuenta principal", balance: 100}]);
+    expect(prepared(toPreparedBankReview(bankRow())).item.account).toEqual({name: "Cuenta principal", color: "#245"});
     expect(options.categoriesByKind.income).toEqual([{id: 10, display_name: "Nómina", kind: "income", color: "#678"}]);
     expect(options.refundCandidates).toEqual([{id: 12, kind: "expense", amount: 24, date: "2026-09-01", description: "Compra"}]);
 
@@ -359,8 +349,8 @@ describe("adapters de Revisión", () => {
     expect(backToExpense).toMatchObject({kind: "expense", category: "", refund_for: "", account: "7"});
 
     const draftInput = reviewDraftFromEditorInput(toReviewEditorInput({source: "bank", row: bankRow()}), {category: "9", refund_for: "12"});
-    const draftTransfer = changeReviewDraftKind(draftInput, "transfer");
-    const draftExpense = changeReviewDraftKind(draftTransfer, "expense");
+    const draftTransfer = changeTransactionEditorKind(draftInput, "transfer");
+    const draftExpense = changeTransactionEditorKind(draftTransfer, "expense");
     expect(draftTransfer).toMatchObject({kind: "transfer", category: "", refund_for: "", target_account: ""});
     expect(draftExpense).toMatchObject({kind: "expense", category: "", refund_for: ""});
     expect(toBankConfirmMutation(draftInput)).toEqual({category: 9, refund_for: 12, remember_category: false});

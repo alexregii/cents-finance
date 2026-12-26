@@ -1,5 +1,5 @@
 import {cleanup, fireEvent, render, screen, within} from "@testing-library/react";
-import {afterEach, describe, expect, it, vi} from "vitest";
+import {describe, expect, it, vi} from "vitest";
 import {ReviewTransactionCard} from "../ui/finance/ReviewTransactionCard";
 import {reviewInlineDisplayValue} from "../ui/finance/reviewInlineFormatting";
 import type {ReviewDecision, ReviewDisplayStatus, ReviewHistory, ReviewItem, ReviewPreparation} from "../ui/finance/ReviewItem";
@@ -26,11 +26,6 @@ function item(overrides: Partial<ReviewItem> = {}): ReviewItem {
   };
 }
 
-afterEach(() => {
-  cleanup();
-  vi.clearAllMocks();
-});
-
 describe("ReviewTransactionCard reusable contract", () => {
   it("renders metadata/changes/issues, keeps status axes independent, avoids checkbox double-toggle, and redacts private amounts", () => {
     render(
@@ -50,14 +45,12 @@ describe("ReviewTransactionCard reusable contract", () => {
     expect(card).toHaveAttribute("data-review-state", "changed");
     expect(card).toHaveAttribute("data-review-preparation", "prepared");
     expect(card).toHaveAttribute("data-review-decision", "pending");
-    expect(card).toHaveTextContent("Modificado");
     expect(card).toHaveTextContent("Preparado");
     expect(card).toHaveTextContent("Pendiente");
-    expect(card).toHaveTextContent("Banco");
     expect(card.querySelector(".ui-review-history")).toHaveTextContent("Modificado");
     expect(card.querySelector(".ui-review-source-label")).toHaveTextContent("Banco");
     expect(card.querySelector(".ui-review-history")).not.toHaveTextContent("Banco");
-    expect(card).toHaveTextContent("Reembolso");
+    expect(card.querySelector(".ui-transaction-metadata")).toHaveTextContent("Reembolso");
     expect(card).toHaveTextContent("1 adjunto");
     expect(card).toHaveTextContent("Necesita atención");
     expect(card).toHaveTextContent("Confirma el concepto.");
@@ -91,13 +84,10 @@ describe("ReviewTransactionCard reusable contract", () => {
         />,
       );
       card = screen.getByRole("article");
-      const preparationAttribute = card.getAttribute("data-review-preparation");
       expect(card).toHaveAttribute("data-review-state", status);
       expect(card).toHaveAttribute("data-review-preparation", preparation);
       expect(card).toHaveAttribute("data-review-history", history);
       expect(card).toHaveAttribute("data-review-decision", decision);
-      expect(["prepared", "needs_attention", "blocked"]).toContain(preparationAttribute);
-      expect(["new", "changed", "ready"]).not.toContain(preparationAttribute);
     }
 
     cleanup();
@@ -130,16 +120,17 @@ describe("ReviewTransactionCard reusable contract", () => {
     const {container, rerender} = render(<ReviewTransactionCard item={reviewItem} preparationKey="prepared" />);
     const history = screen.getByRole("region", {name: "Cambios desde la última sincronización"});
     expect(within(history).getAllByRole("listitem")).toHaveLength(4);
-    expect(container).toHaveTextContent("42,50");
-    expect(container).toHaveTextContent("09/09/2026");
-    expect(container).toHaveTextContent("Sin dato");
+    expect(within(history).getByLabelText(/Importe\. Valor anterior: 40,00.*Valor actual: 42,50/)).toHaveTextContent(/40,00.*42,50/);
+    expect(within(history).getByLabelText("Fecha. Valor anterior: 08/09/2026. Valor actual: 09/09/2026.")).toHaveTextContent(/08\/09\/2026.*09\/09\/2026/);
+    expect(within(history).getByLabelText("Fecha. Valor anterior: Sin dato. Valor actual: 10/09/2026.")).toHaveTextContent(/Sin dato.*10\/09\/2026/);
     expect(within(history).getByLabelText("Tipo. Valor anterior: Ingreso. Valor actual: Gasto.")).toBeVisible();
     expect(history).not.toHaveTextContent(/income|expense/);
     expect(reviewInlineDisplayValue("date", "")).toBe("Sin fecha");
     expect(reviewInlineDisplayValue("kind", "income")).toBe("Ingreso");
     rerender(<ReviewTransactionCard item={reviewItem} privateAmounts preparationKey="prepared" />);
     expect(container).toHaveTextContent("••••••");
-    expect(container).not.toHaveTextContent("42,50");
+    expect(container).not.toHaveTextContent(/40,00|42,50/);
+    expect(within(container).queryByLabelText(/40,00|42,50/)).toBeNull();
   });
 
   it("keeps attention separate from blocking and lets a chronological row render its own issues", () => {

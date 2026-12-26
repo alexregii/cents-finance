@@ -22,6 +22,11 @@ fn db() -> Connection {
     db
 }
 
+pub(super) fn transaction_count(db: &Connection) -> i64 {
+    db.query_row("SELECT COUNT(*) FROM ledger_transaction", [], |r| r.get(0))
+        .unwrap()
+}
+
 fn database_state(connection: &Connection) -> DatabaseState {
     let transactions = connection
         .prepare(
@@ -73,12 +78,7 @@ fn transfers_post_adapter_matches_django_success_envelope_and_persists_both_legs
     assert_eq!(rows[0]["account"]["balance"], 0.0);
     assert_eq!(rows[1]["kind"], "transfer_out");
     assert_eq!(rows[1]["signed_amount"], -25.5);
-    let stored: i64 = db
-        .query_row("SELECT COUNT(*) FROM ledger_transaction", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(stored, 2);
+    assert_eq!(transaction_count(&db), 2);
     assert_versions(&db, 2, 0);
 }
 
@@ -94,12 +94,7 @@ fn transfers_post_adapter_rejects_bad_payload_without_writes() {
     assert_eq!(response.body["ok"], false);
     assert!(response.body["errors"]["amount"].is_array());
     assert!(response.body["errors"]["target_account"].is_array());
-    let stored: i64 = db
-        .query_row("SELECT COUNT(*) FROM ledger_transaction", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(stored, 0);
+    assert_eq!(transaction_count(&db), 0);
 }
 
 const TRANSFER: TransferInput<'static> = TransferInput {
@@ -191,14 +186,12 @@ fn create_transfer_is_symmetric_uuid_v4_and_keeps_booking_dates() {
     let (out, incoming, group) = create_transfer(
         &mut db,
         TransferInput {
-            source_account: 1,
-            target_account: 2,
             amount_cents: 1234,
             date: "2026-03-31",
             target_date: Some("2026-04-01"),
             description: "\x1cInternal\x1f",
             notes: "note",
-            source: "manual",
+            ..TRANSFER
         },
     )
     .unwrap();
@@ -284,20 +277,9 @@ fn service_composes_as_savepoint_and_outer_rollback_remains_owned_by_caller() {
     let mut db = db();
     let mut outer = db.transaction().unwrap();
     create_transfer(&mut outer, TRANSFER).unwrap();
-    assert_eq!(
-        outer
-            .query_row("SELECT COUNT(*) FROM ledger_transaction", [], |r| r
-                .get::<_, i64>(0))
-            .unwrap(),
-        2
-    );
+    assert_eq!(transaction_count(&outer), 2);
     outer.rollback().unwrap();
-    assert_eq!(
-        db.query_row("SELECT COUNT(*) FROM ledger_transaction", [], |r| r
-            .get::<_, i64>(0))
-            .unwrap(),
-        0
-    );
+    assert_eq!(transaction_count(&db), 0);
     assert_versions(&db, 0, 0);
 }
 
@@ -360,20 +342,9 @@ fn banking_transfer_and_fee_links_compose_in_the_callers_transaction() {
     let mut outer = db.transaction().unwrap();
     let (out, incoming, _) = create_transfer(&mut outer, BANK_TRANSFER).unwrap();
     link_transfer_and_fee(&outer, out, incoming);
-    assert_eq!(
-        outer
-            .query_row("SELECT COUNT(*) FROM ledger_transaction", [], |r| r
-                .get::<_, i64>(0))
-            .unwrap(),
-        3
-    );
+    assert_eq!(transaction_count(&outer), 3);
     outer.rollback().unwrap();
-    assert_eq!(
-        db.query_row("SELECT COUNT(*) FROM ledger_transaction", [], |r| r
-            .get::<_, i64>(0))
-            .unwrap(),
-        0
-    );
+    assert_eq!(transaction_count(&db), 0);
     let pending: i64 = db
         .query_row(
             "SELECT COUNT(*) FROM ledger_banktransaction
@@ -418,12 +389,7 @@ fn rejected_transfer_and_archive_leave_database_unchanged() {
     )
     .unwrap_err();
     assert!(err.to_string().contains("diferentes"));
-    assert_eq!(
-        db.query_row("SELECT COUNT(*) FROM ledger_transaction", [], |r| r
-            .get::<_, i64>(0))
-            .unwrap(),
-        0
-    );
+    assert_eq!(transaction_count(&db), 0);
 
     let expense = 1;
     native::movement(
@@ -556,6 +522,18 @@ fn reopening_restores_consumed_recurring_reserve_exactly() {
     );
 }
 
+fn assert_imported_reserve_unchanged(db: &Connection, id: i64) {
+    assert_eq!(
+        objective_state(db),
+        ("20.25".into(), 8, "2027-03-15".into(), "50".into())
+    );
+    assert_eq!(
+        occurrence_state(db, id),
+        (Some(4), "10".into(), Some(3), "confirmed".into())
+    );
+    assert_import(db, id, false, "imported", "completed");
+}
+
 #[test]
 fn silently_ignored_reserve_writes_cannot_release_an_imported_charge() {
     for target in [
@@ -577,15 +555,7 @@ fn silently_ignored_reserve_writes_cannot_release_an_imported_charge() {
             "{target}"
         );
         assert_eq!(database_state(&db), before);
-        assert_eq!(
-            objective_state(&db),
-            ("20.25".into(), 8, "2027-03-15".into(), "50".into())
-        );
-        assert_eq!(
-            occurrence_state(&db, id),
-            (Some(4), "10".into(), Some(3), "confirmed".into())
-        );
-        assert_import(&db, id, false, "imported", "completed");
+        assert_imported_reserve_unchanged(&db, id);
     }
 }
 
@@ -605,15 +575,7 @@ fn failure_after_reserve_restoration_rolls_back_every_side_effect() {
         "{error}"
     );
     assert_eq!(database_state(&db), before);
-    assert_eq!(
-        objective_state(&db),
-        ("20.25".into(), 8, "2027-03-15".into(), "50".into())
-    );
-    assert_eq!(
-        occurrence_state(&db, id),
-        (Some(4), "10".into(), Some(3), "confirmed".into())
-    );
-    assert_import(&db, id, false, "imported", "completed");
+    assert_imported_reserve_unchanged(&db, id);
 }
 
 #[test]
@@ -775,10 +737,5 @@ fn reopening_active_banking_transfer_removes_fee_and_resets_origins() {
         .unwrap(),
         1
     );
-    assert_eq!(
-        db.query_row("SELECT COUNT(*) FROM ledger_transaction", [], |r| r
-            .get::<_, i64>(0))
-            .unwrap(),
-        0
-    );
+    assert_eq!(transaction_count(&db), 0);
 }

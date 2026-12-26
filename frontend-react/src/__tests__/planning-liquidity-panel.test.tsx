@@ -232,6 +232,7 @@ describe("PlanningLiquidityPanel", () => {
     renderForecast(forecastAccount(missing));
     expect(await screen.findByText(/Primer déficit|No se puede calcular el saldo/)).toHaveTextContent("No se puede calcular el saldo.");
     expect(screen.queryByText(/Saldo mínimo|Primer déficit|0,00/)).toBeNull();
+    expect(screen.queryByRole("button", {name: /^Ver detalle diario/})).toBeNull();
     expect(screen.queryByRole("table", {hidden: true})).toBeNull();
   });
 
@@ -254,17 +255,33 @@ describe("PlanningLiquidityPanel", () => {
     expect(apiMock.liquidity).toHaveBeenCalledTimes(2);
   });
 
-  it("retries failed forecasts without showing stale data", async () => {
+  it("retries an initial forecast failure", async () => {
     apiMock.liquidity.mockRejectedValueOnce(new Error("Fallo simulado de la previsión."))
       .mockResolvedValueOnce(forecast(forecastAccount()));
     render(<PlanningLiquidityPanel today={today} accounts={[account]} routeKey={routeKey} navigate={vi.fn()} />);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Fallo simulado de la previsión.");
     expect(alert).toHaveTextContent("No se muestra una previsión guardada.");
-    expect(screen.queryByText(/999[.,]999/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Primer déficit|Saldo mínimo/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", {name: "Reintentar"}));
     expect(await screen.findByText(/Primer déficit:/)).toBeInTheDocument();
     expect(apiMock.liquidity).toHaveBeenCalledTimes(2);
+  });
+
+  it("hides the previous deficit after a failed refresh and shows the new forecast on retry", async () => {
+    renderForecast(forecastAccount());
+    expect(await screen.findByText(/Primer déficit:/)).toBeVisible();
+    apiMock.liquidity.mockRejectedValueOnce(new Error("Sin conexión."))
+      .mockResolvedValueOnce(forecast(forecastAccount({
+        starting_balance: 5, minimum_balance: 5, first_deficit_date: null, daily_series: [dailyPoint(today, 5, 5)],
+      })));
+    fireEvent.click(screen.getByRole("button", {name: "Actualizar previsión"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sin conexión.");
+    expect(screen.queryByText(/Primer déficit|Saldo mínimo|por debajo de cero/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Reintentar"}));
+    expect(await screen.findByText(/No se prevé saldo negativo/)).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(apiMock.liquidity).toHaveBeenCalledTimes(3);
   });
 
   it("restores the selected day without a second read and keeps unsubmitted changes", async () => {

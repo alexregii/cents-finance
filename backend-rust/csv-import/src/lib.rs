@@ -1,6 +1,6 @@
 //! CSV upload parsing and review-queue persistence for Django's SQLite schema.
-use chrono::{NaiveDate, NaiveDateTime};
-use csv::{ByteRecord, ReaderBuilder};
+use chrono::{Datelike, NaiveDate, NaiveDateTime};
+use csv::ReaderBuilder;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 #[path = "../../src/legacy_duplicates.rs"]
 mod legacy_duplicates;
@@ -49,6 +49,7 @@ pub enum ImportError {
 }
 
 pub const MAX_UPLOAD_BYTES: usize = 5 * 1024 * 1024;
+const MALFORMED: &str = "El CSV contiene una celda demasiado grande o una fila mal formada.";
 const MAX_CSV_FIELD_CHARS: usize = 131_072;
 
 impl std::fmt::Display for ImportError {
@@ -98,33 +99,26 @@ pub fn parse_csv_upload(
         .map_err(|_| fail("El archivo debe estar codificado en UTF-8."))?
         .trim_start_matches('\u{feff}');
     let (csv_bytes, delimiter) = prepare_csv(text, &profile.delimiter)?;
-    let mut reader = ReaderBuilder::new()
+    let mut records = ReaderBuilder::new()
         .delimiter(delimiter)
-        .has_headers(true)
+        .has_headers(false)
         .quoting(true)
         .double_quote(true)
         .flexible(true)
-        .from_reader(csv_bytes.as_slice());
-    let raw_headers = reader
-        .byte_headers()
+        .from_reader(csv_bytes.as_slice())
+        .into_records();
+    let headers = records
+        .next()
+        .transpose()
         .map_err(|_| fail("La fila de encabezados del CSV no es válida."))?
-        .clone();
-    let headers: Vec<String> = raw_headers
-        .iter()
-        .map(decode_csv_field)
-        .collect::<Result<_, _>>()?;
+        .unwrap_or_default();
     if headers
         .iter()
         .any(|field| field.chars().count() > MAX_CSV_FIELD_CHARS)
     {
-        return Err(fail(
-            "El CSV contiene una celda demasiado grande o una fila mal formada.",
-        ));
+        return Err(fail(MALFORMED));
     }
-    let normalized: Vec<_> = headers
-        .iter()
-        .map(|header| normalize_header(header))
-        .collect();
+    let normalized: Vec<_> = headers.iter().map(normalize_header).collect();
     if headers.is_empty() || normalized.iter().any(String::is_empty) {
         return Err(fail(
             "El CSV debe incluir una fila de encabezados no vacía.",
@@ -135,11 +129,7 @@ pub fn parse_csv_upload(
             "El CSV contiene encabezados repetidos; renómbralos para que cada columna sea inequívoca.",
         ));
     }
-    let header_index: HashMap<_, _> = headers
-        .iter()
-        .enumerate()
-        .map(|(i, h)| (h.to_owned(), i))
-        .collect();
+    let header_index: HashMap<_, _> = headers.iter().enumerate().map(|(i, h)| (h, i)).collect();
     let mut required = vec![
         profile.amount_column.as_str(),
         profile.date_column.as_str(),
@@ -180,41 +170,32 @@ pub fn parse_csv_upload(
     let legacy = legacy_duplicates::by_account(&tx, account_id, |s| {
         parse_amount(s, 0).ok().map(|(value, _)| value)
     })?;
-    for (index, record) in reader.byte_records().enumerate() {
+    for (index, record) in records.enumerate() {
         let row_number = index + 2;
-        let record = record.map_err(|_| {
-            fail("El CSV contiene una celda demasiado grande o una fila mal formada.")
-        })?;
-        if record.iter().any(|field| {
-            decode_csv_field(field).is_ok_and(|s| s.chars().count() > MAX_CSV_FIELD_CHARS)
-        }) {
-            return Err(fail(
-                "El CSV contiene una celda demasiado grande o una fila mal formada.",
-            ));
+        let record = record.map_err(|_| fail(MALFORMED))?;
+        if record
+            .iter()
+            .any(|field| field.chars().count() > MAX_CSV_FIELD_CHARS)
+        {
+            return Err(fail(MALFORMED));
         }
         if record.len() > headers.len() {
             return Err(fail(format!(
                 "La fila {row_number} contiene más columnas que el encabezado."
             )));
         }
-        let cell = |column: &str| -> Result<String, ImportError> {
-            let i = *header_index.get(column).ok_or_else(|| {
-                fail(format!(
-                    "La fila {row_number} no contiene el valor de “{column}”."
-                ))
-            })?;
-            record
-                .get(i)
+        let optional_cell = |column: &str| header_index.get(column).and_then(|i| record.get(*i));
+        let cell = |column: &str| {
+            optional_cell(column)
+                .map(|s| s.trim_matches(is_python_whitespace))
                 .ok_or_else(|| {
                     fail(format!(
                         "La fila {row_number} no contiene el valor de “{column}”."
                     ))
                 })
-                .and_then(decode_csv_field)
-                .map(|value| value.trim_matches(is_python_whitespace).to_owned())
         };
         let raw_amount = cell(&profile.amount_column)?;
-        let (amount, amount_text) = parse_amount(&raw_amount, row_number)?;
+        let (amount, amount_text) = parse_amount(raw_amount, row_number)?;
         if amount.unsigned_abs() > 99_999_999_999_999 {
             return Err(fail(format!(
                 "La fila {row_number} tiene un importe fuera del rango permitido."
@@ -226,20 +207,18 @@ pub fn parse_csv_upload(
         let kind = if amount < 0 { "expense" } else { "income" };
         let abs_text = amount_text.trim_start_matches(['-', '+']).to_owned();
         let date_value = cell(&profile.date_column)?;
-        let date = parse_date(&date_value, &profile.date_format)?;
+        let date = parse_date(date_value, &profile.date_format)?;
         let description: String = cell(&profile.description_column)?
             .chars()
             .take(180)
             .collect();
-        let category_name = optional_cell(&record, &header_index, &profile.category_column);
-        let subcategory_name = optional_cell(&record, &header_index, &profile.subcategory_column);
-        let category_id =
-            get_or_create_import_category(&tx, kind, &category_name, &subcategory_name).map_err(
-                |error| match error {
-                    ImportError::Invalid(message) => fail(format!("Fila {row_number}: {message}")),
-                    database => database,
-                },
-            )?;
+        let category_name = optional_cell(&profile.category_column).unwrap_or_default();
+        let subcategory_name = optional_cell(&profile.subcategory_column).unwrap_or_default();
+        let category_id = get_or_create_import_category(&tx, kind, category_name, subcategory_name)
+            .map_err(|error| match error {
+                ImportError::Invalid(message) => fail(format!("Fila {row_number}: {message}")),
+                database => database,
+            })?;
         let fingerprint =
             transaction_fingerprint(account_id, &date, &description, amount.abs(), kind);
         let existing: bool = tx.query_row(
@@ -342,36 +321,15 @@ fn prepare_csv(text: &str, delimiter: &str) -> Result<(Vec<u8>, u8), ImportError
             } else {
                 field_start = false;
                 if after_quote {
-                    return Err(fail(
-                        "El CSV contiene una celda demasiado grande o una fila mal formada.",
-                    ));
+                    return Err(fail(MALFORMED));
                 }
             }
         }
     }
     if quoted {
-        return Err(fail(
-            "El CSV contiene una celda demasiado grande o una fila mal formada.",
-        ));
+        return Err(fail(MALFORMED));
     }
     Ok((output, marker))
-}
-fn decode_csv_field(bytes: &[u8]) -> Result<String, ImportError> {
-    std::str::from_utf8(bytes)
-        .map(str::to_owned)
-        .map_err(|_| fail("El CSV no es UTF-8 válido."))
-}
-fn optional_cell(row: &ByteRecord, headers: &HashMap<String, usize>, column: &str) -> String {
-    if column.is_empty() {
-        return String::new();
-    }
-    headers
-        .get(column)
-        .and_then(|i| row.get(*i))
-        .and_then(|value| decode_csv_field(value).ok())
-        .unwrap_or_default()
-        .trim()
-        .to_owned()
 }
 fn normalized_name(s: &str) -> Result<String, ImportError> {
     let v = s.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -402,9 +360,7 @@ pub fn get_or_create_import_category(
     if child_name.is_empty() {
         return Ok(Some(parent_id));
     }
-    Ok(Some(
-        category_id(tx, &child_name, kind, Some(parent_id))?.expect("nonempty category"),
-    ))
+    category_id(tx, &child_name, kind, Some(parent_id))
 }
 fn category_id(
     tx: &rusqlite::Transaction<'_>,
@@ -415,9 +371,22 @@ fn category_id(
     if name.is_empty() {
         return Ok(None);
     }
-    let found=tx.query_row("SELECT id FROM ledger_category WHERE lower(name)=lower(?1) AND kind=?2 AND parent_id IS ?3 ORDER BY id LIMIT 1",params![name,kind,parent],|r|r.get(0)).optional()?;
-    if found.is_some() {
-        return Ok(found);
+    let found = tx
+        .query_row(
+            "SELECT id, active FROM ledger_category
+         WHERE lower(name)=lower(?1) AND kind=?2 AND parent_id IS ?3
+         ORDER BY active DESC,id LIMIT 1",
+            params![name, kind, parent],
+            |r| Ok((r.get(0)?, r.get::<_, bool>(1)?)),
+        )
+        .optional()?;
+    if let Some((id, active)) = found {
+        if !active {
+            return Err(fail(
+                "La categoría seleccionada no está disponible para esta fila.",
+            ));
+        }
+        return Ok(Some(id));
     }
     let color = match parent {
         Some(id) => tx.query_row("SELECT color FROM ledger_category WHERE id=?1", [id], |r| {
@@ -435,43 +404,25 @@ fn category_id(
 }
 
 fn parse_date(value: &str, format: &str) -> Result<String, ImportError> {
-    let converted = python_date_format(format)?;
-    let original_value = value;
-    let (value, converted) = apply_python_date_defaults(value, format, &converted);
-    NaiveDate::parse_from_str(&value, &converted)
-        .map(|date| date.format("%Y-%m-%d").to_string())
-        .or_else(|_| {
-            NaiveDateTime::parse_from_str(&value, &converted)
-                .map(|date_time| date_time.date().format("%Y-%m-%d").to_string())
-        })
-        .map_err(|_| {
+    let (converted, directives) = python_date_format(format)?;
+    let (input, converted) = apply_python_date_defaults(value, &directives, converted);
+    NaiveDate::parse_from_str(&input, &converted)
+        .or_else(|_| NaiveDateTime::parse_from_str(&input, &converted).map(|t| t.date()))
+        .ok()
+        .filter(|date| (1..=9999).contains(&date.year()))
+        .map(|date| date.to_string())
+        .ok_or_else(|| {
             fail(format!(
-                "time data '{}' does not match format '{format}'",
-                original_value
+                "time data '{value}' does not match format '{format}'"
             ))
         })
 }
 
 fn apply_python_date_defaults(
     value: &str,
-    python_format: &str,
-    chrono_format: &str,
+    directives: &[char],
+    mut format: String,
 ) -> (String, String) {
-    let mut directives = Vec::new();
-    let mut chars = python_format.chars();
-    while let Some(c) = chars.next() {
-        if c == '%'
-            && let Some(directive) = chars.next()
-        {
-            if directive == 'O'
-                && let Some(alternative) = chars.next()
-            {
-                directives.push(alternative);
-            } else if directive != '%' && directive != 'O' {
-                directives.push(directive);
-            }
-        }
-    }
     let has_calendar_year = directives
         .iter()
         .any(|d| matches!(d, 'Y' | 'y' | 'x' | 'c' | 'C'));
@@ -487,7 +438,6 @@ fn apply_python_date_defaults(
         .any(|d| matches!(d, 'U' | 'W' | 'G' | 'V'));
     let has_any_calendar_date = has_calendar_year || has_month || has_day || has_ordinal;
     let mut value = value.to_owned();
-    let mut format = chrono_format.to_owned();
 
     if !has_any_calendar_date && !has_week {
         value = format!("1900-01-01 {value}");
@@ -505,17 +455,15 @@ fn apply_python_date_defaults(
             value.push_str("-01");
             format.push_str("-%d");
         }
-    } else if !has_calendar_year
-        && ((!has_week && has_ordinal)
-            || (has_week && !directives.iter().any(|d| matches!(d, 'G' | 'V'))))
-    {
+    } else if !has_calendar_year && !directives.iter().any(|d| matches!(d, 'G' | 'V')) {
         value = format!("1900 {value}");
         format = format!("%Y {format}");
     }
     (value, format)
 }
 
-fn python_date_format(format: &str) -> Result<String, ImportError> {
+fn python_date_format(format: &str) -> Result<(String, Vec<char>), ImportError> {
+    let mut directives = Vec::new();
     let mut out = String::new();
     let mut chars = format.chars();
     while let Some(c) = chars.next() {
@@ -547,34 +495,14 @@ fn python_date_format(format: &str) -> Result<String, ImportError> {
                 "'E{alternative}' is a bad directive in format '{format}'"
             )));
         }
+        directives.push(d);
         let converted = match d {
-            'Y' => "%Y",
-            'y' => "%y",
-            'm' => "%m",
-            'd' => "%d",
-            'e' => "%e",
-            'b' => "%b",
-            'B' => "%B",
-            'j' => "%j",
-            'a' => "%a",
-            'A' => "%A",
-            'w' => "%w",
-            'u' => "%u",
-            'U' => "%U",
-            'W' => "%W",
-            'G' => "%G",
-            'V' => "%V",
-            'H' => "%H",
-            'k' => "%k",
-            'I' => "%I",
-            'l' => "%l",
-            'p' => "%p",
-            'P' => "%P",
-            'M' => "%M",
-            'S' => "%S",
-            'f' => "%f",
-            'z' => "%z",
-            'Z' => "%Z",
+            'Y' | 'y' | 'm' | 'd' | 'e' | 'b' | 'B' | 'j' | 'a' | 'A' | 'w' | 'u' | 'U' | 'W'
+            | 'G' | 'V' | 'H' | 'k' | 'I' | 'l' | 'p' | 'P' | 'M' | 'S' | 'f' | 'z' | 'Z' | '%' => {
+                out.push('%');
+                out.push(d);
+                continue;
+            }
             'c' => "%a %b %e %H:%M:%S %Y",
             'C' => "%m/%d/%y",
             'x' => "%m/%d/%y",
@@ -582,7 +510,6 @@ fn python_date_format(format: &str) -> Result<String, ImportError> {
             'R' => "%H:%M",
             'T' => "%H:%M:%S",
             'r' => "%I:%M:%S %p",
-            '%' => "%%",
             _ => {
                 return Err(fail(format!(
                     "'{d}' is a bad directive in format '{format}'"
@@ -591,12 +518,18 @@ fn python_date_format(format: &str) -> Result<String, ImportError> {
         };
         out.push_str(converted);
     }
-    Ok(out)
+    Ok((out, directives))
 }
 
 fn parse_amount(raw: &str, row: usize) -> Result<(i128, String), ImportError> {
     let err = || fail(format!("La fila {row} tiene un importe no válido."));
-    let mut value = raw.replace('€', "").trim().to_owned();
+    let raw = raw.trim();
+    let mut value = match raw.split_once('€') {
+        None => raw.to_owned(),
+        Some((amount, "")) => amount.trim_end().to_owned(),
+        Some((sign @ ("" | "-" | "+"), amount)) => format!("{sign}{}", amount.trim_start()),
+        _ => return Err(err()),
+    };
     if value.contains(' ') || value.contains('\u{a0}') {
         let v = value.replace('\u{a0}', " ");
         let i = v.rfind([',', '.']);
@@ -710,6 +643,12 @@ mod tests {
         assert_eq!(parse_amount("1,234.56", 2).unwrap().0, 123456);
         assert_eq!(parse_amount("1 234,5600", 2).unwrap().0, 123456);
         assert!(parse_amount("1 23,45", 2).is_err());
+        for v in ["-1€2.34", "1€2€3", "€123€", "1.€2", "123€4"] {
+            assert!(parse_amount(v, 2).is_err(), "{v}");
+        }
+        for v in ["-€1.23", "€-1,23", "-1,23 €", "-1.23€"] {
+            assert_eq!(parse_amount(v, 2).unwrap().0, -123);
+        }
         assert!(
             parse_amount("1.001", 2)
                 .unwrap_err()
@@ -717,6 +656,30 @@ mod tests {
                 .contains("decimales")
         );
     }
+    #[test]
+    fn disabled_categories_cannot_be_reused_by_name() {
+        let mut db = Connection::open_in_memory().unwrap();
+        let tx = db.transaction().unwrap();
+        tx.execute_batch("CREATE TABLE ledger_category (id INTEGER PRIMARY KEY, name, kind, parent_id, active, color, icon, exclude_from_analytics, sort_order, is_favorite, merged_into_id, deactivated_at);
+            INSERT INTO ledger_category(id,name,kind,parent_id,active,color) VALUES
+            (1, 'Cafe','expense',NULL,0,'blue'),(2,'Food','expense',NULL,1,'red'),
+            (3,'Tea','expense',2,0,'red')").unwrap();
+        let get = |parent, child| get_or_create_import_category(&tx, "expense", parent, child);
+        for (root, child) in [("CAFE", ""), ("Cafe", "New"), ("Food", "tea")] {
+            assert!(matches!(get(root, child), Err(ImportError::Invalid(_))));
+        }
+        assert_eq!(get("Food", "").unwrap(), Some(2));
+        assert_eq!(get("Food", "Lunch").unwrap(), Some(4));
+        assert_eq!(get("Food", "Lunch").unwrap(), Some(4));
+        assert_eq!(
+            tx.query_row("SELECT color FROM ledger_category WHERE id=4", [], |row| {
+                row.get::<_, String>(0)
+            })
+            .unwrap(),
+            "red"
+        );
+    }
+
     #[test]
     fn fingerprint_matches_django_normalization() {
         assert_eq!(
@@ -760,6 +723,21 @@ mod tests {
             "2026-06-10"
         );
         assert_eq!(parse_date("06/10/26", "%OC").unwrap(), "2026-06-10");
+        for bad in ["%O", "%OY", "%EY", "%E", "%Q", "%"] {
+            assert!(python_date_format(bad).is_err(), "{bad}");
+        }
+        for (v, f, day) in [
+            ("%Y", "%%Y", "1900-01-01"),
+            ("032", "%j", "1900-02-01"),
+            ("01 1", "%W %w", "1900-01-01"),
+            ("01 0", "%U %w", "1900-01-07"),
+        ] {
+            assert_eq!(parse_date(v, f).unwrap(), day);
+        }
+        assert!(parse_date("0000-01-01", "%Y-%m-%d").is_err());
+        for day in ["0001-01-01", "9999-12-31"] {
+            assert_eq!(parse_date(day, "%Y-%m-%d").unwrap(), day);
+        }
         assert!(
             parse_date("2026-06-10", "%Y-%m-%d%Q")
                 .unwrap_err()
@@ -778,16 +756,7 @@ mod tests {
             .flexible(true)
             .from_reader(rewritten.as_slice());
         assert_eq!(
-            decode_csv_field(
-                reader
-                    .byte_records()
-                    .next()
-                    .unwrap()
-                    .unwrap()
-                    .get(1)
-                    .unwrap()
-            )
-            .unwrap(),
+            reader.records().next().unwrap().unwrap().get(1).unwrap(),
             "línea uno\nlínea dos"
         );
 

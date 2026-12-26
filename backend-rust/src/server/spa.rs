@@ -53,35 +53,33 @@ pub(super) fn serve(method: &str, request_path: &str, root: &Path) -> Option<Htt
     }
 
     if relative.as_os_str().is_empty() {
-        return Some(serve_index(method, &canonical_root));
+        return Some(serve_index(&canonical_root));
     }
 
     if relative == Path::new("manifest.webmanifest")
         || relative == Path::new("manifest.es.webmanifest")
     {
         return Some(serve_exact(
-            method,
             &canonical_root,
             &relative,
-            "application/manifest+json",
+            Some("application/manifest+json"),
             REVALIDATE_CACHE,
         ));
     }
     if relative == Path::new("sw.js") {
         return Some(serve_exact(
-            method,
             &canonical_root,
             Path::new("sw.js"),
-            "text/javascript; charset=utf-8",
+            Some("text/javascript; charset=utf-8"),
             NO_STORE_SW_CACHE,
         ));
     }
     if relative.starts_with("assets") {
-        return Some(serve_static_file(
-            method,
+        return Some(serve_exact(
             &canonical_root,
             &relative,
-            Some(IMMUTABLE_CACHE),
+            None,
+            IMMUTABLE_CACHE,
         ));
     }
 
@@ -94,7 +92,7 @@ pub(super) fn serve(method: &str, request_path: &str, root: &Path) -> Option<Htt
             return Some(http::not_found());
         }
         if canonical.is_file() {
-            return Some(serve_canonical_file(method, &canonical, None));
+            return Some(serve_canonical_file(&canonical, None));
         }
     }
 
@@ -102,7 +100,7 @@ pub(super) fn serve(method: &str, request_path: &str, root: &Path) -> Option<Htt
     if has_file_extension(&relative) {
         return Some(http::not_found());
     }
-    Some(serve_index(method, &canonical_root))
+    Some(serve_index(&canonical_root))
 }
 
 fn sanitize_request_path(request_path: &str) -> Option<PathBuf> {
@@ -151,21 +149,19 @@ fn has_file_extension(path: &Path) -> bool {
         .is_some_and(|name| name.contains('.'))
 }
 
-fn serve_index(method: &str, canonical_root: &Path) -> HttpResponse {
+fn serve_index(canonical_root: &Path) -> HttpResponse {
     serve_exact(
-        method,
         canonical_root,
         Path::new("index.html"),
-        "text/html; charset=utf-8",
+        Some("text/html; charset=utf-8"),
         REVALIDATE_CACHE,
     )
 }
 
 fn serve_exact(
-    method: &str,
     canonical_root: &Path,
     relative: &Path,
-    content_type: &str,
+    content_type: Option<&str>,
     cache_control: &str,
 ) -> HttpResponse {
     let Ok(canonical) = canonical_root.join(relative).canonicalize() else {
@@ -174,29 +170,13 @@ fn serve_exact(
     if !canonical.starts_with(canonical_root) || !canonical.is_file() {
         return http::not_found();
     }
-    build_file_response(method, &canonical, content_type, cache_control)
-}
-
-fn serve_static_file(
-    method: &str,
-    canonical_root: &Path,
-    relative: &Path,
-    cache_override: Option<&str>,
-) -> HttpResponse {
-    let Ok(canonical) = canonical_root.join(relative).canonicalize() else {
-        return http::not_found();
-    };
-    if !canonical.starts_with(canonical_root) || !canonical.is_file() {
-        return http::not_found();
+    match content_type {
+        Some(content_type) => build_file_response(&canonical, content_type, cache_control),
+        None => serve_canonical_file(&canonical, Some(cache_control)),
     }
-    serve_canonical_file(method, &canonical, cache_override)
 }
 
-fn serve_canonical_file(
-    method: &str,
-    canonical: &Path,
-    cache_override: Option<&str>,
-) -> HttpResponse {
+fn serve_canonical_file(canonical: &Path, cache_override: Option<&str>) -> HttpResponse {
     let Some(content_type) = allowed_content_type(canonical) else {
         return http::not_found();
     };
@@ -205,20 +185,15 @@ fn serve_canonical_file(
     } else {
         STATIC_CACHE
     });
-    build_file_response(method, canonical, content_type, cache_control)
+    build_file_response(canonical, content_type, cache_control)
 }
 
-fn build_file_response(
-    method: &str,
-    canonical: &Path,
-    content_type: &str,
-    cache_control: &str,
-) -> HttpResponse {
+fn build_file_response(canonical: &Path, content_type: &str, cache_control: &str) -> HttpResponse {
     let Ok(bytes) = fs::read(canonical) else {
         return http::not_found();
     };
-    let body = if method == "HEAD" { Vec::new() } else { bytes };
-    http::bytes(body, content_type).with_header(header("Cache-Control", cache_control))
+    // tiny_http omits the HEAD body after computing the response headers.
+    http::bytes(bytes, content_type).with_header(header("Cache-Control", cache_control))
 }
 
 fn allowed_content_type(path: &Path) -> Option<&'static str> {
@@ -244,4 +219,27 @@ fn allowed_content_type(path: &Path) -> Option<&'static str> {
         "txt" => Some("text/plain; charset=utf-8"),
         _ => None,
     }
+}
+
+#[test]
+fn head_preserves_get_length_for_index_and_assets() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("assets")).unwrap();
+    fs::write(root.join("index.html"), "<!doctype html><h1>Cents</h1>").unwrap();
+    fs::write(root.join("assets/app.js"), "app();").unwrap();
+    for (path, len) in [("/", 29), ("/accounts/42", 29), ("/assets/app.js", 6)] {
+        for method in ["GET", "HEAD"] {
+            let response = serve(method, path, root).unwrap();
+            assert_eq!(response.status_code().0, 200);
+            assert_eq!(response.data_length(), Some(len), "{method} {path}");
+        }
+    }
+    assert_eq!(
+        serve("GET", "/assets/missing", root)
+            .unwrap()
+            .status_code()
+            .0,
+        404
+    );
 }

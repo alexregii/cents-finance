@@ -85,17 +85,9 @@ fn export_excel(
     }: RouteInput<'_>,
 ) -> HttpResponse {
     // Never silently turn a filtered download into a full-ledger export.
-    if query
-        .split('&')
-        .filter(|part| !part.is_empty())
-        .any(|part| {
-            let name = part.split_once('=').map_or(part, |(key, _)| key);
-            form_decode(name).as_deref() != Some("transaction_ids")
-        })
-    {
+    let Ok(transaction_ids) = selected_transaction_ids(query) else {
         return failure(400, "Filtro de exportación no admitido.");
-    }
-    let transaction_ids = selected_transaction_ids(query);
+    };
     let transaction = match connection.transaction_with_behavior(TransactionBehavior::Deferred) {
         Ok(transaction) => transaction,
         Err(_) => return internal_error(),
@@ -143,7 +135,7 @@ fn attachment_download(
     let root = media_root(database);
     let file_path = match resolve_media_file(&root, &stored_path) {
         Ok(path) => path,
-        Err(MediaPathError::Unsafe) => return bad_file_path(),
+        Err(MediaPathError::Unsafe) => return super::raw_html(400, "<h1>Bad Request</h1>"),
         Err(MediaPathError::Unavailable) => return internal_error(),
     };
     let bytes = match cents_storage::read(cents_storage::MEDIA, file_path) {
@@ -157,16 +149,16 @@ fn attachment_download(
     http::download(http::bytes(bytes, "application/octet-stream"), &filename)
 }
 
-fn selected_transaction_ids(query: &str) -> Option<String> {
+fn selected_transaction_ids(query: &str) -> Result<Option<String>, ()> {
     let mut selected = None;
     for pair in query.split('&').filter(|pair| !pair.is_empty()) {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        let key = form_decode(key).unwrap_or_else(|| key.replace('+', " "));
-        if key == "transaction_ids" {
-            selected = Some(form_decode(value).unwrap_or_else(|| value.replace('+', " ")));
+        if form_decode(key).as_deref() != Some("transaction_ids") {
+            return Err(());
         }
+        selected = Some(form_decode(value).unwrap_or_else(|| value.replace('+', " ")));
     }
-    selected
+    Ok(selected)
 }
 
 #[derive(Debug)]
@@ -201,38 +193,34 @@ pub(super) fn resolve_media_file(
     Ok(canonical)
 }
 
-fn bad_file_path() -> HttpResponse {
-    super::raw_html(400, "<h1>Bad Request</h1>")
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
         MediaPathError, http::attachment_disposition, resolve_media_file, selected_transaction_ids,
     };
-    use std::{
-        fs,
-        path::PathBuf,
-        sync::atomic::{AtomicU64, Ordering},
-    };
-
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+    use std::fs;
 
     #[test]
     fn export_query_values_follow_django_get_and_decode_rules() {
-        assert_eq!(selected_transaction_ids(""), None);
-        assert_eq!(
-            selected_transaction_ids("transaction_ids=1%2C2&transaction_ids=3"),
-            Some("3".into())
-        );
-        assert_eq!(
-            selected_transaction_ids("transaction_ids=1%2C+2"),
-            Some("1, 2".into())
-        );
-        assert_eq!(
-            selected_transaction_ids("transaction_ids=%ZZ"),
-            Some("%ZZ".into())
-        );
+        assert_eq!(selected_transaction_ids(""), Ok(None));
+        assert_eq!(selected_transaction_ids("&&"), Ok(None));
+        for (query, expected) in [
+            ("transaction_ids=1%2C2&transaction_ids=3", "3"),
+            ("transaction_ids=1%2C+2", "1, 2"),
+            ("transaction_ids=%ZZ", "%ZZ"),
+            ("transaction_ids", ""),
+            ("transaction_ids=1&transaction_ids=", ""),
+            ("&transaction%5Fids=2&", "2"),
+        ] {
+            assert_eq!(selected_transaction_ids(query), Ok(Some(expected.into())));
+        }
+        for query in [
+            "unknown",
+            "transaction_ids=1&other=2",
+            "%ZZ=4&transaction_ids=2",
+        ] {
+            assert!(selected_transaction_ids(query).is_err());
+        }
     }
 
     #[test]
@@ -245,22 +233,20 @@ mod tests {
             attachment_disposition("ticket café.pdf"),
             "attachment; filename*=utf-8''ticket%20caf%C3%A9.pdf"
         );
-        let root = std::env::temp_dir().join(format!(
-            "runtime-downloads-path-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&root).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
         fs::write(root.join("receipt.pdf"), b"synthetic bytes").unwrap();
         assert_eq!(
-            resolve_media_file(&root, "receipt.pdf").unwrap(),
+            resolve_media_file(root, "receipt.pdf").unwrap(),
             root.join("receipt.pdf").canonicalize().unwrap()
         );
         assert!(matches!(
-            resolve_media_file(&root, "../escape"),
+            resolve_media_file(root, "../escape"),
             Err(MediaPathError::Unsafe)
         ));
-        let _ = fs::remove_dir_all(&root);
-        let _ = PathBuf::from("unused");
+        assert!(matches!(
+            resolve_media_file(root, "missing.pdf"),
+            Err(MediaPathError::Unavailable)
+        ));
     }
 }

@@ -73,6 +73,7 @@ describe("CommandPalette", () => {
     fireEvent.change(input, {target: {value: "privacidad"}});
     fireEvent.click(screen.getByText("Ocultar importes"));
     expect(togglePrivacyMode).toHaveBeenCalledOnce();
+    expect(onNavigate).not.toHaveBeenCalled();
 
     resetScenario();
     const next = renderPalette();
@@ -82,7 +83,6 @@ describe("CommandPalette", () => {
     fireEvent.change(nextInput, {target: {value: "Reglas"}});
     fireEvent.click(screen.getByText("Aplicar regla a pendientes"));
     expect(next.onNavigate).toHaveBeenCalledWith("review", {search: new URLSearchParams("focus=review-rules")});
-    expect(onNavigate).not.toHaveBeenCalled();
   });
 
   it("opens on Ctrl+K, traps Tab focus with opener restore on Escape, and searches/opens canonical movement links", async () => {
@@ -106,8 +106,8 @@ describe("CommandPalette", () => {
     expect(lastOption).toHaveFocus();
     fireEvent.keyDown(document, {key: "Escape"});
     expect(focused.onClose).toHaveBeenCalledOnce();
-    focused.unmount();
     expect(opener).toHaveFocus();
+    focused.unmount();
     opener.remove();
 
     resetScenario();

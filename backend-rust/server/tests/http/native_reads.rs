@@ -25,6 +25,7 @@ fn with_ledger(test: impl FnOnce(&Server, &Connection)) {
     let mut start = command(&database, "1", "native-test-only");
     start
         .current_dir(dir.path())
+        .env_remove("APP_BASE_DIR")
         .env("SQLITE_BUSY_TIMEOUT_MS", "0")
         .env("DJANGO_REQUIRE_AUTH", "0");
     let server = Server::launch(&mut start, 5);
@@ -138,6 +139,15 @@ fn category_edits_keep_children_one_level_below_a_root_of_the_same_kind() {
         assert_eq!(submit(server, "PATCH", path, &rename).status, 200);
         let moved = submit(server, "PATCH", "/api/categories/2/", &json!({"parent": 4}));
         assert_eq!(moved.status, 200);
+        let stored: (String, i64) = db
+            .query_row(
+                "SELECT name,(SELECT parent_id FROM ledger_category WHERE id=2)
+             FROM ledger_category WHERE id=1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(stored, ("Alimentación".into(), 4));
     });
 }
 
@@ -180,17 +190,22 @@ fn category_merge_rechecks_the_preview_before_writing_and_can_be_undone() {
         assert_eq!(reply.status, 200, "{}", reply.json());
         assert_eq!(rows(), 4);
         let id = reply.json()["operation"]["id"].as_i64().unwrap();
-        let undo = submit(
-            server,
-            "POST",
-            &format!("/api/categories/merge/{id}/undo/"),
-            &json!({}),
-        );
-        assert_eq!(undo.status, 200);
-        assert_eq!(undo.json()["partial"], false);
+        assert_eq!(undo_merge(server, id)["partial"], false);
         assert_eq!(rows(), 6);
     });
 }
+
+fn undo_merge(server: &Server, id: i64) -> Value {
+    let undo = submit(
+        server,
+        "POST",
+        &format!("/api/categories/merge/{id}/undo/"),
+        &json!({}),
+    );
+    assert_eq!(undo.status, 200);
+    undo.json()
+}
+
 mod settings_and_transfers;
 
 fn included(server: &Server, path: &str, name: &str) -> Value {
@@ -199,24 +214,34 @@ fn included(server: &Server, path: &str, name: &str) -> Value {
     );
     let response = server.send_http(&request, |_| {});
     assert_eq!(response.status, 200, "{path}");
-    assert_eq!(
-        response.values("Cache-Control").next(),
-        Some("private, no-store")
-    );
+    assert_eq!(response.header("Cache-Control"), Some("private, no-store"));
     response.json()
 }
 
-fn submit(server: &Server, method: &str, path: &str, data: &Value) -> Response {
-    let csrf = server
+fn imports_csrf(server: &Server) -> String {
+    server
         .exchange("GET", "/api/imports/", None, &[], None, None)
-        .cookie("csrftoken");
+        .cookie("csrftoken")
+}
+
+fn submit(server: &Server, method: &str, path: &str, data: &Value) -> Response {
+    submit_with_token(server, method, path, data, &imports_csrf(server))
+}
+
+fn submit_with_token(
+    server: &Server,
+    method: &str,
+    path: &str,
+    data: &Value,
+    csrf: &str,
+) -> Response {
     server.exchange(
         method,
         path,
         Some("application/json"),
         data.to_string().as_bytes(),
         Some(&format!("csrftoken={csrf}")),
-        Some(&csrf),
+        Some(csrf),
     )
 }
 
@@ -224,7 +249,7 @@ fn submit(server: &Server, method: &str, path: &str, data: &Value) -> Response {
 fn operation_lock_pauses_writes_and_banking_callback_but_keeps_read_only_routes() {
     with_ledger(|server, db| {
         let directory = std::path::Path::new(db.path().unwrap()).parent().unwrap();
-        let lock = directory.join("recovery/operation.lock");
+        let lock = directory.join("data/recovery/operation.lock");
         std::fs::create_dir_all(&lock).unwrap();
         // Lock creation and publication of metadata are separate operations.
         for marker in [
@@ -360,7 +385,7 @@ fn unchanged_split_never_persists_a_second_category_on_the_movement() {
         ).unwrap()
         };
         assert_eq!(snapshot(), (None, 1, "31,32".into(), 2));
-        assert_eq!(result["transaction"]["category"], Value::Null);
+        assert_eq!(result["transaction"].get("category"), Some(&Value::Null));
         let mut retry = data;
         retry["expected_allocation_revision"] = json!(0);
         assert_eq!(edit_movement(server, 10, &retry).0, 200);
@@ -472,28 +497,17 @@ fn recategorizing_a_batch_orders_deduplicates_and_rolls_back_ignored_updates() {
             CREATE TRIGGER skip_second BEFORE UPDATE OF category_id ON ledger_transaction WHEN NEW.id=2
             BEGIN SELECT RAISE(IGNORE); END;").unwrap();
         let body = json!({"rows":["2",1,2],"category":"4"});
-        let token = server
-            .exchange("GET", "/api/imports/", None, &[], None, None)
-            .cookie("csrftoken");
+        let token = imports_csrf(server);
         let post = |value: &Value| {
-            let response = server.exchange(
+            submit_with_token(
+                server,
                 "POST",
                 "/api/transactions/bulk-category/",
-                Some("application/json"),
-                value.to_string().as_bytes(),
-                Some(&format!("csrftoken={token}")),
-                Some(&token),
-            );
-            (
-                response.status,
-                if response.status == 500 {
-                    Value::Null
-                } else {
-                    response.json()
-                },
+                value,
+                &token,
             )
         };
-        assert_eq!(post(&body).0, 500);
+        assert_eq!(post(&body).status, 500);
         let first = || {
             db.query_row(
                 "SELECT count(*) FROM ledger_transaction WHERE category_id=1",
@@ -504,25 +518,31 @@ fn recategorizing_a_batch_orders_deduplicates_and_rolls_back_ignored_updates() {
         };
         assert_eq!(first(), 2);
         db.execute_batch("DROP TRIGGER skip_second").unwrap();
-        assert_eq!(post(&json!({"rows":["01"],"category":4})).0, 400);
-        assert_eq!(post(&json!({"rows":[2,1,3],"category":4})).0, 400);
+        assert_eq!(post(&json!({"rows":["01"],"category":4})).status, 400);
+        assert_eq!(post(&json!({"rows":[2,1,3],"category":4})).status, 400);
         assert_eq!(first(), 2);
-        let (status, data) = post(&body);
-        assert_eq!(status, 200);
+        let response = post(&body);
+        assert_eq!(response.status, 200);
         assert_eq!(
-            data,
+            response.json(),
             json!({"ok":true,"updated":[1,2],"message":"2 movimientos recategorizados."})
         );
         assert_eq!(first(), 0);
+        let updated: i64 = db
+            .query_row(
+                "SELECT count(*) FROM ledger_transaction WHERE id IN (1,2) AND category_id=4",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(updated, 2);
     });
 }
 
 #[test]
 fn csv_upload_keeps_last_file_and_validation_order_without_partial_batches() {
     with_ledger(|server, db| {
-        let token = server
-            .exchange("GET", "/api/imports/", None, &[], None, None)
-            .cookie("csrftoken");
+        let token = imports_csrf(server);
         let cookie = format!("csrftoken={token}");
         let post = |path, kind, body: &[u8]| {
             server.exchange("POST", path, Some(kind), body, Some(&cookie), Some(&token))
@@ -619,7 +639,14 @@ fn csv_upload_keeps_last_file_and_validation_order_without_partial_batches() {
         .unwrap();
         let failed = profile();
         assert_eq!(failed.status, 500, "{}", failed.json());
-        assert!(!failed.json().to_string().contains("profile write failed"));
+        let error = failed.json();
+        assert_eq!(error["ok"], false);
+        assert_eq!(error["code"], "csv_profile");
+        assert_eq!(
+            error["errors"]["__all__"][0],
+            "No se pudo completar la revisión."
+        );
+        assert!(!error.to_string().contains("profile write failed"));
     });
 }
 
@@ -627,18 +654,9 @@ fn csv_upload_keeps_last_file_and_validation_order_without_partial_batches() {
 fn csv_http_distinguishes_invalid_rows_from_storage_errors_and_stale_edits() {
     with_ledger(|server, db| {
         seed_review_queues(db);
-        let token = server
-            .exchange("GET", "/api/imports/", None, &[], None, None)
-            .cookie("csrftoken");
+        let token = imports_csrf(server);
         let post = |path, data: Value, status| {
-            let response = server.exchange(
-                "POST",
-                path,
-                Some("application/json"),
-                data.to_string().as_bytes(),
-                Some(&format!("csrftoken={token}")),
-                Some(&token),
-            );
+            let response = submit_with_token(server, "POST", path, &data, &token);
             assert_eq!(response.status, status, "{path}: {}", response.json());
             assert_eq!(response.json()["ok"], status == 200);
             response.json()
@@ -698,6 +716,7 @@ fn extended_reads_are_explicit_and_keep_the_same_financial_values() {
         assert!(basic["accounts"][0].get("transaction_count").is_none());
         assert_eq!(overview["monthly_report"]["basis"], "all");
         assert_eq!(overview["metrics"], basic["metrics"]);
+        assert_eq!(overview["metrics"]["total_balance"], -7.17);
         assert_eq!(overview["accounts"][0]["transaction_count"], 2);
         assert!(basic.get("inactive_accounts").is_none());
         assert_eq!(ids(&overview["accounts"]), [1]);
@@ -712,6 +731,7 @@ fn extended_reads_are_explicit_and_keep_the_same_financial_values() {
         );
         let detail = include("/api/accounts/1/", "actions");
         assert_eq!(detail["connection"]["can_sync"], false);
+        assert_eq!(detail["account"]["balance"], -7.17);
         assert_eq!(
             detail["account"]["balance"],
             overview["accounts"][0]["balance"]
@@ -755,7 +775,7 @@ fn review_queues_preserve_split_refund_rule_bounds_and_source_order() {
         assert_eq!(ids(&bank["rows"]), [2, 1]);
         assert_eq!(ids(&csv["results"]), [2, 1, 3]);
         for rows in [&bank["rows"], &csv["results"]] {
-            assert_eq!(rows[0]["category"], Value::Null);
+            assert_eq!(rows[0].get("category"), Some(&Value::Null));
             assert_eq!(rows[0]["category_rule_matches"], json!([]));
             assert_eq!(rows[0]["reopened_refund"]["id"], 2);
             let parts = &rows[0]["reopened_split"]["allocations"];
@@ -782,11 +802,19 @@ fn review_validates_only_bounds_of_matching_rules_and_respects_the_split_contrac
         )
         .unwrap();
         let bank = get(server, "/api/bank-review/", 200);
-        assert_eq!(
-            bank["rows"][0]["reopened_split"]["allocations"][1]["category"],
-            Value::Null
-        );
-        get(server, "/api/imports/1/rows/", 500);
+        let csv = get(server, "/api/imports/1/rows/", 200);
+        for row in [&bank["rows"][0], &csv["results"][0]] {
+            assert_eq!(row["id"], 2);
+            assert_eq!(row.get("category"), Some(&Value::Null));
+            assert_eq!(row["category_rule_matches"], json!([]));
+            assert_eq!(row["reopened_refund"]["id"], 2);
+            let parts = &row["reopened_split"]["allocations"];
+            assert_eq!(parts.as_array().unwrap().len(), 2);
+            assert_eq!(parts[0]["amount"], 1.01);
+            assert_eq!(parts[0]["category"]["id"], 2);
+            assert_eq!(parts[1]["amount"], 2.02);
+            assert_eq!(parts.pointer("/1/category"), Some(&Value::Null));
+        }
         db.execute(
             "DELETE FROM ledger_transactionallocation WHERE position=1",
             [],
@@ -845,8 +873,11 @@ fn review_ignores_rule_admin_metadata_and_keeps_prediction_and_date_policies() {
         assert_eq!(csv["results"][1]["category"]["deactivated_at"], "bad-time");
         assert_eq!(csv["results"][2]["category_rule_matches"], json!([]));
         let bank = get(server, "/api/bank-review/", 200);
-        assert_eq!(bank["rows"][0]["prediction"], Value::Null);
-        assert_eq!(bank["rows"][0]["suggested_category"], Value::Null);
+        assert_eq!(bank["rows"][0].get("prediction"), Some(&Value::Null));
+        assert_eq!(
+            bank["rows"][0].get("suggested_category"),
+            Some(&Value::Null)
+        );
         let row = &bank["rows"][1];
         assert_eq!(row["category"]["deactivated_at"], "");
         assert_eq!(
@@ -996,7 +1027,7 @@ fn recent_lists_bound_the_result_after_filtering_and_resolve_ties() {
         assert_eq!(ids(&account["recent"]), [14, 2, 4, 5, 6, 7, 8, 9, 10, 11]);
         assert_eq!(ids(&home["recent"]), [14, 2, 3, 4, 5, 6, 7, 8]);
         assert_eq!(account["recent"][0]["account"]["balance"], 0.0);
-        assert_ne!(account["account"]["balance"], 0.0);
+        assert_eq!(account["account"]["balance"], -1.23);
         for response in [account, home] {
             assert_eq!(
                 response["recent"][0]["category"]["deactivated_at"],
@@ -1180,20 +1211,11 @@ fn recent_movements_keep_their_own_order_permissions_and_related_rows() {
 #[test]
 fn category_writes_never_report_success_before_commit_or_confuse_storage_with_duplicates() {
     with_ledger(|server, db| {
-        let token = server
-            .exchange("GET", "/api/imports/", None, &[], None, None)
-            .cookie("csrftoken");
+        let token = imports_csrf(server);
         let post = |name: &str| {
             let category =
                 json!({"name":name, "kind":"expense","parent":1,"color":"#ccddee","active":true});
-            server.exchange(
-                "POST",
-                "/api/categories/",
-                Some("application/json"),
-                category.to_string().as_bytes(),
-                Some(&format!("csrftoken={token}")),
-                Some(&token),
-            )
+            submit_with_token(server, "POST", "/api/categories/", &category, &token)
         };
         let duplicate = post("Pan");
         assert_eq!(duplicate.status, 400);
@@ -1226,19 +1248,9 @@ fn category_writes_never_report_success_before_commit_or_confuse_storage_with_du
 #[test]
 fn rule_changes_commit_only_after_readback_and_restore_the_order_on_failure() {
     with_ledger(|server, db| {
-        let token = server
-            .exchange("GET", "/api/imports/", None, &[], None, None)
-            .cookie("csrftoken");
-        let send = |method, route, body: Value| {
-            server.exchange(
-                method,
-                route,
-                Some("application/json"),
-                body.to_string().as_bytes(),
-                Some(&format!("csrftoken={token}")),
-                Some(&token),
-            )
-        };
+        let token = imports_csrf(server);
+        let send =
+            |method, route, body: Value| submit_with_token(server, method, route, &body, &token);
         let create = |description| {
             send(
                 "POST",
@@ -1326,16 +1338,7 @@ fn monthly_close_commits_only_a_readable_version_and_recognizes_exact_retries() 
             .collect::<serde_json::Map<_, _>>();
         let payload = json!({"month":"2026-02","basis":"all","idempotency_key":"00000000-0000-4000-8000-000000000005",
             "source_digest":preview["source_digest"],"declarations":declarations});
-        let submit = |data: &Value| {
-            server.exchange(
-                "POST",
-                endpoint,
-                Some("application/json"),
-                data.to_string().as_bytes(),
-                Some(&format!("csrftoken={token}")),
-                Some(&token),
-            )
-        };
+        let submit = |data: &Value| submit_with_token(server, "POST", endpoint, data, &token);
         let count = || {
             db.query_row("SELECT COUNT(*) FROM ledger_monthlyclose", [], |r| {
                 r.get::<_, i64>(0)
@@ -1453,9 +1456,7 @@ fn monthly_close_includes_future_transfer_legs_but_ignores_archived_ones() {
 #[test]
 fn category_selection_errors_precede_write_contention() {
     with_ledger(|server, db| {
-        let token = server
-            .exchange("GET", "/api/imports/", None, &[], None, None)
-            .cookie("csrftoken");
+        let token = imports_csrf(server);
         db.execute_batch("BEGIN IMMEDIATE").unwrap();
         let statuses = [
             (
@@ -1480,18 +1481,7 @@ fn category_selection_errors_precede_write_contention() {
             ),
             ("PUT", "/api/category-rules/order/", json!({"rule_ids":[1]})),
         ]
-        .map(|(method, path, data)| {
-            server
-                .exchange(
-                    method,
-                    path,
-                    Some("application/json"),
-                    data.to_string().as_bytes(),
-                    Some(&format!("csrftoken={token}")),
-                    Some(&token),
-                )
-                .status
-        });
+        .map(|(method, path, data)| submit_with_token(server, method, path, &data, &token).status);
         db.execute_batch("ROLLBACK").unwrap();
         assert_eq!(statuses, [400, 400, 400, 400, 503]);
     });
@@ -1501,9 +1491,7 @@ fn category_selection_errors_precede_write_contention() {
 fn failed_rule_readback_and_reorder_keep_the_json_contract() {
     with_ledger(|server, db| {
         seed_review_queues(db);
-        let token = server
-            .exchange("GET", "/api/imports/", None, &[], None, None)
-            .cookie("csrftoken");
+        let token = imports_csrf(server);
         db.execute_batch(
             "CREATE TRIGGER disappear AFTER INSERT ON ledger_categoryrule
              BEGIN DELETE FROM ledger_categoryrule WHERE id=NEW.id; END;
@@ -1519,19 +1507,11 @@ fn failed_rule_readback_and_reorder_keep_the_json_contract() {
             ),
             ("PUT", "/api/category-rules/order/", json!({"rule_ids":[1]})),
         ] {
-            let response = server.exchange(
-                method,
-                path,
-                Some("application/json"),
-                data.to_string().as_bytes(),
-                Some(&format!("csrftoken={token}")),
-                Some(&token),
-            );
+            let response = submit_with_token(server, method, path, &data, &token);
             assert_eq!(response.status, 500);
             assert!(
                 response
-                    .values("Content-Type")
-                    .next()
+                    .header("Content-Type")
                     .unwrap()
                     .starts_with("application/json"),
                 "{path}"
@@ -1554,18 +1534,9 @@ fn confirming_csv_invalidates_every_basis_for_the_movement_and_refunded_purchase
                FROM (SELECT '2025-12-01' m UNION SELECT '2026-01-01' UNION SELECT '2026-02-01')
                CROSS JOIN (SELECT 'analytics' b UNION SELECT 'all');"
         ).unwrap();
-        let token = server
-            .exchange("GET", "/api/imports/", None, &[], None, None)
-            .cookie("csrftoken");
+        let token = imports_csrf(server);
         let confirm = |path| {
-            let response = server.exchange(
-                "POST",
-                path,
-                Some("application/json"),
-                b"{}",
-                Some(&format!("csrftoken={token}")),
-                Some(&token),
-            );
+            let response = submit_with_token(server, "POST", path, &json!({}), &token);
             assert_eq!(response.status, 200, "{}", response.json());
         };
         let versions = || {
@@ -1657,17 +1628,14 @@ fn moving_a_refund_rebuilds_both_purchases_and_later_excess_income() {
         // The January refund of 20 initially consumes part of a 50 purchase.
         check_income("2026-02", 10);
         check_income("2026-03", 0);
-        let token = server
-            .exchange("GET", "/api/imports/", None, &[], None, None)
-            .cookie("csrftoken");
+        let token = imports_csrf(server);
         let reassign = |target: Value| {
-            let response = server.exchange(
+            let response = submit_with_token(
+                server,
                 "PATCH",
                 "/api/transactions/3/",
-                Some("application/json"),
-                json!({"refund_for":target}).to_string().as_bytes(),
-                Some(&format!("csrftoken={token}")),
-                Some(&token),
+                &json!({"refund_for":target}),
+                &token,
             );
             assert_eq!(response.status, 200, "{}", response.json());
             db.prepare(
@@ -1718,24 +1686,32 @@ fn moving_a_refund_rebuilds_both_purchases_and_later_excess_income() {
 fn changing_category_family_invalidates_reports_but_reordering_does_not() {
     with_ledger(|server, db| {
         seed_valid_months(db);
-        let token = server
-            .exchange("GET", "/api/imports/", None, &[], None, None)
-            .cookie("csrftoken");
+        let token = imports_csrf(server);
+        db.execute("UPDATE ledger_category SET sort_order=3 WHERE id=2", [])
+            .unwrap();
         let reorder = |parent| {
-            let response = server.exchange(
+            let response = submit_with_token(
+                server,
                 "PUT",
                 "/api/categories/order/",
-                Some("application/json"),
-                json!({"order":[{"id":2,"parent_id":parent}]})
-                    .to_string()
-                    .as_bytes(),
-                Some(&format!("csrftoken={token}")),
-                Some(&token),
+                &json!({"order":[{"id":2,"parent_id":parent}]}),
+                &token,
             );
             assert_eq!(response.status, 200, "{}", response.json());
             db.query_row("SELECT COUNT(*) FROM ledger_monthlyfinancialaggregate WHERE dirty=1 AND dirty_version=5",[],|row|row.get::<_,i64>(0)).unwrap()
         };
         assert_eq!(reorder(1), 0);
+        let state: (i64, i64, i64) = db
+            .query_row(
+                "SELECT parent_id,sort_order,
+                (SELECT count(*) FROM ledger_monthlyfinancialaggregate
+                 WHERE dirty=0 AND dirty_version=4)
+             FROM ledger_category WHERE id=2",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(state, (1, 0, 12));
         assert_eq!(reorder(4), 12);
         assert_eq!(reorder(4), 12);
     })
@@ -1907,9 +1883,7 @@ fn planning_keeps_the_selected_month_distinct_from_the_occurrence_cut() {
         rule["affects_selected_month"] = json!(false);
         assert_eq!(pending[0]["rule"], rule);
 
-        let token = server
-            .exchange("GET", "/api/imports/", None, &[], None, None)
-            .cookie("csrftoken");
+        let token = imports_csrf(server);
         let send = |verb, path, body: &[u8]| {
             server.exchange(
                 verb,
@@ -1965,9 +1939,7 @@ fn savings_approval_signs_persisted_goals_and_rechecks_balance_before_writing() 
         let response =
             server.exchange("GET", "/api/planning/?month=2026-01", None, &[], None, None);
         assert_eq!(response.status, 200);
-        let token = server
-            .exchange("GET", "/api/imports/", None, &[], None, None)
-            .cookie("csrftoken");
+        let token = imports_csrf(server);
         let goals = &response.json()["savings_objectives"];
         assert_eq!(ids(&goals["items"]), [20, 10, 30]);
         let original = &goals["summary"]["confirmation_token"];
@@ -1982,13 +1954,12 @@ fn savings_approval_signs_persisted_goals_and_rechecks_balance_before_writing() 
                 fields["confirmed_snapshot"] = value.clone();
                 fields["confirm_overallocation"] = json!(true);
             }
-            server.exchange(
+            submit_with_token(
+                server,
                 "PUT",
                 "/api/planning/savings-objectives/10/allocation/",
-                Some("application/json"),
-                fields.to_string().as_bytes(),
-                Some(&format!("csrftoken={token}")),
-                Some(&token),
+                &fields,
+                &token,
             )
         };
         let request = allocate(None);

@@ -9,20 +9,18 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: backend-rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - run: cargo fmt --all -- --check
-        working-directory: backend-rust
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-        working-directory: backend-rust
       - run: cargo test --locked -p bank-sync
-        working-directory: backend-rust
       - run: cargo test --locked --workspace
-        working-directory: backend-rust
       - name: Check refunds, report windows and corrections to recurring payments
-        working-directory: backend-rust
         timeout-minutes: 3
         run: cargo test --locked -p backend-rust --test ledger extended_ -- --ignored
   frontend:

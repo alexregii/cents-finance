@@ -54,12 +54,15 @@ class Snapshot(BaseModel):
 
 
 def cents(value):
-    if type(value) not in (int, Decimal) or not abs(value) < 10**14:
+    if type(value) not in (int, Decimal):
         raise ValueError("Invalid amount")
-    amount = Decimal(value) * 100
-    if amount != amount.to_integral_value():
+    amount = Decimal(value)
+    if not amount.is_finite() or amount.copy_abs() >= 10**14:
+        raise ValueError("Invalid amount")
+    # Multiplication can round away a fractional cent before we detect it.
+    if amount != amount.quantize(Decimal("0.01")):
         raise ValueError("Fractional cent")
-    return int(amount)
+    return int(amount * 100)
 
 
 def prepare(raw):

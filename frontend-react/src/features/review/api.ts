@@ -17,5 +17,5 @@ export const reviewApi = {
   bankReviewAction: (id: number, action: BankReviewAction, input: BankReviewActionInput = {}) =>
     request<{ok: true; message: string; warning?: string; warning_code?: string; removed: number[]}>(`/api/bank-review/${id}/${action}/`, {method: "POST", body: jsonBody(input)}),
   bankReviewBulk: (input: BankReviewBulkInput) =>
-    request<{ok: true; message: string; removed: number[]; failed: number[]}>("/api/bank-review/bulk/", {method: "POST", body: jsonBody(input)}),
+    request<{ok: true; message: string; removed: number[]; failed: number[]}>("/api/bank-review/bulk/", {method: "POST", invalidateOnFailure: true, body: jsonBody(input)}),
 };

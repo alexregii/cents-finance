@@ -210,7 +210,7 @@ fn insert_due_dates<'a>(
          VALUES (?1,?2,?3,'pending','0.00',NULL,?4)",
     )?;
     let mut created = 0;
-    let created_at = occurrence_timestamp();
+    let created_at = Utc::now().format("%Y-%m-%d %H:%M:%S%.6f").to_string();
     for (rule_id, amount, due) in dates {
         let due = due.to_string();
         if !exists.exists(params![rule_id, due])? {
@@ -230,13 +230,6 @@ pub fn materialize_rule_occurrence(
 ) -> rusqlite::Result<()> {
     insert_due_dates(transaction, [(rule_id, amount, due)])?;
     Ok(())
-}
-
-fn occurrence_timestamp() -> String {
-    Utc::now()
-        .naive_utc()
-        .format("%Y-%m-%d %H:%M:%S%.6f")
-        .to_string()
 }
 
 pub(crate) struct RuleSchedule {
@@ -507,9 +500,7 @@ pub fn sync_annual_reserve(
 }
 
 fn december_end(year: i32) -> rusqlite::Result<NaiveDate> {
-    NaiveDate::from_ymd_opt(year, 12, 31)
-        .filter(|date| date.year() <= 9999)
-        .ok_or(Error::InvalidQuery)
+    NaiveDate::from_ymd_opt(year.min(9999), 12, 31).ok_or(Error::InvalidQuery)
 }
 
 pub(crate) fn read_date(raw: &str) -> rusqlite::Result<NaiveDate> {

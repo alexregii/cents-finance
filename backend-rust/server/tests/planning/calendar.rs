@@ -25,7 +25,7 @@ fn calendar(db: &Connection, month: &str) -> Value {
 
 #[test]
 fn liquidity_detects_duplicate_integer_ids_before_reading_the_accounts() {
-    let (_dir, mut db) = ledger();
+    let mut db = Connection::open_in_memory().unwrap();
     for (raw, message) in [
         (
             " +٠_١ ".to_owned(),
@@ -200,8 +200,10 @@ fn projections_keep_rule_order_for_adjustments_and_date_order_for_the_calendar()
         unknown["accounts"][0]["unknown_reasons"],
         json!(["overdue_recurring_occurrence"])
     );
-    assert_eq!(unknown["starting_balance"], Value::Null);
-    assert_eq!(unknown["daily_series"][0]["closing_balance"], Value::Null);
+    assert_eq!(unknown.get("starting_balance"), Some(&Value::Null));
+    let first = &unknown["daily_series"][0];
+    assert_eq!(first["date"], "2026-09-01");
+    assert_eq!(first.get("closing_balance"), Some(&Value::Null));
 }
 
 #[test]
@@ -237,14 +239,27 @@ fn dormant_occurrences_do_not_need_a_decodable_amount_for_active_projections() {
 #[test]
 fn liquidity_rejects_an_overflow_instead_of_wrapping_or_panicking() {
     let (_dir, mut db) = ledger();
-    for id in [1, 2] {
-        july_rule(&db, id, 1);
+    // Each rule fits in i128 (10^38 cents), both together overflow.
+    let starts = ["2026-07-20", "2026-07-21"];
+    july_rule(&db, 1, 1);
+    db.execute(
+        "UPDATE ledger_recurringrule SET amount='1e36' WHERE id=1",
+        [],
+    )
+    .unwrap();
+    for start in starts {
+        let single = projection(&mut db, start, "2026-07-25");
+        assert_eq!(single["status"], "known", "{start}");
+        assert!(db.is_autocommit());
     }
-    db.execute("UPDATE ledger_recurringrule SET amount='1e36'", [])
-        .unwrap();
-    // Two individually representable historical amounts exceed the accumulator's range.
+    july_rule(&db, 2, 1);
+    db.execute(
+        "UPDATE ledger_recurringrule SET amount='1e36' WHERE id=2",
+        [],
+    )
+    .unwrap();
     let now = "2026-07-20T10:00:00Z".parse().unwrap();
-    for start in ["2026-07-20", "2026-07-21"] {
+    for start in starts {
         let fields = [
             ("account", "1"),
             ("date_from", start),
@@ -252,10 +267,13 @@ fn liquidity_rejects_an_overflow_instead_of_wrapping_or_panicking() {
         ]
         .into_iter()
         .map(|(key, value)| (key.to_owned(), Some(value.to_owned())));
-        assert!(matches!(
-            planning::liquidity::forecast(&mut db, fields, now),
-            Err(planning::Problem::Storage(_))
-        ));
+        assert!(
+            matches!(
+                planning::liquidity::forecast(&mut db, fields, now),
+                Err(planning::Problem::Storage(rusqlite::Error::InvalidQuery))
+            ),
+            "{start}"
+        );
         assert!(db.is_autocommit());
     }
 }

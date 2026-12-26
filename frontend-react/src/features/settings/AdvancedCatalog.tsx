@@ -3,22 +3,18 @@ import {useReducedMotion} from "motion/react";
 import {useI18n} from "../../shared/i18n/catalog";
 import {CatalogFeedback} from "./CatalogFeedback";
 import type {Category} from "../../shared/model/categories";
-import type {CategoryRule} from "./types";
 import {CatalogMaintenancePanel} from "./CatalogMaintenancePanel";
 import {CatalogToolbar} from "./CatalogToolbar";
 import {CatalogCategoryRow} from "./CatalogCategoryRow";
-import {CatalogEmbeddedRules} from "./CatalogEmbeddedRules";
 import {CategoryMergeSheet} from "./CategoryMergeSheet";
 import {useCatalogActions} from "./useCatalogActions";
 import {buildCatalogGroups, filterCatalogCategories, movableNeighbors, type CatalogFilters, type CatalogGroup} from "./catalogModel";
 
 type AdvancedCatalogProps = {
   categories: Category[];
-  rules: CategoryRule[];
+  catalogLoading?: boolean;
+  onIncludeInactive?: () => void;
   onRefresh: (activation?: Category) => Promise<void>;
-  onCategoryUpdated?: (category: Category) => void;
-  setStatus: (value: string) => void;
-  showRules?: boolean;
   onCreateCategory?: (parentId?: number | null) => void;
   onEditCategory?: (category: Category) => void;
   onViewCategory?: (id: number) => void;
@@ -27,7 +23,7 @@ type AdvancedCatalogProps = {
 };
 
 export function AdvancedCatalog({
-  categories, rules, onRefresh, onCategoryUpdated, setStatus, showRules = true, onViewCategory, onLocateCategory,
+  categories, onRefresh, onIncludeInactive, catalogLoading, onViewCategory, onLocateCategory,
   onCreateCategory = () => undefined, onEditCategory = () => undefined, focusCategoryId = null,
 }: AdvancedCatalogProps) {
   const {t} = useI18n();
@@ -55,8 +51,8 @@ export function AdvancedCatalog({
   }, [ordered, filters, focusCategoryId]);
 
   const actions = useCatalogActions({
-    categories: ordered, visibleIds, filters, tree, onRefresh, onCategoryUpdated,
-    setOrder: (sorted) => setOrder(sorted && {source: categories, sorted}),
+    categories: ordered, visibleIds, filters, tree, onRefresh,
+    setOrder: (sorted) => setOrder({source: categories, sorted}),
   });
 
   const renderCategoryRow = (item: Category, group?: CatalogGroup) => (
@@ -81,7 +77,10 @@ export function AdvancedCatalog({
     <div className={`catalog-manager ${actions.drag ? "is-reordering-drag" : ""}`}>
       <CatalogToolbar
         filters={filters}
-        change={(patch) => setFilters((current) => ({...current, ...patch}))}
+        change={(patch) => {
+          if (patch.filter && patch.filter !== "active") onIncludeInactive?.();
+          setFilters((current) => ({...current, ...patch}));
+        }}
         reorderMode={reorderMode}
         onToggleReorderMode={() => setReorderMode((value) => !value)}
         onCreateCategory={onCreateCategory}
@@ -92,6 +91,7 @@ export function AdvancedCatalog({
       <div className="catalog-layout">
         <section
           ref={tree}
+          aria-busy={catalogLoading || undefined}
           className="catalog-tree"
           tabIndex={-1}
           aria-label={t("settings.cat.treeAria")}
@@ -110,7 +110,7 @@ export function AdvancedCatalog({
               ))}
             </div>
           ) : (
-            <div className="empty-state empty-state--plain">{t("settings.cat.emptyFilter")}</div>
+            <div className="empty-state empty-state--plain">{t(catalogLoading ? "common.loading" : "settings.cat.emptyFilter")}</div>
           )}
           <CatalogFeedback className="catalog-tree-feedback" feedback={actions.catalogFeedback} reduceMotion={reduceMotion} />
         </section>
@@ -121,7 +121,6 @@ export function AdvancedCatalog({
             setMergeSource(null);
           }} />}
       </div>
-      {showRules ? <CatalogEmbeddedRules rules={rules} onRefresh={onRefresh} setStatus={setStatus} /> : null}
     </div>
   );
 }

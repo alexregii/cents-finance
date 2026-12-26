@@ -7,7 +7,10 @@ use chrono::{Datelike, Months};
 use super::{StatisticsAnalysisSource, StatisticsError, money_number, percent_number};
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use std::{cmp::Reverse, collections::HashMap};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, HashMap},
+};
 
 fn partial_month(start: Date, end: Date) -> bool {
     start.day() != 1 || end != month_end(end)
@@ -79,6 +82,14 @@ fn months(analysis: &Analysis, start: Date, end: Date) -> Result<Vec<Value>, Sta
     Ok(result)
 }
 
+fn category_rows(analysis: &Analysis) -> Vec<Value> {
+    analysis
+        .categories
+        .iter()
+        .map(|row| row.json(money_number, percent_number))
+        .collect()
+}
+
 pub(super) fn statistics_report(
     connection: &Connection,
     start: Date,
@@ -87,6 +98,13 @@ pub(super) fn statistics_report(
     source: &dyn StatisticsAnalysisSource,
     include_income: bool,
 ) -> Result<Value, StatisticsError> {
+    // A cached month lacks income splits and can group legacy orphan categories
+    // differently. Compare both periods and both bases using the same source.
+    let source = if include_income {
+        &super::MovementAnalysisSource
+    } else {
+        source
+    };
     let current = report_analysis(connection, start, end, basis, source, include_income)?;
     let other_basis = if basis == "all" { "analytics" } else { "all" };
     let alternate = analysis_for_period(connection, start, end, other_basis, source)?;
@@ -107,52 +125,46 @@ pub(super) fn statistics_report(
     let cur = &current.summary;
     let prev = &previous.summary;
     let series = months(&current, start, end)?;
-    let categories = current
-        .categories
-        .iter()
-        .map(|row| row.json(money_number, percent_number))
-        .collect::<Vec<_>>();
-    let mut drivers = Vec::new();
-    let mut variations = Vec::new();
-    let mut ids = current
-        .categories
-        .iter()
-        .map(|f| f.family_id)
-        .chain(previous.categories.iter().map(|f| f.family_id))
-        .collect::<Vec<_>>();
-    ids.sort();
-    ids.dedup();
-    for id in ids {
-        let now = current.categories.iter().find(|f| f.family_id == id);
-        let before = previous.categories.iter().find(|f| f.family_id == id);
-        let n = now.map(|f| f.net_expense).unwrap_or(0);
-        let p = before.map(|f| f.net_expense).unwrap_or(0);
-        if n == p {
-            continue;
+    let categories = category_rows(&current);
+    let mut families = BTreeMap::new();
+    for family in &current.categories {
+        families
+            .entry(family.family_id)
+            .or_insert((Some(family), None));
+    }
+    for family in &previous.categories {
+        families
+            .entry(family.family_id)
+            .or_insert((None, None))
+            .1
+            .get_or_insert(family);
+    }
+    let mut changes = Vec::new();
+    for (id, (now, before)) in families {
+        let n = now.map_or(0, |f| f.net_expense);
+        let p = before.map_or(0, |f| f.net_expense);
+        if n != p {
+            let name = now
+                .or(before)
+                .map_or("Sin categoría", |f| f.family_name.as_str());
+            changes.push((id, name, n, p, n - p));
         }
-        let name = now
-            .or(before)
-            .map(|f| f.family_name.as_str())
-            .unwrap_or("Sin categoría");
-        let pct = if p == 0 {
+    }
+    changes.sort_by_key(|&(_, name, _, _, delta)| (Reverse(delta.unsigned_abs()), name));
+    let mut drivers = Vec::new();
+    let mut variations = Vec::with_capacity(changes.len());
+    for (id, name, n, p, delta) in changes {
+        let mut row = json!({"family_id":id,"family_name":name,"current_net_expense":money_number(n),"previous_net_expense":money_number(p),"change":money_number(delta)});
+        if drivers.len() < 3 {
+            drivers.push(row.clone());
+        }
+        row["percentage"] = if p == 0 {
             Value::Null
         } else {
-            percent_number(percentage_tenths(n - p, p.abs())?)
+            percent_number(percentage_tenths(delta, p.abs())?)
         };
-        variations.push(json!({"family_id":id,"family_name":name,"current_net_expense":money_number(n),"previous_net_expense":money_number(p),"change":money_number(n-p),"percentage":pct}));
-        drivers.push(json!({"family_id":id,"family_name":name,"current_net_expense":money_number(n),"previous_net_expense":money_number(p),"change":money_number(n-p)}));
+        variations.push(row);
     }
-    let sort = |a: &Value, b: &Value| {
-        b["change"]
-            .as_f64()
-            .unwrap_or(0.0)
-            .abs()
-            .total_cmp(&a["change"].as_f64().unwrap_or(0.0).abs())
-            .then_with(|| a["family_name"].as_str().cmp(&b["family_name"].as_str()))
-    };
-    drivers.sort_by(sort);
-    drivers.truncate(3);
-    variations.sort_by(sort);
     let prev_series = months(&previous, previous_start, previous_end)?;
     let savings_rate_change = match (
         current.summary.savings_rate_tenths,
@@ -323,8 +335,20 @@ fn data_quality(
         .iter()
         .filter(|r| r.family_id.is_none() && r.net_expense > 0)
         .collect::<Vec<_>>();
-    let transfer=conn.query_row("SELECT count(DISTINCT transfer_group) FROM ledger_transaction WHERE archived=0 AND kind IN ('transfer_in','transfer_out') AND transfer_group IS NOT NULL AND date BETWEEN ?1 AND ?2",rusqlite::params![start.to_string(),end.to_string()],|r|r.get::<_,i64>(0)).unwrap_or(0);
-    let possible=conn.query_row("SELECT count(*) FROM ledger_banktransaction WHERE status='pending' AND possible_transfer=1 AND booking_date BETWEEN ?1 AND ?2",rusqlite::params![start.to_string(),end.to_string()],|r|r.get::<_,i64>(0)).unwrap_or(0);
+    let dates = rusqlite::params![start.to_string(), end.to_string()];
+    let transfer: i64 = conn.query_row(
+        "SELECT count(DISTINCT transfer_group) FROM ledger_transaction
+         WHERE archived=0 AND kind IN ('transfer_in','transfer_out')
+           AND transfer_group IS NOT NULL AND date BETWEEN ?1 AND ?2",
+        dates,
+        |row| row.get(0),
+    )?;
+    let possible: i64 = conn.query_row(
+        "SELECT count(*) FROM ledger_banktransaction
+         WHERE status='pending' AND possible_transfer=1 AND booking_date BETWEEN ?1 AND ?2",
+        dates,
+        |row| row.get(0),
+    )?;
     Ok(
         json!({"uncategorized":{"count":rows.iter().map(|r|r.transaction_id).collect::<std::collections::BTreeSet<_>>().len(),"net_expense":money_number(rows.iter().map(|r|r.net_expense).sum())},"transfers_excluded":{"count":transfer},"possible_bank_transfers":{"count":possible},"basis":basis}),
     )
@@ -417,11 +441,7 @@ pub(super) fn statistics_month_report(
     }
     let analysis = analysis_for_period(conn, start, end, basis, source)?;
     let daily = daily_series(&analysis, start, end, Summary::json)?;
-    let categories = analysis
-        .categories
-        .iter()
-        .map(|row| row.json(money_number, percent_number))
-        .collect::<Vec<_>>();
+    let categories = category_rows(&analysis);
     let insights = month_insights(conn, selected, start, end, basis, &analysis, source)?;
     Ok(
         json!({"scope":{"basis":basis,"basis_label":basis_label(basis),"basis_description":if basis=="all"{"Incluye también los movimientos de categorías excluidas del análisis."}else{"Excluye los movimientos de categorías marcadas para no analizar."},"selected_month":selected.format("%Y-%m").to_string(),"date_from":start.to_string(),"date_to":end.to_string(),"label":format!("{} – {}",start.format("%d/%m/%Y"),end.format("%d/%m/%Y")),"is_partial":partial_month(start,end)},"activity_status":analysis.summary.activity(),"summary":analysis.summary.json(),"daily_series":daily,"categories":categories,"insights":insights}),
@@ -439,10 +459,12 @@ fn month_insights(
 ) -> Result<Value, StatisticsError> {
     let mut histories = Vec::new();
     for back in (1..=12).rev() {
-        let month = selected
+        let Some(month) = selected
             .checked_sub_months(Months::new(back))
             .filter(|date| date.year() > 0)
-            .ok_or_else(|| StatisticsError::internal("date overflow"))?;
+        else {
+            continue;
+        };
         if u32::from(month.num_days_in_month()) < end.day() {
             continue;
         }
@@ -498,7 +520,7 @@ fn month_insights(
         }
         let change2 = family.net_expense * 2 - doubled;
         let increase = percentage_tenths(change2, doubled)?;
-        spikes.push(json!({"family_id":family.family_id,"family_name":family.family_name,"current_net_expense":money_number(family.net_expense),"median_net_expense":json!(doubled as f64/200.0),"increase_percentage":percent_number(increase)}));
+        spikes.push(json!({"family_id":family.family_id,"family_name":family.family_name,"current_net_expense":money_number(family.net_expense),"median_net_expense":crate::ledger::half_cents_json(doubled),"increase_percentage":percent_number(increase)}));
     }
     spikes.sort_by(|a, b| {
         b["increase_percentage"]

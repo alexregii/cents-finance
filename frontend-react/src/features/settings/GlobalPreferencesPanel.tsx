@@ -11,12 +11,15 @@ export type GlobalPreferencesPanelProps = {
   onChange: (preferences: AppPreferences) => AppPreferencesWriteResult | Promise<AppPreferencesWriteResult>;
 };
 
-export function usePreferenceControls(props?: GlobalPreferencesPanelProps) {
+const themes = [
+  {id: "mineral", titleKey: "settings.themeMineral", descriptionKey: "settings.themeMineralDesc", Icon: Sun},
+  {id: "basalt", titleKey: "settings.themeBasalt", descriptionKey: "settings.themeBasaltDesc", Icon: Moon},
+] as const;
+
+export function QuickPreferences({preferences, onChange}: GlobalPreferencesPanelProps) {
   const {t} = useI18n();
   const [saving, save] = useAsyncAction();
   const [feedback, setFeedback] = useState<"saved" | "temporary" | "failed">();
-  if (!props) return;
-  const {preferences, onChange} = props;
   const error = feedback !== "saved";
   const control = <K extends keyof AppPreferences>(key: K, value: AppPreferences[K]) => ({
     "aria-disabled": saving || undefined,
@@ -36,18 +39,6 @@ export function usePreferenceControls(props?: GlobalPreferencesPanelProps) {
   });
   const feedbackKey = feedback === "saved" ? "settings.prefsSaved" : feedback === "temporary" ? "settings.prefsTemporary" : "settings.prefsFailed";
   const notice = feedback && <p className={`settings-preferences-feedback${error ? " is-error" : ""}`} role={error ? "alert" : "status"}>{t(feedbackKey)}</p>;
-  return {preferences, control, notice, setFeedback};
-}
-
-type Controls = NonNullable<ReturnType<typeof usePreferenceControls>>;
-
-const themes = [
-  {id: "mineral", titleKey: "settings.themeMineral", descriptionKey: "settings.themeMineralDesc", Icon: Sun},
-  {id: "basalt", titleKey: "settings.themeBasalt", descriptionKey: "settings.themeBasaltDesc", Icon: Moon},
-] as const;
-
-export function QuickPreferences({preferences, control, notice, setFeedback}: Controls) {
-  const {t} = useI18n();
   const PrivacyIcon = preferences.privacyMode ? EyeOff : Eye;
   return <section className="settings-appearance">
     <h2>{t("settings.appearance")}</h2>

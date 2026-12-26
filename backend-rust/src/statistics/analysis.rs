@@ -7,7 +7,7 @@ use crate::ledger::{
 };
 use rusqlite::Connection;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug)]
 pub(super) struct Summary {
@@ -70,6 +70,15 @@ pub(super) struct Analysis {
     pub expense_rows: Vec<ExpenseRow>,
     pub merchants: Vec<Merchant>,
     pub family_expenses: Vec<FamilyExpense>,
+}
+
+fn monthly_amounts(row: &Value) -> Result<BTreeMap<String, Cents>, StatisticsError> {
+    row["months"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(month, value)| Ok((month.clone(), money_value(value)?)))
+        .collect()
 }
 
 impl Analysis {
@@ -163,12 +172,7 @@ impl Analysis {
         let mut merchants = Vec::new();
         if let Some(rows) = precomputed["merchants"].as_array() {
             for row in rows {
-                let mut months = BTreeMap::new();
-                if let Some(values) = row["months"].as_object() {
-                    for (month, value) in values {
-                        months.insert(month.clone(), money_value(value)?);
-                    }
-                }
+                let months = monthly_amounts(row)?;
                 merchants.push(Merchant {
                     description: row["description"].as_str().unwrap_or("").to_string(),
                     net_expense: money_value(&row["net_expense"])?,
@@ -185,12 +189,7 @@ impl Analysis {
         let mut family_expenses = Vec::new();
         if let Some(rows) = precomputed["families"].as_object() {
             for row in rows.values() {
-                let mut months = BTreeMap::new();
-                if let Some(values) = row["months"].as_object() {
-                    for (month, value) in values {
-                        months.insert(month.clone(), money_value(value)?);
-                    }
-                }
+                let months = monthly_amounts(row)?;
                 family_expenses.push(FamilyExpense {
                     family_id: row["family_id"].as_i64(),
                     family_name: row["family_name"].as_str().unwrap_or("").to_string(),
@@ -258,13 +257,6 @@ pub(super) fn analyze_period(
     let mut period_expense_ids = BTreeSet::new();
     // Collect only contributions already admitted to the current period's income.
     let mut income_by_category = include_income.then(BTreeMap::new);
-    let mut record_income = |id: Option<i64>, amount| -> Result<(), StatisticsError> {
-        if let Some(rows) = &mut income_by_category {
-            let income = rows.entry(id).or_default();
-            *income = add(*income, amount)?;
-        }
-        Ok(())
-    };
 
     for entry in movements.values() {
         let movement = &entry.movement;
@@ -314,30 +306,28 @@ pub(super) fn analyze_period(
         let expense_id = allocation.expense.id;
         let expense_date = complete_date(&allocation.expense.date)
             .ok_or_else(|| StatisticsError::internal("invalid transaction date"))?;
-        let mut applied_parts = Vec::new();
         let mut applied = 0;
         if period_expense_ids.contains(&expense_id) {
+            // The allocator emits only positive applied parts.
             for (category_id, amount) in &allocation.category_applied {
-                if allowed(*category_id) {
-                    applied_parts.push((*category_id, *amount));
-                    applied = add(applied, *amount)?;
+                if !allowed(*category_id) {
+                    continue;
+                }
+                applied = add(applied, *amount)?;
+                if let Some(row) = category_rows.get_mut(category_id) {
+                    row.refunds_applied = add(row.refunds_applied, *amount)?;
+                }
+                if let Some(row) = expense_rows.get_mut(&(expense_id, *category_id)) {
+                    row.refunds_applied = add(row.refunds_applied, *amount)?;
+                    row.net_expense = row
+                        .net_expense
+                        .checked_sub(*amount)
+                        .ok_or_else(|| StatisticsError::internal("statistics amount overflow"))?;
                 }
             }
             if applied != 0 {
                 let daily = by_date.entry(expense_date).or_default();
                 daily.refunds_applied = add(daily.refunds_applied, applied)?;
-                for (category_id, amount) in &applied_parts {
-                    if let Some(row) = category_rows.get_mut(category_id) {
-                        row.refunds_applied = add(row.refunds_applied, *amount)?;
-                    }
-                    if let Some(row) = expense_rows.get_mut(&(expense_id, *category_id)) {
-                        row.refunds_applied = add(row.refunds_applied, *amount)?;
-                        row.net_expense =
-                            row.net_expense.checked_sub(*amount).ok_or_else(|| {
-                                StatisticsError::internal("statistics amount overflow")
-                            })?;
-                    }
-                }
             }
         }
     }
@@ -348,7 +338,10 @@ pub(super) fn analyze_period(
             .ok_or_else(|| StatisticsError::internal("invalid income date"))?;
         let daily = by_date.entry(date).or_default();
         daily.income = add(daily.income, amount)?;
-        record_income(category, amount)?;
+        if let Some(rows) = &mut income_by_category {
+            let income = rows.entry(category).or_default();
+            *income = add(*income, amount)?;
+        }
     }
 
     let summary = summarize(sum_days(by_date.values())?)?;
@@ -428,7 +421,8 @@ fn expense_groups(
     rows: &[ExpenseRow],
 ) -> Result<(Vec<Merchant>, Vec<FamilyExpense>), StatisticsError> {
     let mut merchants = BTreeMap::<String, Merchant>::new();
-    let mut merchant_ids = HashMap::<String, BTreeSet<i64>>::new();
+    // The expense map orders all parts of one purchase together by transaction id.
+    let mut last_purchase = None;
     let mut families = BTreeMap::<Option<i64>, FamilyExpense>::new();
     for row in rows {
         if row.net_expense <= 0 {
@@ -438,7 +432,7 @@ fn expense_groups(
         let merchant = merchants
             .entry(merchant_name.clone())
             .or_insert_with(|| Merchant {
-                description: merchant_name.clone(),
+                description: merchant_name,
                 net_expense: 0,
                 transaction_count: 0,
                 last_date: row.date,
@@ -449,10 +443,10 @@ fn expense_groups(
         let month = row.date.format("%Y-%m").to_string();
         let month_sum = merchant.months.entry(month.clone()).or_default();
         *month_sum = add(*month_sum, row.net_expense)?;
-        merchant_ids
-            .entry(merchant_name)
-            .or_default()
-            .insert(row.transaction_id);
+        if last_purchase != Some(row.transaction_id) {
+            merchant.transaction_count += 1;
+            last_purchase = Some(row.transaction_id);
+        }
 
         let family = families
             .entry(row.family_id)
@@ -465,11 +459,6 @@ fn expense_groups(
         family.net_expense = add(family.net_expense, row.net_expense)?;
         let month_sum = family.months.entry(month).or_default();
         *month_sum = add(*month_sum, row.net_expense)?;
-    }
-    for (name, ids) in merchant_ids {
-        if let Some(item) = merchants.get_mut(&name) {
-            item.transaction_count = ids.len();
-        }
     }
     Ok((
         merchants.into_values().collect(),

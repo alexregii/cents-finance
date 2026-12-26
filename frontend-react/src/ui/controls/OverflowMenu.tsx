@@ -48,7 +48,6 @@ type OverflowMenuProps = {
   description?: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  suspended?: boolean;
   compact?: boolean;
   align?: "start" | "end";
   placement?: "top" | "bottom";
@@ -56,15 +55,14 @@ type OverflowMenuProps = {
 
 export function OverflowMenu(props: OverflowMenuProps) {
   const {label, children, className, triggerText, inlineTrigger, open, onOpenChange} = props;
-  const {suspended = false, compact = false, align = "end", placement = "bottom"} = props;
+  const {compact = false, align = "end", placement = "bottom"} = props;
   const panelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [internalOpen, setInternalOpen] = useState(false);
-  const expanded = !suspended && (open ?? internalOpen);
+  const expanded = open ?? internalOpen;
 
   function setExpanded(next: boolean) {
-    if (suspended) return;
     if (open === undefined) setInternalOpen(next);
     onOpenChange?.(next);
   }
@@ -109,14 +107,12 @@ export function OverflowMenu(props: OverflowMenuProps) {
     className={joinClasses(
       "ui-overflow-menu",
       compact && "ui-overflow-menu--compact",
-      suspended && "is-suspended",
       expanded && "is-open",
       className,
     )}
     data-align={align}
     data-placement={placement}
     data-trigger={inlineTrigger ? "inline" : triggerText ? "text" : "icon"}
-    aria-hidden={suspended || undefined}
   >
     <button
       ref={triggerRef}
@@ -126,7 +122,6 @@ export function OverflowMenu(props: OverflowMenuProps) {
       aria-description={props.description}
       aria-expanded={expanded}
       aria-controls={!inlineTrigger || expanded ? panelId : undefined}
-      tabIndex={suspended ? -1 : undefined}
       onClick={() => setExpanded(!expanded)}
     >
       {inlineTrigger ?? triggerText ?? <Ellipsis aria-hidden="true" />}

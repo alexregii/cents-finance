@@ -179,17 +179,19 @@ impl<'bank> AccountImport<'bank> {
         )?;
         let mut record =
             |id, remote_id: &str, entry: &PreparedTransaction| -> rusqlite::Result<()> {
-                // Deferred aliases reconcile history but cannot substantiate a daily close.
-                if phase == Phase::Deferred {
-                    return Ok(());
-                }
                 let amount: Option<String> =
                     stored_balance.query_row(params![account.currency, id], |r| r.get(0))?;
                 self.balances.push(BalanceEntry {
                     day: entry.day,
                     reference: remote_id.into(),
                     signed_cents: entry.signed_cents,
-                    after_cents: amount.as_deref().and_then(cents),
+                    // A deferred alias may retain an older balance. Count the movement
+                    // but only use a balance confirmed by the current report.
+                    after_cents: amount.as_deref().and_then(cents).filter(|stored| {
+                        phase != Phase::Deferred
+                            || (entry.balance.currency == account.currency
+                                && entry.balance.amount.as_deref().and_then(cents) == Some(*stored))
+                    }),
                 });
                 Ok(())
             };

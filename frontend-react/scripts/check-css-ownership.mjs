@@ -3,6 +3,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { importedDependencies } from "./check-architecture-imports.mjs";
 
 const GROUPING_AT_RULES = new Set([
   "container",
@@ -30,21 +31,22 @@ function skipComment(source, index, end) {
   return close + 2;
 }
 
+function skipString(source, start, end) {
+  for (let index = start + 1; index < end; index += 1) {
+    if (source[index] === "\\") index += 1;
+    else if (source[index] === source[start]) return index + 1;
+  }
+  return end;
+}
+
 function findBlockEnd(source, openingBrace, end) {
   let depth = 1;
-  let quote = "";
 
   for (let index = openingBrace + 1; index < end; index += 1) {
     const character = source[index];
 
-    if (quote) {
-      if (character === "\\") index += 1;
-      else if (character === quote) quote = "";
-      continue;
-    }
-
     if (character === '"' || character === "'") {
-      quote = character;
+      index = skipString(source, index, end) - 1;
     } else if (character === "/" && source[index + 1] === "*") {
       index = skipComment(source, index, end) - 1;
     } else if (character === "{") {
@@ -60,21 +62,14 @@ function findBlockEnd(source, openingBrace, end) {
 }
 
 function readPrelude(source, start, end) {
-  let quote = "";
   let parentheses = 0;
   let brackets = 0;
 
   for (let index = start; index < end; index += 1) {
     const character = source[index];
 
-    if (quote) {
-      if (character === "\\") index += 1;
-      else if (character === quote) quote = "";
-      continue;
-    }
-
     if (character === '"' || character === "'") {
-      quote = character;
+      index = skipString(source, index, end) - 1;
     } else if (character === "/" && source[index + 1] === "*") {
       index = skipComment(source, index, end) - 1;
     } else if (character === "(") {
@@ -93,31 +88,33 @@ function readPrelude(source, start, end) {
   return { prelude: source.slice(start, end), delimiter: "", index: end };
 }
 
-function stripComments(value) {
-  return value.replace(/\/\*[\s\S]*?\*\//g, " ");
+function stripComments(source) {
+  let result = "";
+  let start = 0;
+  for (let index = 0; index < source.length; index += 1) {
+    if (source[index] === '"' || source[index] === "'") {
+      index = skipString(source, index, source.length) - 1;
+    } else if (source[index] === "/" && source[index + 1] === "*") {
+      result += source.slice(start, index) + " ";
+      start = skipComment(source, index, source.length);
+      index = start - 1;
+    }
+  }
+  return result + source.slice(start);
 }
 
 export function splitSelectors(selectorList) {
   const selectors = [];
   let start = 0;
-  let quote = "";
   let parentheses = 0;
   let brackets = 0;
 
   for (let index = 0; index < selectorList.length; index += 1) {
     const character = selectorList[index];
-    if (quote) {
-      if (character === "\\") index += 1;
-      else if (character === quote) quote = "";
-      continue;
-    }
-
     if (character === '"' || character === "'") {
-      quote = character;
+      index = skipString(selectorList, index, selectorList.length) - 1;
     } else if (character === "/" && selectorList[index + 1] === "*") {
-      const close = selectorList.indexOf("*/", index + 2);
-      if (close === -1) throw new Error("Comentario sin cerrar en lista de selectores");
-      index = close + 1;
+      index = skipComment(selectorList, index, selectorList.length) - 1;
     } else if (character === "(") {
       parentheses += 1;
     } else if (character === ")") {
@@ -316,25 +313,35 @@ export function parseManifest(source) {
   return imports;
 }
 
-const CSS_IMPORT_PATTERN = /@import\s+(?:url\(\s*)?(?:"([^"]+)"|'([^']+)')(?:\s*\))?\s*[^;]*;/g;
-
 export function parseLocalCssImports(source) {
-  return [...source.matchAll(CSS_IMPORT_PATTERN)]
-    .map((match) => match[1] ?? match[2] ?? "")
-    .filter((specifier) => specifier.startsWith("."));
+  const imports = [];
+  let start = 0;
+  while (start < source.length) {
+    const { prelude, delimiter, index } = readPrelude(source, start, source.length);
+    if (!delimiter) break;
+    if (delimiter === "{") {
+      start = findBlockEnd(source, index, source.length) + 1;
+      continue;
+    }
+    const match = stripComments(prelude).match(/^\s*@import\s+(?:url\(\s*)?(?:"([^"]+)"|'([^']+)')/i);
+    const specifier = match?.[1] ?? match?.[2];
+    if (specifier?.startsWith(".")) imports.push(specifier);
+    start = index + 1;
+  }
+  return imports;
 }
 
 export function extractStableUiTokenUses(source) {
-  return new Set([...source.matchAll(/var\(\s*(--ui-[\w-]+)/g)].map((match) => match[1]));
+  return new Set([...stripComments(source).matchAll(/var\(\s*(--ui-[\w-]+)/g)].map((match) => match[1]));
 }
 
 export function extractStableUiTokenDefinitions(source) {
-  return new Set([...source.matchAll(/(--ui-[\w-]+)\s*:/g)].map((match) => match[1]));
+  return new Set([...stripComments(source).matchAll(/(--ui-[\w-]+)\s*:/g)].map((match) => match[1]));
 }
 
 export function extractCanonicalThemeNames(source) {
   return new Set(
-    [...source.matchAll(/\[data-theme\s*=\s*["']?(mineral|basalt)(?:-ledger)?["']?\s*\]/g)].map((match) => match[1]),
+    [...stripComments(source).matchAll(/\[data-theme\s*=\s*["']?(mineral|basalt)(?:-ledger)?["']?\s*\]/g)].map((match) => match[1]),
   );
 }
 
@@ -414,10 +421,17 @@ export async function auditCssOwnership(frontendRoot) {
   }
 
   const sourceFiles = (await listFiles(sourceRoot)).filter((file) => /\.(?:ts|tsx)$/i.test(file));
-  const sourceCode = await Promise.all(sourceFiles.map((file) => readFile(path.join(sourceRoot, file), "utf8")));
-  const stableManifestFiles = await collectCssManifestFiles(path.join(uiRoot, "ui-system.css"), sourceRoot);
-  const importsCss = (file) => sourceCode.some((source) => source.includes(`/${file}`) || source.includes(`./${file}`))
-    || [...stableManifestFiles].some((candidate) => path.basename(candidate) === file);
+  const uiImports = await collectCssManifestFiles(path.join(uiRoot, "ui-system.css"), sourceRoot);
+  for (const file of sourceFiles) {
+    const importer = path.join(sourceRoot, file);
+    const source = await readFile(importer, "utf8");
+    if (!source.includes(".css")) continue;
+    for (const {specifier, runtime} of importedDependencies(importer, source)) {
+      if (runtime && specifier.startsWith(".") && specifier.endsWith(".css")) {
+        uiImports.add(path.resolve(path.dirname(importer), specifier));
+      }
+    }
+  }
 
   const cssFiles = await readCssFiles(sourceRoot);
   const stableUiTokenDefinitions = new Set();
@@ -463,16 +477,15 @@ export async function auditCssOwnership(frontendRoot) {
     }
   }
 
-  const themeFiles = new Map();
+  const themeFiles = new Map([["mineral", new Set()], ["basalt", new Set()]]);
   for (const {relativePath, source} of cssFiles) {
     for (const themeName of extractCanonicalThemeNames(source)) {
-      if (!themeFiles.has(themeName)) themeFiles.set(themeName, new Set());
       themeFiles.get(themeName).add(relativePath.replaceAll("\\", "/"));
     }
   }
   for (const [themeName, files] of themeFiles) {
     if (files.size !== 1 || !files.has("ui/foundations/themes.css")) {
-      issues.push(`Theme ${themeName} debe tener una única definición canónica en ui/foundations/themes.css: ${[...files].join(", ")}.`);
+      issues.push(`Theme ${themeName} debe tener una única definición canónica en ui/foundations/themes.css: ${[...files].join(", ") || "sin definición"}.`);
     }
   }
 
@@ -481,8 +494,7 @@ export async function auditCssOwnership(frontendRoot) {
     const absolutePath = path.join(uiRoot, relativePath);
     const isReachableFromStableManifest = importedAbsolutePaths.has(absolutePath);
     const css = await readFile(absolutePath, "utf8");
-    const importName = relativePath.split("/").at(-1);
-    if (!importsCss(importName)) issues.push(`CSS ui sin importar: ui/${relativePath}`);
+    if (!uiImports.has(absolutePath)) issues.push(`CSS ui sin importar: ui/${relativePath}`);
 
     for (const parsed of parseCssSelectors(css)) {
       const selector = parsed.normalized;

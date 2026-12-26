@@ -1,7 +1,7 @@
 //! Review decisions are conditional on the evidence seen by the user.
 use super::{
     Charge, Pattern, REVIEW_FIELDS, Review, View, categorized_pattern, charges_by_identity,
-    evidence_signature, money, money_text, timestamp_precision,
+    evidence_signature, format_category_datetime, money, money_text,
 };
 use crate::{
     json_body::strict_id,
@@ -139,7 +139,7 @@ impl<'a> Decision<'a> {
                     "evidence_signature": review.signature, "next_review_date": review.next_date,
                     "monthly_periodicity_confirmed": review.periodicity,
                     "confirmed_annual_cost": review.annual_cost.map(money),
-                    "reviewed_at": review.reviewed_at.to_rfc3339_opts(timestamp_precision(&review.reviewed_at), false),
+                    "reviewed_at": format_category_datetime(review.reviewed_at.with_timezone(&chrono_tz::UTC)),
                 },
             }),
         )

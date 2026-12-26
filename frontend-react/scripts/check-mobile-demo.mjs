@@ -48,8 +48,15 @@ for (const engine of [chromium, webkit]) {
       assert.deepEqual(manifest.shortcuts.map(item => item.name), locale === "es-ES"
         ? ["Añadir gasto", "Revisar movimientos bancarios", "Estadísticas"]
         : ["Add expense", "Review bank activity", "Statistics"]);
+      assert.deepEqual(manifest.shortcuts.map(item => {
+        const params = new URL(item.url, base).searchParams;
+        return [params.get("tab"), params.get("action"), params.get("focus")];
+      }), [
+        ["transactions", "new-expense", null],
+        ["review", null, "bank"],
+        ["statistics", null, null],
+      ]);
       assert.equal(manifest.name, "Cents");
-      assert.equal(manifest.shortcuts.length, 3);
       for (const route of [...routes.map(tab => "/?tab=" + tab), ...manifest.shortcuts.map(item => item.url)]) {
         const url = new URL(route, base);
         assert.equal(url.origin, new URL(base).origin);
@@ -60,6 +67,9 @@ for (const engine of [chromium, webkit]) {
         await page.getByText(titles[locale][routes.indexOf(tab)], {exact: true}).filter({visible: true}).first().waitFor();
         if (url.searchParams.get("action") === "new-expense") {
           await page.getByText(locale === "es-ES" ? "Movimiento manual" : "Manual transaction", {exact: true}).filter({visible: true}).first().waitFor();
+        }
+        if (url.searchParams.get("focus") === "bank") {
+          await page.getByRole("region", {name: locale === "es-ES" ? "Cola bancaria" : "Bank queue", exact: true}).waitFor();
         }
         await page.evaluate(() => document.fonts.ready);
         for (const width of widths) {

@@ -17,7 +17,10 @@ fn main() -> ExitCode {
     let mut args = env::args().skip(1);
     let Some(command) = args.next() else {
         return usage(
-            "uso: bank-sync <sync-banks|process-bank-sync> DATABASE [--limit N]\n     bank-sync check_banking_callback HTTPS_ORIGIN",
+            "uso: bank-sync sync-banks DATABASE
+     bank-sync process-bank-sync DATABASE [--limit N]
+     bank-sync sync-slot
+     bank-sync check_banking_callback HTTPS_ORIGIN",
         );
     };
     let result = match (command.as_str(), args.next()) {

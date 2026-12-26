@@ -1,4 +1,5 @@
 .ui-ledger-pagination {
+  container: pager / inline-size;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -26,6 +27,8 @@
 }
 
 .ui-ledger-pagination__controls > ol {
+  flex-wrap: wrap;
+  justify-content: center;
   gap: var(--space-3xs);
   margin: 0;
   padding: 0;
@@ -78,25 +81,19 @@
 @media (max-width: 52rem) {
   .ui-ledger-pagination {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-xs);
   }
 
   .ui-ledger-pagination__status {
     justify-self: center;
-  }
-}
-
-@media (max-width: 28rem) {
-  .ui-ledger-pagination__controls.has-ellipsis .ui-ledger-pagination__page-button[data-neighbor="true"] { display: none; }
-  .ui-ledger-pagination__controls > ol { gap: 0; }
-}
-
-@media (max-width: 23rem) {
-  .ui-ledger-pagination__status {
-    max-width: 100%;
     white-space: normal;
     text-align: center;
   }
+}
+
+@container pager (width < 31rem) {
+  .ui-ledger-pagination__controls > ol { gap: 0; }
 
   .ui-ledger-pagination__controls {
     justify-content: space-between;
@@ -117,4 +114,9 @@
   .ui-ledger-pagination__nav-button--previous::before { content: "‹"; }
   .ui-ledger-pagination__nav-button--next::before { content: "›"; }
   .ui-ledger-pagination__ellipsis { padding-inline: .25rem; }
+}
+
+/* Below nine touch targets, balance seven page slots across two rows. */
+@container pager (width < 24.75rem) {
+  .ui-ledger-pagination__pages:has(> :nth-child(7)) { max-width: 11rem; }
 }

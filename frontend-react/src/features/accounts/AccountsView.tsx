@@ -255,7 +255,7 @@ export function AccountsView({
                 <FileSpreadsheet aria-hidden="true" />
                 <span>{tr("accounts.csvFiles")}{" "}<small>{hasCsvReview
                   ? tr(pendingCsvReviewCount === 1 ? "accounts.csvPendingOne" : "accounts.csvPendingMany", {count: pendingCsvReviewCount ?? 0})
-                  : tr("accounts.csvImportOne")}</small></span>
+                  : tr("nav.importCsv")}</small></span>
                 <ChevronRight aria-hidden="true" />
               </Button>
             </div>

@@ -103,7 +103,10 @@ their bulk-selection, partial-success and transfer tests when changing them.
 
 ## Repeat the checks
 
-Use a clean checkout and disposable test volumes. Start with the
+Use a clean checkout and disposable test volumes. Build the image and run
+the smoke test from the same revision. To reproduce the original run, use
+the v0.1.0 tag for both. The current smoke test also checks write receipts
+which the first release did not implement. Start with the
 [contributor commands](../CONTRIBUTING.md) and the [MCP tests](../integrations/mcp/README.md).
 The following commands require OSV-Scanner V2, Trivy and Gitleaks in addition
 to the development tools. Review the maintenance notices when interpreting
@@ -116,8 +119,8 @@ osv-scanner scan source --lockfile backend-rust/Cargo.lock \
   --lockfile frontend-react/package-lock.json --lockfile integrations/mcp/requirements.txt
 gitleaks git --redact .
 sh scripts/check-installers.sh
-image=$(docker compose config --images)
-docker pull "$image"
+image=cents-finance:local
+docker build -t "$image" .
 trivy image --scanners vuln "$image"
 python3 scripts/smoke.py "$image"
 ```

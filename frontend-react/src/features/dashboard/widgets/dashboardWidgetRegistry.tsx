@@ -15,7 +15,7 @@ export const dashboardWidgetRegistry = {
   },
   actions: {
     id: "actions",
-    get title() { return t("dashboard.widget.actions"); },
+    get title() { return t("nav.importCsv"); },
     region: "decision",
     hideable: true,
     reorderable: false,
@@ -39,7 +39,7 @@ export const dashboardWidgetRegistry = {
   },
   savings: {
     id: "savings",
-    get title() { return t("dashboard.widget.savings"); },
+    get title() { return t("dashboard.monthlySavings"); },
     region: "hero",
     hideable: true,
     reorderable: false,
@@ -47,7 +47,7 @@ export const dashboardWidgetRegistry = {
   },
   safe_spend: {
     id: "safe_spend",
-    get title() { return t("dashboard.widget.safe_spend"); },
+    get title() { return t("dashboard.safeSpend"); },
     region: "hero",
     hideable: true,
     reorderable: false,

@@ -3,7 +3,7 @@ import {TransactionCategory} from "./TransactionCategory";
 import {TransactionIdentity, transactionKindLabels} from "./TransactionIdentity";
 import {TransactionMetadata} from "./TransactionMetadata";
 import type {LedgerItem, LedgerItemCapabilities} from "./LedgerItem";
-import {ledgerItemAccessibleContext} from "./ledgerItemAccessibility";
+import {useLedgerItemAccessibleContext} from "./ledgerItemAccessibility";
 import {transactionActions, type TransactionRowAction} from "./transactionActions";
 import {OverflowMenu, OverflowMenuItem} from "../controls/OverflowMenu";
 import {joinClasses} from "../controls/joinClasses";
@@ -29,12 +29,11 @@ export function TransactionRow(props: TransactionRowProps) {
   const {item, capabilities, compact = false, privateAmounts = false, selected = false, onSelect, onAction} = props;
   const actions = onAction ? transactionActions(capabilities, actionOrder) : [];
   const hasActions = actions.length > 0;
-  const accessibleContext = ledgerItemAccessibleContext(item, privateAmounts);
+  const accessibleContext = useLedgerItemAccessibleContext(item, privateAmounts);
 
   return (
     <article className={joinClasses(
       "ui-transaction-row",
-      `ui-transaction-row--${item.kind}`,
       Boolean(onSelect) && "is-selectable",
       hasActions && "has-actions",
       selected && "is-selected",

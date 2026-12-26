@@ -1,4 +1,5 @@
 import {dataLifetime} from "../api/client";
+import type {MessageKey} from "../i18n/catalog";
 import type {CategoryRuleMatch} from "../model/categories";
 
 // Only the latest preview or save can authorize default checks in Review.
@@ -16,8 +17,8 @@ export function sameRuleConditions(a: CategoryRuleMatch, b: CategoryRuleMatch) {
     a.account_id === b.account_id && a.amount_min === b.amount_min && a.amount_max === b.amount_max;
 }
 
-export function ruleSelectionNotice(rule: CategoryRuleMatch) {
+export function ruleSelectionNotice(rule: CategoryRuleMatch): MessageKey | "" {
   const prior = expected.get(dataLifetime());
-  if (!prior || prior.id !== rule.id) return "Comprueba la regla y marca las operaciones que quieras cambiar.";
-  return sameRuleConditions(prior, rule) ? "" : "La regla ha cambiado desde Ajustes. Revisa el destino y marca las operaciones de nuevo.";
+  if (!prior || prior.id !== rule.id) return "review.rulesCheckSelection";
+  return sameRuleConditions(prior, rule) ? "" : "review.rulesChangedSelection";
 }

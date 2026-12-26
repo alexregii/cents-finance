@@ -26,7 +26,11 @@ for file in compose.yml deploy/install.sh; do
     asset=${file##*/}
     url="https://github.com/alexregii/cents-finance/releases/download/$version/$asset"
     digest=$(sha256sum "$file" | cut -d' ' -f1)
-    grep -Fq "$url" AGENTS.md && grep -Fq "$digest" AGENTS.md || {
+    awk -v url="$url" -v digest="'$digest'" '
+        $1 == url && NF == 1 { line = NR; count++ }
+        NR == line + 2 && $1 == digest && /sha256sum -c -/ { paired = 1 }
+        END { exit !(count == 1 && paired) }
+    ' AGENTS.md || {
         echo "Refresh the $asset URL and SHA-256 in AGENTS.md for $version" >&2
         exit 1
     }

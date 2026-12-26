@@ -19,6 +19,14 @@ function resetScenario() {
   sectionByIdMock.mockReset();
 }
 
+function renderTransactionFilters(source: "current" | "cached") {
+  return renderHook(() => {
+    const nav = useAppNavigation({ready: true, onNavigate: vi.fn(), onOpenNewMovement: vi.fn()});
+    const routeKey = source === "cached" ? nav.cachedRoutes.transactions : nav.routeKey;
+    return {...useTransactionFilters({routeKey, isActive: nav.activeTab === "transactions", categories: []}), nav};
+  });
+}
+
 describe("navigation preloading", () => {
   beforeEach(resetScenario);
   afterEach(resetScenario);
@@ -27,12 +35,7 @@ describe("navigation preloading", () => {
     vi.useFakeTimers();
     window.history.replaceState({}, "", "/?tab=transactions&q=uno");
     sectionByIdMock.mockReturnValue({});
-    const {result} = renderHook(() => {
-      const nav = useAppNavigation({ready: true, onNavigate: vi.fn(), onOpenNewMovement: vi.fn()});
-      return {...useTransactionFilters({
-        routeKey: nav.routeKey, isActive: nav.activeTab === "transactions", categories: [],
-      }), nav};
-    });
+    const {result} = renderTransactionFilters("current");
     act(() => result.current.changeFilter("query", "dos"));
     act(() => result.current.changeFilter("kind", "expense"));
     expect(result.current.query).toBe("dos");
@@ -58,12 +61,7 @@ describe("navigation preloading", () => {
     vi.useFakeTimers();
     sectionByIdMock.mockReturnValue({});
     window.history.replaceState({}, "", "/?tab=transactions&q=uno");
-    const {result} = renderHook(() => {
-      const nav = useAppNavigation({ready: true, onNavigate: vi.fn(), onOpenNewMovement: vi.fn()});
-      return {...useTransactionFilters({
-        routeKey: nav.cachedRoutes.transactions, isActive: nav.activeTab === "transactions", categories: [],
-      }), nav};
-    });
+    const {result} = renderTransactionFilters("cached");
     act(() => result.current.changeFilter("query", "dos"));
     const first = {state: window.history.state, url: window.location.href};
     if (mode === "back") {
@@ -85,12 +83,7 @@ describe("navigation preloading", () => {
   it("uses the actual entry, including an empty one, when restoring history", async () => {
     sectionByIdMock.mockReturnValue({});
     window.history.replaceState({}, "", "/?tab=transactions");
-    const {result} = renderHook(() => {
-      const nav = useAppNavigation({ready: true, onNavigate: vi.fn(), onOpenNewMovement: vi.fn()});
-      return {...useTransactionFilters({
-        routeKey: nav.routeKey, isActive: nav.activeTab === "transactions", categories: [],
-      }), nav};
-    });
+    const {result} = renderTransactionFilters("current");
     const first = {state: window.history.state, url: window.location.href};
     act(() => result.current.nav.navigate("transactions", {search: new URLSearchParams("q=consulta&kind=expense&page=2")}));
     const second = {state: window.history.state, url: window.location.href};
@@ -170,6 +163,7 @@ describe("navigation preloading", () => {
     act(() => navigateRoute({tab: "transactions", search: new URLSearchParams("category=2")}));
     expect(result.current.activeTab).toBe("transactions");
     const entry = new URL(result.current.routeKey).searchParams.get("__appEntry");
+    expect(entry).toBeTruthy();
     act(() => navigateRoute({tab: "transactions", search: new URLSearchParams("q=café"), history: "replace"}));
     expect(new URL(result.current.routeKey).searchParams.get("q")).toBe("café");
     expect(new URL(result.current.routeKey).searchParams.get("__appEntry")).toBe(entry);
@@ -181,14 +175,16 @@ describe("navigation preloading", () => {
   it("preloads the target search and retries a failed warmup without mounting a broken section", async () => {
     const load = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined);
     sectionByIdMock.mockReturnValue({preload: load});
-    const prepare = vi.fn(() => window.location.search);
+    const prepare = vi.fn((tab: string, search: URLSearchParams) => ({tab, query: Object.fromEntries(search), url: window.location.search}));
     const {result} = renderHook(() => useAppNavigation({
       ready: true, onNavigate: vi.fn(), onOpenNewMovement: vi.fn(), onPreload: prepare,
     }));
     await act(async () => { await result.current.preload("transactions"); });
     expect(result.current.cachedTabs).toEqual([]);
     await act(async () => { result.current.navigate("transactions", {search: new URLSearchParams("kind=income")}); });
-    expect(prepare.mock.results[1]?.value).toContain("kind=income");
+    expect(prepare.mock.results[1]?.value).toMatchObject({
+      tab: "transactions", query: {kind: "income"}, url: expect.stringContaining("kind=income"),
+    });
     expect(result.current.cachedTabs).toEqual(["transactions"]);
     expect(load).toHaveBeenCalledTimes(2);
   });
@@ -196,18 +192,21 @@ describe("navigation preloading", () => {
   it("starts the explicit query while a different speculative query for the same tab is pending", async () => {
     let finish!: () => void;
     const slow = new Promise<void>((resolve) => {finish = resolve;});
-    const searches: string[] = [];
+    const searches: {tab: string; query: Record<string, string>; url: string}[] = [];
     sectionByIdMock.mockReturnValue({});
     const {result} = renderHook(() => useAppNavigation({
       ready: true, onNavigate: vi.fn(), onOpenNewMovement: vi.fn(),
-      onPreload: () => {
-        searches.push(window.location.search);
+      onPreload: (tab, search) => {
+        searches.push({tab, query: Object.fromEntries(search), url: window.location.search});
         return slow;
       },
     }));
     act(() => {void result.current.preload("transactions");});
     act(() => result.current.navigate("transactions", {search: new URLSearchParams("q=café")}));
-    expect(searches).toEqual(["", "?q=caf%C3%A9&tab=transactions"]);
+    expect(searches).toEqual([
+      {tab: "transactions", query: {}, url: ""},
+      {tab: "transactions", query: expect.objectContaining({q: "café"}), url: "?q=caf%C3%A9&tab=transactions"},
+    ]);
     await act(async () => {finish(); await slow;});
     expect(result.current.cachedTabs).toEqual(["transactions"]);
   });
@@ -224,7 +223,6 @@ describe("navigation preloading", () => {
     await act(async () => Promise.resolve());
     expect(events).toEqual(["preload", "navigate"]);
     expect(asyncHook.result.current.activeTab).toBe("statistics");
-    asyncHook.unmount();
 
     resetScenario();
     sectionByIdMock.mockReturnValue({preload: () => {
@@ -235,7 +233,6 @@ describe("navigation preloading", () => {
     act(() => syncHook.result.current.navigate("statistics"));
     expect(onSyncNavigate).toHaveBeenCalledOnce();
     expect(syncHook.result.current.activeTab).toBe("statistics");
-    syncHook.unmount();
 
     resetScenario();
     sectionByIdMock.mockReturnValue({});
@@ -247,7 +244,6 @@ describe("navigation preloading", () => {
     });
     expect(popHook.result.current.activeTab).toBe("review");
     expect(onPopNavigate).toHaveBeenCalledOnce();
-    popHook.unmount();
 
     resetScenario();
     sectionByIdMock.mockReturnValue({});

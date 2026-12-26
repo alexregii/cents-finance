@@ -45,7 +45,7 @@ export function CsvReviewPanel({queue, onClose, onReview}: {queue: Queue; onClos
     {rows && <SegmentedControl aria-label={t("review.filterCsvRows")} className="review-segments">
       {([
         ["pending", t("review.pending"), rows.batch.pending_count],
-        ["all", t("review.allFem"), rows.batch.row_count],
+        ["all", t("common.allFeminine"), rows.batch.row_count],
       ] as const).map(([filter, label, count]) => (
         <SegmentedItem key={filter} selected={query?.filter === filter} disabled={csvBulkBusy}
           onClick={() => {selectCsvBatch(selectedBatchId, filter); onReview();}}>

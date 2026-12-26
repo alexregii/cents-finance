@@ -4,7 +4,7 @@ import {useEffect} from "react";
 import {afterEach, beforeEach, expect, it, vi} from "vitest";
 import {useAppBootstrap} from "../app/hooks/useAppBootstrap";
 import {prefetchDatabaseScreen} from "../app/prefetchScreenData";
-import {clearOfflineData, clearSession, request} from "../shared/api/client";
+import {clearOfflineData, clearSession, readCachedGet, request} from "../shared/api/client";
 
 const options = (label: string) => ({transaction_kinds: [{value: "expense", label}]});
 const bootstrap = {csrf_token: "current", metrics: {}, review: {}, dashboard: {}, accounts: [], categories: [], recent: []};
@@ -18,6 +18,7 @@ function delayedResponse() {
 beforeEach(async () => { await clearOfflineData(); });
 afterEach(async () => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   await clearOfflineData();
 });
@@ -127,8 +128,10 @@ it("drops revoked options from the visible app as well as storage", async () => 
   const {result} = renderHook(() => useAppBootstrap());
   await act(async () => { await result.current.ensureOptions(); });
   expect(result.current.options).toEqual(options("visible"));
+  expect(readCachedGet("/api/options/")?.payload).toEqual(options("visible"));
   await act(async () => { await expect(result.current.reload()).rejects.toMatchObject({status: 403}); });
   expect(result.current.options).toBeNull();
+  expect(readCachedGet("/api/options/")).toBeNull();
   expect(localStorage.getItem("miscuentas.api./api/options/")).toBeNull();
 });
 
@@ -189,11 +192,19 @@ it("joins the replacement bootstrap and options when a mutation is followed by a
   expect(started).toHaveLength(4);
   let refresh!: Promise<void>;
   await act(async () => { refresh = result.current.reload(); });
+  expect(started.map(({path}) => path)).toEqual(["/api/bootstrap/", "/api/options/", "/api/bootstrap/", "/api/options/"]);
   await act(async () => {
-    for (const {path, finish} of started) finish(Response.json(path === "/api/bootstrap/" ? bootstrap : options("new")));
+    started[0].finish(Response.json({...bootstrap, csrf_token: "before"}));
+    started[1].finish(Response.json(options("old")));
+  });
+  expect(result.current.bootstrap).toBeNull();
+  expect(result.current.options).toBeNull();
+  await act(async () => {
+    started[2].finish(Response.json(bootstrap));
+    started[3].finish(Response.json(options("new")));
     await Promise.all([first, visit, refresh]);
   });
-  expect(started.map(({path}) => path)).toEqual(["/api/bootstrap/", "/api/options/", "/api/bootstrap/", "/api/options/"]);
+  expect(started).toHaveLength(4);
   expect(result.current.options).toEqual(options("new"));
   expect(result.current.bootstrap).toEqual(bootstrap);
   await expect(visit).resolves.toEqual(options("new"));
@@ -228,10 +239,12 @@ it("removes bootstrap data on denied revalidation even if the cached app was alr
     .mockResolvedValueOnce(Response.json({}, {status: 403}));
   vi.stubGlobal("fetch", fetch);
   await request("/api/bootstrap/");
+  expect(readCachedGet("/api/bootstrap/")?.payload).toEqual(bootstrap);
   const {result} = renderHook(() => useAppBootstrap());
   expect(result.current.bootstrap).toEqual(bootstrap);
   await waitFor(() => expect(result.current.error).not.toBe(""));
   expect(result.current.bootstrap).toBeNull();
+  expect(readCachedGet("/api/bootstrap/")).toBeNull();
   expect(localStorage.getItem("miscuentas.api./api/bootstrap/")).toBeNull();
 });
 
@@ -364,12 +377,15 @@ it("clears offline copies without ending the active visit or storing its pending
   await waitFor(() => expect(result.current.loading).toBe(false));
   const visit = result.current.ensureOptions().catch((error) => error);
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  expect(readCachedGet("/api/bootstrap/")?.payload).toEqual(bootstrap);
   await act(async () => {
     await clearOfflineData();
     pending.finish(Response.json(options("visible")));
     await expect(visit).resolves.toEqual(options("visible"));
   });
   expect(result.current.options).toEqual(options("visible"));
+  expect(readCachedGet("/api/bootstrap/")).toBeNull();
+  expect(readCachedGet("/api/options/")).toBeNull();
   expect(localStorage.getItem("miscuentas.api./api/options/")).toBeNull();
   expect(localStorage.getItem("miscuentas.api./api/bootstrap/")).toBeNull();
 });
@@ -385,6 +401,7 @@ it("does not repeat a live visit or restore a deleted copy when another view ask
   await waitFor(() => expect(result.current.loading).toBe(false));
   const first = result.current.ensureOptions().catch((reason) => reason);
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  expect(readCachedGet("/api/bootstrap/")?.payload).toEqual(bootstrap);
   await act(async () => {
     await clearOfflineData();
     const another = result.current.ensureOptions();
@@ -392,6 +409,8 @@ it("does not repeat a live visit or restore a deleted copy when another view ask
     expect(await Promise.all([first, another])).toEqual([options("original"), options("original")]);
   });
   expect(fetch).toHaveBeenCalledTimes(2);
+  expect(readCachedGet("/api/bootstrap/")).toBeNull();
+  expect(readCachedGet("/api/options/")).toBeNull();
   expect(localStorage.getItem("miscuentas.api./api/options/")).toBeNull();
 });
 
@@ -451,9 +470,12 @@ it("revalidates silently on tab return after cooldown and immediately on online"
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
 });
 
-it("triggers lazy PSU bank auto-sync only when a connection is over 3 hours stale", async () => {
-  const now = Date.parse("2026-12-17T18:00:00Z");
-  vi.spyOn(Date, "now").mockReturnValue(now);
+it.each([
+  {now: "2026-12-17T16:59:59.999Z", sync: false},
+  {now: "2026-12-17T17:00:00.000Z", sync: true},
+  {now: "2026-12-17T18:00:00.000Z", sync: true},
+])("starts bank auto-sync at three hours or later ($now)", async ({now, sync}) => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse(now));
   const staleBootstrap = {
     ...bootstrap,
     connections: [{
@@ -462,16 +484,13 @@ it("triggers lazy PSU bank auto-sync only when a connection is over 3 hours stal
       authorized_until: "2027-03-01T00:00:00Z", can_sync: true, accounts: [],
     }],
   };
-  const fetch = vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
+  const fetch = vi.fn(async (url: string, _init: RequestInit) => {
     if (url === "/api/bank-connections/sync/auto/") return Response.json({ok: true, started: 1, connection_ids: [1]}, {status: 202});
     return Response.json(staleBootstrap);
   });
   vi.stubGlobal("fetch", fetch);
   const {result} = renderHook(() => useAppBootstrap());
-  await waitFor(() => expect(result.current.bootstrap).not.toBeNull());
-  await waitFor(() => expect(fetch).toHaveBeenCalledWith(
-    "/api/bank-connections/sync/auto/",
-    expect.objectContaining({method: "POST"}),
-  ));
+  await waitFor(() => expect(result.current.bootstrap).toEqual(staleBootstrap));
+  const posts = fetch.mock.calls.filter(([, init]) => init.method === "POST");
+  expect(posts.map(([url]) => url)).toEqual(sync ? ["/api/bank-connections/sync/auto/"] : []);
 });

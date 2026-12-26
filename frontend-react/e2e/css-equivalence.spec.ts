@@ -105,9 +105,9 @@ const comparedProperties = [
 const settleView = async (page: Page, heading: string) => {
   await expect(page.getByRole("heading", {name: heading, exact: true})).toBeVisible();
   if (heading === "Resumen") {
-    // The last idle preload inserts the statistics tab and then its lazy chart.
-    const stats = page.locator('[data-cached-tab="statistics"]');
-    await expect(stats.locator(".donut-svg, .ag-donut-shell").first()).toBeAttached();
+    // The initial 2.5 s delay and three idle callbacks (up to 5 s each) precede the lazy chart.
+    const stats = page.locator('[data-cached-tab="statistics"] .stats-view[aria-busy="false"]');
+    await expect(stats.locator(".donut-svg .donut-segment, .ag-donut-shell canvas").first()).toBeAttached({timeout: 25_000});
   }
   // Inactive tabs can keep a loading placeholder until first opened.
   await expect(page.locator('#main-content [aria-busy="true"]:not([inert] *)')).toHaveCount(0);
@@ -119,30 +119,6 @@ const settleView = async (page: Page, heading: string) => {
         image.addEventListener("load", () => resolve(), {once: true});
         image.addEventListener("error", () => resolve(), {once: true});
       })));
-    const dynamicFingerprint = () => {
-      const scrollState = [document.scrollingElement, ...document.body.querySelectorAll("*")]
-        .filter((element): element is Element => Boolean(element))
-        .filter((element) => element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1)
-        .map((element) => `${element.scrollLeft.toFixed(3)},${element.scrollTop.toFixed(3)}`)
-        .join(";");
-      const svgState = [...document.querySelectorAll("svg path,svg g,svg text")].map((element) => {
-        const bounds = element.getBoundingClientRect();
-        return [
-          element.getAttribute("d"), element.getAttribute("transform"), getComputedStyle(element).opacity,
-          bounds.x.toFixed(3), bounds.y.toFixed(3), bounds.width.toFixed(3), bounds.height.toFixed(3),
-        ].join(",");
-      }).join(";");
-      return `${scrollState}|${svgState}`;
-    };
-    let previousState = "";
-    let stableFrames = 0;
-    for (let frame = 0; frame < 180 && stableFrames < 8; frame += 1) {
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      const state = dynamicFingerprint();
-      if (state === previousState) stableFrames += 1;
-      else stableFrames = 0;
-      previousState = state;
-    }
   });
 };
 
@@ -158,7 +134,6 @@ type EquivalenceResult = {
 const compareWithBaseline = (page: Page) => page.evaluate(async ({css, properties, geometryTolerance}) => {
   type ElementSnapshot = {
     dimensions: Record<string, number>;
-    key: string;
     label: string;
     pseudoAfter: Record<string, string>;
     pseudoBefore: Record<string, string>;
@@ -184,16 +159,55 @@ const compareWithBaseline = (page: Page) => page.evaluate(async ({css, propertie
     return /\/src\/styles(?:\.css|\/)/.test(identity)
       || /\/assets\/[^/]+\.css(?:\?.*)?$/.test(identity);
   };
+  const freezeAnimations = () => {
+    for (const animation of document.getAnimations()) {
+      try {
+        const endTime = animation.effect?.getComputedTiming().endTime;
+        animation.pause();
+        animation.currentTime = typeof endTime === "number" && Number.isFinite(endTime) ? endTime : 0;
+      } catch {
+        // Una animación no controlable no invalida el resto del muestreo.
+      }
+    }
+  };
+
+  const dynamicFingerprint = () => {
+    const scrollState = [document.scrollingElement, ...document.body.querySelectorAll("*")]
+      .filter((element): element is Element => Boolean(element))
+      .filter((element) => element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1)
+      .map((element) => `${element.scrollLeft.toFixed(3)},${element.scrollTop.toFixed(3)}`)
+      .join(";");
+    const svgState = [...document.querySelectorAll("svg path,svg g,svg text")].map((element) => {
+      const bounds = element.getBoundingClientRect();
+      return [
+        element.getAttribute("d"), element.getAttribute("transform"), getComputedStyle(element).opacity,
+        bounds.x.toFixed(3), bounds.y.toFixed(3), bounds.width.toFixed(3), bounds.height.toFixed(3),
+      ].join(",");
+    }).join(";");
+    return `${scrollState}|${svgState}`;
+  };
+  const settleDynamicState = async (pause: boolean) => {
+    if (pause) freezeAnimations();
+    let previousState = "";
+    let stableFrames = 0;
+    for (let frame = 0; frame < 180 && stableFrames < 8; frame += 1) {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      if (pause) freezeAnimations();
+      const state = dynamicFingerprint();
+      if (state === previousState) stableFrames += 1;
+      else stableFrames = 0;
+      previousState = state;
+    }
+  };
+
+  await settleDynamicState(false);
   const applicationStyles = [...document.head.querySelectorAll("style[data-vite-dev-id],link[rel=stylesheet]")]
     .filter(isApplicationStyle) as Array<HTMLStyleElement | HTMLLinkElement>;
   if (!applicationStyles.length) {
     throw new Error("No se encontraron estilos Vite de /src/styles; la prueba no desactivará hojas desconocidas.");
   }
 
-  const customProperties = [...getComputedStyle(document.documentElement)]
-    .filter((property) => property.startsWith("--"));
-  const propertyNames = [...new Set([...properties, ...customProperties])];
-  const pseudoProperties = propertyNames.filter((property) => [
+  const pseudoProperties = properties.filter((property) => [
     "background-color", "background-image", "border-bottom-color", "border-bottom-left-radius",
     "border-bottom-right-radius", "border-bottom-style", "border-bottom-width", "border-left-color",
     "border-left-style", "border-left-width", "border-right-color", "border-right-style", "border-right-width",
@@ -232,6 +246,8 @@ const compareWithBaseline = (page: Page) => page.evaluate(async ({css, propertie
     return Object.fromEntries(names.map((property) => [property, computed.getPropertyValue(property)]));
   };
   const capture = () => {
+    const customProperties = [...getComputedStyle(document.documentElement)].filter((name) => name.startsWith("--"));
+    const propertyNames = [...properties, ...customProperties];
     const elements = [document.documentElement, document.body, ...document.body.querySelectorAll("*")]
       .filter((element) => !["SCRIPT", "STYLE"].includes(element.tagName));
     const snapshots = new Map<string, ElementSnapshot>();
@@ -250,7 +266,6 @@ const compareWithBaseline = (page: Page) => page.evaluate(async ({css, propertie
           scrollTop: element.scrollTop,
           scrollWidth: element.scrollWidth,
         },
-        key,
         label: elementLabel(element, key),
         pseudoAfter: readStyles(element, "::after", pseudoProperties),
         pseudoBefore: readStyles(element, "::before", pseudoProperties),
@@ -258,51 +273,10 @@ const compareWithBaseline = (page: Page) => page.evaluate(async ({css, propertie
         styles: readStyles(element, null, propertyNames),
       });
     }
-    return snapshots;
+    return {snapshots, propertyNames};
   };
 
-  const freezeAnimations = () => {
-    for (const animation of document.getAnimations()) {
-      try {
-        const timing = animation.effect?.getComputedTiming();
-        animation.pause();
-        animation.currentTime = timing && Number.isFinite(timing.endTime) ? timing.endTime : 0;
-      } catch {
-        // Una animación no controlable no invalida el resto del muestreo.
-      }
-    }
-  };
-
-  const dynamicFingerprint = () => {
-    const scrollState = [document.scrollingElement, ...document.body.querySelectorAll("*")]
-      .filter((element): element is Element => Boolean(element))
-      .filter((element) => element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1)
-      .map((element) => `${element.scrollLeft.toFixed(3)},${element.scrollTop.toFixed(3)}`)
-      .join(";");
-    const svgState = [...document.querySelectorAll("svg path,svg g,svg text")].map((element) => {
-      const bounds = element.getBoundingClientRect();
-      return [
-        element.getAttribute("d"), element.getAttribute("transform"), getComputedStyle(element).opacity,
-        bounds.x.toFixed(3), bounds.y.toFixed(3), bounds.width.toFixed(3), bounds.height.toFixed(3),
-      ].join(",");
-    }).join(";");
-    return `${scrollState}|${svgState}`;
-  };
-  const settleDynamicState = async () => {
-    freezeAnimations();
-    let previousState = "";
-    let stableFrames = 0;
-    for (let frame = 0; frame < 180 && stableFrames < 8; frame += 1) {
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      freezeAnimations();
-      const state = dynamicFingerprint();
-      if (state === previousState) stableFrames += 1;
-      else stableFrames = 0;
-      previousState = state;
-    }
-  };
-
-  await settleDynamicState();
+  await settleDynamicState(true);
   const candidate = capture();
   const baselineStyle = document.createElement("style");
   baselineStyle.dataset.cssEquivalenceBaseline = "true";
@@ -316,9 +290,10 @@ const compareWithBaseline = (page: Page) => page.evaluate(async ({css, propertie
   }
 
   await document.fonts.ready;
-  await settleDynamicState();
+  await settleDynamicState(true);
   const baseline = capture();
 
+  const styleNames = new Set([...candidate.propertyNames, ...baseline.propertyNames]);
   const differences: string[] = [];
   let differenceCount = 0;
   const record = (message: string) => {
@@ -326,7 +301,7 @@ const compareWithBaseline = (page: Page) => page.evaluate(async ({css, propertie
     if (differences.length < 80) differences.push(message);
   };
   const compareStringMap = (label: string, area: string, candidateValues: Record<string, string>, baselineValues: Record<string, string>) => {
-    for (const property of Object.keys(candidateValues)) {
+    for (const property of area === "style" ? styleNames : pseudoProperties) {
       if (candidateValues[property] !== baselineValues[property]) {
         record(`${label} ${area}.${property}: candidato=${JSON.stringify(candidateValues[property])}, baseline=${JSON.stringify(baselineValues[property])}`);
       }
@@ -340,8 +315,8 @@ const compareWithBaseline = (page: Page) => page.evaluate(async ({css, propertie
     }
   };
 
-  for (const [key, candidateElement] of candidate) {
-    const baselineElement = baseline.get(key);
+  for (const [key, candidateElement] of candidate.snapshots) {
+    const baselineElement = baseline.snapshots.get(key);
     if (!baselineElement) {
       record(`${candidateElement.label}: el elemento no existe en baseline`);
       continue;
@@ -352,14 +327,14 @@ const compareWithBaseline = (page: Page) => page.evaluate(async ({css, propertie
     compareNumberMap(candidateElement.label, "rect", candidateElement.rect, baselineElement.rect);
     compareNumberMap(candidateElement.label, "dimensions", candidateElement.dimensions, baselineElement.dimensions);
   }
-  for (const [key, baselineElement] of baseline) {
-    if (!candidate.has(key)) record(`${baselineElement.label}: el elemento solo existe en baseline`);
+  for (const [key, baselineElement] of baseline.snapshots) {
+    if (!candidate.snapshots.has(key)) record(`${baselineElement.label}: el elemento solo existe en baseline`);
   }
 
   return {
-    baselineElementCount: baseline.size,
-    candidateElementCount: candidate.size,
-    comparedPropertyCount: propertyNames.length,
+    baselineElementCount: baseline.snapshots.size,
+    candidateElementCount: candidate.snapshots.size,
+    comparedPropertyCount: styleNames.size,
     differences,
     differenceCount,
     replacedStyleCount: applicationStyles.length,
@@ -391,6 +366,9 @@ test.describe("equivalencia CSS candidate frente a baseline", () => {
       viewports.map((viewport) => ({title: `${viewport.name}px`, timeoutMs: stepTimeout, viewport})),
       async ({viewport}, page) => {
         await page.setViewportSize({width: viewport.width, height: viewport.height});
+        // The rolling report eventually outlives the seed. Keep the lazy chart in both CSS captures.
+        const report = fileURLToPath(new URL("./fixtures/statistics-screenshot-2026-11-03.json", import.meta.url));
+        await page.route("**/api/statistics/?**", (route) => route.fulfill({path: report}));
         for (const [url, heading] of sections) {
           await openApp(page, url);
           await settleView(page, heading);

@@ -177,6 +177,20 @@ fn is_safe(method: &str) -> bool {
     matches!(method, "GET" | "HEAD" | "OPTIONS" | "TRACE")
 }
 
+fn buffered_limit(route: &routing::MatchedRoute<'_>, req: &Request) -> usize {
+    let limit = route.policy.body_limit;
+    // The attachment limit applies to the file, excluding multipart fields and framing.
+    if matches!(
+        (req.method().as_str(), route.pattern),
+        ("POST", "/api/transactions/") | ("PATCH", "/api/transactions/{pk}/")
+    ) && multipart::content_type(req).is_some()
+    {
+        limit + DEFAULT_BODY_LIMIT
+    } else {
+        limit
+    }
+}
+
 fn dispatch_route(
     method: &str,
     request_path: &str,
@@ -254,7 +268,7 @@ fn dispatch_route(
     if unsafe_method {
         let buffered = match &route {
             Some(matched) => match matched.body {
-                routing::Body::Buffered => Some(matched.policy.body_limit),
+                routing::Body::Buffered => Some(buffered_limit(matched, req)),
                 routing::Body::StreamForm if urlencoded(req) => Some(DEFAULT_BODY_LIMIT),
                 _ => None,
             },
@@ -264,7 +278,10 @@ fn dispatch_route(
             None => Some(DEFAULT_BODY_LIMIT),
         };
         if let Some(limit) = buffered {
-            let Some(bytes) = http::read_body(req, limit) else {
+            let Some(bytes) = http::read_body(req.as_reader(), limit) else {
+                if limit > MAX_ATTACHMENT_BODY_LIMIT && multipart::content_type(req).is_some() {
+                    return failure(400, multipart::INVALID);
+                }
                 return failure(400, "JSON no válido.");
             };
             body = bytes;
@@ -806,12 +823,10 @@ fn datetime_madrid(raw: &str) -> String {
 }
 
 fn maintenance(database: &Path) -> bool {
-    database.parent().is_some_and(|parent| {
-        parent
-            .join("recovery/operation.lock")
-            .try_exists()
-            .unwrap_or(true)
-    })
+    recovery_routes::base_dir(database)
+        .join("data/recovery/operation.lock")
+        .try_exists()
+        .unwrap_or(true)
 }
 
 #[cfg(test)]
@@ -846,6 +861,49 @@ mod tests {
             assert!(route.policy.csrf, "{method} {path}");
             assert_eq!(route.policy.body_limit, MAX_ATTACHMENT_BODY_LIMIT);
         }
+    }
+
+    #[test]
+    fn multipart_framing_does_not_count_towards_the_attachment_limit() {
+        use tiny_http::{Method, TestRequest};
+        let routes = application_routes().unwrap();
+        let content_type = "multipart/form-data; boundary=edit";
+        let limit = |method: Method, path: &str, media: &str| {
+            let route = routes.resolve(method.as_str(), path).unwrap();
+            let req = TestRequest::new()
+                .with_method(method)
+                .with_header(header("Content-Type", media))
+                .into();
+            buffered_limit(&route, &req)
+        };
+        let post = limit(Method::Post, "/api/transactions/", content_type);
+        assert_eq!(post, MAX_ATTACHMENT_BODY_LIMIT + DEFAULT_BODY_LIMIT);
+        assert_eq!(
+            limit(Method::Patch, "/api/transactions/42/", content_type),
+            post
+        );
+        assert_eq!(
+            limit(Method::Post, "/api/transactions/", "application/json"),
+            MAX_ATTACHMENT_BODY_LIMIT
+        );
+        assert_eq!(
+            limit(
+                Method::Post,
+                "/api/transactions/bulk-category/",
+                content_type
+            ),
+            MAX_ATTACHMENT_BODY_LIMIT
+        );
+        let mut body = b"--edit\r\nContent-Disposition: form-data; name=\"attachment\"; filename=\"ticket.pdf\"\r\nContent-Type: application/pdf\r\n\r\n".to_vec();
+        let end = body.len() + MAX_ATTACHMENT_BODY_LIMIT;
+        body.extend_from_slice(b"%PDF-1.7");
+        body.resize(end, b' ');
+        body.extend_from_slice(b"\r\n--edit--\r\n");
+        let bytes = http::read_body(body.as_slice(), post).unwrap();
+        let (_, file) = multipart::parse(&bytes, content_type, None).unwrap();
+        assert_eq!(file.unwrap().bytes.len(), MAX_ATTACHMENT_BODY_LIMIT);
+        body.resize(post + 1, 0);
+        assert!(http::read_body(body.as_slice(), post).is_none());
     }
 
     #[test]
@@ -890,17 +948,21 @@ mod tests {
 
     #[test]
     fn invalid_or_unknown_operation_locks_fail_closed() {
-        let root =
-            std::env::temp_dir().join(format!("backend-rust-maintenance-{}", random_string(12)));
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let custom = root.join("db.sqlite3");
         let database = root.join("data/db.sqlite3");
         let lock = root.join("data/recovery/operation.lock/operation.json");
         assert!(!maintenance(&database));
+        assert!(!maintenance(&custom));
         fs::create_dir_all(lock.parent().unwrap()).unwrap();
         fs::write(&lock, r#"{"operation":"restore","message":"working"}"#).unwrap();
         assert!(maintenance(&database));
+        assert!(maintenance(&custom));
         fs::write(&lock, r#"{"operation":"not-approved","message":"working"}"#).unwrap();
         assert!(maintenance(&database));
-        let _ = fs::remove_dir_all(root);
+        assert!(maintenance(&custom));
+        temp.close().unwrap();
     }
     #[test]
     fn host_origin_and_form_parsing_follow_http_contracts() {
@@ -1007,14 +1069,14 @@ mod tests {
             .unwrap_err()
             .response("TRACE");
         assert_eq!(response.status_code().0, 405);
+        assert!(
+            response
+                .headers()
+                .iter()
+                .any(|header| header.field.equiv("Allow") && header.value.as_str() == "GET")
+        );
         assert!(response.headers().iter().any(|header| {
-            header.field.to_string().eq_ignore_ascii_case("Allow") && header.value.as_str() == "GET"
-        }));
-        assert!(response.headers().iter().any(|header| {
-            header
-                .field
-                .to_string()
-                .eq_ignore_ascii_case("Content-Type")
+            header.field.equiv("Content-Type")
                 && header.value.as_str() == "text/html; charset=utf-8"
         }));
     }
@@ -1059,6 +1121,17 @@ mod tests {
     #[test]
     fn budget_write_routes_use_shared_auth_and_csrf_policies() {
         let routes = application_routes().unwrap();
+        for method in ["PATCH", "DELETE"] {
+            assert!(routes.resolve(method, "/api/budgets/nope/").is_none());
+            assert_eq!(
+                routes
+                    .resolve(method, "/api/budgets/00042/")
+                    .unwrap()
+                    .params
+                    .pk,
+                Some(42)
+            );
+        }
         for (method, path, csrf) in [
             ("GET", "/api/budgets/copy-preview/", false),
             ("POST", "/api/budgets/copy/", true),
@@ -1093,11 +1166,11 @@ mod tests {
 
     #[test]
     fn protected_responses_and_methods_match_django_headers() {
-        let header_values = |response: &HttpResponse, name: &str| -> Vec<String> {
+        let header_values = |response: &HttpResponse, name: &'static str| -> Vec<String> {
             response
                 .headers()
                 .iter()
-                .filter(|header| header.field.to_string().eq_ignore_ascii_case(name))
+                .filter(|header| header.field.equiv(name))
                 .map(|header| header.value.as_str().to_owned())
                 .collect()
         };

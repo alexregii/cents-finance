@@ -3,10 +3,8 @@
   .app-frame input[type="number"] { appearance: textfield; }
   .app-frame input[type="number"]::-webkit-inner-spin-button,
   .app-frame input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
-}
 
 /* Single choice keeps the system picker, keyboard and high-contrast rendering. */
-@media (forced-colors: none) {
   .app-frame select:not([multiple], [size]) {
     appearance: none;
     padding-inline-end: 2rem;

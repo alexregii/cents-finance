@@ -323,9 +323,8 @@ fn callback_renewal_uses_history_and_replay_cannot_duplicate_links_or_jobs() {
     let renewed =
         authorization::complete(&mut db, &state, Some("confirmation"), || Ok(&mut sessions));
     assert_eq!(renewed, Ok(Authorized::Reconnected));
-    let replay =
-        authorization::complete(&mut db, &state, Some("confirmation"), || Ok(&mut sessions));
-    assert!(replay.is_err());
+    let replay = authorization::complete(&mut db, &state, Some("confirmation"), no_client);
+    assert!(replay.unwrap_err().contains("cambió"));
     assert!(sessions.revoked.is_empty());
     assert!(sessions.previous.is_none());
     assert!(scalar::<bool>(

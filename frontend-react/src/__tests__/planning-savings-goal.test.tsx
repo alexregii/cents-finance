@@ -1,5 +1,5 @@
 import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {beforeEach, describe, expect, it, vi} from "vitest";
 import {PlanningSavingsGoal} from "../features/planning/PlanningSavingsGoal";
 import type {PlanningPayload} from "../shared/model/planning";
 
@@ -16,7 +16,6 @@ function resetScenario() {
 
 describe("PlanningSavingsGoal", () => {
   beforeEach(resetScenario);
-  afterEach(resetScenario);
 
   it("keeps a closed savings draft protected until reset", () => {
     const {container} = render(<PlanningSavingsGoal goal={goal} refreshMargin={vi.fn()} setError={vi.fn()} setStatus={vi.fn()} />);
@@ -73,8 +72,9 @@ describe("PlanningSavingsGoal", () => {
   it("keeps the margin retry available without focusing a hidden form", async () => {
     let reject!: () => void;
     const margin = new Promise<void>((_, fail) => {reject = () => fail(new Error("Sin margen"));});
+    const refreshMargin = vi.fn().mockReturnValueOnce(margin).mockResolvedValue(undefined);
     const panel = (active: boolean) => <div inert={!active}>
-      <PlanningSavingsGoal goal={goal} refreshMargin={() => margin} setError={vi.fn()} setStatus={vi.fn()} />
+      <PlanningSavingsGoal goal={goal} refreshMargin={refreshMargin} setError={vi.fn()} setStatus={vi.fn()} />
     </div>;
     const {rerender} = render(panel(true));
     fireEvent.click(screen.getByRole("button", {name: "Editar objetivo de ahorro"}));
@@ -86,8 +86,14 @@ describe("PlanningSavingsGoal", () => {
     await act(async () => reject());
     expect(document.body).toHaveFocus();
     rerender(panel(true));
-    expect(screen.getByRole("button", {name: /Reintentar/})).toBeEnabled();
+    const retry = screen.getByRole("button", {name: /Reintentar/});
+    expect(retry).toBeEnabled();
+    expect(retry).not.toHaveAttribute("aria-disabled", "true");
     expect(document.body).toHaveFocus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
+    expect(refreshMargin).toHaveBeenCalledTimes(2);
+    expect(apiMock.updateSavingsGoal).toHaveBeenCalledOnce();
   });
 
   it("follows refreshed values until editing, then keeps the draft until the margin is confirmed", async () => {

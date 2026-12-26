@@ -1,3 +1,4 @@
+import {t} from "../i18n/catalog";
 import type {Account} from "./accounts";
 import type {Category} from "./categories";
 
@@ -57,7 +58,7 @@ export function prepareEditorAccounts(accounts: readonly Account[], preservedAcc
     .filter((account) => account.active || account.id === preservedAccountId)
     .map(({id, name, balance, active}) => active
       ? {id, name, balance}
-      : {id, name: `${name} (inactiva · solo conservar)`, disabled: true, balance});
+      : {id, name: `${name}${t("tx.inactiveAccountSuffix")}`, disabled: true, balance});
 }
 
 export function prepareEditorCategories(categories: readonly Category[]): Record<"income" | "expense", EditorCategoryOption[]> {

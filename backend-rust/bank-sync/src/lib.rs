@@ -3,7 +3,7 @@
 //! Timestamps are Django SQLite values (`YYYY-MM-DD HH:MM:SS.ffffff`) so
 //! ordering and due-date comparisons match the existing ORM representation.
 
-use chrono::{DateTime, NaiveDateTime, NaiveTime, TimeDelta, TimeZone, Utc};
+use chrono::{DateTime, NaiveDateTime, NaiveTime, TimeDelta, TimeZone, Timelike, Utc};
 use chrono_tz::Europe::Madrid;
 use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -79,8 +79,7 @@ pub enum FailureDisposition {
     NeedsReconnect,
 }
 
-/// Configure the caller-owned connection like Django's SQLite connection.
-/// Does not change journal mode: Django sets WAL during database setup.
+/// Preserve the journal mode selected by migrations during database setup.
 pub fn configure_connection(
     connection: &Connection,
     busy_timeout: Duration,
@@ -209,6 +208,10 @@ pub fn scheduled_sync_slot(now: DateTime<Utc>) -> (String, String) {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(Madrid);
+    scheduled_sync_slot_in(now, zone)
+}
+
+fn scheduled_sync_slot_in(now: DateTime<Utc>, zone: chrono_tz::Tz) -> (String, String) {
     let local = now.with_timezone(&zone);
     let morning = NaiveTime::from_hms_opt(8, 0, 0).expect("valid time");
     let evening = NaiveTime::from_hms_opt(20, 30, 0).expect("valid time");
@@ -223,7 +226,6 @@ pub fn scheduled_sync_slot(now: DateTime<Utc>) -> (String, String) {
     let slot_utc = zone
         .from_local_datetime(&naive_slot)
         .earliest()
-        .or_else(|| zone.from_local_datetime(&naive_slot).latest())
         .map(|dt| dt.with_timezone(&Utc))
         .unwrap_or(now);
     let slot_key = format!("{}-{suffix}", slot_date.format("%Y-%m-%d"));
@@ -269,7 +271,11 @@ pub fn rate_limit_message(
             }
         }
     };
-    let retry_at = now + TimeDelta::seconds(cooldown_secs as i64);
+    let mut retry_at = now + TimeDelta::seconds(cooldown_secs as i64);
+    // The persisted message only stores minutes. Never shorten the cooldown.
+    if retry_at.second() != 0 || retry_at.nanosecond() != 0 {
+        retry_at += TimeDelta::minutes(1);
+    }
     format!(
         "{RATE_LIMIT_PREFIX} {RETRY_MARKER}{} UTC.",
         retry_at.format("%Y-%m-%d %H:%M")

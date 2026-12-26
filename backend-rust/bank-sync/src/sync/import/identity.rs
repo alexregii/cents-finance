@@ -10,7 +10,7 @@ use crate::sync::{
     model::Failure,
     money::{cents, format_cents, provider_cents, provider_money_text},
 };
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -291,6 +291,7 @@ fn parse_provider_date(value: &str) -> Option<NaiveDate> {
     ["%Y-%m-%d", "%Y%m%d", "%G-W%V-%u", "%GW%V%u"]
         .iter()
         .find_map(|format| NaiveDate::parse_from_str(value, format).ok())
+        .filter(|date| (1..=9999).contains(&date.year()))
 }
 
 fn json_truthy(value: &Value) -> bool {
@@ -335,15 +336,49 @@ mod tests {
     use super::*;
     use crate::sync::model::BankAccount;
 
-    #[test]
-    fn provider_separators_are_collapsed_before_the_movement_limit() {
-        let account = BankAccount {
+    fn account() -> BankAccount {
+        BankAccount {
             id: 1,
             account_id: 4,
             remote_uid: "bank".into(),
             currency: "EUR".into(),
             last_transaction_date: None,
-        };
+        }
+    }
+
+    #[test]
+    fn booked_json_amounts_require_exact_cents_as_numbers_and_strings() {
+        let account = account();
+        let mut item = json!({
+            "status":"BOOK","transaction_amount":{"currency":"EUR"},
+            "credit_debit_indicator":"CRDT","booking_date":"2024-06-10"
+        });
+        for raw in ["1.00000000000000001", r#""1.00000000000000001""#] {
+            let value = serde_json::from_slice(raw.as_bytes()).unwrap();
+            item["transaction_amount"]["amount"] = value;
+            assert!(
+                matches!(
+                    AccountImport::new(&account).prepare_item(&item),
+                    Err(Failure::Invalid)
+                ),
+                "{raw}"
+            );
+            assert_eq!(
+                crate::sync::money::decimal_text(&item["transaction_amount"]["amount"]).as_deref(),
+                Some("1.00000000000000001")
+            );
+        }
+        item["transaction_amount"]["amount"] = serde_json::from_slice(b"1.00").unwrap();
+        let entry = AccountImport::new(&account)
+            .prepare_item(&item)
+            .unwrap()
+            .unwrap();
+        assert_eq!(entry.signed_cents, 100);
+    }
+
+    #[test]
+    fn provider_separators_are_collapsed_before_the_movement_limit() {
+        let account = account();
         let item = json!({
             "status":"BOOK", "transaction_amount":{"amount":"0042.500","currency":"EUR"},
             "credit_debit_indicator":"DBIT", "booking_date":"2026-06-10",
@@ -351,8 +386,7 @@ mod tests {
         });
         let entry = AccountImport::new(&account)
             .prepare_item(&item)
-            .ok()
-            .flatten()
+            .unwrap()
             .unwrap();
         assert_eq!(entry.description, "Café con leche");
         assert_eq!(entry.legacy_description.as_deref(), item["note"].as_str());
@@ -364,13 +398,7 @@ mod tests {
 
     #[test]
     fn unicode_history_keeps_its_family_and_counts_occurrences_across_pages() {
-        let account = BankAccount {
-            id: 1,
-            account_id: 4,
-            remote_uid: "bank".into(),
-            currency: "EUR".into(),
-            last_transaction_date: None,
-        };
+        let account = account();
         let mut import = AccountImport::new(&account);
         let mut item = json!({
             "status":"BOOK","transaction_amount":{"amount":"3.45","currency":"EUR"},
@@ -405,7 +433,14 @@ mod tests {
                 NaiveDate::from_ymd_opt(2026, 12, 8)
             );
         }
-        assert_eq!(parse_provider_date("2026-12"), None);
-        assert_eq!(parse_provider_date("2026.12.08"), None);
+        for value in [
+            "2026-12",
+            "2026.12.08",
+            "0000-01-01",
+            "00000101",
+            "9999-W52-7",
+        ] {
+            assert_eq!(parse_provider_date(value), None, "{value}");
+        }
     }
 }

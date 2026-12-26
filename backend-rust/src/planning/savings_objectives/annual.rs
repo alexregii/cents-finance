@@ -1,7 +1,7 @@
 use super::{Connection, Details, Objective, invalid, money, name};
 use crate::{ledger::Cents, recurrence_schedule::AnnualSchedule};
 use chrono::{Datelike, NaiveDate};
-use rusqlite::{Error, OptionalExtension, Row};
+use rusqlite::{OptionalExtension, Row};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -60,8 +60,14 @@ pub(super) fn new_reserve(db: &Connection, id: i64, today: NaiveDate) -> super::
     let due = schedule
         .next_due(db, today)?
         .ok_or_else(|| invalid("El pago anual no tiene un vencimiento futuro disponible."))?;
+    let derived = rule
+        .name
+        .trim()
+        .chars()
+        .take(super::MAX_NAME_LENGTH)
+        .collect::<String>();
     Ok(Details {
-        name: name(Some(&rule.name))?,
+        name: name(Some(&derived))?,
         target: schedule.amount,
         date: due,
         priority: 2,
@@ -97,11 +103,7 @@ impl Rule {
             if let Some(date) = schedule.pending {
                 due = Some(date);
                 target = schedule.amount;
-            } else if objective_date <= today
-                && schedule
-                    .next_due(db, today.succ_opt().ok_or(Error::InvalidQuery)?)?
-                    .is_none()
-            {
+            } else if schedule.next_due(db, today)?.is_none() {
                 due = None;
             } else if objective_date >= today {
                 target = schedule.amount;

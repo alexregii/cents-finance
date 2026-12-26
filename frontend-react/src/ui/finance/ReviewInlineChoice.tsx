@@ -6,7 +6,6 @@ export function ReviewInlineChoice(props: ChoiceProps & {
   ariaLabel: string;
   options: readonly ReviewInlineChoiceOption[];
   placeholder: string;
-  emptyLabel?: string;
   onCancel: (restoreFocus?: boolean) => void;
 }) {
   return <ChoiceCombobox {...props} inline />;

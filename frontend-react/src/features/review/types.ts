@@ -34,11 +34,6 @@ export interface BankReviewRow extends ReviewEvidence {
   fee_transaction_id: number | null;
   status: string;
   category_rule_matches?: ReviewCategoryRuleMatch[];
-  reopened_refund?: {id: number; date: string; description: string} | null;
-  reopened_split?: {
-    transaction_id: number;
-    allocations: Array<{category: Category | null; amount: number; position: number}>;
-  };
 }
 
 export interface BankReviewPayload {

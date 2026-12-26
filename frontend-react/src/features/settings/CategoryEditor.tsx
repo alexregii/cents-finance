@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useRef, useState, type FormEvent} from "react";
+import {useLayoutEffect, useRef, useState, type FormEvent} from "react";
 import {Save} from "lucide-react";
 import {ActionSheet} from "../../ui/layout/ActionSheet";
 import {ErrorBanner} from "../../shared/components/ui";
@@ -9,9 +9,8 @@ import type {Category} from "../../shared/model/categories";
 import {Button} from "../../ui/controls/Button";
 import {FormField, Input, Select} from "../../ui/controls/FormField";
 import {settingsApi} from "./api";
-import type {CategorySettingsPanelsProps} from "./CategorySettingsModel";
 
-type EditorProps = Pick<CategorySettingsPanelsProps, "categories" | "load" | "setStatus" | "categoryIntent">;
+type EditorProps = {categories: Category[]; load: () => Promise<void>; setStatus: (message: string) => void};
 const empty = {name: "", kind: "expense" as Category["kind"], parent: "", color: "#8e8e93", icon: "", active: true, exclude_from_analytics: false};
 type Values = typeof empty;
 
@@ -23,7 +22,7 @@ export function revealEditorForm(form: HTMLElement | null) {
   form?.scrollIntoView?.({block: "nearest", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
 }
 
-export function useCategoryEditor({categories, load, setStatus, categoryIntent}: EditorProps) {
+export function useCategoryEditor({categories, load, setStatus}: EditorProps) {
   const [target, setTarget] = useState<Category | "new" | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Values>>({});
   const [saving, save, isSaving] = useAsyncAction();
@@ -48,9 +47,6 @@ export function useCategoryEditor({categories, load, setStatus, categoryIntent}:
     }
   };
 
-  useEffect(() => {
-    if (categoryIntent) edit(categories.find((item) => item.id === categoryIntent.id), categoryIntent.parentId);
-  }, [categoryIntent?.token]);
   useLayoutEffect(() => {if (!saving) focusName();}, [saving]);
 
   const toggle = () => {
@@ -98,7 +94,8 @@ export function CategoryEditor({categories, editing, open, form, formRef, toggle
   const valid = Boolean(form.name.trim());
   if (!open) return error ? <ErrorBanner message={error} /> : null;
   const hasChildren = Boolean(editing && (editing.child_count || categories.some((item) => item.parent_id === editing.id)));
-  const parents = categories.filter((item) => item.id !== editing?.id && item.kind === form.kind && !item.parent_id);
+  const parents = categories.filter((item) => item.id !== editing?.id && item.kind === form.kind && !item.parent_id
+    && (item.active || !form.active || String(item.id) === form.parent));
   return <ActionSheet title={t(editing ? "settings.cat.edit.titleEdit" : "settings.cat.newCategory")} className="settings-editor"
     closeLabel={t("settings.cat.edit.close")} onClose={toggle}>
     {error && <ErrorBanner message={error} />}

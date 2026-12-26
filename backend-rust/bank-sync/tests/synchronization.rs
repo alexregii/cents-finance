@@ -135,6 +135,13 @@ fn two_identical_purchases_keep_their_own_ids_across_every_page_cut_and_replay()
             for cut in 1..=pages.len() {
                 cases += 1;
                 let mut db = database();
+                let mut expected: Vec<_> = pages[..cut]
+                    .iter()
+                    .flat_map(|page| page.as_ref().unwrap()["transactions"].as_array().unwrap())
+                    .map(|item| item["entry_reference"].as_str().unwrap())
+                    .collect();
+                expected.sort_unstable();
+                expected.dedup();
                 let mut prefix = pages[..cut].to_vec();
                 if cut < pages.len() {
                     prefix.push(Err(BankApiError::transport()));
@@ -153,7 +160,16 @@ fn two_identical_purchases_keep_their_own_ids_across_every_page_cut_and_replay()
                 db.execute_batch("DROP TRIGGER IF EXISTS stop_checkpoint")
                     .unwrap();
                 let partial = rows(&db);
-                assert_eq!(run(&mut db, pages.clone()).status, "completed");
+                assert_eq!(
+                    partial.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
+                    expected,
+                    "saved references before retry at cut {cut}"
+                );
+                let retry = run(&mut db, pages.clone());
+                assert_eq!(
+                    (retry.status, retry.imported_count, retry.pending_count),
+                    ("completed", 2 - expected.len() as i64, 2)
+                );
                 let all = rows(&db);
                 assert_eq!(
                     all.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
@@ -497,6 +513,65 @@ fn rejected_balance_change_rolls_back_other_changes_on_the_same_page() {
 }
 
 #[test]
+fn deferred_balance_refresh_must_fit_the_whole_day_to_verify_a_close() {
+    for (after, expected) in [
+        ("11", json!({"2024-06-09":"10.00"})),
+        ("16", json!({"2024-06-09":"10.00", "2024-06-10":"16.00"})),
+    ] {
+        let mut db = database();
+        let initial = run(&mut db, vec![page(&[movement("", "3.45", "12")])]);
+        assert_eq!(initial.status, "completed");
+        let mut previous = movement("previous", "1", "10");
+        previous["booking_date"] = json!("2024-06-09");
+        let result = run(
+            &mut db,
+            vec![page(&[
+                movement("", "3.45", "15"),
+                movement("new", "1", after),
+                previous,
+            ])],
+        );
+        assert_eq!((result.status, result.pending_count), ("completed", 3));
+        assert!(scalar::<bool>(
+            &db,
+            "SELECT balance_after_amount=15 FROM ledger_banktransaction WHERE id=1"
+        ));
+        let closes = scalar::<String>(&db, "SELECT verified_daily_closes FROM ledger_bankaccount");
+        assert_eq!(serde_json::from_str::<Value>(&closes).unwrap(), expected);
+    }
+}
+
+#[test]
+fn deferred_alias_cannot_use_an_unconfirmed_historical_balance_for_a_close() {
+    let mut db = database();
+    let initial = run(
+        &mut db,
+        vec![page(&[
+            movement("", "3.45", "12"),
+            movement("", "3.45", "15.45"),
+        ])],
+    );
+    assert_eq!(initial.pending_count, 2);
+    // Either old purchase could be the reported one. The old 12 would imply a false close of 13.
+    let result = run(
+        &mut db,
+        vec![page(&[
+            movement("", "3.45", "20"),
+            movement("new", "1", "13"),
+        ])],
+    );
+    assert_eq!((result.status, result.pending_count), ("completed", 3));
+    assert!(scalar::<bool>(
+        &db,
+        "SELECT balance_after_amount=12 FROM ledger_banktransaction WHERE id=1"
+    ));
+    assert_eq!(
+        scalar::<String>(&db, "SELECT verified_daily_closes FROM ledger_bankaccount"),
+        "{}"
+    );
+}
+
+#[test]
 fn rejected_checkpoint_preserves_committed_pages_and_rolls_back_deferred_balance_refresh() {
     let mut db = database();
     run(&mut db, vec![page(&[movement("", "3.45", "12")])]);
@@ -788,7 +863,11 @@ fn conflicts_cannot_rewrite_identity_or_restore_an_unreliable_balance() {
         vec![page(&[entry.clone(), movement("same", "3.45", "11.00")])],
     );
     assert_eq!((report.imported_count, report.pending_count), (1, 1));
-    assert_eq!(run(&mut db, vec![page(&[entry])]).imported_count, 0);
+    let replay = run(&mut db, vec![page(&[entry])]);
+    assert_eq!(
+        (replay.status, replay.imported_count, replay.pending_count),
+        ("completed", 0, 1)
+    );
     assert!(scalar::<bool>(
         &db,
         "SELECT balance_after_conflicted AND balance_after_amount IS NULL

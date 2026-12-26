@@ -131,7 +131,7 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
   if (!isActive && sheet && sheet !== "upload") show(null);
   if (requestedRule && (!isActive || sheet !== "rules")) requestRule(undefined);
   if (review.error && !review.bank && !review.imports) {
-    return <ViewLoadError title={t("review.title")} message={review.error} onRetry={review.reload} />;
+    return <ViewLoadError title={t("nav.review")} message={review.error} onRetry={review.reload} />;
   }
 
   const missingSource = (showBank && !review.bank) || (showCsv && !imports);

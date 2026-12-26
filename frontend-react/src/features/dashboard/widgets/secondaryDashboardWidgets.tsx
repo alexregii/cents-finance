@@ -4,7 +4,10 @@ import {MoneyAmount} from "../../../ui/finance/MoneyAmount";
 import {CardAction} from "../../../ui/controls/Button";
 import {Panel, SectionHeader} from "../../../shared/components/ui";
 import {t} from "../../../shared/i18n/catalog";
+import type {DashboardData} from "../../../shared/model/dashboard";
 import type {DashboardPanelDefinition} from "./widgetTypes";
+
+const pendingSubscriptions = (data: DashboardData) => data.pending_subscription_count ?? data.subscriptions.length;
 
 export const secondaryDashboardWidgets = {
   subscriptions: {
@@ -13,15 +16,16 @@ export const secondaryDashboardWidgets = {
     region: "more",
     hideable: true,
     reorderable: true,
-    available: ({bootstrap}) => bootstrap.subscriptions.length > 0,
+    available: ({bootstrap}) => pendingSubscriptions(bootstrap) > 0,
     render: ({bootstrap, compact}) => {
-      if (!bootstrap.subscriptions.length) return null;
+      const count = pendingSubscriptions(bootstrap);
+      if (!count) return null;
       const density = compact ? " compact" : "";
       return (
         <Panel className={`dashboard-widget dashboard-widget--actionable${density}`}>
           <div className="dashboard-widget-body">
             <SectionHeader title={t("dashboard.subscriptionsDetected")} />
-            <span className="dashboard-widget-meta">{t(bootstrap.subscriptions.length === 1 ? "dashboard.pendingPatternOne" : "dashboard.pendingPatternMany", {count: bootstrap.subscriptions.length})}</span>
+            <span className="dashboard-widget-meta">{t(count === 1 ? "dashboard.pendingPatternOne" : "dashboard.pendingPatternMany", {count})}</span>
           </div>
           <CardAction href="/?tab=planning#planning-candidates-heading">{t("dashboard.reviewSubsInPlan")}</CardAction>
         </Panel>
@@ -91,7 +95,7 @@ export const secondaryDashboardWidgets = {
   },
   recent: {
     id: "recent",
-    get title() { return t("dashboard.widget.recent"); },
+    get title() { return t("dashboard.recentTitle"); },
     region: "activity",
     hideable: true,
     reorderable: true,

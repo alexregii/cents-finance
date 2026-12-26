@@ -56,11 +56,6 @@ export interface ImportRow extends ReviewEvidence {
   status_display: string;
   transaction_id: number | null;
   category_rule_matches?: CategoryRuleMatch[];
-  reopened_refund?: {id: number; date: string; description: string} | null;
-  reopened_split?: {
-    transaction_id: number;
-    allocations: Array<{category: Category | null; amount: number; position: number}>;
-  };
 }
 
 export interface ImportPayload {

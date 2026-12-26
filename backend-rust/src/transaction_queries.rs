@@ -35,6 +35,7 @@ struct Filters {
     query: String,
     amount: Option<AmountSearch>,
     has_attachment: bool,
+    match_subscription: bool,
     description: String,
     kind: String,
     source: String,
@@ -75,25 +76,16 @@ pub fn transaction_list_get_with_preference(
     });
     let result = query_params(query).and_then(|params| list_json(conn, &params, actions));
     match result {
-        Ok(body) => JsonResponse { status: 200, body },
-        Err(TransactionQueryError::Invalid(message)) => JsonResponse {
-            status: 400,
-            body: json!({"ok":false,"error":message}),
-        },
-        Err(error) => JsonResponse {
-            status: 500,
-            body: json!({"ok":false,"error":error.to_string()}),
-        },
+        Ok(body) => JsonResponse::new(200, body),
+        Err(TransactionQueryError::Invalid(message)) => JsonResponse::failure(400, message),
+        Err(error) => JsonResponse::failure(500, error.to_string()),
     }
 }
 fn parse_positive(raw: &str, message: &str) -> Result<i64, TransactionQueryError> {
     if raw.is_empty() || raw.starts_with('0') || !raw.bytes().all(|b| b.is_ascii_digit()) {
         return Err(invalid(message));
     }
-    raw.parse::<i64>()
-        .ok()
-        .filter(|n| *n > 0)
-        .ok_or_else(|| invalid(message))
+    raw.parse().map_err(|_| invalid(message))
 }
 /// Amounts supplement the text search. An explicit sign restricts direction.
 /// The accepted forms include the Spanish amounts copied from the statement.
@@ -219,6 +211,7 @@ fn parse_filters(params: &HashMap<String, String>) -> Result<Filters, Transactio
     };
     Ok(Filters {
         has_attachment,
+        match_subscription: get("match_subscription") == "1",
         amount: AmountSearch::parse(get("q")),
         analytics: analytics.to_owned(),
         attribution_basis: if !attribution.is_empty() && requested_basis.is_empty() {
@@ -242,7 +235,7 @@ fn parse_filters(params: &HashMap<String, String>) -> Result<Filters, Transactio
     })
 }
 fn valid_date(value: &str) -> bool {
-    crate::ledger::calendar::stored_date(value).is_some() && !value.starts_with('-')
+    crate::ledger::calendar::complete_date(value).is_some()
 }
 
 /// Build the list endpoint payload from an open Django SQLite connection.
@@ -446,15 +439,10 @@ fn attributed_page(
             {
                 return false;
             }
-            original.allocations.iter().any(|part| {
-                in_basis(cats, part.category_id, &f.analytics)
-                    && f.category.is_none_or(|id| part.category_id == Some(id))
-                    && matches_family(
-                        part.category_id.and_then(|id| cats.get(&id)),
-                        cats,
-                        &f.family,
-                    )
-            })
+            original
+                .allocations
+                .iter()
+                .any(|part| category_part_matches(part.category_id, cats, f))
         })
         .collect();
     let order = |a: &&StoredTransaction, b: &&StoredTransaction| {
@@ -469,15 +457,12 @@ fn attributed_page(
     let mut summary_filters = f.clone();
     if report.is_some() {
         summary_filters.analytics = "all".to_owned();
-        summary_filters.category = None;
-        summary_filters.family.clear();
     }
     let (summary, ordinary_refund_stats) =
         summarize(&visible, &rows_by_id, cats, &summary_filters)?;
-    let refund_stats = report
-        .as_ref()
-        .map(|r| r.refunds.clone())
-        .unwrap_or(ordinary_refund_stats);
+    let (refund_stats, report_summary) = report
+        .map(|r| (r.refunds, Some(r.summary)))
+        .unwrap_or((ordinary_refund_stats, None));
     if begin > 0 {
         visible.select_nth_unstable_by(begin, order);
     }
@@ -494,7 +479,10 @@ fn attributed_page(
             .iter()
             .filter(|t| t.movement.kind == "expense")
             .flat_map(|t| &t.movement.allocations)
-            .filter(|part| in_basis(cats, part.category_id, &f.attribution_basis))
+            .filter(|part| {
+                in_basis(cats, part.category_id, &f.attribution_basis)
+                    && purchase_category_matches(part.category_id, cats, f)
+            })
             .map(|p| p.amount)
             .sum();
         let applied: i128 = refund_stats.values().map(|x| x.0).sum();
@@ -503,7 +491,7 @@ fn attributed_page(
             json!({"gross_expense":money(gross),"refunds_applied":money(applied),"extra_income":money(extra),"net_expense":money(gross-applied)}),
         )
     } else {
-        report.map(|report| report.summary)
+        report_summary
     };
     Ok(Page {
         rows,
@@ -627,7 +615,6 @@ fn validate_report_filters(
     Ok(())
 }
 
-#[derive(Clone)]
 struct ReportProjection {
     ids: HashSet<i64>,
     summary: Value,
@@ -644,6 +631,7 @@ fn in_basis(cats: &HashMap<i64, Category>, id: Option<i64>, analytics: &str) -> 
 fn refund_totals(
     allocation: &RefundAllocation,
     cats: &HashMap<i64, Category>,
+    f: &Filters,
     analytics: &str,
 ) -> Result<(Cents, Cents), LedgerError> {
     let allowed = |id| in_basis(cats, id, analytics);
@@ -652,8 +640,11 @@ fn refund_totals(
         .category_applied
         .iter()
         .copied()
-        .filter(|(id, _)| allowed(*id))
+        .filter(|(id, _)| {
+            allowed(*id) && (f.attribution != "purchase" || purchase_category_matches(*id, cats, f))
+        })
         .try_fold(0, sum)?;
+    // Excess is income in the refund's own categories.
     let extra = allocation.extras(allowed).try_fold(0, sum)?;
     Ok((applied, extra))
 }
@@ -706,7 +697,7 @@ fn report_projection(
     let mut extra_total = 0_i128;
     let mut refund_stats = HashMap::new();
     for allocation in allocate_refunds(&refs)? {
-        let (applied, extra) = refund_totals(&allocation, cats, &f.attribution_basis)?;
+        let (applied, extra) = refund_totals(&allocation, cats, f, &f.attribution_basis)?;
         if expense_ids.contains(&allocation.expense.id) {
             applied_total += applied;
             ids.insert(allocation.refund.id);
@@ -802,22 +793,23 @@ fn summarize(
     let mut stats = HashMap::new();
     for a in allocate_refunds(&refs)? {
         if visible_refunds.contains(&a.refund.id) {
-            let (basis_applied, basis_extra) = refund_totals(&a, cats, &f.analytics)?;
+            let (basis_applied, basis_extra) = refund_totals(&a, cats, f, &f.analytics)?;
             let explicit_refund = all
                 .get(&a.refund.id)
                 .is_some_and(|refund| !refund.explicit_allocations.is_empty());
-            let (applied, extra) = if !explicit_refund
+            let (applied, extra) = if f.attribution == "purchase"
+                || !explicit_refund
                 || (f.category.is_none() && f.family.is_empty())
             {
                 (basis_applied, basis_extra)
             } else {
-                let matching_refund = a
+                let matching_amount: i128 = a
                     .refund
                     .allocations
                     .iter()
                     .filter(|part| category_part_matches(part.category_id, cats, f))
-                    .collect::<Vec<_>>();
-                let matching_amount: i128 = matching_refund.iter().map(|part| part.amount).sum();
+                    .map(|part| part.amount)
+                    .sum();
                 let basis_refund_amount: i128 = a
                     .refund
                     .allocations
@@ -825,37 +817,28 @@ fn summarize(
                     .filter(|part| in_basis(cats, part.category_id, &f.analytics))
                     .map(|part| part.amount)
                     .sum();
-                let prorate = |amount: Cents| {
-                    if basis_refund_amount <= 0 {
-                        return Ok(0);
-                    }
+                let applied = if matching_amount == basis_refund_amount {
+                    basis_applied
+                } else if basis_refund_amount <= 0 {
+                    0
+                } else {
                     round_div_even(
-                        amount
+                        basis_applied
                             .checked_mul(matching_amount)
                             .ok_or(LedgerError::Overflow)?,
                         basis_refund_amount,
-                    )
+                    )?
                 };
-                let applied = if matching_amount == basis_refund_amount {
-                    basis_applied
-                } else {
-                    prorate(basis_applied)?
-                };
-                let extra = if a.extra_follows_refund_allocations {
-                    a.extras(|id| {
-                        in_basis(cats, id, &f.analytics) && category_part_matches(id, cats, f)
-                    })
+                let extra = a
+                    .extras(|id| category_part_matches(id, cats, f))
                     .map(|part| part.1)
-                    .sum()
-                } else {
-                    prorate(basis_extra)?
-                };
+                    .sum();
                 (applied, extra)
             };
             gross -= applied;
             income += extra;
             let (attributed_applied, attributed_extra) =
-                refund_totals(&a, cats, &f.attribution_basis)?;
+                refund_totals(&a, cats, f, &f.attribution_basis)?;
             stats.insert(a.refund.id, (attributed_applied, attributed_extra));
         }
     }
@@ -868,22 +851,32 @@ fn summarize(
         stats,
     ))
 }
+
+// A parent's direct share has a category link. Its family link includes children.
+fn purchase_category_matches(id: Option<i64>, cats: &HashMap<i64, Category>, f: &Filters) -> bool {
+    f.category.is_none_or(|selected| id == Some(selected))
+        && matches_family(id.and_then(|id| cats.get(&id)), cats, &f.family)
+}
+
 fn category_part_matches(
     category_id: Option<i64>,
     cats: &HashMap<i64, Category>,
     f: &Filters,
 ) -> bool {
+    if f.attribution == "purchase" {
+        return purchase_category_matches(category_id, cats, f)
+            && in_basis(cats, category_id, &f.analytics);
+    }
     let category = category_id.and_then(|id| cats.get(&id));
-    let category_ok = f.attribution == "purchase"
-        || f.category.is_none_or(|id| {
-            category.is_some_and(|c| {
-                c.id == id
-                    || (cats.get(&id).is_some_and(|root| root.parent_id.is_none())
-                        && c.parent_id == Some(id))
-            })
-        });
+    let category_ok = f.category.is_none_or(|id| {
+        category.is_some_and(|c| {
+            c.id == id
+                || (cats.get(&id).is_some_and(|root| root.parent_id.is_none())
+                    && c.parent_id == Some(id))
+        })
+    });
     category_ok
-        && (f.attribution == "purchase" || matches_family(category, cats, &f.family))
+        && matches_family(category, cats, &f.family)
         && category_in_reporting_basis(
             category.map(|c| c.exclude_from_analytics),
             basis(&f.analytics),
@@ -920,3 +913,6 @@ fn matching_tag_transactions(
         .query_map([query], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?)
 }
+
+#[cfg(test)]
+mod tests;

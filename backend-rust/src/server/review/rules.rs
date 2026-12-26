@@ -2,7 +2,6 @@
 use backend_rust::ledger::{Cents, cents_from_sqlite_text};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 pub struct Rule {
     pub id: i64,
@@ -46,7 +45,7 @@ impl RuleTarget<'_> {
             self.category,
             rule.pattern_snapshot()
         ]);
-        format!("{:x}", Sha256::digest(snapshot.to_string()))
+        backend_rust::json_body::digest(&snapshot)
     }
 
     pub fn check(&self, rule: &Rule, version: &str) -> Option<RuleEdit> {

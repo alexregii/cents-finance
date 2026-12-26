@@ -39,7 +39,7 @@ export function McpPanel() {
   }
 
   return <section className="settings-mcp">
-    <SectionHeader title={t("mcp.title")} detail={t("mcp.note")} />
+    <SectionHeader title={t("settings.section.mcp.title")} detail={t("mcp.note")} />
     <div className="recovery-actions">
       <Button variant="secondary" disabled={busy} onClick={() => act(async () => {
         const report = await settingsApi.mcpExport();

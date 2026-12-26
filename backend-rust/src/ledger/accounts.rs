@@ -19,7 +19,7 @@ use super::balances::{
 };
 use super::transaction_summary::{TransactionQueryError, recent_transactions};
 use super::{Cents, cents_from_sqlite_text, django_money_field, format_cents, money_json};
-use crate::django_form::{REQUIRED, checkbox, required_text, string};
+use crate::django_form::{REQUIRED, checkbox, invalid_choice, required_text, string};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -142,6 +142,18 @@ pub(crate) struct CatalogConnection {
     pub id: i64,
     pub has_error: bool,
     pub payload: Value,
+}
+
+pub fn active_account_options(
+    connection: &Connection,
+    localize: &dyn Fn(&str) -> String,
+) -> AccountResult<Vec<Value>> {
+    let _snapshot = super::read_snapshot(connection)?;
+    let ids = connection
+        .prepare("SELECT id FROM ledger_account WHERE active = 1")?
+        .query_map([], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    account_options(connection, Some(&ids), localize)
 }
 
 pub fn account_options(
@@ -340,12 +352,7 @@ fn form(
     if kind.is_empty() {
         errors.insert("kind".into(), json!([REQUIRED]));
     } else if !matches!(kind.as_str(), "checking" | "savings") {
-        errors.insert(
-            "kind".into(),
-            json!([format!(
-                "Escoja una opción válida. {kind} no es una de las opciones disponibles."
-            )]),
-        );
+        errors.insert("kind".into(), json!([invalid_choice(&kind)]));
     }
     let opening = match fields.get("opening_balance") {
         Some(value) => django_money_field(Some(value)),
@@ -515,7 +522,6 @@ fn account_json(
     Ok(account.api_json(balance, links.get(&account.id)))
 }
 
-#[derive(Clone)]
 struct ConnectionRow {
     id: i64,
     bank_name: String,

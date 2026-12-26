@@ -201,6 +201,7 @@
 .stats-category-matrix thead th { padding: var(--space-xs); border-block-end-color: var(--rule-strong); background: var(--surface-soft); color: var(--ink-2); font-size: 0.8125rem; font-weight: 750; line-height: 1.35; }
 .stats-category-matrix th:first-child { width: 22%; padding: var(--space-sm); background: var(--surface-strong); text-align: start; }
 .stats-category-matrix tbody th span { display: block; }
+.stats-category-matrix tbody th > span { display: flex; }
 .stats-category-matrix th small { display: block; margin-top: var(--space-3xs); color: var(--ink-2); font-size: 0.8125rem; font-weight: 650; }
 .stats-category-matrix td { background: color-mix(in srgb, var(--accent-soft) calc(var(--matrix-intensity) * 82%), var(--surface-strong)); }
 .stats-category-matrix td[data-empty="true"] { background: var(--surface-strong); color: var(--ink-2); }
@@ -219,10 +220,6 @@
 }
 
 .stats-period-shortcut.ui-text-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--control-height);
   min-width: 0;
   gap: 0.1875rem;
   padding-inline: 0.3125rem;
@@ -231,7 +228,6 @@
   font-size: 0.875rem;
   letter-spacing: -0.02em;
   line-height: 1.15;
-  white-space: nowrap;
 }
 .stats-period-shortcut > svg { width: .875rem; height: .875rem; }
 @media (width < 24rem) {
@@ -368,33 +364,7 @@
 }
 
 .stats-summary-pair > div { flex: 1 1 7rem; }
-.stats-summary-pair dt {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink-2);
-  font-size: .855rem;
-  font-weight: 510;
-}
 
-.stats-summary-pair svg {
-  width: 18px;
-  height: 18px;
-  padding: 2px;
-  border-radius: 50%;
-  color: var(--positive);
-  background: var(--income-soft);
-  stroke-width: 2.1;
-}
-
-.stats-summary-pair > div + div svg { color: var(--danger); background: var(--expense-soft); }
-.stats-summary-pair dd {
-  margin: 6px 0 0;
-  font-size: clamp(1.075rem, 4.6vw, 1.34rem);
-  font-weight: 625;
-}
-
-.stats-summary-pair .ui-money-amount { letter-spacing: -.032em; }
 .stats-primary-result {
   display: flex;
   align-items: center;

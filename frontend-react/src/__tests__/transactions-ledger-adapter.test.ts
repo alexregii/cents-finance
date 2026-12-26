@@ -67,16 +67,21 @@ describe("adapter de transacciones a Ledger UI", () => {
     expect(stripped).not.toHaveProperty("callbacks");
     expect(stripped).not.toHaveProperty("transaction");
 
-    const refund = makeTransaction({source: "csv", source_display: "Importación CSV", is_refund: true, attachments: [
-      {id: 1, name: "factura.pdf", url: "/privado/factura.pdf"},
-      {id: 2, name: "ticket.pdf", url: "/privado/ticket.pdf"},
-    ]});
+    const refund = makeTransaction({
+      source: "csv", source_display: "Importación CSV", kind: "income", signed_amount: 12.5,
+      is_refund: true, refund_for_id: 17, statistics_attribution: {applied_amount: 10, extra_income: 2.5},
+      attachments: [
+        {id: 1, name: "factura.pdf", url: "/privado/factura.pdf"},
+        {id: 2, name: "ticket.pdf", url: "/privado/ticket.pdf"},
+      ],
+    });
     const refundItem = toLedgerItem(refund);
     expect(refundItem).toMatchObject({sourceLabel: "Importación CSV", isRefund: true, attachmentCount: 2});
     expect(toLedgerCapabilities(refund).allocate).toBe(true);
     expect(refundItem).not.toHaveProperty("attachments");
     expect(refundItem).not.toHaveProperty("attachmentUrls");
     expect(refundItem).not.toHaveProperty("refund_for_id");
+    expect(refundItem).not.toHaveProperty("statistics_attribution");
 
     expect(toLedgerItem(makeTransaction({source: "unknown_future_source", source_display: ""}))).not.toHaveProperty("sourceLabel");
 
@@ -93,8 +98,6 @@ describe("adapter de transacciones a Ledger UI", () => {
       ],
     }));
     expect(splitItem.category).toEqual({name: "Alimentación · Transporte", color: "#678"});
-    expect(splitItem.category?.name).not.toContain("60");
-    expect(splitItem.category?.name).not.toContain("40");
   });
 
   it("enforces source, transfer, bank reopen, and partial/total actionPolicy capabilities", () => {

@@ -180,7 +180,7 @@ export function CatalogCategoryRow({
             <Pencil aria-hidden="true" />{t("common.edit")}
           </OverflowMenuItem>
           {onView && <OverflowMenuItem onClick={onView}>
-            <List aria-hidden="true" />{t("settings.cat.viewMovements")}
+            <List aria-hidden="true" />{t("nav.viewTransactions")}
           </OverflowMenuItem>}
           {onMerge && <OverflowMenuItem onClick={onMerge}>
             <GitMerge aria-hidden="true" />{t("settings.cat.mergeWith")}

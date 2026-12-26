@@ -25,7 +25,9 @@ export async function versionShell(directory, bundle = {}) {
   if (!source.includes("__CENTS_BUILD__")) throw new Error("Missing service worker version marker");
   const assets = applicationAssets(bundle);
   if (Object.keys(bundle).length && !assets.length) throw new Error("Missing main app assets");
-  const scriptWithAssets = source.replace("/* __CENTS_ASSETS__ */", () => JSON.stringify(assets).slice(1, -1));
+  const marker = "/* __CENTS_ASSETS__ */";
+  if (assets.length && !source.includes(marker)) throw new Error("Missing service worker assets marker");
+  const scriptWithAssets = source.replace(marker, () => JSON.stringify(assets).slice(1, -1));
   const hash = createHash("sha256").update(scriptWithAssets);
   for (const file of ["index.html", "manifest.webmanifest", "manifest.es.webmanifest"]) {
     hash.update(await readFile(join(directory, file)));

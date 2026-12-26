@@ -4,8 +4,9 @@ use super::{Connection, Problem, add_cents, canonical_integer};
 use crate::{
     ledger::{
         Cents, Movement, SqlCents, balances::parse_django_date,
-        balances::reconciliation_ledger_balance, canonical_uuid, cents_from_sqlite_text,
-        format_category_datetime, is_valid_transfer_pair, read_snapshot, timestamp_utc,
+        balances::reconciliation_ledger_balance, calendar::madrid_date, canonical_uuid,
+        cents_from_sqlite_text, format_category_datetime, is_valid_transfer_pair, read_snapshot,
+        timestamp_utc,
     },
     recurrence_schedule::{Accounts, scheduled_occurrences},
 };
@@ -24,7 +25,12 @@ pub fn forecast(
     let (mut start, mut end) = (None, None);
     for (key, value) in fields {
         match key.as_str() {
-            "account" => ids.push(value.as_deref().and_then(canonical_integer)),
+            "account" => ids.push(
+                value
+                    .as_deref()
+                    .and_then(canonical_integer)
+                    .and_then(|id| id.parse::<i64>().ok()),
+            ),
             "date_from" => start = value.and_then(query_date),
             "date_to" => end = value.and_then(query_date),
             _ => {}
@@ -33,30 +39,22 @@ pub fn forecast(
     if ids.is_empty() {
         return invalid("Selecciona al menos una cuenta.");
     }
-    let Some(ids) = ids.into_iter().collect::<Option<Vec<_>>>() else {
+    let count = ids.len();
+    let Some(ids) = ids.into_iter().collect::<Option<BTreeSet<_>>>() else {
         return invalid("Las cuentas deben ser identificadores válidos.");
     };
-    if ids.iter().any(|id| id == "0" || id.starts_with('-'))
-        || ids.iter().collect::<BTreeSet<_>>().len() != ids.len()
-    {
+    if ids.len() != count || ids.first().is_some_and(|id| *id <= 0) {
         return invalid("Las cuentas deben ser identificadores válidos y no repetirse.");
     }
     let (Some(start), Some(end)) = (start, end) else {
         return invalid("Indica un rango de fechas válido en formato AAAA-MM-DD.");
     };
-    let today = now
-        .with_timezone(&crate::ledger::calendar::zone())
-        .date_naive();
+    let today = madrid_date(now);
     if start < today || end < start || end > today + Days::new(89) {
         return invalid(
             "La previsión debe empezar hoy o después y cubrir como máximo 90 días desde hoy.",
         );
     }
-    let ids = ids
-        .iter()
-        .map(|id| id.parse())
-        .collect::<Result<BTreeSet<i64>, _>>()
-        .map_err(|_| Error::InvalidQuery)?;
     load_forecast(connection, ids, start, end, today, now)?
         .ok_or_else(|| Problem::Invalid("Todas las cuentas deben existir y estar activas.".into()))
 }
@@ -354,7 +352,8 @@ fn balance_source(
             reasons.push("no_verified_balance_cut");
         } else {
             anchor = Some(Anchor {
-                date: NaiveDate::from_ymd_opt(1, 1, 1).unwrap(),
+                // Both movements and coverage use a strictly exclusive lower bound.
+                date: NaiveDate::from_ymd_opt(0, 12, 31).unwrap(),
                 amount: opening,
                 provenance: json!({
                     "kind": "ledger_opening_balance", "cut_date": (start - Days::new(1)).to_string(),
@@ -414,10 +413,7 @@ fn bank_source(
                     && row.get::<_, String>(3)? == "CLBD"
                     && row.get::<_, String>(4)? == "EUR"
                     && day < today
-                    && day
-                        < observed
-                            .with_timezone(&crate::ledger::calendar::zone())
-                            .date_naive()
+                    && day < madrid_date(observed)
                     && sync >= observed
                     && timestamp(row, 7)? == Some(observed)
                 {

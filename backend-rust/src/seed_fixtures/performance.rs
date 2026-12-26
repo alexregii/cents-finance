@@ -57,8 +57,8 @@ pub fn seed(connection: &mut Connection, dataset: &str, size: usize) -> Result<(
         }
     }
 
-    let transfer_pairs = (size / 250).max(2);
-    let refund_pairs = (size / 200).max(2);
+    let transfer_pairs = size / 250;
+    let refund_pairs = size / 200;
     {
         let mut insert = tx.prepare(INSERT_MOVEMENT)?;
         let mut refunds = Vec::with_capacity(refund_pairs);
@@ -131,7 +131,7 @@ pub fn seed(connection: &mut Connection, dataset: &str, size: usize) -> Result<(
         }
     }
 
-    let bank_count = (size / 50).max(20);
+    let bank_count = size / 50;
     let import_count = (size / 100).max(50);
     {
         let mut bank = tx.prepare(
@@ -189,7 +189,7 @@ pub(super) struct Movement<'a> {
 
 impl Movement<'_> {
     pub fn insert(&self, insert: &mut Statement<'_>, now: &str) -> rusqlite::Result<usize> {
-        let amount = format!("{}.{:02}", self.cents / 100, self.cents % 100);
+        let amount = backend_rust::ledger::format_cents(self.cents);
         let fingerprint = transaction_fingerprint(
             self.account,
             &self.date,

@@ -1,4 +1,4 @@
-//! Shared by the standalone importers and the ledger. See Transaction.make_fingerprint.
+//! Shared by the standalone importers and the ledger. See `fingerprint_matches_django_normalization` in csv-import/src/lib.rs.
 use sha2::{Digest, Sha256};
 
 pub fn is_python_whitespace(c: char) -> bool {

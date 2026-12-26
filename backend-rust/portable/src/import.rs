@@ -121,8 +121,7 @@ pub fn import_portable_file(
     let mut db = cents_storage::open_with_flags(database_path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     db.busy_timeout(std::time::Duration::from_secs(20))?;
     db.execute_batch("PRAGMA foreign_keys=ON")?;
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    validate_empty_destination(&tx)?;
+    let tx = begin_import(&mut db)?;
     // v6 archives made before time zone selection used Madrid for naive timestamps.
     let zone = match manifest.get("time_zone").filter(|_| version == 6) {
         Some(value) => {
@@ -161,8 +160,8 @@ pub fn import_portable_file(
         if version >= 3 {
             import.savings(goal, &objectives, schedule)?;
         }
-        if let Some(preferences) = dashboard {
-            import.preferences(&automation, preferences)?;
+        if version == 6 {
+            import.preferences(&automation, dashboard)?;
         }
         Ok(PortableImportResult {
             accounts: accounts.len(),
@@ -216,7 +215,7 @@ struct Schedule<'a> {
 struct Occurrence<'a> {
     pk: i64,
     rule: i64,
-    kind: &'a str,
+    payment_kind: Option<&'a str>,
     due: NaiveDate,
     cents: i64,
     confirmed: bool,
@@ -355,7 +354,7 @@ impl Import<'_> {
             }
             let order = match extra.get("sort_order") {
                 None => 0,
-                value => integer(value, i32::MIN.into(), i32::MAX.into())?,
+                value => integer(value, i64::MIN, i64::MAX)?,
             };
             let favorite = boolean(extra.get("is_favorite"), false)?;
             let deactivated = timestamp(self.zone, &extra["deactivated_at"], "", BAD_CATEGORY)?;
@@ -383,25 +382,34 @@ impl Import<'_> {
         }
         let mut saves = categories.len();
         if self.version == 6 {
-            let mut merges = Vec::new();
-            for row in rows {
-                if !row["merged_into"].is_null() {
-                    merges.push((categories[&row["id"]], self.reference(&row["merged_into"])?));
+            const BAD_MERGE: &str = "Una categoría fusionada portable no tiene un destino válido.";
+            let mut sources = HashMap::<i64, Vec<i64>>::new();
+            let mut destinations = Vec::new();
+            for row in rows.iter().filter(|row| !row["merged_into"].is_null()) {
+                let source = categories[&row["id"]];
+                let target = self.resolve(&categories, &row["merged_into"], BAD_MERGE)?;
+                if source.active || source.kind != target.kind {
+                    return Err(invalid(BAD_MERGE));
+                }
+                sources.entry(target.pk).or_default().push(source.pk);
+                if target.active {
+                    destinations.push(target.pk);
                 }
             }
-            saves += merges.len();
-            for (source, id) in merges {
-                let bad =
-                    || invalid("Una categoría fusionada portable no tiene un destino válido.");
-                let target = categories.get(id).ok_or_else(bad)?;
-                // Inactive sources and active targets also rule out self-links and chains.
-                if source.active || !target.active || source.kind != target.kind {
-                    return Err(bad());
+            // Walk backwards from active destinations, retaining each direct link.
+            // Cycles and chains ending at an inactive, unmerged category remain unreachable.
+            let mut merge = self.repeat("UPDATE ledger_category SET merged_into_id=?1 WHERE id=?2");
+            while let Some(target) = destinations.pop() {
+                if let Some(ids) = sources.remove(&target) {
+                    for source in ids {
+                        merge(params![target, source])?;
+                        saves += 1;
+                        destinations.push(source);
+                    }
                 }
-                self.db.execute(
-                    "UPDATE ledger_category SET merged_into_id=?1 WHERE id=?2",
-                    [target.pk, source.pk],
-                )?;
+            }
+            if !sources.is_empty() {
+                return Err(invalid(BAD_MERGE));
             }
             for row in budgets {
                 const BAD: &str = "Un presupuesto portable no es válido.";
@@ -517,6 +525,15 @@ impl Import<'_> {
                     &["pending", "confirmed", "skipped"],
                     BAD_OCCURRENCE,
                 )?;
+                // A rule can be edited after confirmation. Older archives only
+                // record the historical kind on the linked payment itself.
+                let payment_kind = match item.get("payment_kind") {
+                    None => None,
+                    Some(value) if status == "confirmed" => {
+                        Some(choice(value, &["income", "expense"], BAD_OCCURRENCE)?)
+                    }
+                    Some(_) => return Err(invalid(BAD_OCCURRENCE)),
+                };
                 let consumed = money(&item["reserve_consumed_amount"], NonNegative)?;
                 if consumed.units > amount.units {
                     return Err(invalid(BAD_OCCURRENCE));
@@ -526,7 +543,7 @@ impl Import<'_> {
                 schedule.occurrences.push(Occurrence {
                     pk,
                     rule,
-                    kind,
+                    payment_kind,
                     due,
                     cents: amount.units,
                     confirmed: status == "confirmed",
@@ -567,7 +584,7 @@ impl Import<'_> {
             "INSERT INTO ledger_transaction(kind,amount,date,description,notes,source,transfer_group,
                 fingerprint,archived,created_at,updated_at,account_id,category_id,recurring_occurrence_id,
                 allocation_revision,refund_for_id)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10,?11,?12,?13,0,NULL)",
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,0,NULL)",
         )?;
         let mut add_tag =
             self.repeat("INSERT INTO ledger_transaction_tags(transaction_id,tag_id) VALUES(?1,?2)");
@@ -623,6 +640,13 @@ impl Import<'_> {
                     "Una ocurrencia recurrente portable solo puede enlazarse a un movimiento.",
                 ));
             }
+            let created = match row.get("created_at").filter(|_| self.version == 6) {
+                Some(value) => Some(format_import_datetime(
+                    parse_import_datetime(text(value, BAD_TRANSACTION)?, self.zone)
+                        .ok_or_else(|| invalid(BAD_TRANSACTION))?,
+                )),
+                None => None,
+            };
             let date_text = date.to_string();
             let fingerprint =
                 transaction_fingerprint(account, &date_text, description, amount.units, kind);
@@ -636,6 +660,7 @@ impl Import<'_> {
                 group,
                 fingerprint,
                 archived,
+                created.as_deref().unwrap_or(&self.now),
                 self.now,
                 account,
                 category,
@@ -705,7 +730,7 @@ impl Import<'_> {
             if movement.kind != "income"
                 || target.kind != "expense"
                 || target.grouped
-                || target.archived
+                || (target.archived && !movement.archived)
                 || movement.date < target.date
             {
                 return Err(invalid("El vínculo de reembolso portable no es válido."));
@@ -944,7 +969,8 @@ impl Import<'_> {
                 let compatible = occurrence.payment.is_some_and(|tx| {
                     !tx.archived
                         && !tx.grouped
-                        && tx.kind == occurrence.kind
+                        && matches!(tx.kind, "income" | "expense")
+                        && occurrence.payment_kind.is_none_or(|kind| tx.kind == kind)
                         && tx.cents == occurrence.cents
                         && (tx.date - occurrence.due).num_days().abs() <= 7
                         && (occurrence.consumed.units == 0 || tx.kind == "expense")
@@ -963,7 +989,7 @@ impl Import<'_> {
         Ok(())
     }
 
-    fn preferences(&self, automation: &[Value], row: &Value) -> Result<()> {
+    fn preferences(&self, automation: &[Value], dashboard: Option<&Value>) -> Result<()> {
         const BAD: &str = "La configuración de automatización portable no es válida.";
         if automation.len() > 1 {
             return Err(invalid(BAD));
@@ -979,6 +1005,7 @@ impl Import<'_> {
                 ],
             )?;
         }
+        let Some(row) = dashboard else { return Ok(()) };
         for key in ["widget_order", "hidden_widgets"] {
             if !row[key]
                 .as_array()
@@ -1165,6 +1192,12 @@ fn read_json_entry<R: Read + std::io::Seek>(
         return Err(invalid("El documento portable tiene un tamaño no válido."));
     }
     Ok(value)
+}
+
+fn begin_import(db: &mut Connection) -> Result<rusqlite::Transaction<'_>> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    validate_empty_destination(&tx)?;
+    Ok(tx)
 }
 
 fn validate_empty_destination(db: &Connection) -> Result<()> {
@@ -1582,6 +1615,15 @@ mod money_tests {
         );
         assert!(money(&value("1000000000000.00"), Positive).is_err());
         assert!(money(&value("1.001"), Positive).is_err());
+        for raw in [r#""1.0000000000000001""#, "1.0000000000000001"] {
+            assert!(money(&serde_json::from_str(raw).unwrap(), Positive).is_err());
+        }
+        assert_eq!(
+            money(&serde_json::from_str("1.01").unwrap(), Positive)
+                .unwrap()
+                .units,
+            101
+        );
         assert!(money(&value("NaN"), Positive).is_err());
         assert!(money(&value("Infinity"), Positive).is_err());
         assert!(money(&value("0"), Positive).is_err());
@@ -1764,4 +1806,50 @@ mod media_tests {
             0
         );
     }
+}
+
+#[test]
+fn import_rechecks_destination_after_waiting_for_an_external_writer() {
+    use std::{sync::mpsc::channel, time::Duration};
+
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("destination.sqlite3");
+    ledger_sqlite_migrations::migrate_path(&database).unwrap();
+    let mut writer = Connection::open(&database).unwrap();
+    let lock = writer
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .unwrap();
+    lock.execute(
+        "INSERT INTO ledger_account(name,kind,opening_balance,active,color,created_at)
+                  VALUES('occupied','checking',1,1,'#3478F6','2026-01-01T00:00:00Z')",
+        [],
+    )
+    .unwrap();
+    let (blocked, wait_for_lock) = channel();
+    let (commit, wait_for_commit) = channel();
+    let timeout = Duration::from_secs(10);
+    let importer = std::thread::spawn(move || {
+        let mut db = Connection::open(database).unwrap();
+        db.busy_handler(Some(move |attempt| {
+            attempt == 0
+                && blocked.send(()).is_ok()
+                && wait_for_commit.recv_timeout(timeout).is_ok()
+        }))
+        .unwrap();
+        begin_import(&mut db).err()
+    });
+    wait_for_lock
+        .recv_timeout(timeout)
+        .expect("importer never waited for SQLite");
+    lock.commit().unwrap();
+    commit.send(()).unwrap();
+    let error = importer
+        .join()
+        .unwrap()
+        .expect("import proceeded on an occupied database");
+    assert_eq!(error.http_status(), 409);
+    assert_eq!(
+        error.to_string(),
+        "La importación portable solo se admite en una instalación vacía."
+    );
 }

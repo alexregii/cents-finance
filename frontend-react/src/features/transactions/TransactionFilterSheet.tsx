@@ -20,8 +20,7 @@ export function TransactionFilterSheet({initial, bootstrap, payload, onApply, on
   const {t} = useI18n();
   const [draft, setDraft] = useState(initial);
   const [period, setPeriod] = useState(() => initial.dateFrom || initial.dateTo ? "range" : initial.month ? "month" : "");
-  const {values, options, fields, activeFilters} = prepareLedgerFilters(draft, draft.query, bootstrap, payload);
-  const refundOptions = fields.find(({key}) => key === "refundDate")?.options;
+  const {values, options, refundOptions, activeFilters} = prepareLedgerFilters(draft, draft.query, bootstrap, payload);
   const refundHelpId = useId();
   const patch = (change: Partial<TransactionUrlFilters>) => {
     const next = {...draft, ...change};
@@ -39,7 +38,7 @@ export function TransactionFilterSheet({initial, bootstrap, payload, onApply, on
     setDraft(next);
   };
   const invalidRange = Boolean(draft.dateFrom && draft.dateTo && draft.dateFrom > draft.dateTo);
-  const explainRefund = !initial.statisticsAttribution && !invalidRange && refundOptions?.some(({disabled}) => disabled);
+  const explainRefund = !initial.statisticsAttribution && !invalidRange && refundOptions.some(({disabled}) => disabled);
   return <ActionSheet title={t("tx.filters")} onClose={onClose}>
     <form className="transactions-filter-form" onSubmit={(event) => {
       event.preventDefault();
@@ -96,7 +95,7 @@ export function TransactionFilterSheet({initial, bootstrap, payload, onApply, on
         </label>
       </div>
       <label>{t("tx.exactConcept")}
-        <input type="text" value={draft.exactDescription ?? ""} onChange={(event) => patch({exactDescription: event.currentTarget.value})} />
+        <input type="text" value={draft.exactDescription ?? ""} onChange={(event) => patch({exactDescription: event.currentTarget.value, matchSubscription: undefined})} />
       </label>
       <div className="transactions-filter-form__quick">
         <label><input type="checkbox" checked={Boolean(draft.hasAttachment)}
@@ -113,7 +112,7 @@ export function TransactionFilterSheet({initial, bootstrap, payload, onApply, on
         <label>{t("stats.refunds")}
           <select value={draft.statisticsAttribution} aria-describedby={explainRefund ? refundHelpId : undefined} onChange={(event) =>
             patch({statisticsAttribution: event.currentTarget.value ? availableAttribution(draft, bootstrap.categories) : ""})}>
-            {refundOptions?.map(({label, value, disabled}) =>
+            {refundOptions.map(({label, value, disabled}) =>
               <option key={value} value={value} disabled={disabled}>{label}</option>)}
           </select>
         </label>

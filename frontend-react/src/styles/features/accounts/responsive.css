@@ -15,9 +15,6 @@
 }
 
 @media (max-width: 48rem) {
-  .accounts-summary {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
 
   .accounts-summary dl {
     grid-column: 1 / -1;
@@ -30,13 +27,6 @@
 }
 
 @media (max-width: 40rem) {
-  .accounts-summary {
-    grid-template-columns: 1fr;
-  }
-
-  .accounts-summary .ui-button {
-    width: 100%;
-  }
 
   .account-detail-actions .account-detail-open-ledger,
   .account-detail-actions .account-detail-more-actions,

@@ -110,7 +110,7 @@ function SubscriptionReviewSheet({candidate, today, draft, pendingAction, error,
         {candidate.confirmed_annual_cost !== null && <div><dt>{t("planning.sub.confirmedAnnual")}</dt><dd><InlineAmount value={candidate.confirmed_annual_cost} /></dd></div>}
       </dl>
       {candidate.exceptional_charge && <small className="planning-candidate-warning">{t("planning.sub.exceptional")}</small>}
-      <TextLink href={candidate.movements_url}>{t("planning.sub.viewMovements")}</TextLink>
+      <TextLink href={candidate.movements_url}>{t("nav.viewTransactions")}</TextLink>
     </div>
     {error && <ErrorBanner message={error} />}
     <div className="planning-candidate-review-fields">

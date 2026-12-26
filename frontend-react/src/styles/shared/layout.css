@@ -9,14 +9,12 @@
 }
 
 .inline-actions,
-.bulk-toolbar,
 .row-footer {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
 }
 
-.bulk-toolbar,
 .row-footer {
   justify-content: space-between;
   gap: 0.75rem;
@@ -35,8 +33,7 @@
   grid-column: 1 / -1;
 }
 
-.stack-list,
-.import-row-list {
+.stack-list {
   display: grid;
   gap: 0.65rem;
 }

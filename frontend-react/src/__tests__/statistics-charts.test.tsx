@@ -12,6 +12,31 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function expectColumnBounds(container: HTMLElement, series: {date: string}[], selectedIndex: number) {
+  const hits = container.querySelectorAll(".svg-flow-hit");
+  const columns = container.querySelectorAll(".svg-flow-col");
+  expect(Array.from(hits, hit => hit.getAttribute("data-chart-point"))).toEqual(series.map(point => point.date));
+  expect(columns).toHaveLength(series.length);
+  expect(container.querySelectorAll(".svg-flow-highlight")).toHaveLength(1);
+  return Array.from(hits, (hit, index) => {
+    const left = Number(hit.getAttribute("x") ?? NaN);
+    const width = Number(hit.getAttribute("width"));
+    expect(width).toBeGreaterThan(0);
+    const selectors = [".svg-flow-bar-income", ".svg-flow-bar-expense"];
+    if (index === selectedIndex) selectors.push(".svg-flow-highlight");
+    for (const selector of selectors) {
+      const rects = columns[index].querySelectorAll(selector);
+      expect(rects).toHaveLength(1);
+      const x = Number(rects[0].getAttribute("x") ?? NaN);
+      const w = Number(rects[0].getAttribute("width"));
+      expect(w).toBeGreaterThan(0);
+      expect(x).toBeGreaterThanOrEqual(left - 1e-6);
+      expect(x + w).toBeLessThanOrEqual(left + width + 1e-6);
+    }
+    return left + width / 2;
+  });
+}
+
 describe("finance chart", () => {
   const points = [
     {date: "2025-12", income: 120, netExpense: 40, netResult: 78, isPartial: true},
@@ -112,10 +137,7 @@ describe("finance chart", () => {
       date: new Date(Date.UTC(2016, i, 1)).toISOString().slice(0, 7), income: 40, netExpense: 20,
     }));
     const {container} = render(<FinanceLineChart title="Flujo" points={series} selectedDate={series[60].date} />);
-    const column = Number(container.querySelector(".svg-flow-hit")!.getAttribute("width"));
-    for (const selector of [".svg-flow-bar-income", ".svg-flow-bar-expense", ".svg-flow-highlight"]) {
-      expect(Number(container.querySelector(selector)!.getAttribute("width"))).toBeLessThanOrEqual(column);
-    }
+    expectColumnBounds(container, series, 60);
   });
 
   it("releases a keyboard preview when moving to the month picker", () => {
@@ -146,7 +168,7 @@ describe("finance chart", () => {
 
     rerender(chart(true, "2026-02"));
     const ticks = Array.from(container.querySelectorAll(".svg-flow-tick")).map((node) => node.textContent);
-    expect(ticks.some((text) => text === "••••")).toBe(true);
+    expect(ticks).toEqual(["••••", "••••", "••••"]);
     expect(container.querySelector(".chart-inspector")).not.toHaveTextContent(/\d[\d.,\s]*€/u);
     expect(container.querySelector(".chart-inspector")).toHaveTextContent("••••");
 
@@ -164,7 +186,11 @@ describe("finance chart", () => {
     );
     const {container, rerender} = render(chart([]));
     expect(container).toBeEmptyDOMElement();
+    const add = vi.spyOn(window, "addEventListener");
+    const remove = vi.spyOn(window, "removeEventListener");
     rerender(chart([day]));
+    const resize = add.mock.calls.filter(([type]) => type === "resize");
+    expect(resize).toHaveLength(1);
     expect(container.querySelector(".chart-inspector strong")).toHaveTextContent(shortDayLabel(date));
     expect(container.querySelector(".svg-flow-chart")).toHaveAttribute("height", "240");
     expect(container.querySelector(".chart-inspector .income")).toHaveTextContent("—");
@@ -172,7 +198,9 @@ describe("finance chart", () => {
     vi.mocked(HTMLDivElement.prototype.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 360, 240));
     await act(async () => { window.dispatchEvent(new Event("resize")); });
     expect(container.querySelector(".svg-flow-chart")).toHaveAttribute("width", "360");
+    expect(remove).not.toHaveBeenCalledWith("resize", resize[0][1]);
     rerender(chart([]));
+    expect(remove).toHaveBeenCalledWith("resize", resize[0][1]);
     expect(container).toBeEmptyDOMElement();
   });
 
@@ -191,25 +219,40 @@ describe("finance chart", () => {
         <FinanceLineChart title="Flujo" points={series} selectedDate={selectedDate} onSelectPoint={vi.fn()} />,
       );
       const labelNodes = Array.from(container.querySelectorAll(".svg-flow-xlabel"));
+      expect(labelNodes.length).toBeGreaterThan(1);
       expect(labelNodes.map((n) => n.textContent)).toContain(shortMonthLabel(selectedDate));
       const positions = labelNodes.map((n) => Number(n.getAttribute("x"))).sort((a, b) => a - b);
       for (let i = 1; i < positions.length; i++) {
         expect(positions[i] - positions[i - 1]).toBeGreaterThanOrEqual(48);
       }
-      // Bars must never exceed column width on dense multi-year ranges
-      const bar = container.querySelector(".svg-flow-bar-income");
-      const hit = container.querySelector(".svg-flow-hit");
-      expect(Number(bar?.getAttribute("width"))).toBeLessThanOrEqual(Number(hit?.getAttribute("width")));
-      // Dense ranges (>14 months) only render markers on active and partial points
-      if (count > 14) {
-        expect(container.querySelectorAll(".svg-flow-net-dot").length).toBeLessThanOrEqual(2);
+      const centers = expectColumnBounds(container, series, selectedIdx);
+      const dots = container.querySelectorAll("circle.svg-flow-net-dot");
+      if (count === 12) {
+        expect(dots).toHaveLength(count);
+      } else {
+        expect(dots).toHaveLength(2);
+        const active = container.querySelector("circle.svg-flow-net-dot.is-active:not(.is-partial)");
+        const partial = container.querySelector("circle.svg-flow-net-dot.is-partial:not(.is-active)");
+        expect(Number(active?.getAttribute("cx"))).toBeCloseTo(centers[selectedIdx], 6);
+        expect(Number(partial?.getAttribute("cx"))).toBeCloseTo(centers[count - 1], 6);
       }
       unmount();
     }
   });
 });
 
-it("uses the reported total, selects individual sectors before opening movements, and leaves only private list links when masked", async () => {
+it("switches the donut center between the reported total and the selected share", async () => {
+  const casa = {family_id: 1, family_name: "Casa", amount: 45, percentage: 75, color: "red", movements_url: "/?tab=transactions&category_family=1"};
+  const {container} = render(<CategoryDonut segments={[casa]} total={60} label="Gasto neto del mes" />);
+  const sector = await screen.findByRole("button", {name: /Casa: 45,00\s*€.*75/});
+  expect(container.querySelector(".donut-copy strong")).toHaveTextContent("60,00 €");
+  fireEvent.click(sector);
+  expect(container.querySelector(".donut-copy strong")).toHaveTextContent("45,00 €");
+  fireEvent.click(sector);
+  expect(container.querySelector(".donut-copy strong")).toHaveTextContent("60,00 €");
+});
+
+it("selects individual sectors before opening movements and leaves only private list links when masked", async () => {
   const category = {family_id: 1, family_name: "Casa", net_expense: 45, percentage: 100, color: "red",
     gross_expense: 45, refunds_applied: 0, movements_url: "/?tab=transactions&category_family=1", subcategories: []};
   const items = [category, {...category, family_id: 2, family_name: "Sin gasto", net_expense: 0}];

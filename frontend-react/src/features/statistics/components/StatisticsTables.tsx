@@ -109,7 +109,7 @@ function MonthlySeriesTable({rows, selectedMonth, onSelectMonth}: MonthlySeriesP
             <th>{t("stats.col.expenseDelta")}</th>
             <th>{t("stats.col.resultDelta")}</th>
             <th>{t("stats.col.status")}</th>
-            <th><span className="sr-only">{t("stats.col.actions")}</span></th>
+            <th><span className="sr-only">{t("common.actions")}</span></th>
           </tr>
         </thead>
         <tbody>
@@ -128,7 +128,7 @@ function MonthlySeriesTable({rows, selectedMonth, onSelectMonth}: MonthlySeriesP
                 <td data-label={t("stats.col.expenseDeltaLong")} className={unknown || privateAmounts || row.expense_change == null ? "" : row.expense_change > 0 ? "negative" : "positive"}>{change(row.expense_change)}</td>
                 <td data-label={t("stats.col.resultDeltaLong")} className={unknown || privateAmounts || row.result_change == null ? "" : row.result_change >= 0 ? "positive" : "negative"}>{change(row.result_change)}</td>
                 <td data-label={t("stats.col.status")}>{unknown ? <span className="status-chip">{t("stats.coverageNotVerified")}</span> : row.is_partial || !row.is_complete ? <span className="status-chip">{t("stats.partial")}</span> : t("stats.complete")}</td>
-                <td data-label={t("stats.col.actions")}>
+                <td data-label={t("common.actions")}>
                   <div className="stats-table-actions">
                     <Button variant="secondary" aria-current={selected || undefined} aria-controls={selected ? "statistics-month-detail" : undefined}
                       aria-label={t("stats.viewDetailOf", {month: formatMonth(row.month)})} onClick={(event) => {

@@ -26,6 +26,6 @@ export function SelectionHeader({count, onCancel, onActions, pending = false}: {
   return <div className="app-selection-header" data-header-replace="selection">
     <TextButton disabled={pending} aria-label={t("shared.sel.cancelAria")} onClick={onCancel}>{t("common.cancel")}</TextButton>
     <strong aria-live="polite" aria-atomic="true">{count} {t(count === 1 ? "shared.sel.one" : "shared.sel.many")}</strong>
-    <Button variant="primary" aria-haspopup="dialog" disabled={!count || pending} onClick={onActions}>{t("shared.sel.actions")}</Button>
+    <Button variant="primary" aria-haspopup="dialog" disabled={!count || pending} onClick={onActions}>{t("common.actions")}</Button>
   </div>;
 }

@@ -2251,7 +2251,6 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "rusqlite",
- "serde_json",
 ]
 
 [[package]]

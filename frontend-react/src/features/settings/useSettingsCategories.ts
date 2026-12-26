@@ -1,78 +1,78 @@
-import {useCallback, useEffect, useLayoutEffect, useMemo, useState} from "react";
-import {useLatestTask, useRequestScope} from "../../shared/hooks/useLatestRead";
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
+import {useLatestTask} from "../../shared/hooks/useLatestRead";
 import type {Category} from "../../shared/model/categories";
 import {settingsApi} from "./api";
 
-type Lookup = {id: number; categories: Category[] | null};
-
-function useCategorySearchRoute(id: number | null | undefined, bootstrap: Category[]) {
+export function useSettingsCategories(id: number | null | undefined, bootstrap: Category[], reload: () => Promise<void>) {
   const requested = id && !bootstrap.some((category) => category.id === id) ? id : null;
-  const [lookup, setLookup] = useState<Lookup | null>(null);
-  const request = useRequestScope();
+  const [catalog, setCatalog] = useState<{source: Category[]; rows: Category[]; complete: boolean}>();
+  const [failed, setFailed] = useState(false);
+  const {loading, read, cancel} = useLatestTask();
+  const latest = useRef(bootstrap);
+  const refreshing = useRef<Promise<void> | null>(null);
+  useLayoutEffect(() => { latest.current = bootstrap; }, [bootstrap]);
 
-  const retry = useCallback(async () => {
-    setLookup(null);
-    if (!requested) return;
-    const current = request.begin();
-    const result = await settingsApi.categories({cache: "no-store"}).catch(() => null);
-    if (current()) setLookup({id: requested, categories: result?.categories ?? null});
-  }, [requested, request]);
+  const fetchCatalog = useCallback(async (current: () => boolean) => {
+    const source = latest.current;
+    setFailed(false);
+    try {
+      const result = await settingsApi.categories({cache: "no-store"});
+      if (current()) setCatalog({source, rows: result.categories, complete: true});
+    } catch (reason) {
+      if (current()) {
+        setFailed(true);
+        throw reason;
+      }
+    }
+  }, []);
+  const retry = useCallback(() => read(fetchCatalog).catch(() => undefined), [read, fetchCatalog]);
 
   useEffect(() => {
+    // A write can add or remove this deep link's row from bootstrap. Only
+    // cancel lookups owned by the route, never the write's full catalog read.
+    if (!requested || refreshing.current) return;
     void retry();
-    return request.invalidate;
-  }, [retry, request]);
+    return () => { if (!refreshing.current) cancel(); };
+  }, [requested, retry, cancel]);
 
-  const result = lookup?.id === requested ? lookup.categories : undefined;
-  const found = result?.some((category) => category.id === id);
+  // A full read supersedes the bootstrap it started with. A newer bootstrap
+  // owns active rows but still omits inactive ones.
   const categories = useMemo(() => {
-    if (!result || !found) return bootstrap;
+    if (!catalog) return bootstrap;
     const byId = new Map(bootstrap.map((category) => [category.id, category]));
-    for (const category of result) byId.set(category.id, category);
-    return [...byId.values()];
-  }, [bootstrap, found, result]);
-
-  if (id === undefined) return {categories, categoryId: null, status: "idle", retry};
-  if (id && (!requested || found)) return {categories, categoryId: id, status: "resolved", retry};
-  const status = !id || result ? "missing" : result === null ? "error" : "loading";
-  return {categories, categoryId: null, status, retry};
-}
-
-export function useSettingsCategories(id: number | null | undefined, bootstrap: Category[], reload: () => Promise<void>) {
-  const {categories, ...route} = useCategorySearchRoute(id, bootstrap);
-  const [active, setActive] = useState(new Map<number, boolean>());
-  const {loading, read} = useLatestTask();
-
-  useLayoutEffect(() => {
-    if (loading || !active.size) return;
-    const pending = new Map(active);
-    for (const category of categories) {
-      if (pending.get(category.id) === category.active) pending.delete(category.id);
+    for (const item of catalog.rows) {
+      if (catalog.source === bootstrap || (!item.active && !byId.has(item.id))) byId.set(item.id, item);
     }
-    if (pending.size !== active.size) setActive(pending);
-  }, [categories, active, loading]);
+    return [...byId.values()];
+  }, [bootstrap, catalog]);
 
-  // Only an activation command can change the flag. Older edits or favorite
-  // responses may have been produced before the activation was committed.
   const refresh = (activation?: Category) => {
-    if (!activation && !active.size) return reload();
-    return read(async (current) => {
-      if (typeof activation?.active === "boolean") setActive((flags) => new Map(flags).set(activation.id, activation.active));
+    if (!activation && !catalog && !loading) return reload();
+    // Only an activation command can change the flag before the next read.
+    if (activation) setCatalog((previous) => ({
+      source: bootstrap, complete: previous?.complete ?? false,
+      rows: [...(previous?.source === bootstrap ? previous.rows : categories).filter((item) => item.id !== activation.id), activation],
+    }));
+    const pending = read(async (current) => {
       try {
         await reload();
       } finally {
-        if (current()) {
-          const fresh = await settingsApi.categories({cache: "no-store"});
-          if (current()) setActive((flags) => new Map(fresh.categories
-            .filter(({id}) => flags.has(id))
-            .map(({id, active}) => [id, active])));
-        }
+        if (current()) await fetchCatalog(current);
       }
+    });
+    refreshing.current = pending;
+    return pending.finally(() => {
+      if (refreshing.current === pending) refreshing.current = null;
     });
   };
 
-  const effective = useMemo(() => active.size
-    ? categories.map((item) => active.has(item.id) ? {...item, active: active.get(item.id)!} : item)
-    : categories, [categories, active]);
-  return {...route, categories: effective, refresh};
+  const found = id && categories.some((category) => category.id === id);
+  const status = id === undefined ? "idle" : found ? "resolved" : !id ? "missing"
+    : failed ? "error" : loading || !catalog ? "loading" : "missing";
+  return {
+    categories, categoryId: found ? id : null, status, refresh, retry,
+    loadAll: loading || catalog?.complete || failed ? undefined : retry,
+    catalogError: failed && !requested,
+    catalogLoading: loading && !catalog?.complete,
+  };
 }

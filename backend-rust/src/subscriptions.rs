@@ -13,7 +13,7 @@ use crate::{
     },
     query::quote_plus,
 };
-use chrono::{DateTime, Datelike, Months, NaiveDate, SecondsFormat, Utc};
+use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
 pub use review::{ReviewError, review};
 use rusqlite::{Connection, Error, Row, params};
 use serde_json::{Value, json};
@@ -230,9 +230,6 @@ fn detect(charges: &[Charge], today: NaiveDate) -> Option<Pattern> {
         .map(|amounts| median(amounts))
         .collect::<Vec<_>>();
     let mut previous_median = median(&previous);
-    if previous_median == 0 {
-        return None;
-    }
     let previous_month = *previous.last()?;
     let mut confirmed_step = false;
     if !stable(&previous, previous_median) {
@@ -241,10 +238,8 @@ fn detect(charges: &[Charge], today: NaiveDate) -> Option<Pattern> {
         }
         let older = &previous[..previous.len() - 1];
         let older_median = median(older);
-        if older_median == 0
-            || !stable(older, older_median)
+        if !stable(older, older_median)
             || !material_change(previous_month, older_median)
-            || previous_month == 0
             || material_change(latest_median, previous_month)
         {
             return None;
@@ -411,6 +406,18 @@ fn pending_reason(
     }
 }
 
+// Keep different concepts with the same long prefix distinct within the rule name limit.
+fn recurring_name<'a>(description: &'a str, concept: &'a str) -> std::borrow::Cow<'a, str> {
+    if description.chars().count() <= 120 {
+        return description.into();
+    }
+    if concept.chars().count() <= 120 {
+        return concept.into();
+    }
+    let prefix = concept.chars().take(102).collect::<String>();
+    format!("{prefix}… {}", &digest(&json!(concept))[..16]).into()
+}
+
 struct PlanningCandidate<'a> {
     identity: Identity,
     account: &'a AccountSummary,
@@ -425,7 +432,7 @@ impl PlanningCandidate<'_> {
         today: NaiveDate,
         review: Option<&Review>,
         pending_reason: Option<&str>,
-        has_recurring_rule: bool,
+        recurring: &HashSet<Identity>,
         has_category_rule: bool,
     ) -> Value {
         let Self {
@@ -444,7 +451,11 @@ impl PlanningCandidate<'_> {
         let median_cents = round_even(pattern.median, 4);
         let annual = pattern.annual_cost();
         let description = &charges[0].description;
-        let description_filter = quote_plus(description);
+        let description_filter = quote_plus(concept);
+        let name = recurring_name(description, concept);
+        let has_recurring_rule = recurring.contains(&self.identity)
+            || (name != description.as_str()
+                && recurring.contains(&(*account_id, rule_concept(&name))));
         json!({
             "key": format!("{account_id}:{concept}"), "normalized_description": concept,
             "evidence_signature": evidence_signature(charges),
@@ -462,7 +473,7 @@ impl PlanningCandidate<'_> {
             "reviewed_at": review.map(|row| format_category_datetime(row.reviewed_at.with_timezone(&crate::ledger::calendar::zone()))),
             "account": {"id": account.id, "name": account.fields.name},
             "category": {"id": category.id, "name": category.name, "display_name": category.display_name},
-            "movements_url": format!("/?tab=transactions&account={account_id}&description={description_filter}&kind=expense&analytics=included"),
+            "movements_url": format!("/?tab=transactions&account={account_id}&exact_description={description_filter}&kind=expense&analytics=included&match_subscription=1"),
             "has_recurring_rule": has_recurring_rule,
             "has_category_rule": has_category_rule,
             "category_rule_input": {
@@ -472,7 +483,7 @@ impl PlanningCandidate<'_> {
                 "amount_max": money(round_even(median_cents * 115, 100)), "active": true,
             },
             "recurring_rule_input": {
-                "name": description, "kind": "expense", "amount": money(median_cents),
+                "name": name, "kind": "expense", "amount": money(median_cents),
                 "account": account_id, "category": category.id, "frequency": "monthly",
                 "day_of_month": pattern.typical_day as i64, "start_date": today.to_string(), "end_date": "",
                 "notes": "Candidato detectado a partir de movimientos confirmados.", "active": true,
@@ -480,6 +491,8 @@ impl PlanningCandidate<'_> {
         })
     }
 }
+
+const PLAN_LIMIT: usize = 8;
 
 pub(crate) fn candidates(
     connection: &Connection,
@@ -528,7 +541,7 @@ pub(crate) fn candidates(
         .collect::<Vec<_>>();
     // Preserve first-seen order on ties. Only the displayed rows need a signature and rule inputs.
     ranked.sort_by_key(|(item, _, reason)| (reason.is_none(), Reverse(item.pattern.annual_cost())));
-    ranked.truncate(8);
+    ranked.truncate(PLAN_LIMIT);
     let displayed = ranked
         .iter()
         .map(|(item, _, _)| &item.identity)
@@ -546,7 +559,7 @@ pub(crate) fn candidates(
                 today,
                 review,
                 reason,
-                recurring.contains(&item.identity),
+                recurring,
                 category_rules.contains(&item.identity),
             )
         })
@@ -558,14 +571,6 @@ const CATEGORY_RULES: &str = "SELECT wanted.value ->> 0, r.normalized_descriptio
      FROM json_each(?1) wanted CROSS JOIN ledger_categoryrule r
      ON r.normalized_description = (wanted.value ->> 1) AND r.kind='expense'
      WHERE r.active=1 AND (r.account_id IS NULL OR r.account_id = (wanted.value ->> 0))";
-
-fn timestamp_precision(instant: &DateTime<Utc>) -> SecondsFormat {
-    if instant.timestamp_subsec_micros() == 0 {
-        SecondsFormat::Secs
-    } else {
-        SecondsFormat::Micros
-    }
-}
 
 /// Inputs shared by the ranked subscription cards and price alerts. Medians
 /// retain quarters of a cent through both levels of aggregation.
@@ -592,7 +597,51 @@ pub fn pending_subscriptions(
     today: NaiveDate,
 ) -> rusqlite::Result<Vec<PendingSubscription>> {
     let _snapshot = read_snapshot(connection)?;
-    let detected = charges_by_identity(connection, today, View::Overview)?
+    pending_in_view(connection, today, View::Overview)
+}
+
+pub(crate) fn plan_pending_count(
+    connection: &Connection,
+    today: NaiveDate,
+    overview: &[PendingSubscription],
+    active: impl Fn(i64, i64) -> bool,
+) -> rusqlite::Result<usize> {
+    // Only legacy splits with an inherited category can change Plan's evidence.
+    let month = today.with_day(1).unwrap();
+    let inherited: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM ledger_transaction t
+         JOIN ledger_transactionallocation a ON a.transaction_id=t.id
+         WHERE t.archived=0 AND t.kind='expense' AND t.date>=?1 AND t.date<?2
+           AND t.category_id IS NOT NULL AND a.category_id IS NULL)",
+        params![
+            (month - Months::new(5)).to_string(),
+            (month + Months::new(1)).to_string()
+        ],
+        |row| row.get(0),
+    )?;
+    let planning;
+    let pending = if inherited {
+        planning = pending_in_view(connection, today, View::Planning)?;
+        &planning[..]
+    } else {
+        overview
+    };
+    Ok(pending
+        .iter()
+        .filter(|item| {
+            item.category_id
+                .is_some_and(|id| active(item.account_id, id))
+        })
+        .take(PLAN_LIMIT)
+        .count())
+}
+
+fn pending_in_view(
+    connection: &Connection,
+    today: NaiveDate,
+    view: View<'_>,
+) -> rusqlite::Result<Vec<PendingSubscription>> {
+    let detected = charges_by_identity(connection, today, view)?
         .into_iter()
         .filter_map(|(identity, charges)| {
             let pattern = detect(&charges, today)?;
@@ -633,6 +682,134 @@ mod tests {
     use super::{CATEGORY_RULES, pending_subscriptions, review_query};
     use rusqlite::{Connection, StatementStatus};
     use serde_json::json;
+
+    fn subscription_ledger() -> (tempfile::TempDir, Connection) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Connection::open(dir.path().join("subscriptions.sqlite3")).unwrap();
+        ledger_sqlite_migrations::migrate(&mut db).unwrap();
+        db.execute_batch(
+            "INSERT INTO ledger_account(id,name,kind,opening_balance,active,color,created_at)
+             VALUES (1,'Cuenta','checking',0,1,'#eee','2026-01-01');
+             INSERT INTO ledger_category(id,name,kind,color,icon,active,exclude_from_analytics,sort_order,is_favorite)
+             VALUES (1,'Servicios','expense','#ccc','home',1,0,1,0);"
+        ).unwrap();
+        (dir, db)
+    }
+
+    #[test]
+    fn replayed_review_timestamps_preserve_utc_and_microseconds() {
+        let (_dir, mut db) = subscription_ledger();
+        let today = "2026-06-05".parse().unwrap();
+        let signature = "a".repeat(64);
+        db.execute(
+            "INSERT INTO ledger_subscriptionreview(account_id,normalized_description,status,evidence_signature,
+             reviewed_monthly_amount,reviewed_months_seen,monthly_periodicity_confirmed,reviewed_at,updated_at,revision)
+             VALUES(1,'video','dismissed',?1,10,5,0,'2026-06-05 10:00:00','2026-06-05',1)",
+            [&signature],
+        ).unwrap();
+        let decision = json!({"action":"dismiss", "account_id":1, "normalized_description":"video",
+            "expected_revision":1, "evidence_signature":signature});
+        for (stored, expected) in [("", ""), (".123", ".123000"), (".123456", ".123456")] {
+            db.execute(
+                "UPDATE ledger_subscriptionreview SET reviewed_at=?1",
+                [format!("2026-06-05 10:00:00{stored}")],
+            )
+            .unwrap();
+            let (_, response) = super::review(&mut db, &decision, today).unwrap();
+            assert_eq!(
+                response["review"]["reviewed_at"],
+                format!("2026-06-05T10:00:00{expected}+00:00")
+            );
+        }
+    }
+
+    #[test]
+    fn plan_links_and_recurring_rules_keep_the_full_subscription_identity() {
+        let (_dir, mut db) = subscription_ledger();
+        let prefix = "Á".repeat(120);
+        let first = format!("{prefix}A");
+        let other = format!("{prefix}B");
+        for description in [&prefix, &first, &other, "Video mensual"] {
+            db.execute(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<5)
+                 INSERT INTO ledger_transaction(kind,amount,date,description,notes,source,fingerprint,
+                    archived,created_at,updated_at,account_id,category_id,allocation_revision)
+                 SELECT 'expense',10,printf('2026-%02d-05',i),
+                    CASE WHEN i=1 AND ?1='Video mensual' THEN 'Video  mensual' ELSE ?1 END,
+                    '','manual','',0,'2026-01-01','2026-01-01',1,1,0 FROM n",
+                [description],
+            ).unwrap();
+        }
+        let today = "2026-06-05".parse().unwrap();
+        let candidates = |db: &Connection| {
+            crate::planning::month(db, "2026-06-01".parse().unwrap(), today).unwrap()["subscription_candidates"].take()
+        };
+        let initial = candidates(&db);
+        let find = |items: &serde_json::Value, description: &str| {
+            items
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["description"] == description)
+                .unwrap()
+                .clone()
+        };
+        let video = find(&initial, "Video  mensual");
+        assert_eq!(video["months_seen"], 5);
+        assert_eq!(
+            video["movements_url"],
+            "/?tab=transactions&account=1&exact_description=video+mensual&kind=expense&analytics=included&match_subscription=1"
+        );
+        let short = find(&initial, &prefix);
+        assert_eq!(short["recurring_rule_input"]["name"], prefix);
+        let long = find(&initial, &first);
+        assert_eq!(
+            long["recurring_rule_input"]["name"]
+                .as_str()
+                .unwrap()
+                .chars()
+                .count(),
+            120
+        );
+        assert_ne!(
+            long["recurring_rule_input"]["name"],
+            find(&initial, &other)["recurring_rule_input"]["name"]
+        );
+        for row in [short, long] {
+            assert_eq!(row["has_recurring_rule"], false);
+            crate::planning::recurring::create(&mut db, &row["recurring_rule_input"], today)
+                .unwrap();
+        }
+        let after = candidates(&db);
+        assert_eq!(find(&after, &prefix)["has_recurring_rule"], true);
+        assert_eq!(find(&after, &first)["has_recurring_rule"], true);
+        assert_eq!(find(&after, &other)["has_recurring_rule"], false);
+
+        let now = "2026-06-05T08:00:00Z".parse().unwrap();
+        let dashboard =
+            || crate::dashboard::bootstrap(&db, None, now, false).unwrap()["dashboard"].take();
+        let panel = dashboard();
+        assert_eq!(panel["subscriptions"].as_array().unwrap().len(), 3);
+        assert_eq!(panel["pending_subscription_count"], 4);
+        db.execute("UPDATE ledger_category SET active=0", [])
+            .unwrap();
+        assert_eq!(dashboard()["pending_subscription_count"], 0);
+        assert_eq!(candidates(&db), json!([]));
+        db.execute_batch(
+            "UPDATE ledger_category SET active=1;
+             INSERT INTO ledger_transactionallocation(transaction_id,amount,position,category_id)
+             SELECT id,10,0,NULL FROM ledger_transaction WHERE date='2026-05-05';",
+        )
+        .unwrap();
+        assert!(
+            pending_subscriptions(&db, today)
+                .unwrap()
+                .iter()
+                .all(|item| item.category_id.is_none())
+        );
+        assert_eq!(dashboard()["pending_subscription_count"], 4);
+        assert_eq!(candidates(&db).as_array().unwrap().len(), 4);
+    }
 
     #[test]
     fn sparse_review_lookups_use_the_migrated_indexes() {

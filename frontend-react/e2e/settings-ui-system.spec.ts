@@ -28,22 +28,26 @@ async function verifySettingsDestinations(page: Page, testInfo: TestInfo, width:
   await expect(index.getByRole("button", {name: /General/})).toHaveCount(0);
   await expect(index.getByRole("button", {name: /^Seguridad/})).toBeVisible();
   await expect(index.getByRole("button", {name: /MCP/})).toBeVisible();
-  await expect(index.getByRole("switch", {name: "Ocultar importes"})).toHaveCount(1);
   await expect(index.getByRole("button", {name: /Clasificación/})).toBeVisible();
   await expect(index.getByRole("button", {name: /Importación/})).toBeVisible();
   await expect(index.getByRole("button", {name: /Datos y copias/})).toBeVisible();
   await expect(settings.locator('input[type="file"]')).toHaveCount(0);
   await expect(settings.getByLabel("Porcentaje")).toHaveCount(0);
 
-  const rootGeometry = await page.evaluate(() => ({
-    documentWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
-    viewportWidth: document.documentElement.clientWidth,
-  }));
-  expect(rootGeometry.documentWidth).toBeLessThanOrEqual(rootGeometry.viewportWidth);
-  if (width === 390 || width === 1440) {
+  const expectNoOverflow = async () => {
+    const geometry = await page.evaluate(() => ({
+      documentWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+      viewportWidth: document.documentElement.clientWidth,
+    }));
+    expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth);
+  };
+  const capture = async (destination: string) => {
+    if (width !== 390 && width !== 1440) return;
     await page.waitForTimeout(220);
-    await page.screenshot({path: testInfo.outputPath("settings-index-" + width + ".png"), fullPage: true});
-  }
+    await page.screenshot({path: testInfo.outputPath(`settings-${destination}-${width}.png`), fullPage: true});
+  };
+  await expectNoOverflow();
+  await capture("index");
 
   const browserColor = page.locator('meta[name="theme-color"]');
   const headerColor = () => page.locator(".app-header").evaluate((element) => getComputedStyle(element).backgroundColor);
@@ -90,10 +94,7 @@ async function verifySettingsDestinations(page: Page, testInfo: TestInfo, width:
     return {documentWidth, viewportWidth: root.clientWidth};
   });
   expect(categoryGeometry.documentWidth).toBeLessThanOrEqual(categoryGeometry.viewportWidth);
-  if (width === 390 || width === 1440) {
-    await page.waitForTimeout(220);
-    await page.screenshot({path: testInfo.outputPath("settings-categories-" + width + ".png"), fullPage: true});
-  }
+  await capture("categories");
 
   await createCategory.click();
   const categoryName = settings.getByLabel("Nombre", {exact: true});
@@ -117,15 +118,8 @@ async function verifySettingsDestinations(page: Page, testInfo: TestInfo, width:
   await expect(settings.getByRole("heading", {name: "Control"})).toHaveCount(0);
   await expect(settings.locator(".automation-control-stats")).toHaveCount(0);
   expect(await settings.locator(".catalog-tree:visible").count()).toBe(0);
-  const rulesGeometry = await page.evaluate(() => ({
-    documentWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
-    viewportWidth: document.documentElement.clientWidth,
-  }));
-  expect(rulesGeometry.documentWidth).toBeLessThanOrEqual(rulesGeometry.viewportWidth);
-  if (width === 390 || width === 1440) {
-    await page.waitForTimeout(220);
-    await page.screenshot({path: testInfo.outputPath("settings-rules-" + width + ".png"), fullPage: true});
-  }
+  await expectNoOverflow();
+  await capture("rules");
 
   const newRule = settings.getByRole("button", {name: "Nueva regla"});
   await newRule.click();
@@ -160,15 +154,8 @@ async function verifySettingsDestinations(page: Page, testInfo: TestInfo, width:
   await settings.locator(".settings-index").getByRole("button", {name: /Importación/}).click();
   await expect(settings.getByRole("button", {name: "Nuevo perfil"})).toBeVisible();
   await expect(settings.locator('input[type="file"]')).toHaveCount(0);
-  const importsGeometry = await page.evaluate(() => ({
-    documentWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
-    viewportWidth: document.documentElement.clientWidth,
-  }));
-  expect(importsGeometry.documentWidth).toBeLessThanOrEqual(importsGeometry.viewportWidth);
-  if (width === 390 || width === 1440) {
-    await page.waitForTimeout(220);
-    await page.screenshot({path: testInfo.outputPath("settings-import-profiles-" + width + ".png"), fullPage: true});
-  }
+  await expectNoOverflow();
+  await capture("import-profiles");
   const importSection = settings.getByRole("region", {name: "Importación"});
   await importSection.getByRole("button", {name: "Nuevo perfil"}).click();
   const profileName = importSection.getByLabel("Nombre");
@@ -228,10 +215,8 @@ test("la preview de desactivación conserva el foco con click de puntero @webkit
   const menuTrigger = categoryRow.getByRole("button", {name: "Acciones de Comida E2E"});
   await menuTrigger.click();
 
-  let releasePreview!: () => void;
-  let announcePreviewStarted!: () => void;
-  const previewStarted = new Promise<void>((resolve) => {announcePreviewStarted = resolve;});
-  const previewResponse = new Promise<void>((resolve) => {releasePreview = resolve;});
+  const {promise: previewStarted, resolve: announcePreviewStarted} = Promise.withResolvers<void>();
+  const {promise: previewResponse, resolve: releasePreview} = Promise.withResolvers<void>();
   await page.route("**/api/categories/3/preview-deactivate/", async (route) => {
     announcePreviewStarted();
     await previewResponse;
@@ -267,7 +252,8 @@ test("Editar categorías conserva las favoritas y la jerarquía tras recargar", 
   await expect(editor).toBeHidden();
   await page.reload();
   await expect(page.getByRole("button", {name: "Quitar Ocio familiar de favoritas"})).toBeVisible();
-  await expect(page.getByRole("button", {name: "Acciones de Salidas E2E"})).toBeVisible();
+  const child = page.locator('.catalog-group > [data-category-id="5"] + .catalog-group-children > [data-category-id="6"]');
+  await expect(child.getByRole("button", {name: "Acciones de Salidas E2E"})).toBeVisible();
   clean();
 });
 

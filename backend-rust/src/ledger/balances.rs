@@ -315,10 +315,7 @@ pub fn bank_daily_reconciliation(
         let Some(date) = parse_iso_date(date) else {
             return Ok(no_verified_closes());
         };
-        let Some(raw_balance) = json_money_text(value) else {
-            return Ok(no_verified_closes());
-        };
-        let Some(balance) = parse_decimal_cents(&raw_balance) else {
+        let Some(balance) = close_cents(value) else {
             return Ok(no_verified_closes());
         };
         if balance.unsigned_abs() > MAX_TRANSACTION_CENTS as u128 {
@@ -551,11 +548,10 @@ pub fn create_reconciliation(
             _ if is_non_finite(statement_balance) => None,
             _ => return Err(BalanceError::InvalidDateOrBalance),
         };
-        let statement_date = match parse_django_date(statement_date) {
-            Ok(Some(date)) => date,
-            Ok(None) => return Err(BalanceError::FutureStatementDate),
-            Err(_) => return Err(BalanceError::InvalidDateOrBalance),
-        };
+        let statement_date = parse_django_date(statement_date)
+            .ok()
+            .flatten()
+            .ok_or(BalanceError::InvalidDateOrBalance)?;
         let today = super::calendar::complete_date(today)
             .ok_or(BalanceError::InvalidDateOrBalance)?
             .to_string();
@@ -639,42 +635,12 @@ fn no_verified_closes() -> BankDailyReconciliation {
     }
 }
 
-fn json_money_text(value: &serde_json::Value) -> Option<String> {
+fn close_cents(value: &serde_json::Value) -> Option<Cents> {
     match value {
-        serde_json::Value::String(value) => Some(value.clone()),
-        serde_json::Value::Number(value) if value.is_i64() || value.is_u64() => {
-            Some(value.to_string())
-        }
-        serde_json::Value::Number(value) => {
-            let float = value.as_f64()?;
-            (exact_decimal_scale(float)? <= 2).then(|| value.to_string())
-        }
-        serde_json::Value::Bool(value) => Some(if *value { "1" } else { "0" }.to_owned()),
+        serde_json::Value::String(text) => parse_decimal_cents(text),
+        serde_json::Value::Number(number) => parse_decimal_cents(number.as_str()),
         _ => None,
     }
-}
-
-fn exact_decimal_scale(value: f64) -> Option<u32> {
-    if !value.is_finite() {
-        return None;
-    }
-    let bits = value.to_bits();
-    let exponent_bits = ((bits >> 52) & 0x7ff) as i32;
-    let fraction = bits & ((1_u64 << 52) - 1);
-    if exponent_bits == 0 && fraction == 0 {
-        return Some(1);
-    }
-    let (mantissa, binary_exponent) = if exponent_bits == 0 {
-        (fraction, -1022 - 52)
-    } else {
-        ((1_u64 << 52) | fraction, exponent_bits - 1023 - 52)
-    };
-    let fractional_bits = if binary_exponent < 0 {
-        (-binary_exponent) as u32
-    } else {
-        0
-    };
-    Some(fractional_bits.saturating_sub(mantissa.trailing_zeros()))
 }
 
 fn parse_stored_cents(value: &str) -> BalanceResult<Cents> {
@@ -834,6 +800,25 @@ mod tests {
             "2026-01-01 12:00:00.0123+00:0A",
         ] {
             assert!(normalize_utc_timestamp(invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn verified_closes_distinguish_decimal_tokens_from_booleans() {
+        for (raw, expected) in [
+            ("1.23", Some(123)),
+            (r#""1.23""#, Some(123)),
+            ("0", Some(0)),
+            ("false", None),
+            ("true", None),
+            ("1.230", None),
+            ("1.0000000000000001", None),
+        ] {
+            assert_eq!(
+                close_cents(&serde_json::from_str(raw).unwrap()),
+                expected,
+                "{raw}"
+            );
         }
     }
 

@@ -50,15 +50,6 @@ impl RoutePolicy {
         csrf: false,
         body_limit: DEFAULT_BODY_LIMIT,
     };
-    const AUTHENTICATED: Self = Self {
-        authenticated: true,
-        csrf: false,
-        body_limit: DEFAULT_BODY_LIMIT,
-    };
-    const AUTHENTICATED_CSRF: Self = Self {
-        csrf: true,
-        ..Self::AUTHENTICATED
-    };
 }
 
 #[derive(Default, Debug)]
@@ -138,8 +129,12 @@ pub(super) fn last_decoded_value(query: &str, name: &str) -> Option<String> {
 
 pub(super) type Operation = (&'static str, RoutePolicy, RegisteredHandler);
 
-pub(super) const READ: RoutePolicy = RoutePolicy::AUTHENTICATED;
-pub(super) const WRITE: RoutePolicy = RoutePolicy::AUTHENTICATED_CSRF;
+pub(super) const READ: RoutePolicy = RoutePolicy {
+    authenticated: true,
+    csrf: false,
+    body_limit: DEFAULT_BODY_LIMIT,
+};
+pub(super) const WRITE: RoutePolicy = RoutePolicy { csrf: true, ..READ };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Body {
@@ -213,6 +208,7 @@ pub(super) enum MethodError {
 }
 
 pub(super) struct MatchedRoute<'a> {
+    pub pattern: &'static str,
     pub policy: RoutePolicy,
     pub body: Body,
     pub params: RouteParams<'a>,
@@ -271,6 +267,7 @@ impl RouteRegistry {
             },
         };
         Some(MatchedRoute {
+            pattern: route.path,
             policy,
             handler,
             params,
@@ -377,24 +374,19 @@ mod tests {
             reply(200, json!({"ok":true}))
         }
         let mut routes = RouteRegistry::default();
-        const POLICY: RoutePolicy = RoutePolicy {
-            authenticated: true,
-            csrf: true,
-            body_limit: DEFAULT_BODY_LIMIT,
-        };
         assert!(
             routes
-                .add(api("/api/accounts/", &[("GET", POLICY, handler)]))
+                .add(api("/api/accounts/", &[("GET", WRITE, handler)]))
                 .is_ok()
         );
         assert!(
             routes
-                .add(api("/api/accounts/", &[("GET", POLICY, handler)]))
+                .add(api("/api/accounts/", &[("GET", WRITE, handler)]))
                 .is_err()
         );
         assert!(
             routes
-                .add(api("/api/accounts/{pk}/", &[("GET", POLICY, handler)]))
+                .add(api("/api/accounts/{pk}/", &[("GET", WRITE, handler)]))
                 .is_ok()
         );
         for (value, id) in [("00042", 42), ("0", 0), ("9223372036854775807", i64::MAX)] {

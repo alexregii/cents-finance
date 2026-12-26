@@ -132,13 +132,6 @@
 }
 
 @media (max-width: 24.375rem) {
-  .planning-decision-list li {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .planning-decision-list li > svg {
-    display: none;
-  }
 
   .planning-view .section-header:not(.planning-goals .section-header) {
     align-items: start;
@@ -146,8 +139,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .panel.planning-empty-panel,
-  .panel.planning-projection-panel.is-empty { transition: none; }
 
   .planning-view * {
     animation-duration: 0.01ms !important;

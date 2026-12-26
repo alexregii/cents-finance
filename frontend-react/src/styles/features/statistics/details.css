@@ -217,27 +217,13 @@
   text-align: end;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .stats-category-quick-links a {
-    transition: none;
-  }
-}
-
 .stats-detail-heading {
   align-items: flex-end;
 }
 
-.stats-detail-heading :is(h3, p) {
-  margin: 0;
-}
-
 .stats-detail-heading h3 {
+  margin: 0;
   font-size: 1.05rem;
-}
-
-.stats-detail-heading p {
-  color: var(--ink-2);
-  font-size: 0.875rem;
 }
 
 .stats-spike-list {
@@ -372,16 +358,11 @@
   color: var(--expense);
 }
 
-.stats-inline-error span,
-.stats-connectivity-status span {
+.stats-inline-error span {
   color: var(--ink-2);
   font-size: 0.84rem;
 }
 
 .stats-connectivity-status {
   justify-content: flex-start;
-}
-
-.stats-connectivity-status.cached strong {
-  color: var(--warning);
 }

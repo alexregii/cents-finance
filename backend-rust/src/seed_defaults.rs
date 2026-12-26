@@ -1,3 +1,4 @@
+use super::sqlite_error;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use std::path::Path;
 use std::time::Duration;
@@ -208,79 +209,49 @@ fn get_or_create_category(
     Ok((connection.last_insert_rowid(), color.to_string()))
 }
 
-fn sqlite_error(error: rusqlite::Error) -> String {
-    error.to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-
-    fn configured_connection(path: &Path) -> Connection {
-        let connection = Connection::open(path).unwrap();
-        configure_sqlite(&connection).unwrap();
-        connection
-    }
-
-    fn restore_env(name: &str, value: Option<std::ffi::OsString>) {
-        unsafe {
-            if let Some(value) = value {
-                std::env::set_var(name, value);
-            } else {
-                std::env::remove_var(name);
-            }
-        }
-    }
+    use std::{env, process::Command};
 
     #[test]
     fn sqlite_configuration_matches_django_defaults_and_overrides() {
-        let base = std::env::temp_dir().join(format!(
-            "seed-defaults-pragmas-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&base).unwrap();
-        let original_mode = std::env::var_os("SQLITE_JOURNAL_MODE");
-        let original_sync = std::env::var_os("SQLITE_SYNCHRONOUS");
-        unsafe {
-            std::env::remove_var("SQLITE_JOURNAL_MODE");
-            std::env::remove_var("SQLITE_SYNCHRONOUS");
-        }
-        let defaults = configured_connection(&base.join("defaults.sqlite3"));
-        let mode: String = defaults
+        let Ok(case) = env::var("CENTS_SEED_SQLITE_TEST_CASE") else {
+            for case in ["defaults", "override"] {
+                let mut child = Command::new(env::current_exe().unwrap());
+                child.args(["--exact", "seed_defaults::tests::sqlite_configuration_matches_django_defaults_and_overrides", "--nocapture"])
+                    .env("CENTS_SEED_SQLITE_TEST_CASE", case)
+                    .env_remove("SQLITE_JOURNAL_MODE")
+                    .env_remove("SQLITE_SYNCHRONOUS");
+                if case == "override" {
+                    child
+                        .env("SQLITE_JOURNAL_MODE", "truncate")
+                        .env("SQLITE_SYNCHRONOUS", "normal");
+                }
+                assert!(child.status().unwrap().success());
+            }
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let db = Connection::open(dir.path().join(format!("{case}.sqlite3"))).unwrap();
+        configure_sqlite(&db).unwrap();
+        let mode: String = db
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
             .unwrap();
-        let synchronous: i64 = defaults
+        let synchronous: i64 = db
             .query_row("PRAGMA synchronous", [], |row| row.get(0))
             .unwrap();
-        let busy_timeout: i64 = defaults
+        let busy_timeout: i64 = db
             .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(mode.to_ascii_lowercase(), "wal");
-        assert_eq!(synchronous, 2);
+        let expected = match case.as_str() {
+            "defaults" => ("wal", 2),
+            "override" => ("truncate", 1),
+            _ => panic!("Unexpected SQLite test case"),
+        };
+        assert_eq!((mode.as_str(), synchronous), expected);
         assert_eq!(busy_timeout, 20_000);
-        drop(defaults);
-
-        unsafe {
-            std::env::set_var("SQLITE_JOURNAL_MODE", "truncate");
-            std::env::set_var("SQLITE_SYNCHRONOUS", "normal");
-        }
-        let overridden = configured_connection(&base.join("override.sqlite3"));
-        let mode: String = overridden
-            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
-            .unwrap();
-        let synchronous: i64 = overridden
-            .query_row("PRAGMA synchronous", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(mode.to_ascii_lowercase(), "truncate");
-        assert_eq!(synchronous, 1);
-        drop(overridden);
-        restore_env("SQLITE_JOURNAL_MODE", original_mode);
-        restore_env("SQLITE_SYNCHRONOUS", original_sync);
-        fs::remove_dir_all(base).unwrap();
+        drop(db);
+        dir.close().unwrap();
     }
 }

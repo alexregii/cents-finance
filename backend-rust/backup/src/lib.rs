@@ -104,14 +104,14 @@ pub fn operation_lock_status(base_dir: &Path) -> Result<Option<String>> {
     let recovery = base_dir.join("data/recovery");
     fs::create_dir_all(&recovery)?;
     let lock = recovery.join("operation.lock");
-    if !lock.exists() && !is_symlink(&lock) {
+    if !lock.exists() && !lock.is_symlink() {
         return Ok(None);
     }
-    if is_symlink(&lock) || !lock.is_dir() {
+    if lock.is_symlink() || !lock.is_dir() {
         return Ok(Some("unknown".into()));
     }
     let parsed = match fs::read_to_string(lock.join("operation.json"))
-        .map_err(serde_json_error_from_io)
+        .map_err(BackupError::from)
         .and_then(|source| {
             serde_json::from_str::<serde_json::Value>(&source).map_err(BackupError::from)
         }) {
@@ -128,16 +128,6 @@ pub fn operation_lock_status(base_dir: &Path) -> Result<Option<String>> {
     }
 }
 
-fn serde_json_error_from_io(error: io::Error) -> BackupError {
-    BackupError::new(error.to_string())
-}
-
-fn is_symlink(path: &Path) -> bool {
-    fs::symlink_metadata(path)
-        .map(|metadata| metadata.file_type().is_symlink())
-        .unwrap_or(false)
-}
-
 /// Create a scheduled/manual/protective backup and apply scheduled retention.
 pub fn create_backup(config: &BackupConfig, kind: &str, now: DateTime<Tz>) -> Result<BackupResult> {
     validate_kind(kind)?;
@@ -149,16 +139,15 @@ pub fn create_backup(config: &BackupConfig, kind: &str, now: DateTime<Tz>) -> Re
     }
 
     let destination = config.destination.join(kind);
-    fs::create_dir_all(&destination)?;
     let (daily_name, monthly_name) = archive_names(kind, now);
-    let daily_archive = destination.join(daily_name);
     let created_at = isoformat(now);
-    create_archive(
-        &daily_archive,
+    let daily_archive = write_archive(
+        &destination.join(daily_name),
         &config.database_path,
         &config.media_root,
         kind,
         &created_at,
+        kind != "scheduled",
     )?;
 
     let monthly_archive = if let Some(name) = monthly_name {
@@ -192,6 +181,17 @@ pub fn create_archive(
     kind: &str,
     created_at: &str,
 ) -> Result<()> {
+    write_archive(output, database_path, media_root, kind, created_at, false).map(drop)
+}
+
+fn write_archive(
+    output: &Path,
+    database_path: &Path,
+    media_root: &Path,
+    kind: &str,
+    created_at: &str,
+    unique: bool,
+) -> Result<PathBuf> {
     validate_kind(kind)?;
     let parent = output
         .parent()
@@ -240,12 +240,32 @@ pub fn create_archive(
         let mut archive = zip::ZipArchive::new(temporary.as_file_mut())?;
         verify_archive_media(&snapshot, &mut archive)?;
     }
-    temporary
-        .persist(output)
-        .map_err(|error| BackupError::from(error.error))?;
+    let mut path = output.to_owned();
+    if unique {
+        // Claim the name at publication, even when the CLI and server finish together.
+        let mut suffix = 0_u64;
+        loop {
+            match temporary.persist_noclobber(&path) {
+                Ok(_) => break,
+                Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
+                    temporary = error.file;
+                    suffix = suffix.checked_add(1).ok_or_else(|| {
+                        BackupError::new("Se agotaron los nombres de copia disponibles.")
+                    })?;
+                    let stem = output_name.trim_end_matches(".zip");
+                    path = parent.join(format!("{stem}-{suffix}.zip"));
+                }
+                Err(error) => return Err(error.error.into()),
+            }
+        }
+    } else {
+        temporary
+            .persist(output)
+            .map_err(|error| BackupError::from(error.error))?;
+    }
     #[cfg(unix)]
     File::open(parent)?.sync_all()?;
-    Ok(())
+    Ok(path)
 }
 
 pub fn verify_archive_media<R: Read + Seek>(
@@ -286,7 +306,6 @@ fn run_backup_to_completion(backup: &Backup<'_, '_>) -> rusqlite::Result<()> {
         match backup.step(-1)? {
             StepResult::Done => return Ok(()),
             StepResult::More => {}
-            StepResult::Busy | StepResult::Locked => thread::sleep(Duration::from_millis(250)),
             _ => thread::sleep(Duration::from_millis(250)),
         }
     }
@@ -578,34 +597,75 @@ mod tests {
     }
 
     #[test]
+    fn same_second_keeps_both_manual_snapshots_and_replaces_periodic_ones() {
+        let temp = TempDir::new().unwrap();
+        let config = BackupConfig {
+            base_dir: temp.path().into(),
+            destination: temp.path().join("backups"),
+            database_path: temp.path().join("db.sqlite3"),
+            media_root: temp.path().join("media"),
+        };
+        let db = Connection::open(&config.database_path).unwrap();
+        db.execute_batch("CREATE TABLE sample(value); INSERT INTO sample VALUES (1)")
+            .unwrap();
+        let now = chrono_tz::UTC
+            .with_ymd_and_hms(2027, 1, 1, 12, 0, 0)
+            .unwrap();
+        let first = create_backup(&config, "manual", now).unwrap().daily_archive;
+        let scheduled = create_backup(&config, "scheduled", now).unwrap();
+        db.execute("UPDATE sample SET value=2", []).unwrap();
+        let second = create_backup(&config, "manual", now).unwrap().daily_archive;
+        assert!(first.ends_with("manual-2027-01-01T12-00-00.zip"));
+        assert_ne!(first, second);
+        assert_eq!(scheduled, create_backup(&config, "scheduled", now).unwrap());
+        for (path, expected) in [
+            (first, 1),
+            (second, 2),
+            (scheduled.daily_archive, 2),
+            (scheduled.monthly_archive.unwrap(), 2),
+        ] {
+            let copy = TempDir::new().unwrap();
+            zip::ZipArchive::new(File::open(path).unwrap())
+                .unwrap()
+                .extract(copy.path())
+                .unwrap();
+            let snapshot = Connection::open(copy.path().join(DATABASE_ENTRY)).unwrap();
+            let value: i32 = snapshot
+                .query_row("SELECT value FROM sample", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(value, expected);
+        }
+    }
+
+    #[test]
     fn retention_keeps_newest_daily_and_monthly_names() {
         let temp = TempDir::new().unwrap();
+        let manual = "manual-2026-01-16T00-00-00.zip";
+        File::create(temp.path().join(manual)).unwrap();
+        let mut expected = vec![manual.to_owned()];
         for day in 1..=16 {
-            File::create(temp.path().join(format!("daily-2026-01-{day:02}.zip"))).unwrap();
+            let name = format!("daily-2026-01-{day:02}.zip");
+            File::create(temp.path().join(&name)).unwrap();
+            if day >= 3 {
+                expected.push(name);
+            }
         }
-        for month in 1..=14 {
-            File::create(temp.path().join(format!("monthly-2025-{month:02}.zip"))).unwrap();
+        for month in 0..14 {
+            let name = format!("monthly-{}-{:02}.zip", 2025 + month / 12, 1 + month % 12);
+            File::create(temp.path().join(&name)).unwrap();
+            if month >= 2 {
+                expected.push(name);
+            }
         }
-        File::create(temp.path().join("manual-2026-01-16T00-00-00.zip")).unwrap();
         prune(temp.path(), "daily-", 14).unwrap();
         prune(temp.path(), "monthly-", 12).unwrap();
-        assert_eq!(
-            fs::read_dir(temp.path())
-                .unwrap()
-                .filter_map(std::result::Result::ok)
-                .filter(|entry| entry.file_name().to_string_lossy().starts_with("daily-"))
-                .count(),
-            14
-        );
-        assert_eq!(
-            fs::read_dir(temp.path())
-                .unwrap()
-                .filter_map(std::result::Result::ok)
-                .filter(|entry| entry.file_name().to_string_lossy().starts_with("monthly-"))
-                .count(),
-            12
-        );
-        assert!(temp.path().join("manual-2026-01-16T00-00-00.zip").exists());
+        let mut actual: Vec<_> = fs::read_dir(temp.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        actual.sort();
+        expected.sort();
+        assert_eq!(actual, expected);
     }
 
     #[test]
@@ -644,7 +704,27 @@ mod tests {
         assert!(result.monthly_archive.unwrap().is_file());
 
         let recovery = base.join("data/recovery/operation.lock");
+        assert_eq!(operation_lock_status(&base).unwrap(), None);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(base.join("missing"), &recovery).unwrap();
+            assert_eq!(
+                operation_lock_status(&base).unwrap().as_deref(),
+                Some("unknown")
+            );
+            fs::remove_file(&recovery).unwrap();
+        }
         fs::create_dir_all(&recovery).unwrap();
+        for marker in [None, Some("{")] {
+            if let Some(text) = marker {
+                fs::write(recovery.join("operation.json"), text).unwrap();
+            }
+            assert_eq!(
+                operation_lock_status(&base).unwrap().as_deref(),
+                Some("unknown")
+            );
+            assert!(create_backup(&config, "manual", now).is_err());
+        }
         fs::write(
             recovery.join("operation.json"),
             r#"{"operation":"backend_release","message":"busy"}"#,

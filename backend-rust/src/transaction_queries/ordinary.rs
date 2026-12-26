@@ -51,6 +51,9 @@ pub(super) fn register(conn: &Connection) -> rusqlite::Result<()> {
     conn.create_scalar_function("ledger_cents", 1, flags, |ctx| {
         Ok(ctx.get::<SqlCents>(0)?.0)
     })?;
+    conn.create_scalar_function("ledger_rule_concept", 1, flags, |ctx| {
+        Ok(crate::ledger::rule_concept(&ctx.get::<String>(0)?))
+    })?;
     crate::ledger::register_ledger_lower(conn)
 }
 
@@ -91,7 +94,11 @@ fn predicate(f: &Filters, cats: &HashMap<i64, Category>) -> (String, Vec<SqlValu
         ("t.date>=?", &f.from),
         ("t.date<=?", &f.to),
         (
-            "ledger_lower(t.description)=ledger_lower(?)",
+            if f.match_subscription {
+                "ledger_rule_concept(t.description)=ledger_rule_concept(?)"
+            } else {
+                "ledger_lower(t.description)=ledger_lower(?)"
+            },
             f.description.trim(),
         ),
     ] {

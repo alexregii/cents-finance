@@ -1,4 +1,4 @@
-use crate::native;
+use crate::{native, transaction_services::transaction_count};
 use backend_rust::{
     attachments::UploadedAttachment,
     json_body::{ErrorPage, JsonResponse},
@@ -31,10 +31,6 @@ fn current(db: &Connection) -> Value {
     assert!(row["edit_revision"].is_string(), "{row}");
     row
 }
-fn count(db: &Connection) -> i64 {
-    db.query_row("SELECT COUNT(*) FROM ledger_transaction", [], |r| r.get(0))
-        .unwrap()
-}
 
 #[test]
 fn one_key_is_bound_to_owner_content_operation_and_lifetime_of_the_ledger() {
@@ -66,13 +62,13 @@ fn one_key_is_bound_to_owner_content_operation_and_lifetime_of_the_ledger() {
     assert_eq!(submit(&mut db, &other).body["code"], "write_reused");
     let other = post_transfer(&mut db, data.to_string().as_bytes(), Some(1));
     assert_eq!(other.body["code"], "write_reused");
-    assert_eq!(count(&db), 1);
+    assert_eq!(transaction_count(&db), 1);
     assert_eq!(submit(&mut db, &coffee(B)).status, 201);
-    assert_eq!(count(&db), 2);
+    assert_eq!(transaction_count(&db), 2);
     db.execute("UPDATE ledger_transaction SET archived=1 WHERE id=1", [])
         .unwrap();
     assert_eq!(submit(&mut db, &data).status, 409);
-    assert_eq!(count(&db), 2);
+    assert_eq!(transaction_count(&db), 2);
 }
 
 #[test]
@@ -108,7 +104,7 @@ fn competing_saves_commit_one_receipt_and_one_movement_or_pair() {
                 .collect::<Vec<_>>();
             assert!(receipts.iter().all(|r| r == &receipts[0]));
         });
-        assert_eq!(count(&db), if transfer { 2 } else { 1 });
+        assert_eq!(transaction_count(&db), if transfer { 2 } else { 1 });
         assert_eq!(
             db.query_row("SELECT COUNT(*) FROM cents_write_receipt", [], |r| r
                 .get::<_, i64>(0))
@@ -124,8 +120,7 @@ fn all_orders_of_two_read_modify_writes_preserve_acknowledged_edits() {
         let mut db = native::with_expense_categories();
         native::movement(&db, 1, "expense", "12.00", "2026-03-20", Some(1), "Initial");
         let mut drafts = [Value::Null, Value::Null];
-        let mut a = false;
-        let mut b = false;
+        let mut accepted = [false; 2];
         for action in order.chars() {
             let index = usize::from(action.eq_ignore_ascii_case(&'b'));
             if action.is_uppercase() {
@@ -136,11 +131,7 @@ fn all_orders_of_two_read_modify_writes_preserve_acknowledged_edits() {
             } else {
                 let response = patch(&mut db, &drafts[index]);
                 if response.status == 200 {
-                    if index == 0 {
-                        a = true
-                    } else {
-                        b = true
-                    }
+                    accepted[index] = true;
                     assert_eq!(patch(&mut db, &drafts[index]).body, response.body);
                 } else {
                     assert_eq!(response.status, 409, "{order} {}", response.body);
@@ -150,6 +141,7 @@ fn all_orders_of_two_read_modify_writes_preserve_acknowledged_edits() {
             }
         }
         let row = current(&db);
+        let [a, b] = accepted;
         assert!(a || b);
         assert_eq!(a && b, matches!(order, "AaBb" | "BbAa"));
         assert_eq!(row["amount"].as_f64(), Some(if a { 15.0 } else { 12.0 }));
@@ -185,6 +177,30 @@ fn edit_snapshot_includes_tags_parts_contents_and_archive_even_without_a_new_tim
     assert_eq!(result.status, 200, "{}", result.body);
     assert_ne!(current(&db)["edit_revision"], third["edit_revision"]);
     assert_eq!(patch(&mut db, &changes).status, 200);
+
+    let split = current(&db);
+    let tx = db.transaction().unwrap();
+    // Bypass the writer so the allocation revision and purchase timestamp stay fixed.
+    let changed = tx.execute(
+        "UPDATE ledger_transactionallocation SET amount=CASE position WHEN 0 THEN 1.10 WHEN 1 THEN 1.70 END
+         WHERE transaction_id=1",
+        [],
+    ).unwrap();
+    assert_eq!(changed, 2);
+    assert_eq!(
+        native::allocation_rows(&tx),
+        [(1, Some(1), 110, 0), (1, Some(2), 170, 1)]
+    );
+    let redistributed = current(&tx);
+    assert_eq!(redistributed["amount"], 2.80);
+    assert_eq!(
+        redistributed["allocation_revision"],
+        split["allocation_revision"]
+    );
+    assert_ne!(redistributed["edit_revision"], split["edit_revision"]);
+    tx.rollback().unwrap();
+    assert_eq!(current(&db)["edit_revision"], split["edit_revision"]);
+
     db.execute("UPDATE ledger_transaction SET archived=1 WHERE id=1", [])
         .unwrap();
     assert_eq!(patch(&mut db, &changes).status, 409);

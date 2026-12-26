@@ -31,6 +31,18 @@ class SummaryTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 prepare(json.dumps({**report, "monthly_series": [{**row, key: bad}]}))
 
+    def test_exact_cents_before_decimal_rounding(self):
+        raw = json.dumps({"scope": {"basis": "analytics"}, "monthly_series": [{
+            "month": "2026-03", "date_from": "2026-03-01", "date_to": "2026-03-10",
+            "is_partial": True, "activity_status": "recorded", "income": 0,
+            "analytical_result": 0, "net_expense": "amount",
+        }]})
+        for token in ("1.00000000000000000000000000001", "-1.234e-50", "1e-9999"):
+            with self.subTest(token=token), self.assertRaises(ValueError):
+                prepare(raw.replace('"amount"', token))
+        exact = prepare(raw.replace('"amount"', '1.23000000000000000000000000000'))
+        self.assertEqual(exact.months[0].net_expense, 123)
+
     def test_reject_raw_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "summary.json"
@@ -115,7 +127,7 @@ class SummaryTests(unittest.TestCase):
                 self.assertTrue(dec["is_partial"])
                 self.assertEqual(dec["net_expense"], 128985)
                 diff = await call("compare_months", earlier="2026-01", later="2026-02")
-                self.assertEqual(diff["net_expense_delta"], load(path).months[1].net_expense - 139885)
+                self.assertEqual(diff["net_expense_delta"], -1916)
                 for name, args in [("compare_months", dict(earlier="2026-01", later="2026-12")),
                                    ("monthly_summary", {"month": "../other"}),
                                    ("monthly_summary", {"month": "2026-06"}),

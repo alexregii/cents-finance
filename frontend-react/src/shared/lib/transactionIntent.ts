@@ -4,11 +4,11 @@ export const transactionFilterParams = [
 ] as const;
 
 const passthroughKeys = [
-  ...transactionFilterParams.map(([, param]) => param), "analytics", "statistics_attribution", "page",
+  "has_attachment", "match_subscription", ...transactionFilterParams.map(([, param]) => param), "analytics", "statistics_attribution", "page",
 ] as const;
 
 export const transactionFilterKeys = [
-  "q", "has_attachment", ...passthroughKeys, "description", "exact_description",
+  "q", ...passthroughKeys, "description", "exact_description",
 ];
 
 type TransactionIntentFilters = Partial<Record<

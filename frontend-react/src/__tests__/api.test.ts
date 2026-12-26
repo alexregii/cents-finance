@@ -28,11 +28,8 @@ describe("API cache", () => {
     window.localStorage.setItem("miscuentas.api./api/bootstrap/", JSON.stringify({payload: {cached: true}, cachedAt: "2026-07-13T10:00:00.000Z"}));
     window.localStorage.setItem("miscuentas.session.transactions.saved-views.v1", "criteria only");
     window.localStorage.setItem("unrelated", "keep");
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ok: true, automation: {}}), {
-      status: 200,
-      headers: {"Content-Type": "application/json"},
-    })));
-    await settingsApi.updateAutomation({llm_enabled: false});
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ok: true})));
+    await settingsApi.categoryOrder([{id: 2, parent_id: null}]);
     expect(window.localStorage.getItem("miscuentas.api./api/bootstrap/")).toBeNull();
     expect(window.localStorage.getItem("miscuentas.session.transactions.saved-views.v1")).toBe("criteria only");
     expect(window.localStorage.getItem("unrelated")).toBe("keep");
@@ -40,10 +37,7 @@ describe("API cache", () => {
     resetScenario();
     const reusePath = "/api/statistics/?period=12&basis=analytics&prefetch-test=reuse";
     const reusePayload = {summary: {income: 123, net_expense: 45}, categories: [{id: 7}], monthly_series: [{month: "2026-08"}]};
-    const reuseFetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(reusePayload), {
-      status: 200,
-      headers: {"Content-Type": "application/json"},
-    }));
+    const reuseFetch = vi.fn().mockResolvedValue(Response.json(reusePayload));
     vi.stubGlobal("fetch", reuseFetch);
     await expect(request(reusePath, {prefetch: true})).resolves.toEqual(reusePayload);
     await expect(request(reusePath)).resolves.toEqual(reusePayload);
@@ -65,11 +59,11 @@ describe("API cache", () => {
     const mutationPath = "/api/bank-review/?prefetch-test=mutation";
     const mutationFetch = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({rows: [{id: 1}]}), {status: 200}))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ok: true, automation: {}}), {status: 200}))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ok: true}), {status: 200}))
       .mockResolvedValueOnce(new Response(JSON.stringify({rows: [{id: 2}]}), {status: 200}));
     vi.stubGlobal("fetch", mutationFetch);
     await request(mutationPath, {prefetch: true});
-    await settingsApi.updateAutomation({llm_enabled: false});
+    await settingsApi.categoryOrder([{id: 2, parent_id: null}]);
     await expect(request(mutationPath)).resolves.toEqual({rows: [{id: 2}]});
     expect(mutationFetch).toHaveBeenCalledTimes(3);
   });
@@ -131,10 +125,7 @@ describe("API cache", () => {
 
     resetScenario();
     window.localStorage.setItem("miscuentas.api./api/bootstrap/", JSON.stringify({payload: {csrf_token: "cached"}, cachedAt: "2026-07-13T10:00:00.000Z"}));
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({error: "Acceso denegado."}), {
-      status: 403,
-      headers: {"Content-Type": "application/json"},
-    })));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({error: "Acceso denegado."}, {status: 403})));
     await expect(bootstrapApi.bootstrap()).rejects.toMatchObject({status: 403, message: "Acceso denegado."});
 
     resetScenario();
@@ -142,10 +133,7 @@ describe("API cache", () => {
     const stalePath = "/api/bootstrap/?stale-auth-race=1";
     const raceFetch = vi.fn((path: string) => {
       if (path === stalePath) return new Promise<Response>((resolve) => { finishStaleRead = resolve; });
-      return Promise.resolve(new Response(JSON.stringify({ok: true}), {
-        status: 200,
-        headers: {"Content-Type": "application/json"},
-      }));
+      return Promise.resolve(Response.json({ok: true}));
     });
     vi.stubGlobal("fetch", raceFetch);
     const invalidated = vi.fn();
@@ -153,10 +141,7 @@ describe("API cache", () => {
     const staleRead = request(stalePath, {cache: "no-store"}).catch((error: unknown) => error);
     await request("/api/auth/login/", {method: "POST", body: "{}"});
     window.localStorage.setItem("miscuentas.api./api/bootstrap/", "new session cache");
-    finishStaleRead?.(new Response(JSON.stringify({error: "expired"}), {
-      status: 401,
-      headers: {"Content-Type": "application/json"},
-    }));
+    finishStaleRead?.(Response.json({error: "expired"}, {status: 401}));
     await staleRead;
     expect(invalidated).not.toHaveBeenCalled();
     expect(window.localStorage.getItem("miscuentas.api./api/bootstrap/")).toBe("new session cache");
@@ -189,10 +174,11 @@ describe("API cache", () => {
     const fetch = vi.fn(async (_url: string) => Response.json({batches}));
     vi.stubGlobal("fetch", fetch);
     await prefetchDatabaseScreen("review", new URLSearchParams({focus: "csv-review", batch: String(requested)}));
-    await importsApi.importRows(selected, new URLSearchParams("page=1&status=pending"));
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       "/api/imports/", "/api/bank-review/", "/api/imports/" + selected + "/rows/?page=1&status=pending",
     ]);
+    await importsApi.importRows(selected, new URLSearchParams("page=1&status=pending"));
+    expect(fetch).toHaveBeenCalledTimes(3);
     await clearOfflineData();
   });
 
@@ -257,6 +243,7 @@ describe("API cache", () => {
     vi.stubGlobal("fetch", fetchMock);
     window.history.replaceState({}, "", "/");
     await Promise.all([prefetchDatabaseScreen("transactions"), prefetchDatabaseScreen("review"), prefetchDatabaseScreen("statistics")]);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
     await bootstrapApi.options();
     await transactionsApi.transactions(new URLSearchParams("analytics=all&page=1"), {signal: new AbortController().signal});
     await statisticsApi.statistics(new URLSearchParams("period=12&basis=analytics"));
@@ -338,6 +325,7 @@ describe("API cache", () => {
     const report = new URLSearchParams({tab: "statistics", date_to: "2026-04-30", date_from: "2026-04-01", basis: "all", period: "custom"});
     await prefetchDatabaseScreen("transactions", ledger);
     await prefetchDatabaseScreen("statistics", report);
+    expect(fetch).toHaveBeenCalledTimes(3);
     await bootstrapApi.options();
     await transactionsApi.transactions(new URLSearchParams({description: "Té & café", analytics: "excluded", page: "3"}));
     await statisticsApi.statistics(new URLSearchParams("period=custom&basis=all&date_from=2026-04-01&date_to=2026-04-30"));
@@ -480,6 +468,7 @@ describe("API cache", () => {
     vi.stubGlobal("fetch", fetch);
     const preload = request(path, {prefetch: true});
     await expect(request(path, {cache: "no-store"})).resolves.toEqual({version: "private"});
+    expect(readCachedGet(path)).toBeNull();
     expect(localStorage.getItem("miscuentas.api." + path)).toBeNull();
     const visit = request(path);
     finish(Response.json({version: "shared"}));
@@ -693,7 +682,8 @@ describe("API cache", () => {
     await expect(cancelled).rejects.toMatchObject({name: "AbortError"});
     expect(fetch.mock.calls[1][1].signal?.aborted).toBe(true);
     resolve(Response.json({version: 3}));
-    await Promise.resolve();
+    // Let the late response body and its continuations settle before inspecting the cache.
+    await new Promise((done) => window.setTimeout(done, 0));
     expect(readCachedGet(path)!.payload).toEqual({version: 2});
   });
 
@@ -806,10 +796,7 @@ describe("API cache", () => {
   });
 
   it("preserves bank/CSV review routes, uncached transfer options, and no-store liquidity retries", async () => {
-    let fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ok: true}), {
-      status: 200,
-      headers: {"Content-Type": "application/json"},
-    }));
+    let fetchMock = vi.fn().mockResolvedValue(Response.json({ok: true}));
     vi.stubGlobal("fetch", fetchMock);
     await reviewApi.bankReviewAction(41, "transfer", {candidate_type: "bank_row", candidate_id: 42, confirm_fee: false});
     await reviewApi.bankReviewAction(41, "force", {category: 2, refund_for: "", remember_category: false});
@@ -832,10 +819,7 @@ describe("API cache", () => {
     ]);
 
     resetScenario();
-    fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ok: true, candidates: []}), {
-      status: 200,
-      headers: {"Content-Type": "application/json"},
-    }));
+    fetchMock = vi.fn().mockResolvedValue(Response.json({ok: true, candidates: []}));
     vi.stubGlobal("fetch", fetchMock);
     await reviewApi.bankTransferOptions(41);
     expect(fetchMock.mock.calls[0][0]).toBe("/api/bank-review/41/transfer-options/");
@@ -849,14 +833,8 @@ describe("API cache", () => {
     const staleRaw = JSON.stringify({payload: {minimum_balance: 999_999.99}, cachedAt: "2026-09-08T10:00:00.000Z", schemaVersion: 1, endpointVersion: 1});
     window.localStorage.setItem(key, staleRaw);
     fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({error: "Fallo simulado de la previsión."}), {
-        status: 503,
-        headers: {"Content-Type": "application/json"},
-      }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({status: "known", minimum_balance: 10}), {
-        status: 200,
-        headers: {"Content-Type": "application/json"},
-      }));
+      .mockResolvedValueOnce(Response.json({error: "Fallo simulado de la previsión."}, {status: 503}))
+      .mockResolvedValueOnce(Response.json({status: "known", minimum_balance: 10}));
     vi.stubGlobal("fetch", fetchMock);
     await expect(planningApi.liquidity(1, dateFrom, dateTo)).rejects.toMatchObject({status: 503});
     expect(fetchMock.mock.calls[0][0]).toBe(path);

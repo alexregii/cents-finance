@@ -4,7 +4,7 @@
 
 pub use crate::ledger::reporting::category_in_reporting_basis;
 pub use crate::ledger::transactions::TransactionAllocationError;
-use crate::ledger::{AllocationPart, Cents, RefundAllocation, SqlCents, format_cents};
+use crate::ledger::{AllocationPart, Cents, RefundAllocation, SqlCents, format_cents, write_one};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -22,15 +22,6 @@ pub struct TransactionAllocationState {
 
 fn invalid(message: &str) -> TransactionAllocationError {
     TransactionAllocationError::Invalid(message.into())
-}
-
-fn parse_category_id(value: &Value) -> Result<Option<i64>, TransactionAllocationError> {
-    if value.is_null() || value == "" {
-        return Ok(None);
-    }
-    crate::json_body::strict_id(value)
-        .map(Some)
-        .ok_or_else(|| invalid("Una categoría de partida no es válida."))
 }
 
 /// Decimal allows digit separators and trailing zeros, never a rounded cent.
@@ -67,13 +58,25 @@ fn amount_value_to_cents(value: &Value) -> Result<Cents, TransactionAllocationEr
     Ok(cents)
 }
 
-/// Validates the Django allocation payload shape, exact sum, and category kinds.
+/// Validate a new split without any previously assigned categories.
 pub fn normalize_allocation_payload(
     connection: &Connection,
     payload: &Value,
     kind: &str,
     total: Cents,
 ) -> Result<Vec<AllocationPart>, TransactionAllocationError> {
+    normalize_for_transaction(connection, payload, kind, total, None)
+}
+
+pub(crate) fn normalize_for_transaction(
+    connection: &Connection,
+    payload: &Value,
+    kind: &str,
+    total: Cents,
+    previous_id: Option<i64>,
+) -> Result<Vec<AllocationPart>, TransactionAllocationError> {
+    const SUM_MISMATCH: &str =
+        "La suma de las partidas debe coincidir exactamente con el importe del movimiento.";
     if !matches!(kind, "income" | "expense") {
         return Err(invalid("Los traspasos no admiten partidas por categoría."));
     }
@@ -87,25 +90,19 @@ pub fn normalize_allocation_payload(
     for item in rows {
         let object = item
             .as_object()
+            .filter(|o| o.len() == 2 && o.contains_key("category_id") && o.contains_key("amount"))
             .ok_or_else(|| invalid("Cada partida requiere category_id e importe."))?;
-        if object.len() != 2
-            || !object.contains_key("category_id")
-            || !object.contains_key("amount")
-        {
-            return Err(invalid("Cada partida requiere category_id e importe."));
-        }
-        let category_id = parse_category_id(&object["category_id"])?;
+        let category_id = crate::json_body::optional_id(&object["category_id"])
+            .map_err(|_| invalid("Una categoría de partida no es válida."))?;
         if !seen.insert(category_id) {
             return Err(invalid(
                 "No repitas una categoría; combina sus importes en una partida.",
             ));
         }
         let amount = amount_value_to_cents(&object["amount"])?;
-        sum = sum.checked_add(amount).ok_or_else(|| {
-            invalid(
-                "La suma de las partidas debe coincidir exactamente con el importe del movimiento.",
-            )
-        })?;
+        sum = sum
+            .checked_add(amount)
+            .ok_or_else(|| invalid(SUM_MISMATCH))?;
         parts.push(AllocationPart {
             id: 0,
             category_id,
@@ -114,9 +111,7 @@ pub fn normalize_allocation_payload(
         });
     }
     if sum != total {
-        return Err(invalid(
-            "La suma de las partidas debe coincidir exactamente con el importe del movimiento.",
-        ));
+        return Err(invalid(SUM_MISMATCH));
     }
     let ids: Vec<_> = seen.into_iter().flatten().collect();
     if ids.is_empty() {
@@ -124,8 +119,14 @@ pub fn normalize_allocation_payload(
     }
     let (count, wrong): (i64, bool) = connection.query_row(
         "SELECT count(*),coalesce(max(kind IS NOT ?2),0)
-         FROM ledger_category WHERE id IN (SELECT value FROM json_each(?1))",
-        params![serde_json::json!(ids).to_string(), kind],
+         FROM ledger_category WHERE id IN (SELECT value FROM json_each(?1))
+           AND (active=1 OR id IN (
+             SELECT CASE WHEN a.id IS NULL THEN t.category_id ELSE a.category_id END
+             FROM ledger_transaction t
+             LEFT JOIN ledger_transactionallocation a ON a.transaction_id=t.id
+             WHERE t.id=?3
+           ))",
+        params![serde_json::json!(ids).to_string(), kind, previous_id],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     if count != ids.len() as i64 {
@@ -137,22 +138,6 @@ pub fn normalize_allocation_payload(
         ));
     }
     Ok(parts)
-}
-
-fn current_parts(
-    transaction: &TransactionAllocationState,
-    rows: &[AllocationPart],
-) -> Vec<AllocationPart> {
-    if rows.is_empty() {
-        vec![AllocationPart {
-            id: 0,
-            category_id: transaction.category_id,
-            amount: transaction.amount,
-            position: 0,
-        }]
-    } else {
-        rows.to_vec()
-    }
 }
 
 pub(crate) fn same_parts(left: &[AllocationPart], right: &[AllocationPart]) -> bool {
@@ -213,7 +198,13 @@ pub fn replace_transaction_allocations(
 ) -> Result<(TransactionAllocationState, bool), TransactionAllocationError> {
     connection.atomic(|tx| {
         let current = load_state(tx, transaction_id)?;
-        let parts = normalize_allocation_payload(tx, payload, &current.kind, current.amount)?;
+        let parts = normalize_for_transaction(
+            tx,
+            payload,
+            &current.kind,
+            current.amount,
+            Some(transaction_id),
+        )?;
         replace_parts(tx, current, &parts, expected_revision, None)
     })
 }
@@ -274,14 +265,12 @@ pub(crate) fn replace_parts(
         .allocation_revision
         .checked_add(1)
         .ok_or(TransactionAllocationError::Overflow)?;
-    let changed = db.execute(
+    write_one(
+        db,
         "UPDATE ledger_transaction SET category_id=?1,allocation_revision=?2,
          updated_at=strftime('%Y-%m-%d %H:%M:%f','now') WHERE id=?3",
         params![current.category_id, current.allocation_revision, id],
     )?;
-    if changed != 1 {
-        return Err(rusqlite::Error::StatementChangedRows(changed).into());
-    }
     crate::financial_read_models::invalidate_aggregates(db, id).map_err(|why| match why {
         rusqlite::Error::InvalidQuery => invalid("transaction date is not a valid ISO date"),
         other => other.into(),
@@ -295,10 +284,16 @@ pub fn transaction_allocation_parts(
     transaction_id: i64,
 ) -> Result<Vec<AllocationPart>, TransactionAllocationError> {
     let state = load_state(connection, transaction_id)?;
-    Ok(current_parts(
-        &state,
-        &load_rows(connection, transaction_id)?,
-    ))
+    let mut rows = load_rows(connection, transaction_id)?;
+    if rows.is_empty() {
+        rows.push(AllocationPart {
+            id: 0,
+            category_id: state.category_id,
+            amount: state.amount,
+            position: 0,
+        });
+    }
+    Ok(rows)
 }
 
 fn category_excluded(

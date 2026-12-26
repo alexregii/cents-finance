@@ -35,6 +35,11 @@ it("precaches the main graph, including lazy views and CSS, without unrelated en
   try {
     for (const file of ["index.html", "manifest.webmanifest", "manifest.es.webmanifest"]) await writeFile(join(directory, file), "{}");
     const worker = join(directory, "sw.js");
+    const missingMarker = "[]\n__CENTS_BUILD__";
+    await writeFile(worker, missingMarker);
+    await expect(versionShell(directory, bundle)).rejects.toThrow("Missing service worker assets marker");
+    expect(await readFile(worker, "utf8")).toBe(missingMarker);
+
     await writeFile(worker, "[/* __CENTS_ASSETS__ */]\\n__CENTS_BUILD__");
     await versionShell(directory, bundle);
     expect(JSON.parse((await readFile(worker, "utf8")).split("\\n")[0])).toEqual([

@@ -13,6 +13,10 @@ type View =
   | {status: "ready" | "opening"; page: CsvPage | null}
   | {status: "paging"; page: CsvPage; target: CsvQuery};
 
+const withoutBatch = (payload: ImportPayload, id: number) => ({
+  ...payload, batches: payload.batches.filter((batch) => batch.id !== id),
+});
+
 const selected = (view: View) => view.status === "paging" ? view.target : view.page?.query ?? null;
 
 export type CsvLocation = {entry: string; batchId: number};
@@ -113,7 +117,7 @@ export function useCsvPages(csv: ReturnType<typeof useReviewRows>, setStatus: (m
         if (cursor.current !== current) return;
         // A batch can disappear in another tab without emptying the catalog.
         const removed = current.page.query.batchId;
-        const remaining = {...payload, batches: payload.batches.filter((batch) => batch.id !== removed)};
+        const remaining = withoutBatch(payload, removed);
         setImports(remaining);
         const next = reviewBatchId(remaining);
         selectCsvBatch(next ?? null);
@@ -203,12 +207,12 @@ export function useCsvPages(csv: ReturnType<typeof useReviewRows>, setStatus: (m
       csv.setFeedback({kind: "error", message: errorMessage(reason, t("review.deleteBatchError"))});
       throw reason;
     });
-    setImports((current) => current && {...current, batches: current.batches.filter((batch) => batch.id !== batchId)});
+    setImports((current) => current && withoutBatch(current, batchId));
     csv.dropBatch(batchId);
     csvBatchesChanged();
     setStatus(payload.message);
-    if (samePage() && query?.batchId === batchId) {
-      selectCsvBatch(imports?.batches.find((batch) => batch.id !== batchId)?.id ?? null);
+    if (samePage() && query?.batchId === batchId && imports) {
+      selectCsvBatch(reviewBatchId(withoutBatch(imports, batchId)) ?? null);
     }
     await refreshCsv().catch((exc) => setError(t("review.batchDeletedRefreshError", {error: errorMessage(exc, t("review.refreshReviewError"))})));
   });

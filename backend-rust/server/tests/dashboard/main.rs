@@ -229,7 +229,7 @@ fn refunds_follow_the_purchase_and_only_the_excess_is_income_in_the_refund_month
         ("Casa · Luz", 703)
     );
     let now = instant("2024-02-14T23:15:00Z");
-    let panel = bootstrap(&db, None, now, true).unwrap();
+    let mut panel = bootstrap(&db, None, now, true).unwrap();
     let saved = capture_snapshot(&mut db, None, now).unwrap().snapshot;
     assert_eq!(panel["metrics"], metrics.api_metrics_json());
     assert!(panel.get("monthly_report").is_none());
@@ -245,6 +245,14 @@ fn refunds_follow_the_purchase_and_only_the_excess_is_income_in_the_refund_month
     assert_eq!(panel["accounts"][0]["balance"], json!(87.98));
     assert_eq!(panel["review"]["has_banking_configured"], true);
     assert!(panel.get("csrf_token").is_none());
+    // Only the live panel counts subscriptions that can be reviewed in Plan.
+    assert_eq!(
+        panel["dashboard"]
+            .as_object_mut()
+            .unwrap()
+            .remove("pending_subscription_count"),
+        Some(json!(0))
+    );
     for key in ["metrics", "accounts", "dashboard"] {
         assert_eq!(saved.payload[key], panel[key], "{key}");
     }
@@ -379,6 +387,8 @@ fn more_expensive_subscription_outside_top_three_still_generates_an_encoded_aler
     let panel = bootstrap(&db, None, now, false).unwrap();
     let subscriptions = panel["dashboard"]["subscriptions"].as_array().unwrap();
     assert_eq!(subscriptions.len(), 3);
+    // Only Fibra and Gimnasio have both an active account and an active category.
+    assert_eq!(panel["dashboard"]["pending_subscription_count"], 2);
     assert_eq!(subscriptions[0]["account"]["active"], false);
     assert_eq!(subscriptions[0]["category"]["display_name"], "Casa · Luz");
     for row in subscriptions {
@@ -427,7 +437,7 @@ fn more_expensive_subscription_outside_top_three_still_generates_an_encoded_aler
 }
 
 #[test]
-fn split_projection_keeps_the_historical_join_while_widgets_count_each_included_part_once() {
+fn split_projection_and_widgets_count_each_included_part_once() {
     let (_dir, db) = ledger();
     for date in [
         "2023-09-01",
@@ -459,12 +469,11 @@ fn split_projection_keeps_the_historical_join_while_widgets_count_each_included_
     assert_eq!(panel["metrics"]["expense"], json!(60.0));
     assert_eq!(projection["actual_expense"], json!(45.0));
     assert_eq!(projection["expense_median"], json!(15.0));
-    // The projected category has two qualifying joins per split. The historical
-    // category amount is 2 * 10, and the current projection uses 2 * 40.
+    // Only the Casa part contributes to its baseline and pace. Luz adds 5 to analytics.
     let watch = &projection["category_watchlist"][0];
     assert_eq!(watch["label"], "Casa");
-    assert_eq!(watch["baseline"], json!(20.0));
-    assert_eq!(watch["projected"], json!(80.0 * 31.0 / 15.0));
+    assert_eq!(watch["baseline"], json!(10.0));
+    assert_eq!(watch["projected"], json!(40.0 * 31.0 / 15.0));
     let rise = &panel["dashboard"]["category_rise"];
     assert_eq!(
         rise,
@@ -523,7 +532,7 @@ fn capture_holds_the_write_transaction_during_reads_and_rolls_back_a_failed_payl
             [],
         ) {
             Err(error) if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => {
-                Ok("0")
+                Ok("7.25")
             }
             _ => Err(rusqlite::Error::InvalidQuery),
         },
@@ -531,11 +540,12 @@ fn capture_holds_the_write_transaction_during_reads_and_rolls_back_a_failed_payl
     .unwrap();
     db.execute_batch(
         "CREATE TEMP VIEW ledger_savingsgoal AS
-         SELECT check_writer() AS percentage,'0.00' AS minimum,1 AS active,'2024-02-01' AS updated_at;",
+         SELECT '0' AS percentage,check_writer() AS minimum,1 AS active,'2024-02-01' AS updated_at;",
     ).unwrap();
     let now = instant("2024-02-15T12:00:00Z");
     let original = capture_snapshot(&mut db, None, now).unwrap().snapshot;
     assert_eq!(original.payload["metrics"]["total_balance"], json!(100.0));
+    assert_eq!(original.payload["metrics"]["savings_goal"], json!(7.25));
     db.execute_batch(
         "DROP VIEW temp.ledger_savingsgoal;
          UPDATE ledger_account SET opening_balance=200 WHERE id=1;
@@ -543,12 +553,51 @@ fn capture_holds_the_write_transaction_during_reads_and_rolls_back_a_failed_payl
          BEGIN SELECT RAISE(ABORT,'capture rejected'); END;",
     )
     .unwrap();
-    assert!(capture_snapshot(&mut db, None, instant("2024-02-16T12:00:00Z")).is_err());
+    assert!(matches!(
+        capture_snapshot(&mut db, None, instant("2024-02-16T12:00:00Z")),
+        Err(DashboardError::Database(error))
+            if error.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation)
+    ));
     assert!(db.is_autocommit());
     assert_eq!(
         get_snapshot(&db, None, "2024-02", format_timestamp).unwrap(),
         Some(original)
     );
+}
+
+#[test]
+fn ignored_snapshot_writes_preserve_the_old_month_and_leave_the_new_one_empty() {
+    let (_dir, mut db) = ledger();
+    let original = capture_snapshot(&mut db, None, instant("2024-02-15T12:00:00Z"))
+        .unwrap()
+        .snapshot;
+    db.execute_batch(
+        "UPDATE ledger_account SET opening_balance=200 WHERE id=1;
+         CREATE TEMP TRIGGER skip_update BEFORE UPDATE OF payload ON ledger_monthlydashboardsnapshot
+         BEGIN SELECT RAISE(IGNORE); END;
+         CREATE TEMP TRIGGER skip_insert BEFORE INSERT ON ledger_monthlydashboardsnapshot
+         BEGIN SELECT RAISE(IGNORE); END;",
+    )
+    .unwrap();
+    for (month, now, expected) in [
+        ("2024-02", "2024-02-16T12:00:00Z", Some(original)),
+        ("2024-03", "2024-03-01T12:00:00Z", None),
+    ] {
+        assert!(
+            matches!(
+                capture_snapshot(&mut db, None, instant(now)),
+                Err(DashboardError::Database(
+                    rusqlite::Error::StatementChangedRows(0)
+                ))
+            ),
+            "{month}"
+        );
+        assert!(db.is_autocommit());
+        assert_eq!(
+            get_snapshot(&db, None, month, format_timestamp).unwrap(),
+            expected
+        );
+    }
 }
 
 #[test]

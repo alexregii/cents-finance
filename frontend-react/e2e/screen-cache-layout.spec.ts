@@ -1,7 +1,7 @@
-import type {Browser, Page, TestInfo} from "playwright/test";
+import type {Page} from "playwright/test";
 import {expect, openApp, runAppSteps, test} from "./helpers";
 
-const scenarioTimeout = 30_000;
+type CacheStep = {title: string; run: (page: Page) => Promise<void>};
 
 async function verifyInactiveScreenCache(page: Page, width: number) {
   await page.setViewportSize({width, height: 900});
@@ -51,16 +51,8 @@ async function verifyInactiveScreenCache(page: Page, width: number) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(scrollHeight + 100);
 }
 
-async function runCacheSteps(
-  browser: Browser,
-  testInfo: TestInfo,
-  steps: ReadonlyArray<{title: string; run: (page: Page) => Promise<void>}>,
-) {
-  await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page), {defaultTimeoutMs: scenarioTimeout});
-}
-
 test("las pantallas cacheadas conservan foco, scroll y reducción de movimiento @webkit-only", async ({browser}, testInfo) => {
-  await runCacheSteps(browser, testInfo, [
+  await runAppSteps<CacheStep>(browser, testInfo, [
     {
       title: "las pantallas inactivas no reciben foco ni alargan el scroll a 390px",
       run: (page) => verifyInactiveScreenCache(page, 390),
@@ -74,13 +66,40 @@ test("las pantallas cacheadas conservan foco, scroll y reducción de movimiento 
 
         const planningNavigation = page.getByRole("navigation", {name: "Navegación principal de escritorio"}).getByRole("button", {name: "Plan", exact: true});
         await planningNavigation.focus();
+        const selector = '.motion-page[data-cached-tab="planning"]';
+        const motion = await page.evaluateHandle((selector) => {
+          const observed = {sectionEnter: false, transformed: false, frames: 0};
+          const onStart = (event: AnimationEvent) => {
+            if (event.animationName === "section-enter" && event.target instanceof Element && event.target.matches(selector)) {
+              observed.sectionEnter = true;
+            }
+          };
+          document.addEventListener("animationstart", onStart);
+          const sample = () => {
+            const plan = document.querySelector(selector);
+            if (plan && plan.getClientRects().length) {
+              observed.frames += 1;
+              if (getComputedStyle(plan).transform !== "none") observed.transformed = true;
+            }
+            frame = requestAnimationFrame(sample);
+          };
+          let frame = requestAnimationFrame(sample);
+          const stop = () => {
+            cancelAnimationFrame(frame);
+            document.removeEventListener("animationstart", onStart);
+            return observed;
+          };
+          return {observed, stop};
+        }, selector);
         await planningNavigation.press("Enter");
         await expect(page.getByRole("heading", {name: "Plan", exact: true})).toBeVisible();
-        const planningPage = page.locator('.motion-page[data-cached-tab="planning"]');
+        const planningPage = page.locator(selector);
         await expect.poll(() => planningPage.evaluate((element) => ({opacity: getComputedStyle(element).opacity, transform: getComputedStyle(element).transform}))).toEqual({opacity: "1", transform: "none"});
+        await expect.poll(() => motion.evaluate((probe) => probe.observed.frames)).toBeGreaterThan(1);
+        expect(await motion.evaluate((probe) => probe.stop())).toMatchObject({sectionEnter: false, transformed: false});
       },
     },
-  ]);
+  ], (step, page) => step.run(page));
 });
 
 test("Plan desde Resumen abre el mes anunciado aunque Plan recuerde otro", async ({page}) => {
@@ -99,7 +118,7 @@ test("Plan desde Resumen abre el mes anunciado aunque Plan recuerde otro", async
 });
 
 test("las pantallas cacheadas conservan foco, scroll y fundido de entrada @chromium-only", async ({browser}, testInfo) => {
-  await runCacheSteps(browser, testInfo, [
+  await runAppSteps<CacheStep>(browser, testInfo, [
     {
       title: "las pantallas inactivas no reciben foco ni alargan el scroll a 1280px",
       run: (page) => verifyInactiveScreenCache(page, 1280),
@@ -130,5 +149,5 @@ test("las pantallas cacheadas conservan foco, scroll y fundido de entrada @chrom
         await expect.poll(() => page.evaluate(() => (window as Window & {sectionMotionObserved?: boolean}).sectionMotionObserved)).toBe(true);
       },
     },
-  ]);
+  ], (step, page) => step.run(page));
 });

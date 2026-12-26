@@ -51,8 +51,7 @@ impl std::fmt::Display for DashboardError {
             Self::Metrics(error) => error.fmt(formatter),
             Self::Accounts(error) => error.fmt(formatter),
             Self::Allocation(error) => error.fmt(formatter),
-            Self::Internal(message) => formatter.write_str(message),
-            Self::Invalid(message) => formatter.write_str(message),
+            Self::Internal(message) | Self::Invalid(message) => formatter.write_str(message),
             Self::InvalidStoredMoney => formatter.write_str("stored money is not exact cents"),
             Self::Serialization(error) => error.fmt(formatter),
         }
@@ -182,6 +181,16 @@ pub fn bootstrap_with_overview(
     panel.select_budgets();
     let categories = CategoryList::Active(ParentName::RequireLinked).load(db)?;
     let mut payload = panel.payload(db, &categories)?;
+    let pending = crate::subscriptions::plan_pending_count(
+        db,
+        today,
+        &panel.subscriptions,
+        |account, category| {
+            panel.catalog.active().any(|row| row.id == account)
+                && categories.iter().any(|row| row.id == category)
+        },
+    )?;
+    payload["dashboard"]["pending_subscription_count"] = json!(pending);
     if include_overview {
         // Only the account directory shows inactive entries. Selectors, totals
         // and saved dashboard snapshots keep their active-only contract.

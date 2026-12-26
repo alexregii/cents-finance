@@ -1,13 +1,17 @@
-import {act, cleanup, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
+import {deferred, expectPendingButton} from "../test-fixtures/async";
+import {createAccountAndCategory} from "../test-fixtures/catalog";
+import {act, cleanup, fireEvent, render, renderHook, screen, waitFor, within} from "@testing-library/react";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {ApiError, clearSession} from "../shared/api/client";
 import {AdvancedCatalog} from "../features/settings/AdvancedCatalog";
 import {AutomationsView} from "../features/settings/AutomationsView";
-import {CategorySettingsPanels} from "../features/settings/CategorySettingsPanels";
+import {RuleSettingsPanels} from "../features/settings/CategorySettingsPanels";
+import {CategoryEditor, useCategoryEditor} from "../features/settings/CategoryEditor";
 import {CsvProfilesPanel} from "../features/settings/CsvProfilesPanel";
+import {useSettingsCategories} from "../features/settings/useSettingsCategories";
 import {SettingsView} from "../features/settings/SettingsView";
-import type {AutomationSettings, CategoryRule, CategoryRuleApplication} from "../features/settings/types";
-import type {Account, Connection} from "../shared/model/accounts";
+import type {CategoryRule, CategoryRuleApplication} from "../features/settings/types";
+import type {Connection} from "../shared/model/accounts";
 import type {Category} from "../shared/model/categories";
 import type {ImportPayload} from "../shared/model/imports";
 import type {AppPreferences} from "../shared/lib/appPreferences";
@@ -31,13 +35,11 @@ const apiMock = vi.hoisted(() => ({
   createCategory: vi.fn(),
   createCategoryRule: vi.fn(),
   createImportProfile: vi.fn(),
-  createBackup: vi.fn(),
   deactivateCategory: vi.fn(),
   deleteCategoryRule: vi.fn(),
   deletePasskey: vi.fn(),
   imports: vi.fn(),
   mcpClients: vi.fn(),
-  mcpExport: vi.fn(),
   mcpIssue: vi.fn(),
   mcpRevoke: vi.fn(),
   passkeyRegisterFinish: vi.fn(),
@@ -45,34 +47,21 @@ const apiMock = vi.hoisted(() => ({
   passkeys: vi.fn(),
   previewCategoryRule: vi.fn(),
   previewDeactivateCategory: vi.fn(),
-  previewRestore: vi.fn(),
   recovery: vi.fn(),
   runtimeHealth: vi.fn(),
-  restore: vi.fn(),
-  updateAutomation: vi.fn(),
   updateCategory: vi.fn(),
   updateCategoryRule: vi.fn(),
   undoCategoryRule: vi.fn(),
-  uploadImport: vi.fn(),
 }));
 
 vi.mock("../features/settings/api", () => ({settingsApi: apiMock}));
 vi.mock("../shared/api/imports", () => ({importsApi: apiMock}));
 
-beforeEach(() => {
-  vi.resetAllMocks();
-  setPrivacyMode(false);
-  apiMock.categoryRuleApplications.mockResolvedValue({applications: [], next_offset: null});
-});
-
 afterEach(() => {
   cleanup();
   setPrivacyMode(false);
-  setLocale("es", {persist: false});
   vi.unstubAllGlobals();
 });
-
-Object.defineProperty(window, "scrollTo", {value: vi.fn(), writable: true});
 
 const bankConnection: Connection = {
   id: 8,
@@ -91,33 +80,8 @@ const bankConnection: Connection = {
   accounts: [],
 };
 
-const account: Account = {
-  id: 1,
-  name: "Cuenta diaria",
-  kind: "checking",
-  kind_display: "Cuenta corriente",
-  balance: 1250,
-  opening_balance: 1000,
-  color: "#3478f6",
-  active: true,
-  bank_link: null,
-};
-
-const category: Category = {
-  id: 2,
-  name: "Comida",
-  display_name: "Comida",
-  kind: "expense",
-  color: "#ff9500",
-  icon: "",
-  active: true,
-  parent_id: null,
-  exclude_from_analytics: false,
-  sort_order: 1,
-  is_favorite: false,
-  transaction_count: 4,
-  child_count: 0,
-};
+const {account, category: baseCategory} = createAccountAndCategory();
+const category: Category = {...baseCategory, transaction_count: 4, child_count: 0};
 
 const secondCategory: Category = {...category, id: 4, name: "Hogar", display_name: "Hogar", sort_order: 2};
 
@@ -136,16 +100,6 @@ const rule: CategoryRule = {
   last_tested_at: "",
   last_test_result: {},
   application_count: 0,
-};
-
-const automation: AutomationSettings = {
-  id: 1,
-  llm_enabled: false,
-  auto_apply_enabled: false,
-  auto_apply_effective: false,
-  promotion_status: "NO_PROMOTION",
-  confidence_threshold: 0.8,
-  updated_at: "2026-07-01T00:00:00Z",
 };
 
 const imports: ImportPayload = {
@@ -177,7 +131,6 @@ function resetBaseMocks() {
 function resetSettingsScenario(url = "/?tab=settings") {
   resetBaseMocks();
   window.history.replaceState({}, "", url);
-  apiMock.automation.mockResolvedValue({ok: true, automation});
   apiMock.categories.mockResolvedValue({categories: [category], roots: [{...category, children: []}]});
   apiMock.categoryRules.mockResolvedValue({rules: [rule]});
   apiMock.categoryRuleConflicts.mockResolvedValue({conflicts: []});
@@ -217,10 +170,8 @@ function resetAutomationsScenario(url = "/") {
   resetBaseMocks();
   sessionStorage.removeItem("mis-cuentas:settings:category-rule-drafts");
   window.history.replaceState({}, "", url);
-  apiMock.automation.mockResolvedValue({ok: true, automation});
   apiMock.categoryRules.mockResolvedValue({rules: [rule]});
   apiMock.categoryRuleConflicts.mockResolvedValue({conflicts: [{rule_a: rule, rule_b: {...rule, id: 5, description: "Mercado", priority: 2}, reason: "Condiciones solapadas."}]});
-  apiMock.categoryRuleApplications.mockResolvedValue({applications: [], next_offset: null});
 }
 
 function selectCategoryFilter(name: string) {
@@ -249,7 +200,7 @@ describe("SettingsView", () => {
     expect(screen.queryByText(rawProviderError)).not.toBeInTheDocument();
 
     resetSettingsScenario();
-    apiMock.runtimeHealth.mockRejectedValueOnce(new Error(rawProviderError)).mockResolvedValueOnce({status: "ok", date: "2026-10-21"});
+    apiMock.runtimeHealth.mockRejectedValueOnce(new Error(rawProviderError));
     render(<SettingsView connections={[bankConnection]} />);
     fireEvent.click(screen.getByRole("button", {name: /Datos y copias/}));
     expect(await screen.findByText("No se pudo comprobar")).toBeInTheDocument();
@@ -300,7 +251,7 @@ describe("SettingsView", () => {
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 
-  it("loads imports lazily, removes General while keeping quick controls and credits, and retries on failure", async () => {
+  it("loads imports only on opening and keeps quick controls and credits on the index", async () => {
     const preferences: AppPreferences = {theme: "mineral", privacyMode: false};
     render(<SettingsView categories={[category]} globalPreferences={{preferences, onChange: vi.fn(() => ({preferences, persisted: true}))}} />);
     expect(await screen.findByRole("heading", {name: "Más ajustes"})).toBeInTheDocument();
@@ -326,7 +277,7 @@ describe("SettingsView", () => {
     expect(screen.queryByLabelText("Archivo CSV")).not.toBeInTheDocument();
   });
 
-  it("focuses the requested settings destination on navigation", async () => {
+  it("navigates settings, restores focus on return and retries failed imports", async () => {
     const navigateSettings = vi.fn();
     render(<SettingsView navigateSettings={navigateSettings} />);
     fireEvent.click(screen.getByRole("button", {name: /Importación/}));
@@ -372,7 +323,6 @@ describe("SettingsView", () => {
     apiMock.categories.mockResolvedValueOnce({categories: [inactive], roots: [{...inactive, children: []}]});
     render(<SettingsView categories={[category]} accounts={[account]} />);
     const row = (await screen.findByText("Archivada")).closest<HTMLElement>(".catalog-row");
-    expect(row).not.toBeNull();
     expect(row).toBeVisible();
     expect(row).toHaveAttribute("aria-current", "location");
     expect(row).toHaveFocus();
@@ -446,7 +396,7 @@ describe("SettingsView", () => {
   it.each(["edit", "reactivate"])("preserves the favorite flag on %s", async (action) => {
     resetCatalogScenario();
     const favorite = {...category, active: action === "edit", is_favorite: true};
-    apiMock.categories.mockResolvedValue({categories: [{...favorite, active: true}]});
+    apiMock.categories.mockResolvedValueOnce({categories: [favorite]}).mockResolvedValue({categories: [{...favorite, active: true}]});
     render(<SettingsView categories={[favorite]} routeKey="http://localhost/?settings_section=classification" />);
     if (!favorite.active) selectCategoryFilter("Inactivas");
     fireEvent.click(screen.getByRole("button", {name: "Acciones de Comida"}));
@@ -465,7 +415,7 @@ describe("SettingsView", () => {
     const inactive = {...category, active: false};
     let finish!: (value: {category: Category}) => void;
     apiMock.updateCategory.mockImplementationOnce(() => new Promise((resolve) => {finish = resolve;}));
-    render(<AdvancedCatalog categories={[inactive]} rules={[]} onRefresh={vi.fn()} setStatus={vi.fn()} />);
+    render(<AdvancedCatalog categories={[inactive]} onRefresh={vi.fn()} />);
     selectCategoryFilter("Inactivas");
     const star = screen.getByRole("button", {name: "Marcar Comida como favorita"});
     if (first === "favorite") fireEvent.click(star);
@@ -478,6 +428,108 @@ describe("SettingsView", () => {
     else expect(star).toHaveAttribute("aria-disabled", "true");
     await act(async () => finish({category: first === "favorite" ? {...inactive, is_favorite: true} : category}));
     expect(star).not.toHaveAttribute("aria-disabled");
+  });
+
+  it.each([false, true])("waits for the full catalog after reloading an inactive link (reactivate %s)", async (reactivate) => {
+    const inactive = {...secondCategory, active: false};
+    const reload = deferred<void>();
+    const catalog = deferred<{categories: Category[]}>();
+    apiMock.categories.mockResolvedValueOnce({categories: [category, inactive]}).mockReturnValueOnce(catalog.promise);
+    const {result, rerender} = renderHook((rows: Category[]) => useSettingsCategories(inactive.id, rows, () => reload.promise),
+      {initialProps: [category]});
+    await waitFor(() => expect(result.current.status).toBe("resolved"));
+    const settled = vi.fn();
+    act(() => {void result.current.refresh(reactivate ? secondCategory : undefined).then(settled, settled);});
+    rerender(reactivate ? [category, secondCategory] : [{...category}]);
+    await act(async () => { reload.resolve(); });
+    expect(apiMock.categories).toHaveBeenCalledTimes(2);
+    expect(settled).not.toHaveBeenCalled();
+    const failure = new Error("Sin respuesta");
+    await act(async () => {catalog.reject(failure);});
+    expect(settled).toHaveBeenCalledWith(failure);
+    expect(result.current.categories.find(row => row.id === inactive.id)?.active).toBe(reactivate);
+  });
+
+  it("keeps the catalog busy until older inactive rows join a confirmed deactivation", async () => {
+    const catalog = deferred<{categories: Category[]}>();
+    apiMock.categories.mockReturnValueOnce(catalog.promise);
+    const {result} = renderHook(() => useSettingsCategories(undefined, [category], async () => undefined));
+    const inactive = {...category, active: false};
+    await act(async () => { void result.current.refresh(inactive); });
+    expect(result.current.catalogLoading).toBe(true);
+    await act(async () => { catalog.resolve({categories: [inactive, {...secondCategory, active: false}]}); });
+    expect(result.current.catalogLoading).toBe(false);
+    expect(result.current.categories.map(item => item.id)).toEqual([inactive.id, secondCategory.id]);
+  });
+
+  it("loads existing inactive rows without a deep link and preserves both after an active-only reload", async () => {
+    resetCatalogScenario();
+    let rows = [category, {...secondCategory, active: false}];
+    apiMock.categories.mockImplementation(async () => ({categories: rows}));
+    const reload = vi.fn(async (): Promise<void> => view.rerender(page()));
+    const page = () => <SettingsView categories={rows.filter((item) => item.active)} onCategoriesChanged={reload}
+      routeKey="http://localhost/?settings_section=classification" />;
+    const view = render(page());
+    selectCategoryFilter("Inactivas");
+    expect(await screen.findByText("Hogar")).toBeVisible();
+    expect(apiMock.categories).toHaveBeenCalledWith({cache: "no-store"});
+    selectCategoryFilter("Activas");
+    fireEvent.click(screen.getByRole("button", {name: "Acciones de Comida"}));
+    fireEvent.click(screen.getByRole("button", {name: "Desactivar"}));
+    rows = rows.map((item) => ({...item, active: false}));
+    const confirm = await screen.findByRole("button", {name: "Confirmar desactivación"});
+    await act(async () => { fireEvent.click(confirm); });
+    expect(reload).toHaveBeenCalledOnce();
+    selectCategoryFilter("Inactivas");
+    expect(screen.getByText("Comida")).toBeVisible();
+    expect(screen.getByText("Hogar")).toBeVisible();
+    for (const item of [category, secondCategory]) {
+      rows = rows.map((row) => row.id === item.id ? item : row);
+      apiMock.updateCategory.mockResolvedValueOnce({category: item});
+      fireEvent.click(screen.getByRole("button", {name: "Acciones de " + item.name}));
+      await act(async () => { fireEvent.click(screen.getByRole("button", {name: "Reactivar"})); });
+      expect(apiMock.updateCategory).toHaveBeenLastCalledWith(item.id, {active: true, is_favorite: false});
+      expect(screen.queryByText(item.name)).toBeNull();
+    }
+    selectCategoryFilter("Activas");
+    expect(screen.getByText("Comida")).toBeVisible();
+    expect(screen.getByText("Hogar")).toBeVisible();
+  });
+
+  it("retains newer bootstrap edits when reactivating a row from an older catalog", async () => {
+    resetCatalogScenario();
+    const archived = {...secondCategory, active: false};
+    apiMock.categories.mockResolvedValueOnce({categories: [category, archived]})
+      .mockRejectedValueOnce(new Error("Sin respuesta"));
+    apiMock.updateCategory.mockResolvedValueOnce({category: secondCategory});
+    const page = (item: Category) => <SettingsView categories={[item]} routeKey="http://localhost/?settings_section=classification" />;
+    const view = render(page(category));
+    selectCategoryFilter("Todas");
+    await screen.findByText("Hogar");
+    view.rerender(page({...category, name: "Alimentación", display_name: "Alimentación"}));
+    fireEvent.click(screen.getByRole("button", {name: "Acciones de Hogar"}));
+    await act(async () => { fireEvent.click(screen.getByRole("button", {name: "Reactivar"})); });
+    expect(screen.getByText("Alimentación")).toBeVisible();
+    expect(screen.queryByText("Comida")).toBeNull();
+    selectCategoryFilter("Activas");
+    expect(screen.getByText("Hogar")).toBeVisible();
+  });
+
+  it("retries a failed full catalog read without losing the active rows", async () => {
+    apiMock.categories.mockRejectedValueOnce(new Error("Sin respuesta"))
+      .mockResolvedValueOnce({categories: [category, {...secondCategory, active: false}]});
+    render(<SettingsView categories={[category]} routeKey="http://localhost/?settings_section=classification" />);
+    selectCategoryFilter("Todas");
+    const retry = await screen.findByRole("button", {name: "Reintentar"});
+    expect(screen.getByRole("alert")).toHaveTextContent("No se pudo cargar el catálogo completo.");
+    expect(screen.getByText("Comida")).toBeVisible();
+    fireEvent.click(retry);
+    expect(await screen.findByText("Hogar")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Nueva categoría"}));
+    const parents = within(screen.getByLabelText("Categoría principal"));
+    expect(parents.getByRole("option", {name: "Comida"})).toBeEnabled();
+    expect(parents.queryByRole("option", {name: "Hogar"})).toBeNull();
   });
 
   it("keeps a confirmed deactivation in the open draft if both category refreshes fail", async () => {
@@ -654,7 +706,7 @@ describe("SettingsView", () => {
   });
 
   it("retains rule undo across navigation", async () => {
-    apiMock.previewCategoryRule.mockResolvedValue({ok: true, result: {transactions: 1, bank_rows: 0, csv_rows: 0, total: 1, changes: 1, already_categorized: 0, examples: []}});
+    apiMock.previewCategoryRule.mockResolvedValue({ok: true, result: {impact_version: "b".repeat(64), transactions: 1, bank_rows: 0, csv_rows: 0, total: 1, changes: 1, already_categorized: 0, examples: []}});
     apiMock.applyCategoryRule.mockResolvedValue({ok: true, result: {application_id: 9, transactions: 1, bank_rows: 0, csv_rows: 0, total: 1}});
     render(<SettingsView categories={[category]} accounts={[account]} />);
     const index = within(document.querySelector<HTMLElement>(".settings-index")!);
@@ -678,6 +730,7 @@ describe("SettingsView", () => {
     expect(application.getByRole("heading", {name: "Regla aplicada"})).toBeInTheDocument();
     expect(application.getByRole("button", {name: "Deshacer aplicación"})).toBeInTheDocument();
     expect(apiMock.applyCategoryRule).toHaveBeenCalledOnce();
+    expect(apiMock.applyCategoryRule).toHaveBeenCalledWith(rule.id, "b".repeat(64));
     await waitFor(() => expect(screen.queryByText("Cargando historial…")).toBeNull());
   });
 
@@ -743,8 +796,10 @@ describe("SettingsView", () => {
     fireEvent.click(privacy);
     expect(onChange).toHaveBeenCalledOnce();
     expect(onChange).toHaveBeenCalledWith({theme: "basalt", privacyMode: false});
+    fireEvent.click(index.getByRole("button", {name: /Clasificación/}));
     await act(async () => resolve());
     view.rerender(<SettingsView globalPreferences={{preferences: {...preferences, theme: "basalt"}, onChange}} />);
+    fireEvent.click(screen.getByRole("button", {name: "Volver a Ajustes"}));
     expect(basalt).toHaveAttribute("aria-pressed", "true");
     expect(index.getByRole("alert")).toHaveTextContent(/durante esta sesión/);
     fireEvent.click(privacy);
@@ -753,6 +808,12 @@ describe("SettingsView", () => {
     view.rerender(<SettingsView globalPreferences={{preferences: {theme: "basalt", privacyMode: true}, onChange}} />);
     expect(privacy).toHaveAttribute("aria-checked", "true");
     expect(privacy).toHaveFocus();
+    apiMock.categoryRules.mockResolvedValueOnce({rules: [{...rule, amount_min: 12.34, amount_max: 45.67}]});
+    fireEvent.click(index.getByRole("button", {name: /Clasificación/}));
+    fireEvent.click(screen.getByRole("button", {name: "Reglas"}));
+    const row = (await screen.findByText("Supermercado → Comida")).closest(".rule-catalog-item");
+    expect(row).toHaveTextContent("Importe: ••••••–••••••");
+    expect(row).not.toHaveTextContent(/12,34|45,67/u);
   });
 
   it("keeps MCP as an independent settings section and hides it completely in demo mode", async () => {
@@ -853,9 +914,20 @@ describe("SettingsView", () => {
     expect(document.querySelector(".settings-security-status")).toHaveAttribute("data-state", "attention");
     expect(screen.getByText("iPhone")).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Nombre de la passkey"), {target: {value: "MacBook"}});
-    fireEvent.change(screen.getByLabelText("Contraseña actual"), {target: {value: "my-pass"}});
-    await act(async () => { fireEvent.click(screen.getByRole("button", {name: "Registrar passkey"})); });
+    const name = screen.getByLabelText("Nombre de la passkey");
+    const password = screen.getByLabelText("Contraseña actual");
+    expect(name).toHaveAttribute("name", "name");
+    expect(name).toHaveAttribute("maxlength", "64");
+    expect(name).toHaveAttribute("autocomplete", "off");
+    expect(password).toHaveAttribute("name", "password");
+    expect(password).toHaveAttribute("autocomplete", "current-password");
+    expect(name).toBeRequired();
+    expect(password).toBeRequired();
+    fireEvent.change(name, {target: {value: "MacBook"}});
+    fireEvent.change(password, {target: {value: "my-pass"}});
+    fireEvent.click(screen.getByRole("button", {name: "Registrar passkey"}));
+    expect(name).toBeDisabled();
+    expect(password).toBeDisabled();
 
     expect(await screen.findByText("MacBook")).toBeInTheDocument();
     expect(screen.getByText("Cifrado activo")).toBeInTheDocument();
@@ -890,7 +962,6 @@ describe("SettingsView", () => {
         get: vi.fn(),
       },
     });
-    apiMock.passkeys.mockResolvedValueOnce({enabled: true, encrypted: true, keys: []});
     apiMock.passkeyRegisterStart.mockResolvedValueOnce({
       challenge_id: "reg-2",
       publicKey: {
@@ -914,7 +985,13 @@ describe("CsvProfilesPanel", () => {
   beforeEach(() => resetBaseMocks());
 
   it("validates required CSV mapping fields, blocks duplicate create submits, and creates from empty state", async () => {
-    render(<CsvProfilesPanel imports={imports} load={vi.fn(async () => undefined)} setStatus={vi.fn()} />);
+    let completeCreate!: () => void;
+    const setStatus = vi.fn();
+    const load = vi.fn(async () => undefined);
+    apiMock.createImportProfile.mockImplementation(() => new Promise((resolve) => {
+      completeCreate = () => resolve({ok: true, profile: csvProfile});
+    }));
+    render(<CsvProfilesPanel imports={imports} load={load} setStatus={setStatus} />);
     fireEvent.click(screen.getByRole("button", {name: "Nuevo perfil"}));
     expect(await screen.findByLabelText("Nombre")).toBeRequired();
     expect(screen.getByLabelText("Separador")).toBeRequired();
@@ -925,25 +1002,13 @@ describe("CsvProfilesPanel", () => {
     expect(screen.getByRole("button", {name: "Guardar perfil"})).toBeDisabled();
     expect(apiMock.createImportProfile).not.toHaveBeenCalled();
 
-    resetBaseMocks();
-    let completeCreate!: () => void;
-    const setStatus = vi.fn();
-    const load = vi.fn(async () => undefined);
-    apiMock.createImportProfile.mockImplementation(() => new Promise((resolve) => {
-      completeCreate = () => resolve({ok: true, profile: csvProfile});
-    }));
-    render(<CsvProfilesPanel imports={imports} load={load} setStatus={setStatus} />);
-    fireEvent.click(screen.getByRole("button", {name: "Nuevo perfil"}));
     const name = await screen.findByLabelText("Nombre");
     fireEvent.change(name, {target: {value: "Perfil nuevo"}});
     const save = screen.getByRole("button", {name: "Guardar perfil"});
     save.focus();
     fireEvent.click(save);
     await waitFor(() => expect(apiMock.createImportProfile).toHaveBeenCalledOnce());
-    expect(save).toHaveAttribute("aria-disabled", "true");
-    expect(save).toHaveAttribute("aria-busy", "true");
-    expect(save).not.toBeDisabled();
-    expect(save).toHaveFocus();
+    expectPendingButton(save);
     expect(save).toHaveTextContent("Guardando perfil");
     expect(screen.getByLabelText("Nombre")).toBeDisabled();
     fireEvent.click(save);
@@ -1073,22 +1138,65 @@ describe("CsvProfilesPanel", () => {
   });
 });
 
-describe("AdvancedCatalog", () => {
+describe("RuleSettingsPanels", () => {
   beforeEach(() => resetCatalogScenario());
 
-  it("redacts protected rule bounds", () => {
+  it("shows rule bounds and redacts both in private mode", () => {
     const protectedRule = {...rule, description: "Regla protegida", amount_min: 12.34, amount_max: 45.67};
-    const commonProps = {categories: [category], rules: [protectedRule], onRefresh: vi.fn(async () => undefined), setStatus: vi.fn()};
-    setPrivacyMode(false);
-    const visibleView = render(<AdvancedCatalog {...commonProps} />);
-    expect(screen.getByText("Regla protegida").closest(".rule-row")).toHaveTextContent(/12,34.*45,67/u);
-    visibleView.unmount();
-    setPrivacyMode(true);
-    render(<AdvancedCatalog {...commonProps} />);
-    const ruleRow = screen.getByText("Regla protegida").closest(".rule-row");
-    expect(ruleRow).toHaveTextContent("•••• €");
-    expect(ruleRow).not.toHaveTextContent(/12,34|45,67/u);
+    const props = {categories: [category], rules: [protectedRule], load: vi.fn(), setStatus: vi.fn()};
+    const view = render(<RuleSettingsPanels {...props} privateAmounts={false} />);
+    const row = screen.getByText("Regla protegida → Comida").closest(".rule-catalog-item");
+    expect(row).toHaveTextContent(/12,34.*45,67/u);
+    view.rerender(<RuleSettingsPanels {...props} privateAmounts />);
+    expect(row).toHaveTextContent("Importe: ••••••–••••••");
+    expect(row).not.toHaveTextContent(/12,34|45,67/u);
   });
+
+  it("requires confirmation to apply the preview and restores focus after undo", async () => {
+    const load = vi.fn(async () => undefined);
+    const setStatus = vi.fn();
+    render(<RuleSettingsPanels categories={[category]} rules={[rule]} load={load} setStatus={setStatus} />);
+    const test = screen.getByRole("button", {name: "Probar"});
+    fireEvent.click(test);
+    const preview = await screen.findByRole("dialog", {name: /Vista previa/});
+    expect(preview).toHaveTextContent("2 cambios de 3 coincidencias");
+    expect(preview).toHaveTextContent("1 movimiento · 1 operación bancaria · 1 fila CSV");
+    expect(within(preview).getByRole("listitem")).toHaveTextContent("Supermercado");
+    expect(apiMock.applyCategoryRule).not.toHaveBeenCalled();
+    fireEvent.click(within(preview).getByRole("button", {name: "Aplicar cambios"}));
+    const dialog = await screen.findByRole("dialog", {name: "¿Aplicar «Supermercado» al histórico?"});
+    expect(apiMock.applyCategoryRule).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", {name: "Aplicar cambios"}));
+    await waitFor(() => expect(apiMock.applyCategoryRule).toHaveBeenCalledWith(3, "a".repeat(64)));
+    expect(apiMock.applyCategoryRule).toHaveBeenCalledOnce();
+    expect(setStatus).toHaveBeenCalledWith("Regla aplicada a 3 registros.");
+    expect(load).toHaveBeenCalledOnce();
+    fireEvent.click(await screen.findByRole("button", {name: "Deshacer aplicación"}));
+    await waitFor(() => expect(test).toHaveFocus());
+    expect(apiMock.undoCategoryRule).toHaveBeenCalledWith(3, 7);
+    expect(apiMock.undoCategoryRule).toHaveBeenCalledOnce();
+    expect(setStatus).toHaveBeenCalledWith("Aplicación deshecha.");
+  });
+
+  it("requires a fresh preview if the rule changes during confirmation", async () => {
+    const props = {categories: [category, secondCategory], load: vi.fn(), setStatus: vi.fn()};
+    const view = render(<RuleSettingsPanels {...props} rules={[rule]} />);
+    fireEvent.click(screen.getByRole("button", {name: "Probar"}));
+    fireEvent.click(await screen.findByRole("button", {name: "Aplicar cambios"}));
+    expect(await screen.findByRole("dialog", {name: /al histórico/})).toBeVisible();
+    await act(async () => view.rerender(<RuleSettingsPanels {...props} rules={[{...rule, category: secondCategory}]} />));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: "Aplicar cambios"})).not.toBeInTheDocument();
+    expect(apiMock.applyCategoryRule).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", {name: "Probar"}));
+    expect(await screen.findByRole("button", {name: "Aplicar cambios"})).toBeEnabled();
+    expect(apiMock.previewCategoryRule).toHaveBeenCalledTimes(2);
+    expect(apiMock.previewCategoryRule).toHaveBeenLastCalledWith(rule.id, secondCategory.id);
+  });
+});
+
+describe("AdvancedCatalog", () => {
+  beforeEach(() => resetCatalogScenario());
 
   it("opens exact category results and previews a compatible merge before allowing a reversible change", async () => {
     const onViewCategory = vi.fn();
@@ -1096,15 +1204,15 @@ describe("AdvancedCatalog", () => {
     const onRefresh = vi.fn(async () => undefined);
     const income = {...category, id: 21, name: "Salario", display_name: "Salario", kind: "income" as const};
     const inactive = {...category, id: 22, name: "Otra", display_name: "Otra", active: false};
-    const impact = {ok: true, sources: [{category}], destination: secondCategory,
+    const impact = {ok: true, impact_version: "e".repeat(64), sources: [{category}], destination: secondCategory,
       totals: {transactions: 4, budgets: 0, bank_transactions: 1, imports: 1, predictions: 0, rules: 1},
       can_merge: true, budget_conflicts: [], rule_conflicts: []};
     apiMock.categoryUnused.mockResolvedValueOnce({categories: [secondCategory]});
-    apiMock.previewCategoryMerge.mockResolvedValueOnce({...impact, can_merge: false, budget_conflicts: ["2026-03"]}).mockResolvedValue(impact);
+    apiMock.previewCategoryMerge.mockResolvedValueOnce({...impact, impact_version: "f".repeat(64), can_merge: false, budget_conflicts: ["2026-03"]}).mockResolvedValue(impact);
     apiMock.mergeCategories.mockResolvedValue({ok: true, operation: {id: 12, reversible: true}, category: secondCategory});
     apiMock.undoCategoryMerge.mockResolvedValue({ok: true, partial: true});
-    render(<AdvancedCatalog categories={[category, secondCategory, income, inactive]} rules={[]}
-      onViewCategory={onViewCategory} onLocateCategory={onLocateCategory} onRefresh={onRefresh} setStatus={vi.fn()} />);
+    render(<AdvancedCatalog categories={[category, secondCategory, income, inactive]}
+      onViewCategory={onViewCategory} onLocateCategory={onLocateCategory} onRefresh={onRefresh} />);
     fireEvent.click(screen.getByRole("button", {name: "Revisar sin uso"}));
     fireEvent.click(await within(document.querySelector<HTMLElement>(".catalog-maintenance")!).findByRole("button", {name: /Hogar/}));
     expect(onLocateCategory).toHaveBeenCalledWith(secondCategory.id);
@@ -1143,7 +1251,7 @@ describe("AdvancedCatalog", () => {
     const favorite = {...secondCategory, id: 5, name: "Favorita", display_name: "Favorita", is_favorite: true, transaction_count: 2};
     const inactive = {...secondCategory, id: 6, name: "Inactiva", display_name: "Inactiva", active: false, transaction_count: 1};
     const unused = {...secondCategory, id: 7, name: "Sin uso", display_name: "Sin uso", transaction_count: 0, child_count: 0};
-    render(<AdvancedCatalog categories={[category, favorite, inactive, unused]} rules={[]} onRefresh={vi.fn(async () => undefined)} setStatus={vi.fn()} />);
+    render(<AdvancedCatalog categories={[category, favorite, inactive, unused]} onRefresh={vi.fn(async () => undefined)} />);
     expect(screen.getByText("Comida")).toBeInTheDocument();
     expect(screen.getByText("Favorita")).toBeInTheDocument();
     expect(screen.queryByText("Inactiva")).not.toBeInTheDocument();
@@ -1152,6 +1260,7 @@ describe("AdvancedCatalog", () => {
     expect(screen.queryByText("Comida")).not.toBeInTheDocument();
     selectCategoryFilter("Favoritas");
     expect(screen.getByText("Favorita")).toBeInTheDocument();
+    expect(screen.queryByText("Comida")).not.toBeInTheDocument();
     expect(screen.queryByText("Inactiva")).not.toBeInTheDocument();
     selectCategoryFilter("Sin movimientos");
     expect(screen.getAllByText("Sin uso")).toHaveLength(1);
@@ -1164,7 +1273,7 @@ describe("AdvancedCatalog", () => {
   });
 
   it("searches categories by name and shows an empty result", () => {
-    render(<AdvancedCatalog categories={[category, secondCategory]} rules={[]} onRefresh={vi.fn(async () => undefined)} setStatus={vi.fn()} />);
+    render(<AdvancedCatalog categories={[category, secondCategory]} onRefresh={vi.fn(async () => undefined)} />);
     const search = screen.getByLabelText("Buscar categorías");
     fireEvent.change(search, {target: {value: "Hogar"}});
     expect(screen.getByText("Hogar")).toBeInTheDocument();
@@ -1175,7 +1284,7 @@ describe("AdvancedCatalog", () => {
 
   it("preserves the parent when filtering subcategories", () => {
     const child = {...secondCategory, id: 5, name: "Gas", display_name: "Comida · Gas", parent_id: category.id, transaction_count: 0, child_count: 0};
-    render(<AdvancedCatalog categories={[category, child]} rules={[]} onRefresh={vi.fn(async () => undefined)} setStatus={vi.fn()} />);
+    render(<AdvancedCatalog categories={[category, child]} onRefresh={vi.fn(async () => undefined)} />);
     let rows = document.querySelectorAll(".catalog-row");
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent("Comida");
@@ -1192,13 +1301,14 @@ describe("AdvancedCatalog", () => {
   it("keeps the hierarchy visible while filtering and clearing a search", () => {
     const childA = {...secondCategory, id: 10, name: "Supermercado", display_name: "Comida · Supermercado", parent_id: category.id, transaction_count: 8, child_count: 0};
     const childB = {...secondCategory, id: 11, name: "Restaurantes", display_name: "Comida · Restaurantes", parent_id: category.id, transaction_count: 4, child_count: 0};
-    render(<AdvancedCatalog categories={[category, childA, childB]} rules={[]} onRefresh={vi.fn(async () => undefined)} setStatus={vi.fn()} />);
+    render(<AdvancedCatalog categories={[category, childA, childB]} onRefresh={vi.fn(async () => undefined)} />);
     expect(screen.getByText("Supermercado")).toBeInTheDocument();
     expect(screen.getByText("Restaurantes")).toBeInTheDocument();
     expect(screen.queryByRole("button", {name: /Contraer|Expandir/})).not.toBeInTheDocument();
     const groupSearch = screen.getByLabelText("Buscar categorías");
     fireEvent.change(groupSearch, {target: {value: "Supermercado"}});
-    expect(screen.getByText("Supermercado")).toBeInTheDocument();
+    expect(screen.getByText("Supermercado").closest(".catalog-row")).toHaveTextContent("Dentro de Comida");
+    expect(screen.queryByText("Restaurantes")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", {name: "Limpiar búsqueda de categorías"}));
     expect(groupSearch).toHaveValue("");
     expect(screen.getByText("Supermercado")).toBeVisible();
@@ -1207,7 +1317,7 @@ describe("AdvancedCatalog", () => {
 
   it("filters by income or expense", () => {
     const incomeCategory: Category = {...secondCategory, id: 20, name: "Nómina", display_name: "Nómina", kind: "income"};
-    render(<AdvancedCatalog categories={[category, incomeCategory]} rules={[]} onRefresh={vi.fn(async () => undefined)} setStatus={vi.fn()} />);
+    render(<AdvancedCatalog categories={[category, incomeCategory]} onRefresh={vi.fn(async () => undefined)} />);
     expect(screen.getByText("Comida")).toBeInTheDocument();
     expect(screen.getByText("Nómina")).toBeInTheDocument();
     selectCategoryFilter("Ingresos");
@@ -1221,15 +1331,14 @@ describe("AdvancedCatalog", () => {
     expect(screen.getByText("Nómina")).toBeInTheDocument();
   });
 
-  it("manages favorite toggles, focus transfer on empty favorites, pending/error guards, deactivation confirm, and rule apply/undo", async () => {
+  it("manages favorite toggles, focus transfer on empty favorites, pending/error guards and deactivation confirmation", async () => {
     const onRefresh = vi.fn(async () => undefined);
-    const setStatus = vi.fn();
-    render(<AdvancedCatalog categories={[category]} rules={[]} onRefresh={onRefresh} setStatus={setStatus} />);
+    render(<AdvancedCatalog categories={[category]} onRefresh={onRefresh} />);
     const categoryRow = document.querySelector(".catalog-row") as HTMLElement;
     fireEvent.click(screen.getByRole("button", {name: "Marcar Comida como favorita"}));
     await waitFor(() => expect(apiMock.updateCategory).toHaveBeenCalledWith(2, {is_favorite: true}));
     await waitFor(() => expect(within(categoryRow).getByRole("status")).toHaveTextContent("Categoría marcada como favorita."));
-    expect(setStatus).not.toHaveBeenCalledWith("Categoría marcada como favorita.");
+    expect(screen.getAllByText("Categoría marcada como favorita.")).toHaveLength(1);
     fireEvent.click(within(categoryRow).getByRole("button", {name: "Acciones de Comida"}));
     const deactivate = within(categoryRow).getByRole("button", {name: "Desactivar"});
     deactivate.focus();
@@ -1239,19 +1348,18 @@ describe("AdvancedCatalog", () => {
     fireEvent.click(screen.getByRole("button", {name: "Confirmar desactivación"}));
     await waitFor(() => expect(apiMock.deactivateCategory).toHaveBeenCalledWith(2));
     await waitFor(() => expect(within(screen.getByRole("region", {name: "Árbol de categorías"})).getByRole("status")).toHaveTextContent("Categoría desactivada; el histórico se conserva."));
-    expect(setStatus).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("status")).toHaveLength(1);
     expect(onRefresh).toHaveBeenCalledTimes(2);
 
     resetCatalogScenario();
     const favoriteCategory = {...category, is_favorite: true};
-    const emptyFavSetStatus = vi.fn();
     let view!: ReturnType<typeof render>;
     const emptyFavRefresh = vi.fn(async () => {
       await act(async () => {
-        view.rerender(<AdvancedCatalog categories={[]} rules={[]} onRefresh={emptyFavRefresh} setStatus={emptyFavSetStatus} />);
+        view.rerender(<AdvancedCatalog categories={[]} onRefresh={emptyFavRefresh} />);
       });
     });
-    view = render(<AdvancedCatalog categories={[favoriteCategory]} rules={[]} onRefresh={emptyFavRefresh} setStatus={emptyFavSetStatus} />);
+    view = render(<AdvancedCatalog categories={[favoriteCategory]} onRefresh={emptyFavRefresh} />);
     selectCategoryFilter("Favoritas");
     const favBtn = screen.getByRole("button", {name: "Quitar Comida de favoritas"});
     favBtn.focus();
@@ -1263,22 +1371,18 @@ describe("AdvancedCatalog", () => {
     expect(screen.getByText("No hay categorías para este filtro.")).toBeInTheDocument();
     expect(favBtn).not.toBeInTheDocument();
     expect(apiMock.updateCategory).toHaveBeenCalledWith(category.id, {is_favorite: false});
-    expect(emptyFavSetStatus).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("status")).toHaveLength(1);
 
     resetCatalogScenario();
     let finishUpdate!: (value: {ok: true; category: Category}) => void;
     apiMock.updateCategory.mockImplementationOnce(() => new Promise((resolve) => {finishUpdate = resolve;}));
-    const errFavSetStatus = vi.fn();
     const errFavRefresh = vi.fn().mockRejectedValueOnce(new Error("Refresh agotado."));
-    render(<AdvancedCatalog categories={[category]} rules={[]} onRefresh={errFavRefresh} setStatus={errFavSetStatus} />);
+    render(<AdvancedCatalog categories={[category]} onRefresh={errFavRefresh} />);
     const errRow = document.querySelector(".catalog-row") as HTMLElement;
     const favoriteButton = screen.getByRole("button", {name: "Marcar Comida como favorita"});
     favoriteButton.focus();
     fireEvent.click(favoriteButton);
-    expect(favoriteButton).toHaveAttribute("aria-disabled", "true");
-    expect(favoriteButton).toHaveAttribute("aria-busy", "true");
-    expect(favoriteButton).not.toBeDisabled();
-    expect(favoriteButton).toHaveFocus();
+    expectPendingButton(favoriteButton);
     fireEvent.click(favoriteButton);
     expect(apiMock.updateCategory).toHaveBeenCalledOnce();
     finishUpdate({ok: true, category: {...category, is_favorite: true}});
@@ -1290,44 +1394,29 @@ describe("AdvancedCatalog", () => {
     expect(apiMock.updateCategory).toHaveBeenCalledTimes(2);
     expect(favoriteButton).toHaveAccessibleName("Marcar Comida como favorita");
     expect(favoriteButton).toHaveFocus();
-    expect(errFavSetStatus).not.toHaveBeenCalled();
-
-    resetCatalogScenario();
-    const ruleRefresh = vi.fn(async () => undefined);
-    const ruleSetStatus = vi.fn();
-    render(<AdvancedCatalog categories={[category]} rules={[rule]} onRefresh={ruleRefresh} setStatus={ruleSetStatus} />);
-    fireEvent.click(screen.getByRole("button", {name: "Probar"}));
-    expect(await screen.findByText("2 cambios de 3 coincidencias · 2 pendientes · Ej.: Supermercado")).toBeInTheDocument();
-    expect(apiMock.applyCategoryRule).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", {name: "Aplicar cambios"}));
-    expect(await screen.findByText("¿Aplicar «Supermercado» al histórico?")).toBeInTheDocument();
-    expect(apiMock.applyCategoryRule).not.toHaveBeenCalled();
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", {name: "Aplicar cambios"}));
-    await waitFor(() => expect(apiMock.applyCategoryRule).toHaveBeenCalledWith(3, "a".repeat(64)));
-    expect(ruleSetStatus).toHaveBeenCalledWith("Regla aplicada a 3 registros.");
-    expect(ruleRefresh).toHaveBeenCalledOnce();
-    fireEvent.click(await screen.findByRole("button", {name: "Deshacer aplicación"}));
-    await waitFor(() => expect(apiMock.undoCategoryRule).toHaveBeenCalledWith(3, 7));
-    expect(ruleSetStatus).toHaveBeenCalledWith("Aplicación deshecha.");
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("keeps favorites pinned when moving by buttons or dragging onto another group", async () => {
     const favorite = {...secondCategory, is_favorite: true};
-    render(<AdvancedCatalog categories={[category, favorite]} rules={[]} onRefresh={vi.fn()} setStatus={vi.fn()} />);
+    render(<AdvancedCatalog categories={[category, favorite]} onRefresh={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", {name: "Ordenar"}));
     const rows = document.querySelectorAll(".catalog-row");
     expect(rows[0]).toHaveTextContent("Hogar");
     expect(screen.getByRole("button", {name: "Subir Hogar"})).toBeDisabled();
     expect(screen.getByRole("button", {name: "Bajar Comida"})).toBeDisabled();
-    fireEvent.dragStart(rows[1]);
-    await act(async () => { fireEvent.drop(rows[0]); });
+    expect(screen.getByRole("button", {name: "Bajar Hogar"})).toBeDisabled();
+    expect(screen.getByRole("button", {name: "Subir Comida"})).toBeDisabled();
+    fireEvent.dragStart(rows[0]);
+    await act(async () => { fireEvent.drop(rows[1]); });
+    expect(screen.getByRole("alert")).toHaveTextContent("Las favoritas van primero. Arrastra la categoría dentro de su grupo.");
     expect(apiMock.categoryOrder).not.toHaveBeenCalled();
   });
 
   it("moves past hidden categories to the next visible sibling", async () => {
     const third = {...category, id: 8, name: "Comedor", display_name: "Comedor", sort_order: 3};
     apiMock.categoryOrder.mockResolvedValue({ok: true});
-    render(<AdvancedCatalog categories={[category, secondCategory, third]} rules={[]} onRefresh={vi.fn()} setStatus={vi.fn()} />);
+    render(<AdvancedCatalog categories={[category, secondCategory, third]} onRefresh={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Buscar categorías"), {target: {value: "Com"}});
     fireEvent.click(screen.getByRole("button", {name: "Ordenar"}));
     fireEvent.click(screen.getByRole("button", {name: "Bajar Comida"}));
@@ -1338,9 +1427,8 @@ describe("AdvancedCatalog", () => {
 
   it("handles drag-and-drop and touch reordering, cross-level drop guards, pending locks, rollback, and refresh errors", async () => {
     const onRefresh = vi.fn(async () => undefined);
-    const setStatus = vi.fn();
     apiMock.categoryOrder.mockResolvedValue({ok: true});
-    render(<AdvancedCatalog categories={[category, secondCategory]} rules={[]} onRefresh={onRefresh} setStatus={setStatus} />);
+    render(<AdvancedCatalog categories={[category, secondCategory]} onRefresh={onRefresh} />);
     let rows = document.querySelectorAll(".catalog-row");
     fireEvent.dragStart(rows[1]);
     fireEvent.drop(rows[0]);
@@ -1348,13 +1436,12 @@ describe("AdvancedCatalog", () => {
     const tree = screen.getByRole("region", {name: "Árbol de categorías"});
     expect(document.querySelectorAll(".catalog-row")[0]).toHaveTextContent("Hogar");
     await waitFor(() => expect(within(tree).getByRole("status")).toHaveTextContent("Orden de categorías guardado."));
-    expect(setStatus).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("status")).toHaveLength(1);
 
     resetCatalogScenario();
     let finishOrder!: (value: {ok: true}) => void;
-    const lockSetStatus = vi.fn();
     apiMock.categoryOrder.mockImplementationOnce(() => new Promise((resolve) => {finishOrder = resolve;}));
-    render(<AdvancedCatalog categories={[category, secondCategory]} rules={[]} onRefresh={vi.fn(async () => undefined)} setStatus={lockSetStatus} />);
+    render(<AdvancedCatalog categories={[category, secondCategory]} onRefresh={vi.fn(async () => undefined)} />);
     rows = document.querySelectorAll(".catalog-row");
     fireEvent.dragStart(rows[1]);
     fireEvent.drop(rows[0]);
@@ -1375,21 +1462,22 @@ describe("AdvancedCatalog", () => {
     finishOrder({ok: true});
     const lockTree = screen.getByRole("region", {name: "Árbol de categorías"});
     await waitFor(() => expect(within(lockTree).getByRole("status")).toHaveTextContent("Orden de categorías guardado."));
+    expect(document.querySelectorAll(".catalog-row")[0]).toHaveTextContent("Hogar");
     apiMock.categoryOrder.mockRejectedValueOnce(new Error("Orden rechazado."));
     rows = document.querySelectorAll(".catalog-row");
     fireEvent.dragStart(rows[1]);
     fireEvent.drop(rows[0]);
     await waitFor(() => expect(within(lockTree).getByRole("alert")).toHaveTextContent("No se pudo guardar el orden. Se restauró la posición anterior."));
     rows = document.querySelectorAll(".catalog-row");
-    expect(rows[0]).toHaveTextContent("Comida");
-    expect(rows[1]).toHaveTextContent("Hogar");
-    expect(lockSetStatus).not.toHaveBeenCalled();
+    expect(apiMock.categoryOrder).toHaveBeenLastCalledWith([{id: 2, parent_id: null}, {id: 4, parent_id: null}]);
+    expect(rows[0]).toHaveTextContent("Hogar");
+    expect(rows[1]).toHaveTextContent("Comida");
+    expect(screen.queryByRole("status")).toBeNull();
 
     resetCatalogScenario();
-    const errSetStatus = vi.fn();
     const errRefresh = vi.fn().mockRejectedValueOnce(new Error("Recarga agotada."));
     apiMock.categoryOrder.mockResolvedValueOnce({ok: true});
-    render(<AdvancedCatalog categories={[category, secondCategory]} rules={[]} onRefresh={errRefresh} setStatus={errSetStatus} />);
+    render(<AdvancedCatalog categories={[category, secondCategory]} onRefresh={errRefresh} />);
     rows = document.querySelectorAll(".catalog-row");
     fireEvent.dragStart(rows[1]);
     fireEvent.drop(rows[0]);
@@ -1399,18 +1487,26 @@ describe("AdvancedCatalog", () => {
     expect(errRefresh).toHaveBeenCalledOnce();
     expect(document.querySelectorAll(".catalog-row")[0]).toHaveTextContent("Hogar");
     expect(document.querySelectorAll(".catalog-row")[1]).toHaveTextContent("Comida");
-    expect(errSetStatus).not.toHaveBeenCalled();
+    apiMock.categoryOrder.mockRejectedValueOnce(new Error("Orden rechazado."));
+    rows = document.querySelectorAll(".catalog-row");
+    fireEvent.dragStart(rows[1]);
+    fireEvent.drop(rows[0]);
+    await waitFor(() => expect(within(errTree).getByRole("alert")).toHaveTextContent("Se restauró la posición anterior."));
+    expect(apiMock.categoryOrder).toHaveBeenCalledTimes(2);
+    expect(apiMock.categoryOrder).toHaveBeenLastCalledWith([{id: 2, parent_id: null}, {id: 4, parent_id: null}]);
+    expect(document.querySelectorAll(".catalog-row")[0]).toHaveTextContent("Hogar");
+    expect(errRefresh).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("status")).toBeNull();
 
     resetCatalogScenario();
-    const crossSetStatus = vi.fn();
     const child = {...secondCategory, parent_id: category.id, sort_order: 1};
-    render(<AdvancedCatalog categories={[category, child]} rules={[]} onRefresh={vi.fn(async () => undefined)} setStatus={crossSetStatus} />);
+    render(<AdvancedCatalog categories={[category, child]} onRefresh={vi.fn(async () => undefined)} />);
     rows = document.querySelectorAll(".catalog-row");
     fireEvent.dragStart(rows[0]);
-    fireEvent.drop(rows[1]);
+    await act(async () => { fireEvent.drop(rows[1]); });
     expect(apiMock.categoryOrder).not.toHaveBeenCalled();
     expect(within(screen.getByRole("region", {name: "Árbol de categorías"})).getByRole("alert")).toHaveTextContent("Solo puedes cambiar el orden dentro del mismo nivel.");
-    expect(crossSetStatus).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).toBeNull();
 
     resetCatalogScenario();
     const onCreateCategory = vi.fn();
@@ -1418,9 +1514,7 @@ describe("AdvancedCatalog", () => {
     render(
       <AdvancedCatalog
         categories={[category, secondCategory]}
-        rules={[]}
         onRefresh={vi.fn(async () => undefined)}
-        setStatus={vi.fn()}
         onCreateCategory={onCreateCategory}
       />,
     );
@@ -1438,7 +1532,7 @@ describe("AdvancedCatalog", () => {
 
   it("uses the refreshed parent after moving a category and cancels an escaped drag", async () => {
     apiMock.categoryOrder.mockResolvedValue({ok: true});
-    const props = {rules: [], onRefresh: vi.fn(async () => undefined), setStatus: vi.fn()};
+    const props = {onRefresh: vi.fn(async () => undefined)};
     const view = render(<AdvancedCatalog {...props} categories={[category, secondCategory]} />);
     const rows = document.querySelectorAll(".catalog-row");
     fireEvent.dragStart(rows[1]);
@@ -1451,29 +1545,15 @@ describe("AdvancedCatalog", () => {
     await screen.findByText("Orden de categorías guardado.");
     view.rerender(<AdvancedCatalog {...props} categories={[category, {...secondCategory, parent_id: category.id}]} />);
     expect(screen.getByText("Hogar").closest(".catalog-row")).toHaveStyle({"--catalog-depth": "1"});
-    expect(screen.getByText("Hogar").closest(".catalog-group")).toBe(screen.getByText("Comida").closest(".catalog-group"));
-  });
-
-  it("requires a fresh preview if the rule changes during confirmation", async () => {
-    const props = {categories: [category, secondCategory], onRefresh: vi.fn(), setStatus: vi.fn()};
-    const view = render(<AdvancedCatalog {...props} rules={[rule]} />);
-    fireEvent.click(screen.getByRole("button", {name: "Probar"}));
-    fireEvent.click(await screen.findByRole("button", {name: "Aplicar cambios"}));
-    expect(await screen.findByRole("dialog")).toBeVisible();
-
-    view.rerender(<AdvancedCatalog {...props} rules={[{...rule, category: secondCategory}]} />);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", {name: "Aplicar cambios"})).not.toBeInTheDocument();
-    expect(apiMock.applyCategoryRule).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", {name: "Probar"}));
-    expect(await screen.findByRole("button", {name: "Aplicar cambios"})).toBeEnabled();
-    expect(apiMock.previewCategoryRule).toHaveBeenCalledTimes(2);
+    const group = screen.getByText("Comida").closest(".catalog-group");
+    expect(group).toBeInTheDocument();
+    expect(screen.getByText("Hogar").closest(".catalog-group")).toBe(group);
   });
 
   it("can request another deactivation preview immediately after Escape without reviving the first", async () => {
     let finish!: (value: {impact: {transactions: number}}) => void;
     apiMock.previewDeactivateCategory.mockImplementationOnce(() => new Promise((resolve) => {finish = resolve;}));
-    render(<AdvancedCatalog categories={[category]} rules={[]} onRefresh={vi.fn()} setStatus={vi.fn()} />);
+    render(<AdvancedCatalog categories={[category]} onRefresh={vi.fn()} />);
     const trigger = screen.getByRole("button", {name: "Acciones de Comida"});
     const request = () => {
       fireEvent.click(trigger);
@@ -1493,13 +1573,13 @@ describe("AdvancedCatalog", () => {
     let categories = [{...category, active: false}, {...secondCategory, active: false}];
     let finish!: (payload: {category: Category}) => void;
     apiMock.updateCategory.mockImplementation(() => new Promise((resolve) => {finish = resolve;}));
-    const props = {rules: [], onRefresh: vi.fn(async () => undefined), setStatus: vi.fn()};
     let view!: ReturnType<typeof render>;
-    const changed = (updated: Category) => {
+    const onRefresh = async (updated?: Category) => {
+      if (!updated) throw new Error("Missing reactivation");
       categories = categories.map((item) => item.id === updated.id ? updated : item);
-      view.rerender(<AdvancedCatalog {...props} categories={categories} onCategoryUpdated={changed} />);
+      view.rerender(<AdvancedCatalog categories={categories} onRefresh={onRefresh} />);
     };
-    view = render(<AdvancedCatalog {...props} categories={categories} onCategoryUpdated={changed} />);
+    view = render(<AdvancedCatalog categories={categories} onRefresh={onRefresh} />);
     selectCategoryFilter("Inactivas");
     fireEvent.click(screen.getByRole("button", {name: "Acciones de Comida"}));
     fireEvent.click(screen.getByRole("button", {name: "Reactivar"}));
@@ -1515,10 +1595,9 @@ describe("AdvancedCatalog", () => {
   });
 
   it("summarizes maintenance checks, guards double clicks, and localizes maintenance errors", async () => {
-    const setStatus = vi.fn();
     apiMock.categoryDuplicates.mockResolvedValueOnce({groups: []});
     apiMock.categoryUnused.mockResolvedValueOnce({categories: [secondCategory]});
-    render(<AdvancedCatalog categories={[category]} rules={[]} onRefresh={vi.fn(async () => undefined)} setStatus={setStatus} />);
+    render(<AdvancedCatalog categories={[category]} onRefresh={vi.fn(async () => undefined)} />);
     const maintenance = document.querySelector(".catalog-maintenance") as HTMLElement;
     fireEvent.click(screen.getByRole("button", {name: "Detectar duplicados"}));
     await waitFor(() => expect(within(maintenance).getByRole("status")).toHaveTextContent("0 posibles grupos duplicados detectados."));
@@ -1528,22 +1607,18 @@ describe("AdvancedCatalog", () => {
     fireEvent.click(screen.getByRole("button", {name: "Detectar duplicados"}));
     await waitFor(() => expect(within(maintenance).getByRole("alert")).toHaveTextContent("No se pudieron detectar duplicados."));
     expect(apiMock.categoryDuplicates).toHaveBeenCalledTimes(2);
-    expect(setStatus).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).toBeNull();
 
     resetCatalogScenario();
     let finishDuplicates!: (value: {groups: unknown[]}) => void;
     apiMock.categoryDuplicates.mockImplementationOnce(() => new Promise((resolve) => {finishDuplicates = resolve;}));
-    const lockSetStatus = vi.fn();
-    render(<AdvancedCatalog categories={[category]} rules={[]} onRefresh={vi.fn(async () => undefined)} setStatus={lockSetStatus} />);
+    render(<AdvancedCatalog categories={[category]} onRefresh={vi.fn(async () => undefined)} />);
     const lockMaintenance = document.querySelector(".catalog-maintenance") as HTMLElement;
     const duplicates = screen.getByRole("button", {name: "Detectar duplicados"});
     const unused = screen.getByRole("button", {name: "Revisar sin uso"});
     duplicates.focus();
     fireEvent.click(duplicates);
-    expect(duplicates).toHaveAttribute("aria-disabled", "true");
-    expect(duplicates).toHaveAttribute("aria-busy", "true");
-    expect(duplicates).not.toBeDisabled();
-    expect(duplicates).toHaveFocus();
+    expectPendingButton(duplicates);
     expect(unused).toHaveAttribute("aria-disabled", "true");
     expect(unused).not.toBeDisabled();
     fireEvent.click(duplicates);
@@ -1558,14 +1633,13 @@ describe("AdvancedCatalog", () => {
     fireEvent.click(unused);
     await waitFor(() => expect(within(lockMaintenance).getByRole("alert")).toHaveTextContent("No se pudieron revisar las categorías sin uso."));
     expect(unused).toHaveFocus();
-    expect(lockSetStatus).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("cancels stale category deactivation previews on blur, escape and row changes", async () => {
-    const setStatus = vi.fn();
     let finishPreview!: (value: {ok: true; impact: Record<string, unknown>}) => void;
     apiMock.previewDeactivateCategory.mockImplementationOnce(() => new Promise((resolve) => {finishPreview = resolve;}));
-    render(<AdvancedCatalog categories={[category]} rules={[]} onRefresh={vi.fn(async () => undefined)} setStatus={setStatus} />);
+    render(<AdvancedCatalog categories={[category]} onRefresh={vi.fn(async () => undefined)} />);
     const categoryRow = document.querySelector(".catalog-row") as HTMLElement;
     const menuTrigger = within(categoryRow).getByRole("button", {name: "Acciones de Comida"});
     fireEvent.click(menuTrigger);
@@ -1573,10 +1647,7 @@ describe("AdvancedCatalog", () => {
     deactivate.focus();
     fireEvent.click(deactivate);
     const previewButton = screen.getByRole("button", {name: "Calculando impacto"});
-    expect(previewButton).toHaveAttribute("aria-disabled", "true");
-    expect(previewButton).toHaveAttribute("aria-busy", "true");
-    expect(previewButton).not.toBeDisabled();
-    expect(previewButton).toHaveFocus();
+    expectPendingButton(previewButton);
     fireEvent.click(previewButton);
     expect(apiMock.previewDeactivateCategory).toHaveBeenCalledOnce();
     finishPreview({ok: true, impact: {transactions: 0, budgets: 0, rules: 0, imports: 0}});
@@ -1592,11 +1663,11 @@ describe("AdvancedCatalog", () => {
     await waitFor(() => expect(within(categoryRow).getByRole("alert")).toHaveTextContent("No se pudo calcular el impacto de la desactivación."));
     expect(screen.queryByText("¿Desactivar «Comida»?")).not.toBeInTheDocument();
     expect(menuTrigger).toHaveFocus();
-    expect(setStatus).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).toBeNull();
 
     resetCatalogScenario();
     apiMock.previewDeactivateCategory.mockImplementationOnce(() => new Promise((resolve) => {finishPreview = resolve;}));
-    render(<AdvancedCatalog categories={[category]} rules={[]} onRefresh={vi.fn(async () => undefined)} setStatus={vi.fn()} />);
+    render(<AdvancedCatalog categories={[category]} onRefresh={vi.fn(async () => undefined)} />);
     const escRow = document.querySelector(".catalog-row") as HTMLElement;
     const escTrigger = within(escRow).getByRole("button", {name: "Acciones de Comida"});
     fireEvent.click(escTrigger);
@@ -1613,7 +1684,7 @@ describe("AdvancedCatalog", () => {
 
     resetCatalogScenario();
     apiMock.previewDeactivateCategory.mockImplementationOnce(() => new Promise((resolve) => {finishPreview = resolve;}));
-    render(<AdvancedCatalog categories={[category, secondCategory]} rules={[]} onRefresh={vi.fn(async () => undefined)} setStatus={vi.fn()} />);
+    render(<AdvancedCatalog categories={[category, secondCategory]} onRefresh={vi.fn(async () => undefined)} />);
     const [firstRow, secondRow] = Array.from(document.querySelectorAll(".catalog-row")) as HTMLElement[];
     fireEvent.click(within(firstRow).getByRole("button", {name: "Acciones de Comida"}));
     const firstDeactivate = within(firstRow).getByRole("button", {name: "Desactivar"});
@@ -1630,7 +1701,7 @@ describe("AdvancedCatalog", () => {
 
     resetCatalogScenario();
     apiMock.previewDeactivateCategory.mockImplementationOnce(() => new Promise((resolve) => {finishPreview = resolve;}));
-    render(<AdvancedCatalog categories={[category]} rules={[]} onRefresh={vi.fn(async () => undefined)} setStatus={vi.fn()} />);
+    render(<AdvancedCatalog categories={[category]} onRefresh={vi.fn(async () => undefined)} />);
     const blurRow = document.querySelector(".catalog-row") as HTMLElement;
     fireEvent.click(within(blurRow).getByRole("button", {name: "Acciones de Comida"}));
     const blurDeactivate = within(blurRow).getByRole("button", {name: "Desactivar"});
@@ -1647,8 +1718,7 @@ describe("AdvancedCatalog", () => {
   it("locks category deactivation during confirmation and allows a retry", async () => {
     let finishDeactivation!: (value: {ok: true; category: Category}) => void;
     apiMock.deactivateCategory.mockImplementationOnce(() => new Promise((resolve) => {finishDeactivation = resolve;}));
-    const lockSetStatus = vi.fn();
-    render(<AdvancedCatalog categories={[category]} rules={[]} onRefresh={vi.fn(async () => undefined)} setStatus={lockSetStatus} />);
+    render(<AdvancedCatalog categories={[category]} onRefresh={vi.fn(async () => undefined)} />);
     const lockRow = document.querySelector(".catalog-row") as HTMLElement;
     const lockTrigger = within(lockRow).getByRole("button", {name: "Acciones de Comida"});
     fireEvent.click(lockTrigger);
@@ -1659,10 +1729,7 @@ describe("AdvancedCatalog", () => {
     confirmButton.focus();
     fireEvent.click(confirmButton);
     const confirm = screen.getByRole("button", {name: "Desactivando…"});
-    expect(confirm).toHaveAttribute("aria-disabled", "true");
-    expect(confirm).toHaveAttribute("aria-busy", "true");
-    expect(confirm).not.toBeDisabled();
-    expect(confirm).toHaveFocus();
+    expectPendingButton(confirm);
     fireEvent.click(confirm);
     const cancel = screen.getByRole("button", {name: "Cancelar"});
     expect(cancel).toHaveAttribute("aria-disabled", "true");
@@ -1683,47 +1750,63 @@ describe("AdvancedCatalog", () => {
     retryConfirm.focus();
     fireEvent.click(retryConfirm);
     await waitFor(() => expect(within(screen.getByText("¿Desactivar «Comida»?").closest(".inline-confirm") as HTMLElement).getByRole("alert")).toHaveTextContent("No se pudo desactivar la categoría. La confirmación sigue disponible."));
-    expect(screen.getByText("¿Desactivar «Comida»?")).toBeInTheDocument();
-    expect(screen.getByRole("button", {name: "Confirmar desactivación"})).toHaveFocus();
-    expect(lockSetStatus).not.toHaveBeenCalled();
+    expect(retryConfirm).toHaveFocus();
+    fireEvent.click(retryConfirm);
+    await waitFor(() => expect(apiMock.deactivateCategory).toHaveBeenCalledTimes(3));
+    expect(apiMock.deactivateCategory).toHaveBeenLastCalledWith(category.id);
+    expect(await within(tree).findByRole("status")).toHaveTextContent("Categoría desactivada; el histórico se conserva.");
+    expect(retryConfirm).not.toBeInTheDocument();
+    expect(screen.getAllByRole("status")).toHaveLength(1);
   });
 
   it("restores focus to the category tree after a failed refresh", async () => {
-    const refErrSetStatus = vi.fn();
     const refErrOnRefresh = vi.fn().mockRejectedValue(new Error("Bootstrap sin conexión."));
-    render(<AdvancedCatalog categories={[category]} rules={[]} onRefresh={refErrOnRefresh} setStatus={refErrSetStatus} />);
+    render(<AdvancedCatalog categories={[category]} onRefresh={refErrOnRefresh} />);
     const refErrRow = document.querySelector(".catalog-row") as HTMLElement;
     fireEvent.click(within(refErrRow).getByRole("button", {name: "Acciones de Comida"}));
     const refErrDeactivate = within(refErrRow).getByRole("button", {name: "Desactivar"});
     refErrDeactivate.focus();
     fireEvent.click(refErrDeactivate);
-    fireEvent.click(await screen.findByRole("button", {name: "Confirmar desactivación"}));
+    const confirm = await screen.findByRole("button", {name: "Confirmar desactivación"});
+    fireEvent.click(confirm);
     const refErrTree = screen.getByRole("region", {name: "Árbol de categorías"});
     await waitFor(() => expect(within(refErrTree).getByRole("alert")).toHaveTextContent("La categoría se desactivó, pero no se pudo actualizar la lista."));
     await waitFor(() => expect(refErrTree).toHaveFocus());
     expect(apiMock.deactivateCategory).toHaveBeenCalledOnce();
-    expect(screen.queryByText("Impacto de desactivar")).not.toBeInTheDocument();
-    expect(refErrSetStatus).not.toHaveBeenCalled();
+    expect(confirm).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });
 
-describe("CategorySettingsPanels category form", () => {
+describe("CategoryEditor", () => {
   beforeEach(() => resetBaseMocks());
 
+  function CategoryForm(props: Parameters<typeof useCategoryEditor>[0]) {
+    const editor = useCategoryEditor(props);
+    return <>
+      <button onClick={() => editor.edit()}>Nueva categoría</button>
+      <button onClick={() => editor.edit(undefined, props.categories[0].id)}>Subcategoría</button>
+      <button onClick={() => editor.edit(undefined, null)}>Sin padre</button>
+      {props.categories.map((item) => <button key={item.id} onClick={() => editor.edit(item)}>{item.name}</button>)}
+      <CategoryEditor {...editor} />
+    </>;
+  }
+
   const renderCategoryForm = (load = vi.fn(async () => undefined), setStatus = vi.fn()) => {
-    render(<CategorySettingsPanels categories={[category]} rules={[]} load={load} setStatus={setStatus} showRules={false} />);
+    render(<CategoryForm categories={[category, secondCategory]} load={load} setStatus={setStatus} />);
     fireEvent.click(screen.getByRole("button", {name: "Nueva categoría"}));
     return {load, setStatus};
   };
 
-  it("preselects subcategory defaults for the current intent", async () => {
-    const props = {categories: [category, secondCategory], rules: [], load: vi.fn(async () => undefined), setStatus: vi.fn(), showRules: false};
-    const {rerender} = render(<CategorySettingsPanels {...props} categoryIntent={{id: null, parentId: category.id, token: 1}} />);
-    expect(await screen.findByLabelText("Categoría principal")).toHaveValue(String(category.id));
-    expect(screen.getByLabelText("Tipo")).toHaveValue(category.kind);
-    expect(screen.getByLabelText("Color")).toHaveValue(category.color);
-    rerender(<CategorySettingsPanels {...props} categoryIntent={{id: null, parentId: null, token: 2}} />);
-    await waitFor(() => expect(screen.getByLabelText("Categoría principal")).toHaveValue(""));
+  it("inherits the income parent's type and color and clears an explicit parent", () => {
+    const income: Category = {...category, kind: "income"};
+    render(<CategoryForm categories={[income, secondCategory]} load={vi.fn()} setStatus={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", {name: "Subcategoría"}));
+    expect(screen.getByLabelText("Categoría principal")).toHaveValue(String(income.id));
+    expect(screen.getByLabelText("Tipo")).toHaveValue(income.kind);
+    expect(screen.getByLabelText("Color")).toHaveValue(income.color);
+    fireEvent.click(screen.getByRole("button", {name: "Sin padre"}));
+    expect(screen.getByLabelText("Categoría principal")).toHaveValue("");
   });
 
   it("requires a category name and guards against duplicate saves", async () => {
@@ -1753,52 +1836,49 @@ describe("CategorySettingsPanels category form", () => {
     expect(screen.getByLabelText("Nombre")).toHaveValue("");
   });
 
-  it("isolates new and existing drafts across category intents", async () => {
-    const categories = [category, secondCategory];
-    const draftLoad = vi.fn(async () => undefined);
-    const draftSetStatus = vi.fn();
-    const renderWithIntent = (rr: ReturnType<typeof render>["rerender"], id: number | null, token: number) => rr(<CategorySettingsPanels categories={categories} rules={[]} load={draftLoad} setStatus={draftSetStatus} showRules={false} categoryIntent={{id, token}} />);
-    const draftView = render(<CategorySettingsPanels categories={categories} rules={[]} load={draftLoad} setStatus={draftSetStatus} showRules={false} categoryIntent={{id: null, token: 1}} />);
-    const draftName = await screen.findByLabelText("Nombre");
+  it("isolates new and edited drafts when switching categories", () => {
+    renderCategoryForm();
+    const draftName = screen.getByLabelText("Nombre");
     fireEvent.change(draftName, {target: {value: "Borrador nuevo"}});
-    renderWithIntent(draftView.rerender, category.id, 2);
-    await waitFor(() => expect(draftName).toHaveValue("Comida"));
-    renderWithIntent(draftView.rerender, secondCategory.id, 3);
-    await waitFor(() => expect(draftName).toHaveValue("Hogar"));
-    renderWithIntent(draftView.rerender, category.id, 4);
-    await waitFor(() => expect(draftName).toHaveValue("Comida"));
-    renderWithIntent(draftView.rerender, null, 5);
-    await waitFor(() => expect(draftName).toHaveValue("Borrador nuevo"));
+    fireEvent.click(screen.getByRole("button", {name: "Comida"}));
+    expect(draftName).toHaveValue("Comida");
+    fireEvent.change(draftName, {target: {value: "Comida editada"}});
+    fireEvent.click(screen.getByRole("button", {name: "Hogar"}));
+    expect(draftName).toHaveValue("Hogar");
+    fireEvent.click(screen.getByRole("button", {name: "Comida"}));
+    expect(draftName).toHaveValue("Comida editada");
+    fireEvent.click(screen.getByRole("button", {name: "Nueva categoría"}));
+    expect(draftName).toHaveValue("Borrador nuevo");
     expect(apiMock.createCategory).not.toHaveBeenCalled();
     expect(apiMock.updateCategory).not.toHaveBeenCalled();
   });
 
   it("keeps the catalog activation state when a draft is saved after a refresh", async () => {
-    const props = {rules: [], load: vi.fn(async () => undefined), setStatus: vi.fn(), showRules: false, categoryIntent: {id: category.id, token: 1}};
-    const {rerender} = render(<CategorySettingsPanels {...props} categories={[category]} />);
+    const props = {load: vi.fn(async () => undefined), setStatus: vi.fn()};
+    const {rerender} = render(<CategoryForm {...props} categories={[category]} />);
+    fireEvent.click(screen.getByRole("button", {name: "Comida"}));
     fireEvent.change(await screen.findByLabelText("Nombre"), {target: {value: "Comida editada"}});
     const inactive = {...category, active: false};
-    rerender(<CategorySettingsPanels {...props} categories={[inactive]} />);
+    rerender(<CategoryForm {...props} categories={[inactive]} />);
     apiMock.updateCategory.mockResolvedValue({ok: true, category: inactive});
     fireEvent.click(screen.getByRole("button", {name: "Guardar categoría"}));
     await waitFor(() => expect(props.load).toHaveBeenCalledOnce());
     expect(apiMock.updateCategory).toHaveBeenCalledWith(category.id, expect.objectContaining({name: "Comida editada", active: false}));
   });
 
-  it("keeps the active intent while a category save is pending", async () => {
+  it("keeps the current editor while a category save is pending", async () => {
     let completePending!: () => void;
     const pendingSetStatus = vi.fn();
     const pendingLoad = vi.fn(async () => undefined);
     apiMock.createCategory.mockImplementationOnce(() => new Promise((resolve) => {
       completePending = () => resolve({ok: true, category: {...category, id: 8, name: "Nueva", display_name: "Nueva"}});
     }));
-    const pendingProps = {categories: [category], rules: [], load: pendingLoad, setStatus: pendingSetStatus, showRules: false};
-    const pendingView = render(<CategorySettingsPanels {...pendingProps} categoryIntent={{id: null, token: 1}} />);
+    renderCategoryForm(pendingLoad, pendingSetStatus);
     const pendingName = await screen.findByLabelText("Nombre");
     fireEvent.change(pendingName, {target: {value: "Nueva"}});
     fireEvent.click(screen.getByRole("button", {name: "Guardar categoría"}));
     await waitFor(() => expect(apiMock.createCategory).toHaveBeenCalledOnce());
-    pendingView.rerender(<CategorySettingsPanels {...pendingProps} categoryIntent={{id: category.id, token: 2}} />);
+    fireEvent.click(screen.getByRole("button", {name: "Comida"}));
     expect(pendingName).toBeDisabled();
     expect(pendingName).toHaveValue("Nueva");
     expect(pendingSetStatus).toHaveBeenCalledWith("Espera a que termine el guardado de la categoría antes de cambiar de editor.");
@@ -1836,10 +1916,8 @@ describe("CategorySettingsPanels category form", () => {
     const editLoad = vi.fn(async () => undefined);
     const editSetStatus = vi.fn();
     apiMock.updateCategory.mockResolvedValue({ok: true, category: {...category, name: "Alimentación", display_name: "Alimentación"}});
-    render(<CategorySettingsPanels categories={[category]} rules={[]} load={editLoad} setStatus={editSetStatus} showRules={false} />);
-    const categoryRow = (await screen.findByText("Comida")).closest(".list-card") as HTMLElement | null;
-    if (!categoryRow) throw new Error("No se encontró la categoría para editar");
-    fireEvent.click(within(categoryRow).getByRole("button", {name: "Editar"}));
+    render(<CategoryForm categories={[category]} load={editLoad} setStatus={editSetStatus} />);
+    fireEvent.click(screen.getByRole("button", {name: "Comida"}));
     expect(await screen.findByRole("heading", {name: "Editar categoría"})).toBeInTheDocument();
     expect(await screen.findByLabelText("Nombre")).toHaveValue("Comida");
     expect(screen.getByLabelText("Tipo")).toHaveValue("expense");
@@ -1868,7 +1946,7 @@ describe("AutomationsView", () => {
   beforeEach(() => resetAutomationsScenario());
 
   it("renders rules and conflicts without removed Ollama/LLM controls and supports retry", async () => {
-    render(<AutomationsView categories={[category]} accounts={[account]} showCategorySettings={false} showCategoryList={false} />);
+    render(<AutomationsView categories={[category]} accounts={[account]} />);
     expect(await screen.findByRole("heading", {name: "Reglas"})).toBeInTheDocument();
     expect(screen.queryByLabelText("IA para sugerencias")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Autoaplicar sugerencias de IA")).not.toBeInTheDocument();
@@ -1877,13 +1955,9 @@ describe("AutomationsView", () => {
     expect(screen.getByText("Supermercado ↔ Mercado")).toBeInTheDocument();
     expect(await screen.findByText("Supermercado → Comida")).toBeInTheDocument();
     expect(screen.getByRole("button", {name: "Probar"})).toBeInTheDocument();
-
-    resetAutomationsScenario();
-    render(<AutomationsView embedded categories={[category]} accounts={[account]} />);
-    expect(await screen.findByRole("button", {name: "Nueva categoría"})).toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: "Nueva categoría"})).not.toBeInTheDocument();
     expect(screen.getByRole("button", {name: "Nueva regla"})).toBeInTheDocument();
-    expect(screen.queryByLabelText("IA para sugerencias")).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", {name: "Reglas"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", {name: "Automatizaciones"})).not.toBeInTheDocument();
 
     resetAutomationsScenario();
     apiMock.categoryRules.mockRejectedValueOnce(new Error("Reglas fuera de línea"));
@@ -1914,14 +1988,13 @@ describe("AutomationsView", () => {
     const description = await screen.findByLabelText("Texto a reconocer");
     expect(description).toHaveFocus();
     expect(screen.getByLabelText("Coincidencia")).toBeVisible();
-    expect(screen.getByLabelText("Coincidencia")).toBeInTheDocument();
     expect(screen.getByLabelText("Cuenta (opcional)")).toHaveDisplayValue("Cualquier cuenta");
     expect(screen.getByLabelText("Importe mínimo")).toBeInTheDocument();
     expect(screen.getByLabelText("Importe máximo")).toBeInTheDocument();
 
     resetAutomationsScenario("/?tab=automations&focus=rules");
     render(<AutomationsView categories={[category]} accounts={[account]} />);
-    expect(await screen.findByRole("region", {name: "Categorías y reglas"})).toHaveFocus();
+    expect(await screen.findByRole("region", {name: "Reglas"})).toHaveFocus();
     expect(await screen.findByText("Supermercado → Comida")).toBeInTheDocument();
 
     resetAutomationsScenario("/?tab=automations&rule=3");
@@ -1934,8 +2007,8 @@ describe("AutomationsView", () => {
     resetAutomationsScenario("/?tab=settings&settings_section=classification&rule=3");
     const otherRule = {...rule, id: 5, description: "Mercado", category: secondCategory};
     apiMock.categoryRules.mockResolvedValue({rules: [rule, otherRule]});
-    const {rerender} = render(<AutomationsView categories={[category, secondCategory]} accounts={[account]} embedded showCategorySettings={false} showCategoryList={false} routeKey={window.location.href} />);
-    const renderAtRoute = (routeKey: string) => rerender(<AutomationsView categories={[category, secondCategory]} accounts={[account]} embedded showCategorySettings={false} showCategoryList={false} routeKey={routeKey} />);
+    const {rerender} = render(<AutomationsView categories={[category, secondCategory]} accounts={[account]} routeKey={window.location.href} />);
+    const renderAtRoute = (routeKey: string) => rerender(<AutomationsView categories={[category, secondCategory]} accounts={[account]} routeKey={routeKey} />);
     fireEvent.change(await screen.findByLabelText("Texto a reconocer"), {target: {value: "Borrador de Supermercado"}});
     window.history.replaceState({}, "", "/?tab=settings&settings_section=classification&rule=5");
     renderAtRoute(window.location.href);
@@ -1963,10 +2036,7 @@ describe("AutomationsView", () => {
     fireEvent.click(save);
     await waitFor(() => expect(apiMock.createCategoryRule).toHaveBeenCalledOnce());
     expect(form).toHaveAttribute("aria-busy", "true");
-    expect(save).toHaveAttribute("aria-disabled", "true");
-    expect(save).toHaveAttribute("aria-busy", "true");
-    expect(save).not.toBeDisabled();
-    expect(save).toHaveFocus();
+    expectPendingButton(save);
     expect(pendingDesc).toBeDisabled();
     fireEvent.click(save);
     expect(apiMock.createCategoryRule).toHaveBeenCalledOnce();
@@ -2017,14 +2087,38 @@ describe("AutomationsView", () => {
     })));
   });
 
-  it("keeps a confirmed rule edit and discards its old preview when reloading fails", async () => {
+  it.each([false, true])("shows the inactive rule account and requires an explicit replacement (listed: %s)", async (listed) => {
+    const inactive = {...account, active: false};
+    const active = {...account, id: 8, name: "Otra cuenta"};
+    apiMock.categoryRules.mockResolvedValueOnce({rules: [{...rule, account: inactive}]});
+    apiMock.updateCategoryRule.mockResolvedValueOnce({rule});
+    render(<AutomationsView categories={[category]} accounts={listed ? [inactive, active] : [active]}
+      routeKey="http://localhost/?rule=3" />);
+    const field = await screen.findByLabelText("Cuenta (opcional)");
+    expect(field).toHaveDisplayValue("Inactiva · Cuenta diaria");
+    expect(field).toHaveAccessibleDescription(/Elige otra o selecciona «Cualquier cuenta»/);
+    expect(within(field).getByRole("option", {name: active.name})).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("Texto a reconocer"), {target: {value: "Texto nuevo"}});
+    expect(screen.getByRole("button", {name: "Guardar regla"})).toBeDisabled();
+    fireEvent.submit(field.closest("form")!);
+    expect(apiMock.updateCategoryRule).not.toHaveBeenCalled();
+    fireEvent.change(field, {target: {value: ""}});
+    expect(field).toHaveDisplayValue("Cualquier cuenta");
+    fireEvent.click(screen.getByRole("button", {name: "Guardar regla"}));
+    await waitFor(() => expect(apiMock.updateCategoryRule).toHaveBeenCalledWith(rule.id,
+      expect.objectContaining({description: "Texto nuevo", account: ""})));
+    expect(apiMock.updateCategoryRule).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the confirmed edit after a failed reload without reopening the closed preview", async () => {
     apiMock.categoryRules.mockResolvedValueOnce({rules: [rule]}).mockRejectedValueOnce(new Error("Sin respuesta"));
     apiMock.previewCategoryRule.mockResolvedValueOnce({result: {transactions: 1, bank_rows: 0, csv_rows: 0, changes: 1, total: 1, examples: []}});
     apiMock.updateCategoryRule.mockResolvedValueOnce({rule: {...rule, description: "Mercado nuevo"}});
-    render(<AutomationsView categories={[category]} showCategorySettings={false} showCategoryList={false} routeKey="http://localhost/?focus=rules" />);
+    render(<AutomationsView categories={[category]} routeKey="http://localhost/?focus=rules" />);
     fireEvent.click(await screen.findByRole("button", {name: "Probar"}));
     expect(await screen.findByRole("button", {name: "Aplicar cambios"})).toBeEnabled();
     fireEvent.click(screen.getByRole("button", {name: "Cerrar vista previa"}));
+    expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByRole("button", {name: "Editar"}));
     fireEvent.change(screen.getByLabelText("Texto a reconocer"), {target: {value: "Mercado nuevo"}});
     fireEvent.click(screen.getByRole("button", {name: "Guardar regla"}));
@@ -2110,7 +2204,7 @@ describe("AutomationsView", () => {
     expect(apiMock.createCategoryRule.mock.calls[0][0]).not.toHaveProperty("is_admin");
   });
 
-  it("previews and applies rules and displays partial undo results", async () => {
+  it("retains a completed history undo after remount", async () => {
     let historyItem: CategoryRuleApplication = {
       id: 17,
       rule_id: 3,
@@ -2184,7 +2278,7 @@ describe("AutomationsView", () => {
     expect(screen.getByRole("button", {name: "Probar"})).toBeEnabled();
   });
 
-  it("removes the previous apply action immediately while a new preview is pending", async () => {
+  it("closes the first preview and disables apply for a second result with no changes", async () => {
     let finish!: (value: unknown) => void;
     const result = {transactions: 1, bank_rows: 0, csv_rows: 0, changes: 1, total: 1, examples: []};
     apiMock.previewCategoryRule.mockResolvedValueOnce({result})
@@ -2194,6 +2288,7 @@ describe("AutomationsView", () => {
     fireEvent.click(test);
     expect(await screen.findByRole("button", {name: "Aplicar cambios"})).toBeEnabled();
     fireEvent.click(screen.getByRole("button", {name: "Cerrar vista previa"}));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(test).toHaveFocus();
     fireEvent.click(test);
     expect(screen.queryByRole("button", {name: "Aplicar cambios"})).not.toBeInTheDocument();
@@ -2220,18 +2315,15 @@ describe("AutomationsView", () => {
     expect(apiMock.applyCategoryRule).not.toHaveBeenCalled();
   });
 
-  it("locks pending previews and prevents applying a rule with zero changes", async () => {
+  it("locks pending previews, shows two changes and handles a failed second preview", async () => {
     let finishPreview!: (value: {ok: true; result: {transactions: number; bank_rows: number; csv_rows: number; total: number; changes: number; already_categorized: number; examples: Array<{description: string; amount: string}>}}) => void;
     apiMock.previewCategoryRule.mockImplementationOnce(() => new Promise((resolve) => {finishPreview = resolve;}));
     render(<AutomationsView categories={[category]} accounts={[account]} />);
-    await screen.findByRole("heading", {name: "Automatizaciones"});
+    await screen.findByRole("heading", {name: "Reglas"});
     const previewButton = await screen.findByRole("button", {name: "Probar"});
     previewButton.focus();
     fireEvent.click(previewButton);
-    expect(previewButton).toHaveAttribute("aria-disabled", "true");
-    expect(previewButton).toHaveAttribute("aria-busy", "true");
-    expect(previewButton).not.toBeDisabled();
-    expect(previewButton).toHaveFocus();
+    expectPendingButton(previewButton);
     fireEvent.click(previewButton);
     expect(apiMock.previewCategoryRule).toHaveBeenCalledOnce();
     finishPreview({ok: true, result: {transactions: 1, bank_rows: 1, csv_rows: 1, total: 3, changes: 2, already_categorized: 1, examples: [{description: "Supermercado", amount: ""}]}});
@@ -2253,7 +2345,7 @@ describe("AutomationsView", () => {
 
   it("shares the undo lock between the current result and its history row", async () => {
     const applied = {application_id: 17, transactions: 1, bank_rows: 0, csv_rows: 0, total: 1};
-    apiMock.previewCategoryRule.mockResolvedValueOnce({result: {...applied, changes: 1, already_categorized: 0, examples: []}});
+    apiMock.previewCategoryRule.mockResolvedValueOnce({result: {...applied, impact_version: "c".repeat(64), changes: 1, already_categorized: 0, examples: []}});
     apiMock.applyCategoryRule.mockResolvedValueOnce({result: applied});
     apiMock.categoryRuleApplications.mockResolvedValueOnce({applications: [], next_offset: null}).mockResolvedValue({
       applications: [{...applied, id: 17, rule_id: rule.id, rule_description: "Compra del mes",
@@ -2268,6 +2360,7 @@ describe("AutomationsView", () => {
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", {name: "Aplicar cambios"}));
     const history = (await screen.findByText("Compra del mes")).closest<HTMLElement>(".list-card")!;
     const result = (await screen.findByRole("heading", {name: "Regla aplicada"})).closest<HTMLElement>(".panel")!;
+    expect(apiMock.applyCategoryRule).toHaveBeenCalledWith(rule.id, "c".repeat(64));
     const undoHere = within(result).getByRole("button", {name: "Deshacer aplicación"});
     const undoInHistory = within(history).getByRole("button", {name: "Deshacer aplicación"});
     fireEvent.click(undoInHistory);
@@ -2282,22 +2375,20 @@ describe("AutomationsView", () => {
 
   it("locks pending undo and allows retry after failure", async () => {
     let rejectUndo!: (reason: Error) => void;
-    apiMock.previewCategoryRule.mockResolvedValueOnce({ok: true, result: {transactions: 1, bank_rows: 1, csv_rows: 1, total: 3, changes: 2, already_categorized: 1, examples: [{description: "Supermercado", amount: ""}]}});
+    apiMock.previewCategoryRule.mockResolvedValueOnce({ok: true, result: {impact_version: "d".repeat(64), transactions: 1, bank_rows: 1, csv_rows: 1, total: 3, changes: 2, already_categorized: 1, examples: [{description: "Supermercado", amount: ""}]}});
     apiMock.applyCategoryRule.mockResolvedValueOnce({ok: true, result: {application_id: 7, transactions: 1, bank_rows: 1, csv_rows: 1, total: 3}});
     apiMock.undoCategoryRule.mockImplementationOnce(() => new Promise((_, reject) => {rejectUndo = reject;})).mockResolvedValueOnce({ok: true, partial: false});
     render(<AutomationsView categories={[category]} accounts={[account]} />);
-    await screen.findByRole("heading", {name: "Automatizaciones"});
+    await screen.findByRole("heading", {name: "Reglas"});
     const undoPreviewBtn = await screen.findByRole("button", {name: "Probar"});
     fireEvent.click(undoPreviewBtn);
     fireEvent.click(await screen.findByRole("button", {name: "Aplicar cambios"}));
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", {name: "Aplicar cambios"}));
     const undoButton = await screen.findByRole("button", {name: "Deshacer aplicación"});
+    expect(apiMock.applyCategoryRule).toHaveBeenCalledWith(rule.id, "d".repeat(64));
     undoButton.focus();
     fireEvent.click(undoButton);
-    expect(undoButton).toHaveAttribute("aria-disabled", "true");
-    expect(undoButton).toHaveAttribute("aria-busy", "true");
-    expect(undoButton).not.toBeDisabled();
-    expect(undoButton).toHaveFocus();
+    expectPendingButton(undoButton);
     fireEvent.click(undoButton);
     expect(apiMock.undoCategoryRule).toHaveBeenCalledOnce();
     rejectUndo(new Error("Undo fuera de línea."));
@@ -2311,12 +2402,12 @@ describe("AutomationsView", () => {
     expect(undoPreviewBtn).toHaveFocus();
   });
 
-  it("confirms rule application and handles deletion and remount history", async () => {
+  it("blocks zero changes, applies a new preview, partially undoes it and deletes the rule", async () => {
     apiMock.previewCategoryRule.mockResolvedValueOnce({ok: true, result: {transactions: 1, bank_rows: 0, csv_rows: 0, total: 1, changes: 0, already_categorized: 1, examples: [{description: "Ya clasificado", amount: ""}]}});
     apiMock.applyCategoryRule.mockResolvedValueOnce({ok: true, result: {application_id: 7, transactions: 1, bank_rows: 1, csv_rows: 1, total: 3}});
     apiMock.undoCategoryRule.mockResolvedValueOnce({ok: true, partial: true});
     render(<AutomationsView categories={[category]} accounts={[account]} />);
-    expect(await screen.findByRole("heading", {name: "Automatizaciones"})).toBeInTheDocument();
+    expect(await screen.findByRole("heading", {name: "Reglas"})).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", {name: "Probar"}));
     const previewApply = await screen.findByRole("button", {name: "Aplicar cambios"});
     expect(previewApply).toBeDisabled();
@@ -2325,11 +2416,12 @@ describe("AutomationsView", () => {
     expect(await screen.findByRole("dialog")).toBeVisible();
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", {name: "Cancelar"}));
     expect(apiMock.deleteCategoryRule).not.toHaveBeenCalled();
-    apiMock.previewCategoryRule.mockResolvedValueOnce({ok: true, result: {transactions: 1, bank_rows: 1, csv_rows: 1, total: 3, changes: 2, already_categorized: 1, examples: [{description: "Supermercado", amount: ""}]}});
+    apiMock.previewCategoryRule.mockResolvedValueOnce({ok: true, result: {impact_version: "e".repeat(64), transactions: 1, bank_rows: 1, csv_rows: 1, total: 3, changes: 2, already_categorized: 1, examples: [{description: "Supermercado", amount: ""}]}});
     fireEvent.click(await screen.findByRole("button", {name: "Probar"}));
     fireEvent.click(await screen.findByRole("button", {name: "Aplicar cambios"}));
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", {name: "Aplicar cambios"}));
     fireEvent.click(await screen.findByRole("button", {name: "Deshacer aplicación"}));
+    expect(apiMock.applyCategoryRule).toHaveBeenCalledWith(rule.id, "e".repeat(64));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Deshecha parcialmente"));
     fireEvent.click(screen.getByRole("button", {name: "Eliminar"}));
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", {name: "Eliminar regla"}));

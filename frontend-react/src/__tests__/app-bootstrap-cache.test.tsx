@@ -80,10 +80,12 @@ describe("bootstrap stale-while-revalidate", () => {
     apiMock.options.mockResolvedValue(initialOptions);
     const optionsHook = renderHook(() => useAppBootstrap());
     await act(async () => { await optionsHook.result.current.ensureOptions(); });
+    expect(optionsHook.result.current.options).toEqual(initialOptions);
+    expect(apiMock.options).toHaveBeenCalledOnce();
     apiMock.options.mockResolvedValue(refreshedOptions);
     await act(async () => { await optionsHook.result.current.reload(); });
     expect(optionsHook.result.current.options).toEqual(refreshedOptions);
-    expect(apiMock.options.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(apiMock.options).toHaveBeenCalledTimes(2);
     optionsHook.unmount();
   });
 

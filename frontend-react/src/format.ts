@@ -40,7 +40,7 @@ function formatters(): LocaleFormatters {
       civilDate: new Intl.DateTimeFormat(intl, {...dateFields, timeZone: "UTC"}),
       month: new Intl.DateTimeFormat(intl, {month: "long", year: "numeric"}),
       shortDateTime: new Intl.DateTimeFormat(intl, {dateStyle: "short", timeStyle: "short"}),
-      dateTime: new Intl.DateTimeFormat(intl),
+      dateTime: new Intl.DateTimeFormat(intl, {dateStyle: "short", timeStyle: "medium"}),
     };
     formatterCache.set(intl, cached);
   }
@@ -108,10 +108,7 @@ export const formatMonth = (value: string) => {
 };
 
 export const formatDateTimeShort = (value: Date) => formatters().shortDateTime.format(value);
-export const formatDateTime = (value: Date) => new Intl.DateTimeFormat(getIntlLocale(), {
-  dateStyle: "short",
-  timeStyle: "medium",
-}).format(value);
+export const formatDateTime = (value: Date) => formatters().dateTime.format(value);
 
 export const dateInputValue = (date: Date) => {
   const year = date.getFullYear();

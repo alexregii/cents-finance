@@ -1,4 +1,4 @@
-import {act, cleanup, fireEvent, render, renderHook, screen, waitFor} from "@testing-library/react";
+import {act, cleanup, fireEvent, render, renderHook, screen, waitFor, within} from "@testing-library/react";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {useAppNavigation} from "../app/hooks/useAppNavigation";
 import {useMoreSheet} from "../app/hooks/useMoreSheet";
@@ -15,7 +15,6 @@ import {MoreSheet} from "../app/shell/MoreSheet";
 describe("app architecture", () => {
   beforeEach(() => {
     window.history.replaceState({}, "", "/");
-    vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   });
 
   afterEach(() => {
@@ -62,9 +61,13 @@ describe("app architecture", () => {
       reload: vi.fn(async () => undefined),
     } as unknown as SectionRuntime;
     await sectionDefinitions[0].action.onClick(runtime);
+    expect(runtime.openNewMovement).toHaveBeenCalledOnce();
+    expect(runtime.reload).not.toHaveBeenCalled();
     await sectionDefinitions[2].action.onClick(runtime);
     expect(runtime.navigate).toHaveBeenCalledWith("review", {search: new URLSearchParams("focus=csv-import")});
+    expect(runtime.reload).not.toHaveBeenCalled();
     await sectionDefinitions[4].action.onClick(runtime);
+    expect(runtime.reload).toHaveBeenCalledOnce();
     await sectionDefinitions[5].action.onClick(runtime);
     expect(runtime.openNewMovement).toHaveBeenCalledOnce();
     expect(runtime.reload).toHaveBeenCalledOnce();
@@ -72,12 +75,15 @@ describe("app architecture", () => {
 
     window.history.replaceState({}, "", "/?tab=settings&action=new-expense&focus=bank");
     const onNavigate = vi.fn();
-    const navHook = renderHook(({ready}) => useAppNavigation({ready, onNavigate, onOpenNewMovement: onNavigate}), {initialProps: {ready: false}});
+    const onOpenNewMovement = vi.fn();
+    const navHook = renderHook(({ready}) => useAppNavigation({ready, onNavigate, onOpenNewMovement}), {initialProps: {ready: false}});
     expect(navHook.result.current.activeTab).toBe("settings");
+    expect(onOpenNewMovement).not.toHaveBeenCalled();
     navHook.rerender({ready: true});
     await waitFor(() => expect(navHook.result.current.activeTab).toBe("review"));
     expect(navHook.result.current.newMovementToken).toBe(1);
-    expect(onNavigate).toHaveBeenCalledOnce();
+    expect(onOpenNewMovement).toHaveBeenCalledOnce();
+    expect(onNavigate).not.toHaveBeenCalled();
     expect(new URLSearchParams(window.location.search).get("tab")).toBe("review");
     navHook.unmount();
 
@@ -161,10 +167,11 @@ describe("app architecture", () => {
         onLogout={vi.fn()}
       />
     </>);
-    const header = screen.getByRole("banner");
-    expect(header.querySelector(".app-privacy-trigger")).toBeNull();
-    expect(document.getElementById("desktop-rail")?.textContent).not.toContain("Ocultar importes");
-    const privacyButton = screen.getByRole("button", {name: "Ocultar importes"});
+    const privacy = {name: "Ocultar importes"};
+    expect(within(screen.getByRole("banner")).queryByRole("button", privacy)).toBeNull();
+    expect(within(screen.getByRole("complementary")).queryByRole("button", privacy)).toBeNull();
+    const privacyButton = screen.getByRole("button", privacy);
+    expect(screen.getByRole("dialog", {name: "Más secciones"})).toContainElement(privacyButton);
     expect(privacyButton).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(privacyButton);
     expect(close).toHaveBeenCalledOnce();

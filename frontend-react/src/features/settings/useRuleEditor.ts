@@ -11,7 +11,7 @@ import type {CategoryRule} from "./types";
 type Editor = {id: number | null; form: CategoryRuleFormValues; open: boolean; error?: string; notice?: string};
 
 export function useRuleEditor({
-  rules, load, setStatus, showRules = true, openRule = false, openRuleList, selectedRuleId = null, newRuleRoute,
+  rules, accounts = [], load, setStatus, openRule = false, openRuleList, selectedRuleId = null, newRuleRoute,
 }: CategorySettingsPanelsProps) {
   const [editor, setEditor] = useState<Editor>({id: null, form: emptyRule, open: openRule});
   const [saving, save, isSaving] = useAsyncAction();
@@ -19,6 +19,9 @@ export function useRuleEditor({
   const drafts = useRef<RuleDrafts>(new Map());
   const {id, form, open} = editor;
   const key = id ?? "new";
+  const accountUnavailable = !!form.account && !accounts.some((item) => item.active && String(item.id) === form.account);
+  const previousAccount = accountUnavailable && (accounts.find((item) => String(item.id) === form.account)
+    ?? rules.find((item) => item.id === id)?.account);
 
   const onSavedElsewhere = useEffectEvent((saved: number | "new", submitted: CategoryRuleFormValues) => {
     const matches = sameCategoryRuleDraft(drafts.current.get(saved), submitted);
@@ -34,7 +37,6 @@ export function useRuleEditor({
   });
 
   useLayoutEffect(() => {
-    if (!showRules) return;
     const restored = restoreCategoryRuleDrafts();
     const draft = restored.get("new");
     if (draft && !drafts.current.has("new")) {
@@ -43,7 +45,7 @@ export function useRuleEditor({
     }
     drafts.current = restored;
     return watchRuleDrafts(restored, onSavedElsewhere, () => setEditor({id: null, form: emptyRule, open: false}));
-  }, [showRules]);
+  }, []);
 
   const edit = (rule: CategoryRule) => {
     setEditor({id: rule.id, form: drafts.current.get(rule.id) ?? ruleFormValues(rule), open: true});
@@ -69,8 +71,8 @@ export function useRuleEditor({
     }
   });
   useEffect(() => {
-    if (showRules) followRoute();
-  }, [showRules, openRule, openRuleList, selectedRuleId, newRuleRoute]);
+    followRoute();
+  }, [openRule, openRuleList, selectedRuleId, newRuleRoute]);
 
   const toggle = () => {
     if (isSaving()) return;
@@ -83,6 +85,7 @@ export function useRuleEditor({
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (accountUnavailable) return;
     const submitted = event.currentTarget;
     submitted.querySelector<HTMLButtonElement>("button[type=submit]")?.focus({preventScroll: true});
     return save(async () => {
@@ -105,5 +108,6 @@ export function useRuleEditor({
     });
   };
 
-  return {...editor, saving, lastSavedId, edit, toggle, change, submit};
+  const accountName = previousAccount && String(previousAccount.id) === form.account ? previousAccount.name : undefined;
+  return {...editor, accountUnavailable, accountName, saving, lastSavedId, edit, toggle, change, submit};
 }

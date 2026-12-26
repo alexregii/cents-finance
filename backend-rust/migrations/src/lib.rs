@@ -52,16 +52,6 @@ impl ConnectionPolicy {
             synchronous,
         }
     }
-
-    fn synchronous_number(&self) -> i64 {
-        match self.synchronous {
-            "OFF" => 0,
-            "NORMAL" => 1,
-            "FULL" => 2,
-            "EXTRA" => 3,
-            _ => unreachable!("policy only accepts supported synchronous values"),
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -181,18 +171,15 @@ fn migrate_with_policy(
         connection
             .busy_timeout(DJANGO_BUSY_TIMEOUT)
             .map_err(sqlite_error)?;
-        let blank = is_empty_database(connection)?;
-        if blank {
+        if is_empty_database(connection)? {
             configure_new_database(connection, policy)?;
         }
         connection
             .pragma_update(None, "foreign_keys", "OFF")
-            .map_err(sqlite_error)?;
-        Ok(blank)
+            .map_err(sqlite_error)
     })();
-    match preparation {
-        Ok(_) => {}
-        Err(error) => return restore_caller_pragmas(connection, caller_pragmas, Err(error)),
+    if let Err(error) = preparation {
+        return restore_caller_pragmas(connection, caller_pragmas, Err(error));
     }
     let transaction_result = connection.transaction_with_behavior(TransactionBehavior::Immediate);
     if transaction_result.is_err() {
@@ -215,7 +202,7 @@ fn pragma_i64(connection: &Connection, pragma: &str) -> Result<i64, String> {
 fn is_empty_database(connection: &Connection) -> Result<bool, String> {
     let count: i64 = connection
         .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type IN ('table','index','view','trigger') AND name NOT LIKE 'sqlite_%'",
+            "SELECT COUNT(*) FROM sqlite_master WHERE type IN ('table','index','view','trigger') AND name NOT GLOB 'sqlite_*'",
             [],
             |row| row.get(0),
         )
@@ -241,10 +228,7 @@ fn configure_new_database(
         ));
     }
     connection
-        .execute_batch(&format!(
-            "PRAGMA synchronous = {}",
-            policy.synchronous_number()
-        ))
+        .execute_batch(&format!("PRAGMA synchronous = {}", policy.synchronous))
         .map_err(sqlite_error)
 }
 
@@ -297,7 +281,9 @@ fn initialize_empty(
         transaction.execute_batch(sql).map_err(sqlite_error)?;
     }
     insert_initial_data(transaction, initial)?;
-    insert_full_migration_history(transaction, framework)?;
+    for key in &framework.plan {
+        record_migration(transaction, key)?;
+    }
     let applied = framework.plan.iter().cloned().collect();
     validate_current_schema(transaction, 26, &applied, history, framework, latest)?;
     ensure_integrity(transaction)
@@ -311,14 +297,7 @@ fn migrate_locked(
     framework: &FrameworkCatalog,
 ) -> Result<MigrationOutcome, String> {
     validate_catalog(history, initial, framework)?;
-    let object_count: i64 = transaction
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type IN ('table','index','view','trigger') AND name NOT LIKE 'sqlite_%'",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(sqlite_error)?;
-    if object_count == 0 {
+    if is_empty_database(transaction)? {
         initialize_empty(transaction, history, latest, initial, framework)?;
         return Ok(MigrationOutcome::Initialized);
     }
@@ -401,29 +380,16 @@ fn migrate_locked(
                 }
                 let previous = &versions[target - 1];
                 apply_schema_delta(transaction, &previous.objects, &expected.objects, 0, &key.1)?;
-                match (app, key.1.as_str()) {
-                    ("contenttypes", "0002_remove_content_type_name") => {}
-                    ("auth", "0011_update_proxy_permissions") => {
-                        update_proxy_permissions(transaction, &framework.proxies)?;
-                    }
-                    _ => {}
-                }
                 app_versions.insert(app.to_string(), target);
             }
         }
-        transaction
-            .execute(
-                "INSERT INTO django_migrations(app,name,applied) VALUES (?1,?2,strftime('%Y-%m-%d %H:%M:%f','now'))",
-                params![key.0, key.1],
-            )
-            .map_err(sqlite_error)?;
+        record_migration(transaction, key)?;
         applied.insert(key.clone());
     }
     if ledger_version != TARGET_VERSION || applied.len() != framework.plan.len() {
         return Err("El plan Django no alcanzó todas las migraciones objetivo.".into());
     }
     insert_initial_data(transaction, initial)?;
-    let applied = framework.plan.iter().cloned().collect();
     validate_current_schema(
         transaction,
         ledger_version,
@@ -486,38 +452,30 @@ fn apply_schema_delta(
             ));
         }
     }
+    let index_exists = |name: &str| {
+        transaction
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name=?1)",
+                [name],
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(sqlite_error)
+    };
     for (name, (kind, _, old_sql)) in &old {
         if kind == "index"
             && new
                 .get(name)
                 .is_none_or(|(new_kind, _, new_sql)| new_kind != "index" || new_sql != old_sql)
+            && index_exists(name)?
         {
-            let exists: bool = transaction
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name=?1)",
-                    [name],
-                    |row| row.get(0),
-                )
+            transaction
+                .execute_batch(&format!("DROP INDEX {}", quote_identifier(name)))
                 .map_err(sqlite_error)?;
-            if exists {
-                transaction
-                    .execute_batch(&format!("DROP INDEX {}", quote_identifier(name)))
-                    .map_err(sqlite_error)?;
-            }
         }
     }
     for (name, (kind, _, sql)) in &new {
-        if kind == "index" {
-            let exists: bool = transaction
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name=?1)",
-                    [name],
-                    |row| row.get(0),
-                )
-                .map_err(sqlite_error)?;
-            if !exists {
-                transaction.execute_batch(sql).map_err(sqlite_error)?;
-            }
+        if kind == "index" && !index_exists(name)? {
+            transaction.execute_batch(sql).map_err(sqlite_error)?;
         }
     }
     Ok(())
@@ -544,16 +502,9 @@ fn rebuild_table(
 
     let old_columns = column_names(transaction, table)?;
     let new_columns = column_names(transaction, &temporary)?;
-    let common = new_columns
-        .iter()
-        .filter(|column| old_columns.contains(*column))
-        .cloned()
-        .collect::<Vec<_>>();
-    let added = new_columns
-        .iter()
-        .filter(|column| !old_columns.contains(*column))
-        .cloned()
-        .collect::<Vec<_>>();
+    let (mut destinations, added): (Vec<_>, Vec<_>) = new_columns
+        .into_iter()
+        .partition(|column| old_columns.contains(column));
     let old_count: i64 = transaction
         .query_row(
             &format!("SELECT COUNT(*) FROM {}", quote_identifier(table)),
@@ -561,12 +512,11 @@ fn rebuild_table(
             |row| row.get(0),
         )
         .map_err(sqlite_error)?;
-    if old_count > 0 && common.is_empty() {
+    if old_count > 0 && destinations.is_empty() {
         return Err(format!("No hay columnas comunes para preservar {table}."));
     }
 
-    let mut destinations = common.clone();
-    let mut expressions = common
+    let mut expressions = destinations
         .iter()
         .map(|column| quote_identifier(column))
         .collect::<Vec<_>>();
@@ -574,8 +524,17 @@ fn rebuild_table(
         let default = added_column_default(target_version, table, &column).ok_or_else(|| {
             format!("Falta el valor histórico de {table}.{column} al aplicar la migración {target_version:04}.")
         })?;
-        destinations.push(column.clone());
+        destinations.push(column);
         expressions.push(default.to_string());
+    }
+    // Seed the copy before inserting rows so deleted IDs stay reserved even for an empty table.
+    if target_sql.contains("AUTOINCREMENT") {
+        transaction
+            .execute(
+                "INSERT INTO main.sqlite_sequence(name, seq) SELECT ?1, seq FROM main.sqlite_sequence WHERE name=?2",
+                params![temporary, table],
+            )
+            .map_err(sqlite_error)?;
     }
     if old_count > 0 {
         let sql = format!(
@@ -706,18 +665,16 @@ fn insert_initial_data(transaction: &Transaction<'_>, initial: &InitialData) -> 
     Ok(())
 }
 
-fn insert_full_migration_history(
+fn record_migration(
     transaction: &Transaction<'_>,
-    framework: &FrameworkCatalog,
+    (app, name): &MigrationKey,
 ) -> Result<(), String> {
-    for (app, name) in &framework.plan {
-        transaction
-            .execute(
-                "INSERT INTO django_migrations(app,name,applied) VALUES (?1,?2,strftime('%Y-%m-%d %H:%M:%f','now'))",
-                params![app, name],
-            )
-            .map_err(sqlite_error)?;
-    }
+    transaction
+        .execute(
+            "INSERT INTO django_migrations(app,name,applied) VALUES (?1,?2,strftime('%Y-%m-%d %H:%M:%f','now'))",
+            params![app, name],
+        )
+        .map_err(sqlite_error)?;
     Ok(())
 }
 
@@ -744,7 +701,6 @@ fn validate_catalog(
     if nodes.len() != framework.graph.len()
         || plan.len() != framework.plan.len()
         || plan != nodes.keys().cloned().collect()
-        || framework.plan.len() != nodes.len()
     {
         return Err(
             "El catálogo del grafo Django contiene migraciones duplicadas o incompletas.".into(),
@@ -774,7 +730,6 @@ fn validate_catalog(
         .map(|v| ("ledger".into(), v.migration.clone()))
         .collect::<Vec<MigrationKey>>();
     if ledger.len() != TARGET_VERSION
-        || ledger.iter().any(|key| !nodes.contains_key(key))
         || framework
             .plan
             .iter()
@@ -877,12 +832,6 @@ fn ledger_version(applied: &BTreeSet<MigrationKey>, history: &History) -> Result
     for (i, entry) in history.versions.iter().enumerate() {
         let key = ("ledger".to_string(), entry.migration.clone());
         if applied.contains(&key) {
-            if i != version {
-                return Err(format!(
-                    "Historial ledger con huecos antes de {}.",
-                    entry.migration
-                ));
-            }
             version += 1;
         } else if history.versions[i + 1..]
             .iter()
@@ -907,9 +856,6 @@ fn framework_app_versions(
         for version in versions.iter().skip(1) {
             let key = (app.clone(), version.migration.clone().unwrap());
             if applied.contains(&key) {
-                if version.version != count + 1 {
-                    return Err(format!("Historial con huecos en {app}."));
-                }
                 count += 1;
             } else if versions.iter().skip(version.version + 1).any(|later| {
                 later
@@ -969,7 +915,7 @@ fn validate_current_schema(
     let expected = object_map(&expected);
     let mut stmt = connection.prepare(
         "SELECT type,name,tbl_name,sql FROM sqlite_master WHERE sql IS NOT NULL AND type IN ('table','index','trigger') AND
-         (tbl_name LIKE 'ledger_%' OR tbl_name LIKE 'auth_%' OR tbl_name IN ('django_migrations','django_content_type','django_admin_log','django_session')) ORDER BY type,name"
+         (tbl_name LIKE 'ledger!_%' ESCAPE '!' OR tbl_name LIKE 'auth!_%' ESCAPE '!' OR tbl_name IN ('django_migrations','django_content_type','django_admin_log','django_session')) ORDER BY type,name"
     ).map_err(sqlite_error)?;
     let actual = stmt
         .query_map([], |r| {
@@ -1027,17 +973,6 @@ fn validate_current_schema(
         }
     }
     Ok(())
-}
-
-fn update_proxy_permissions(
-    _tx: &Transaction<'_>,
-    proxies: &[serde_json::Value],
-) -> Result<(), String> {
-    if proxies.is_empty() {
-        Ok(())
-    } else {
-        Err("Django 5.2.15 tiene proxies, pero no hay una transformación proxy compatible.".into())
-    }
 }
 
 fn ensure_integrity(connection: &Connection) -> Result<(), String> {

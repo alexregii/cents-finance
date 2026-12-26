@@ -1,5 +1,6 @@
 use super::http::{self, failure};
 use super::multipart::{MAX_ARCHIVE_BYTES, read_archive, upload_boundary};
+use super::runtime_download_routes::media_root;
 use super::{HttpResponse, RouteInput, reply_with_headers};
 use crate::server::RoutePolicy;
 use crate::server::routing::{READ, Route, WRITE, api};
@@ -49,12 +50,12 @@ pub(super) const ROUTES: &[Route] = &[
 ];
 
 fn recovery_status(RouteInput { database, .. }: RouteInput<'_>) -> HttpResponse {
-    let (base, _, _) = paths(database);
+    let base = base_dir(database);
     let recovery = base.join("data/recovery");
     if fs::create_dir_all(&recovery).is_err() {
         return failure(500, "No se pudo leer el estado de recuperación.");
     }
-    recovery_status_without_request(database)
+    recovery_status_without_request(&base, &backup_destination(&base))
 }
 
 fn create_manual_backup(RouteInput { database, .. }: RouteInput<'_>) -> HttpResponse {
@@ -64,26 +65,33 @@ fn create_manual_backup(RouteInput { database, .. }: RouteInput<'_>) -> HttpResp
             "Las copias de seguridad están desactivadas en la demo.",
         );
     }
-    let (base, database, media) = paths(database);
+    let base = base_dir(database);
     let config = BackupConfig {
-        base_dir: base.clone(),
-        destination: base.join("backups"),
-        database_path: database,
-        media_root: media,
+        destination: backup_destination(&base),
+        base_dir: base,
+        database_path: database.to_owned(),
+        media_root: media_root(database),
     };
     let now = Utc::now().with_timezone(&backend_rust::ledger::calendar::zone());
     match create_backup(&config, "manual", now) {
-        Ok(_) => recovery_status_without_request(&config.database_path),
+        Ok(_) => recovery_status_without_request(&config.base_dir, &config.destination),
         Err(error @ backup_rust::BackupError::Attachment) => reply_with_headers(
             500,
             json!({"ok":false,"code":"backup_attachment","error":error.to_string()}),
             &[("Cache-Control", "no-store")],
         ),
-        Err(_) if operation_lock_status(&base).ok().flatten().is_some() => reply_with_headers(
-            503,
-            json!({"ok":false,"error":"La aplicación está en mantenimiento; inténtalo de nuevo."}),
-            &[("Cache-Control", "no-store")],
-        ),
+        Err(_)
+            if operation_lock_status(&config.base_dir)
+                .ok()
+                .flatten()
+                .is_some() =>
+        {
+            reply_with_headers(
+                503,
+                json!({"ok":false,"error":"La aplicación está en mantenimiento; inténtalo de nuevo."}),
+                &[("Cache-Control", "no-store")],
+            )
+        }
         Err(_) => reply_with_headers(
             500,
             json!({"ok":false,"error":"No se pudo crear la copia de seguridad."}),
@@ -92,9 +100,8 @@ fn create_manual_backup(RouteInput { database, .. }: RouteInput<'_>) -> HttpResp
     }
 }
 
-fn recovery_status_without_request(database: &Path) -> HttpResponse {
+fn recovery_status_without_request(base: &Path, destination: &Path) -> HttpResponse {
     // The Django POST returns the refreshed GET payload after creating a copy.
-    let (base, _, _) = paths(database);
     let recovery = base.join("data/recovery");
     let lock = read_operation_lock(&recovery);
     let status = if super::standalone() {
@@ -120,8 +127,8 @@ fn recovery_status_without_request(database: &Path) -> HttpResponse {
         json!({
             "ok":true,
             "demo_mode":super::auth_routes::demo_mode(),
-            "latest_backup":latest_backup(&base.join("backups")),
-            "backup_status":scheduled_backup_status(&base),
+            "latest_backup":latest_backup(destination),
+            "backup_status":scheduled_backup_status(base, destination),
             "restore":{"available":!super::standalone() && !super::auth_routes::demo_mode(),"status":status},
         }),
         &[("Cache-Control", "no-store")],
@@ -133,10 +140,9 @@ fn export_portable(
         database, context, ..
     }: RouteInput<'_>,
 ) -> HttpResponse {
-    let (_, database, media) = paths(database);
     let config = PortableExportConfig {
-        database_path: database,
-        media_root: media,
+        database_path: database.to_owned(),
+        media_root: media_root(database),
         user_id: context.authenticated_user.as_ref().map(|user| user.user_id),
         created_at: Utc::now()
             .with_timezone(&backend_rust::ledger::calendar::zone())
@@ -172,7 +178,7 @@ fn restore_preview(
     if super::auth_routes::demo_mode() {
         return super::reply(403, json!({"ok":false}));
     }
-    let (base, _, _) = paths(database);
+    let base = base_dir(database);
     if operation_lock_status(&base).ok().flatten().is_some() {
         return failure(
             503,
@@ -201,21 +207,15 @@ fn restore_preview(
     };
     let recovery = base.join("data/recovery");
     let staged = recovery.join("staged");
-    if let Err(error) = create_private_dir(&staged) {
-        if error.kind() != std::io::ErrorKind::AlreadyExists {
-            return failure(503, "No se pudo preparar el espacio de previsualización.");
-        }
-        if !staged.is_dir() {
-            return failure(503, "No se pudo preparar el espacio de previsualización.");
-        }
+    if let Err(error) = create_private_dir(&staged)
+        && (error.kind() != io::ErrorKind::AlreadyExists || !staged.is_dir())
+    {
+        return failure(503, "No se pudo preparar el espacio de previsualización.");
     }
-    let metadata = match fs::symlink_metadata(&staged) {
-        Ok(metadata) if !metadata.file_type().is_symlink() && metadata.is_dir() => metadata,
-        _ => {
-            return failure(503, "El espacio de previsualización no es seguro.");
-        }
-    };
-    let _ = metadata;
+    match fs::symlink_metadata(&staged) {
+        Ok(metadata) if !metadata.file_type().is_symlink() && metadata.is_dir() => (),
+        _ => return failure(503, "El espacio de previsualización no es seguro."),
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -227,14 +227,8 @@ fn restore_preview(
         }
     }
     let quota_lock = staged.join(".quota.lock");
-    let lock = match FileLock::acquire(&quota_lock) {
-        Ok(lock) => lock,
-        Err(_) => {
-            return failure(
-                503,
-                "No se pudo guardar la previsualización. Libera espacio e inténtalo de nuevo.",
-            );
-        }
+    let Ok(lock) = FileLock::acquire(&quota_lock) else {
+        return preview_storage_error();
     };
     let result = stage_archive(&base, &staged, &mut upload, size);
     drop(lock);
@@ -270,7 +264,7 @@ fn submit_restore(RouteInput { database, body, .. }: RouteInput<'_>) -> HttpResp
     {
         return failure(400, "Confirma escribiendo RESTAURAR.");
     }
-    let (base, _, _) = paths(database);
+    let base = base_dir(database);
     let recovery = base.join("data/recovery");
     let staged = recovery.join("staged");
     let archive = staged.join(format!("{token}.zip"));
@@ -424,30 +418,23 @@ fn inspect_archive(
     let declared = database_archive.size();
     let mut temporary = tempfile::NamedTempFile::new()
         .map_err(|_| "No se pudo inspeccionar la copia.".to_owned())?;
-    copy_declared_size(database_archive, &mut temporary, declared).map_err(|_| {
-        "La base de datos de la copia está dañada o no es SQLite válido.".to_owned()
-    })?;
+    const BAD_DATABASE: &str = "La base de datos de la copia está dañada o no es SQLite válido.";
+    copy_declared_size(database_archive, &mut temporary, declared).map_err(|_| BAD_DATABASE)?;
     let connection =
         cents_storage::open_with_flags(temporary.path(), OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(|_| {
-                "La base de datos de la copia está dañada o no es SQLite válido.".to_owned()
-            })?;
+            .map_err(|_| BAD_DATABASE)?;
     let check: String = connection
         .query_row("PRAGMA quick_check", [], |row| row.get(0))
-        .map_err(|_| {
-            "La base de datos de la copia está dañada o no es SQLite válido.".to_owned()
-        })?;
+        .map_err(|_| BAD_DATABASE)?;
     if check != "ok" {
         return Err("La base de datos de la copia está dañada.".into());
     }
     let mut statement = connection
         .prepare("SELECT name FROM sqlite_master WHERE type='table'")
-        .map_err(|_| {
-            "La base de datos de la copia está dañada o no es SQLite válido.".to_owned()
-        })?;
+        .map_err(|_| BAD_DATABASE)?;
     let tables: std::collections::HashSet<String> = statement
         .query_map([], |row| row.get(0))
-        .map_err(|_| "La base de datos de la copia está dañada o no es SQLite válido.".to_owned())?
+        .map_err(|_| BAD_DATABASE)?
         .filter_map(Result::ok)
         .collect();
     if !["django_migrations", "ledger_account", "ledger_transaction"]
@@ -555,30 +542,24 @@ fn stage_archive(
         .collect();
     let partial = staged.join(format!("{token}.part"));
     let destination = staged.join(format!("{token}.zip"));
-    let mut output = create_private_file(&partial).map_err(|_| {
+    let storage_error = || {
         (
             503,
             "No se pudo guardar la previsualización. Libera espacio e inténtalo de nuevo.".into(),
         )
-    })?;
+    };
+    let mut output = create_private_file(&partial).map_err(|_| storage_error())?;
     let written = upload
         .rewind()
         .and_then(|_| copy_declared_size(upload, &mut output, size))
         .and_then(|_| output.sync_all());
     drop(output);
-    if written.is_err() || operation_lock_status(base).ok().flatten().is_some() {
+    if written.is_err()
+        || operation_lock_status(base).ok().flatten().is_some()
+        || fs::rename(&partial, &destination).is_err()
+    {
         let _ = fs::remove_file(&partial);
-        return Err((
-            503,
-            "No se pudo guardar la previsualización. Libera espacio e inténtalo de nuevo.".into(),
-        ));
-    }
-    if fs::rename(&partial, &destination).is_err() {
-        let _ = fs::remove_file(&partial);
-        return Err((
-            503,
-            "No se pudo guardar la previsualización. Libera espacio e inténtalo de nuevo.".into(),
-        ));
+        return Err(storage_error());
     }
     Ok(token)
 }
@@ -701,6 +682,12 @@ fn publish_restore_request(
     let mut file = File::open(&canonical_archive).map_err(unavailable)?;
     let size = file.metadata().map_err(unavailable)?.len();
     inspect_archive(&mut file, size).map_err(|message| (400, message))?;
+    let publish_error = || {
+        (
+            503,
+            "No se pudo enviar la solicitud de restauración.".into(),
+        )
+    };
     let lock = recovery.join("operation.lock");
     create_private_dir(&lock).map_err(|error| {
         if error.kind() == std::io::ErrorKind::AlreadyExists {
@@ -709,64 +696,42 @@ fn publish_restore_request(
                 "La aplicación ya está realizando una operación de mantenimiento.".into(),
             )
         } else {
-            (
-                503,
-                "No se pudo enviar la solicitud de restauración.".into(),
-            )
+            publish_error()
         }
     })?;
     let part = recovery.join("restore-request.part");
     let mut owns_part = false;
     let result = (|| -> Result<(), (u16, String)> {
-        let marker = create_private_file(&lock.join("operation.json")).map_err(|_| {
-            (
-                503,
-                "No se pudo enviar la solicitud de restauración.".into(),
-            )
-        })?;
-        let mut marker = marker;
+        let mut marker =
+            create_private_file(&lock.join("operation.json")).map_err(|_| publish_error())?;
         marker
             .write_all(
                 r#"{"operation":"restore_request","message":"La restauración está pendiente."}"#
                     .as_bytes(),
             )
             .and_then(|_| marker.sync_all())
-            .map_err(|_| {
-                (
-                    503,
-                    "No se pudo enviar la solicitud de restauración.".into(),
-                )
-            })?;
+            .map_err(|_| publish_error())?;
         let request = recovery.join("restore-request.json");
         if request.exists() {
             return Err((409, "Ya hay una restauración pendiente.".into()));
         }
-        let mut output = create_private_file(&part).map_err(|_| {
-            (
-                503,
-                "No se pudo enviar la solicitud de restauración.".into(),
-            )
-        })?;
+        let mut output = create_private_file(&part).map_err(|_| publish_error())?;
         owns_part = true;
-        let payload = serde_json::to_vec(&json!({"archive":format!("/data/recovery/staged/{}", canonical_archive.file_name().unwrap_or_default().to_string_lossy())})).map_err(|_| (503, "No se pudo enviar la solicitud de restauración.".into()))?;
+        let name = canonical_archive
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy();
+        let payload =
+            serde_json::to_vec(&json!({"archive":format!("/data/recovery/staged/{name}")}))
+                .map_err(|_| publish_error())?;
         output
             .write_all(&payload)
             .and_then(|_| output.sync_all())
-            .map_err(|_| {
-                (
-                    503,
-                    "No se pudo enviar la solicitud de restauración.".into(),
-                )
-            })?;
+            .map_err(|_| publish_error())?;
         if request.exists() {
             return Err((409, "Ya hay una restauración pendiente.".into()));
         }
-        fs::rename(&part, request).map_err(|_| {
-            (
-                503,
-                "No se pudo enviar la solicitud de restauración.".into(),
-            )
-        })
+        fs::rename(&part, request).map_err(|_| publish_error())
     })();
     if result.is_err() && owns_part {
         let _ = fs::remove_file(part);
@@ -776,8 +741,8 @@ fn publish_restore_request(
     result
 }
 
-fn paths(database: &Path) -> (PathBuf, PathBuf, PathBuf) {
-    let base = env::var_os("APP_BASE_DIR")
+pub(super) fn base_dir(database: &Path) -> PathBuf {
+    env::var_os("APP_BASE_DIR")
         .map(PathBuf::from)
         .or_else(|| {
             database.parent().map(|directory| {
@@ -788,31 +753,30 @@ fn paths(database: &Path) -> (PathBuf, PathBuf, PathBuf) {
                 }
             })
         })
-        .unwrap_or_else(|| PathBuf::from("."));
-    let database = database.to_path_buf();
-    let media = env::var_os("MEDIA_ROOT")
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn backup_destination(base: &Path) -> PathBuf {
+    env::var_os("BACKUP_DESTINATION")
         .map(PathBuf::from)
-        .unwrap_or_else(|| base.join("data/media"));
-    (base, database, media)
+        .unwrap_or_else(|| base.join("backups"))
 }
 
 fn read_operation_lock(recovery: &Path) -> Option<(String, String)> {
+    let unknown = || {
+        Some((
+            "unknown".into(),
+            "La aplicación está en mantenimiento.".into(),
+        ))
+    };
     let lock = recovery.join("operation.lock");
     let metadata = match fs::symlink_metadata(&lock) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
-        Err(_) => {
-            return Some((
-                "unknown".into(),
-                "La aplicación está en mantenimiento.".into(),
-            ));
-        }
+        Err(_) => return unknown(),
     };
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
-        return Some((
-            "unknown".into(),
-            "La aplicación está en mantenimiento.".into(),
-        ));
+        return unknown();
     }
     let marker = fs::read(lock.join("operation.json"));
     let value = marker
@@ -831,22 +795,18 @@ fn read_operation_lock(recovery: &Path) -> Option<(String, String)> {
         (Some(operation @ ("backend_release" | "restore" | "restore_request")), Some(message)) => {
             Some((operation.to_owned(), message.to_owned()))
         }
-        _ => Some((
-            "unknown".into(),
-            "La aplicación está en mantenimiento.".into(),
-        )),
+        _ => unknown(),
     }
 }
 
 fn latest_backup(directory: &Path) -> Option<Value> {
     let mut archives = Vec::new();
     collect_archives(directory, &mut archives);
-    archives.sort_by_key(|path| {
+    let archive = archives.iter().max_by_key(|path| {
         fs::metadata(path)
             .and_then(|metadata| metadata.modified())
             .ok()
-    });
-    let archive = archives.last()?;
+    })?;
     let metadata = fs::metadata(archive).ok()?;
     let modified = metadata.modified().ok()?;
     Some(json!({
@@ -880,12 +840,12 @@ fn collect_archives(directory: &Path, output: &mut Vec<PathBuf>) {
     }
 }
 
-fn scheduled_backup_status(base: &Path) -> Value {
+fn scheduled_backup_status(base: &Path, destination: &Path) -> Value {
     let now = Utc::now();
     let scheduler = base.join("data/scheduler");
     let heartbeat = modified_at(&scheduler.join("backup-worker-heartbeat"));
     let failure = modified_at(&scheduler.join("backup-last-failure.stamp"));
-    let scheduled = archive_files(&base.join("backups/scheduled"));
+    let scheduled = archive_files(&destination.join("scheduled"));
     let success = scheduled.iter().filter_map(|path| modified_at(path)).max();
     let worker = if heartbeat
         .is_some_and(|at| now.signed_duration_since(at) <= chrono::Duration::hours(2))
@@ -894,11 +854,7 @@ fn scheduled_backup_status(base: &Path) -> Value {
     } else {
         "stale"
     };
-    let schedule = if failure
-        .zip(success)
-        .is_some_and(|(failure, success)| failure > success)
-        || (failure.is_some() && success.is_none())
-    {
+    let schedule = if failure.is_some_and(|failed| success.is_none_or(|saved| failed > saved)) {
         "failed"
     } else if success.is_none() {
         "missing"
@@ -952,6 +908,214 @@ fn django_datetime(value: SystemTime) -> Option<DateTime<Utc>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_uses_worker_destination_and_uploaded_media() {
+        // Keep environment overrides out of the parallel test process.
+        let Some(root) = env::var_os("CENTS_RECOVERY_TEST_ROOT") else {
+            for custom in [false, true] {
+                let temp = tempfile::tempdir().unwrap();
+                let mut child = Command::new(env::current_exe().unwrap());
+                child
+                    .args([
+                        "recovery_uses_worker_destination_and_uploaded_media",
+                        "--nocapture",
+                    ])
+                    .env_clear()
+                    .env("CENTS_RECOVERY_TEST_ROOT", temp.path());
+                if custom {
+                    child
+                        .env("APP_BASE_DIR", temp.path().join("app"))
+                        .env("BACKUP_DESTINATION", temp.path().join("archives"))
+                        .env("MEDIA_ROOT", temp.path().join("uploads"));
+                }
+                assert!(child.status().unwrap().success());
+            }
+            return;
+        };
+        let root = PathBuf::from(root);
+        let database = root.join("ledger.sqlite3");
+        let (base, destination, media) = if env::var_os("APP_BASE_DIR").is_some() {
+            (
+                root.join("app"),
+                root.join("archives"),
+                root.join("uploads"),
+            )
+        } else {
+            assert_eq!(base_dir(&root.join("data/db.sqlite3")), root);
+            (root.clone(), root.join("backups"), root.join("media"))
+        };
+        fs::create_dir(&media).unwrap();
+        let pdf = b"%PDF-1.7 synthetic";
+        fs::write(media.join("sample.pdf"), pdf).unwrap();
+        let mut db = rusqlite::Connection::open(&database).unwrap();
+        ledger_sqlite_migrations::migrate(&mut db).unwrap();
+        db.execute_batch(
+            "INSERT INTO ledger_account(id,name,kind,opening_balance,active,color,created_at)
+             VALUES(1,'Test','checking',0,1,'#3478F6','2026-01-01');
+             INSERT INTO ledger_transaction(id,kind,amount,date,description,account_id,notes,source,
+                 fingerprint,archived,allocation_revision,created_at,updated_at)
+             VALUES(1,'expense',1,'2026-01-01','Test',1,'','manual','',0,0,'2026-01-01','2026-01-01');
+             INSERT INTO ledger_attachment(transaction_id,file,original_name,content_type,uploaded_at)
+             VALUES(1,'sample.pdf','sample.pdf','application/pdf','2026-01-01');"
+        ).unwrap();
+        let mut call = |handler: crate::server::RegisteredHandler| {
+            let response = handler(RouteInput {
+                request: &mut tiny_http::TestRequest::new().into(),
+                query: "",
+                connection: &mut db,
+                database: &database,
+                body: &[],
+                context: &crate::server::RequestContext {
+                    authenticated_user: None,
+                    csrf_form_token: String::new(),
+                    csrf_cookie_token: String::new(),
+                    csrf_cookie_needs_set: false,
+                },
+                params: &Default::default(),
+            });
+            assert_eq!(response.status_code().0, 200);
+            response.into_reader()
+        };
+        let worker = BackupConfig {
+            base_dir: base.clone(),
+            destination: destination.clone(),
+            database_path: database.clone(),
+            media_root: media,
+        };
+        let now = DateTime::parse_from_rfc3339("2026-01-02T10:00:00Z")
+            .unwrap()
+            .with_timezone(&backend_rust::ledger::calendar::zone());
+        let daily = create_backup(&worker, "scheduled", now)
+            .unwrap()
+            .daily_archive;
+        File::open(daily)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(60))
+            .unwrap();
+        let before: Value = serde_json::from_reader(call(recovery_status)).unwrap();
+        assert_eq!(before["latest_backup"]["name"], "daily-2026-01-02.zip");
+        assert_eq!(before["backup_status"]["schedule"], "healthy");
+        let after: Value = serde_json::from_reader(call(create_manual_backup)).unwrap();
+        assert_eq!(after["backup_status"], before["backup_status"]);
+        assert_eq!(
+            after,
+            serde_json::from_reader::<_, Value>(call(recovery_status)).unwrap()
+        );
+        let lock = base.join("data/recovery/operation.lock");
+        let mut status = || {
+            serde_json::from_reader::<_, Value>(call(recovery_status)).unwrap()["restore"]["status"]
+                .clone()
+        };
+        assert_eq!(status(), Value::Null);
+        let unknown = json!({"status":"failed","message":"La aplicación está en mantenimiento."});
+        fs::write(&lock, "invalid").unwrap();
+        assert_eq!(status(), unknown);
+        fs::remove_file(&lock).unwrap();
+        fs::create_dir(&lock).unwrap();
+        let marker = lock.join("operation.json");
+        fs::write(&marker, "{").unwrap();
+        assert_eq!(status(), unknown);
+        fs::write(
+            &marker,
+            r#"{"operation":"restore_request","message":"pending"}"#,
+        )
+        .unwrap();
+        assert_eq!(status(), json!({"status":"staged","message":"pending"}));
+        fs::remove_file(&marker).unwrap();
+        fs::remove_dir(&lock).unwrap();
+        let manual = destination
+            .join("manual")
+            .join(after["latest_backup"]["name"].as_str().unwrap());
+        let mut portable = Vec::new();
+        call(export_portable).read_to_end(&mut portable).unwrap();
+        for bytes in [fs::read(manual).unwrap(), portable] {
+            let mut archive = zip::ZipArchive::new(io::Cursor::new(bytes)).unwrap();
+            let mut content = Vec::new();
+            archive
+                .by_name("media/sample.pdf")
+                .unwrap()
+                .read_to_end(&mut content)
+                .unwrap();
+            assert_eq!(content, pdf);
+        }
+    }
+
+    #[test]
+    fn schedule_fails_only_for_newer_failure_or_missing_success() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path();
+        let destination = base.join("copies");
+        let status = || scheduled_backup_status(base, &destination)["schedule"].clone();
+        assert_eq!(status(), "missing");
+        let scheduler = base.join("data/scheduler");
+        fs::create_dir_all(&scheduler).unwrap();
+        let failure = File::create(scheduler.join("backup-last-failure.stamp")).unwrap();
+        assert_eq!(status(), "failed");
+        fs::create_dir_all(destination.join("scheduled")).unwrap();
+        let success = File::create(destination.join("scheduled/daily.zip")).unwrap();
+        let now = SystemTime::now();
+        success.set_modified(now).unwrap();
+        let hour = Duration::from_secs(3600);
+        for (when, expected) in [
+            (now - hour, "healthy"),
+            (now, "healthy"),
+            (now + hour, "failed"),
+        ] {
+            failure.set_modified(when).unwrap();
+            assert_eq!(status(), expected);
+        }
+        success.set_modified(now - 25 * hour).unwrap();
+        failure.set_modified(now - 25 * hour).unwrap();
+        assert_eq!(status(), "stale");
+    }
+
+    #[test]
+    fn staging_and_publication_clean_up_only_owned_partials() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path();
+        let recovery = base.join("data/recovery");
+        let staged = recovery.join("staged");
+        fs::create_dir_all(&staged).unwrap();
+        let database = base.join("db.sqlite3");
+        rusqlite::Connection::open(&database)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE django_migrations(id); CREATE TABLE ledger_account(id);
+             CREATE TABLE ledger_transaction(id); CREATE TABLE ledger_attachment(file);",
+            )
+            .unwrap();
+        let archive = base.join("backup.zip");
+        backup_rust::create_archive(&archive, &database, &base.join("media"), "manual", "")
+            .unwrap();
+        let mut upload = File::open(archive).unwrap();
+        let size = upload.metadata().unwrap().len();
+        assert_eq!(
+            stage_archive(base, &staged, &mut upload, size + 1)
+                .unwrap_err()
+                .0,
+            503
+        );
+        assert!(fs::read_dir(&staged).unwrap().next().is_none());
+        let token = stage_archive(base, &staged, &mut upload, size).unwrap();
+        let path = staged.join(format!("{token}.zip"));
+        let publish = || publish_restore_request(&recovery, &staged, &path);
+        let part = recovery.join("restore-request.part");
+        let request = recovery.join("restore-request.json");
+        fs::write(&part, b"preserve").unwrap();
+        assert_eq!(publish().unwrap_err().0, 503);
+        assert_eq!(fs::read(&part).unwrap(), b"preserve");
+        assert!(!request.exists());
+        fs::remove_file(&part).unwrap();
+        publish().unwrap();
+        let payload: Value = serde_json::from_slice(&fs::read(&request).unwrap()).unwrap();
+        assert_eq!(
+            payload["archive"],
+            format!("/data/recovery/staged/{token}.zip")
+        );
+        assert_eq!(publish().unwrap_err().0, 409);
+        assert!(!part.exists() && !recovery.join("operation.lock").exists());
+    }
 
     #[test]
     fn multipart_reader_preserves_binary_data_between_other_fields() {

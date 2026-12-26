@@ -44,12 +44,8 @@
 .command-palette-group small { color: var(--ink-2); font-size: 0.76rem; }
 .command-palette-group button > svg { width: 0.9rem; color: var(--muted); }
 .command-palette-empty { margin: var(--space-md); color: var(--ink-2); text-align: center; }
-.command-palette footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); border-block-start: 1px solid var(--rule); color: var(--muted); font-size: 0.7rem; line-height: 1.35; }
-.command-palette footer span { display: inline-flex; align-items: center; gap: var(--space-2xs); }
-.command-palette footer svg { width: 0.85rem; }
 
 @media (max-width: 40rem) {
   .command-palette-backdrop { padding: var(--space-sm); align-content: center; }
   .command-palette { max-height: calc(100dvh - 1rem); }
-  .command-palette footer { align-items: flex-start; flex-direction: column; }
 }

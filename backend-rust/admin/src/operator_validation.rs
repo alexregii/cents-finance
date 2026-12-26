@@ -6,6 +6,9 @@ use chrono_tz::Europe::Madrid;
 use rusqlite::{Connection, params, types::Value};
 use std::collections::BTreeMap;
 
+const PAYMENT_CHANGE: &str =
+    "Gestiona el pago recurrente desde la aplicación para actualizar el vencimiento y su reserva.";
+
 pub(super) fn parse_date(value: &str) -> Option<NaiveDate> {
     ["%Y-%m-%d", "%d/%m/%Y", "%d/%m/%y"]
         .into_iter()
@@ -36,13 +39,7 @@ pub(super) fn parse_datetime(form: &Form, name: &str) -> Result<Value, &'static 
 }
 
 fn amount(value: &str) -> Result<i128, &'static str> {
-    use AmountParseError::*;
-    parse_form_amount(value).map_err(|error| match error {
-        Invalid => "Introduzca un número.",
-        DecimalPlaces => "Asegúrese de que no haya más de 2 dígitos decimales.",
-        WholeDigits => "Asegúrese de que no haya más de 12 dígitos antes del punto decimal.",
-        Digits => "Asegúrese de que no haya más de 14 dígitos en total.",
-    })
+    parse_form_amount(value).map_err(AmountParseError::form_message)
 }
 
 pub(super) fn parse_field(
@@ -78,7 +75,7 @@ pub(super) fn parse_field(
                 Ok(Value::Integer(value))
             }
         }
-        Money(_) | Kind::Json | Date | Uuid | Related(_) if text.is_empty() => Ok(Value::Null),
+        Money(_) | Date | Uuid | Related(_) if text.is_empty() => Ok(Value::Null),
         Money(positive) => {
             let value = amount(text)?;
             if positive && value < 1 {
@@ -87,16 +84,18 @@ pub(super) fn parse_field(
             Ok(Value::Text(backend_rust::ledger::format_cents(value)))
         }
         Kind::Thousandths => thousandths(text),
+        Kind::Json if text.is_empty() || text == "null" => Ok(Value::Text(field.initial.into())),
         Kind::Json => serde_json::from_str::<serde_json::Value>(text)
-            .map(|json| {
-                if json.is_null() {
-                    Value::Null
-                } else {
-                    Value::Text(json.to_string())
-                }
-            })
+            .map(|json| Value::Text(json.to_string()))
             .map_err(|_| "Introduzca un valor JSON válido."),
         Date => parse_date(text)
+            .and_then(|date| {
+                if model.name == "budget" {
+                    date.with_day(1)
+                } else {
+                    Some(date)
+                }
+            })
             .map(|date| Value::Text(date.to_string()))
             .ok_or("Introduzca una fecha válida."),
         DateTime => {
@@ -232,7 +231,26 @@ pub(super) fn validate_record(
             }
         }
         "category" => {
-            if let Some(parent) = integer(values, "parent_id") {
+            if let Some(id) = id
+                && (previous["kind"] != values["kind"]
+                    || previous["parent_id"] != values["parent_id"])
+                && super::references(connection, "ledger_category", "parent_id", id)?
+            {
+                errors.insert("__all__", "Para cambiar el tipo o la categoría principal, mueve primero las subcategorías.".into());
+            } else if let Some(id) = id
+                && previous["kind"] != values["kind"]
+                && (previous["merged_into_id"] != Value::Null
+                    || super::has_protected_refs(connection, model, id)?
+                    || super::references(connection, "ledger_budget", "category_id", id)?
+                    || super::references(
+                        connection,
+                        "ledger_categoryprediction",
+                        "category_id",
+                        id,
+                    )?)
+            {
+                errors.insert("kind", "Para cambiar el tipo, resuelve primero los registros y las fusiones de esta categoría.".into());
+            } else if let Some(parent) = integer(values, "parent_id") {
                 let (kind, has_parent): (String, bool) = connection.query_row(
                     "SELECT kind, parent_id IS NOT NULL FROM ledger_category WHERE id=?1",
                     [parent],
@@ -284,6 +302,12 @@ pub(super) fn validate_record(
             }
         }
         "recurringrule" => {
+            if let Some(id) = id
+                && values != previous
+                && super::has_payment(connection, model, id)?
+            {
+                errors.insert("__all__", PAYMENT_CHANGE.into());
+            }
             let kind = category_kind(connection, values)?;
             if kind != text(values, "kind") {
                 errors.insert(
@@ -316,6 +340,10 @@ pub(super) fn validate_record(
         }
         "recurringoccurrence" => {
             let consumed = persisted_money(values, "reserve_consumed_amount")?;
+            let linked = id
+                .map(|id| super::has_payment(connection, model, id))
+                .transpose()?
+                .unwrap_or(false);
             if consumed < 0 {
                 errors.insert(
                     "reserve_consumed_amount",
@@ -331,6 +359,8 @@ pub(super) fn validate_record(
                     "reserve_objective",
                     "La reserva consumida requiere su objetivo de origen.".into(),
                 );
+            } else if (linked || consumed > 0) && values != previous {
+                errors.insert("__all__", PAYMENT_CHANGE.into());
             }
         }
         _ => {}
@@ -340,16 +370,6 @@ pub(super) fn validate_record(
 
 fn persisted_money(values: &BTreeMap<&str, Value>, key: &str) -> rusqlite::Result<i128> {
     amount(text(values, key)).map_err(|_| rusqlite::Error::InvalidQuery)
-}
-
-pub(super) fn normalize(model: &Model, values: &mut BTreeMap<&str, Value>) -> rusqlite::Result<()> {
-    if model.name == "budget" {
-        let month = parse_date(text(values, "month"))
-            .and_then(|date| date.with_day(1))
-            .ok_or(rusqlite::Error::InvalidQuery)?;
-        values.insert("month", Value::Text(month.to_string()));
-    }
-    Ok(())
 }
 
 fn category_kind(
@@ -372,6 +392,50 @@ fn validate_transaction(
 ) -> rusqlite::Result<()> {
     let kind = text(desired, "kind");
     let date = text(desired, "date");
+    if previous
+        .get("transfer_group")
+        .is_some_and(|group| *group != Value::Null)
+    {
+        errors.insert("__all__", "Los traspasos enlazados se gestionan juntos. Archiva el traspaso desde la aplicación y crea uno nuevo.".into());
+        return Ok(());
+    }
+    if desired["transfer_group"] != Value::Null
+        || (kind.starts_with("transfer_") && kind != text(previous, "kind"))
+    {
+        errors.insert(
+            "transfer_group",
+            "Crea el traspaso entre las dos cuentas desde la aplicación.".into(),
+        );
+        return Ok(());
+    }
+    let occurrence = integer(previous, "recurring_occurrence_id");
+    let changed = |key: &str| previous.get(key) != desired.get(key);
+    if occurrence != integer(desired, "recurring_occurrence_id")
+        || (occurrence.is_some()
+            && ["archived", "amount", "kind", "date", "account_id"]
+                .into_iter()
+                .any(changed))
+    {
+        errors.insert("recurring_occurrence", PAYMENT_CHANGE.into());
+        return Ok(());
+    }
+    if let Some(id) = id
+        && ["amount", "kind", "category_id", "allocation_revision"]
+            .into_iter()
+            .any(changed)
+        && super::references(
+            connection,
+            "ledger_transactionallocation",
+            "transaction_id",
+            id,
+        )?
+    {
+        errors.insert(
+            "__all__",
+            "Edita el movimiento junto con sus partidas desde la aplicación.".into(),
+        );
+        return Ok(());
+    }
     if integer(desired, "category_id").is_some() {
         let category_kind = category_kind(connection, desired)?;
         let error = if kind.starts_with("transfer_") {
@@ -449,15 +513,18 @@ fn validate_transaction(
             }
         }
     }
-    if let Some(occurrence) = integer(desired, "recurring_occurrence_id")
-        && connection.query_row("SELECT EXISTS(SELECT 1 FROM ledger_transaction WHERE recurring_occurrence_id=?1 AND id IS NOT ?2)",
-            params![occurrence, id], |row| row.get::<_, bool>(0),
-        )?
-    {
-        errors.insert(
-            "recurring_occurrence",
-            "Ya existe un movimiento con esta ocurrencia recurrente.".into(),
-        );
-    }
     Ok(())
+}
+
+#[test]
+fn money_errors_follow_the_ledger_form() {
+    use AmountParseError::*;
+    for (input, error) in [
+        ("x", Invalid),
+        ("1.001", DecimalPlaces),
+        ("1234567890123", WholeDigits),
+        ("123456789012345", Digits),
+    ] {
+        assert_eq!(amount(input), Err(error.form_message()));
+    }
 }

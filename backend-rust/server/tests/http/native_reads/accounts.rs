@@ -11,7 +11,11 @@ fn account_creation_and_edits_only_accept_the_stored_form() {
             json!({"name":"X".repeat(81),"kind":"renamed","color":"Z".repeat(8),"opening_balance":"12.345"}),
         );
         assert_eq!(invalid.status, 400);
-        assert_eq!(invalid.json()["errors"].as_object().unwrap().len(), 4);
+        let errors = &invalid.json()["errors"];
+        assert_eq!(errors.as_object().unwrap().len(), 4);
+        for field in ["name", "kind", "color", "opening_balance"] {
+            assert!(!errors[field].as_array().unwrap().is_empty(), "{field}");
+        }
         let duplicate =
             create(json!({"name":"Uno", "kind":"checking","opening_balance":"0","color":"#000"}));
         assert_eq!(duplicate.status, 400);
@@ -100,6 +104,49 @@ fn missing_readback_cannot_leave_an_account_or_claim_an_ignored_delete() {
         db.execute_batch("DROP TRIGGER ignore_delete;").unwrap();
         assert_eq!(remove().status, 200);
         assert_eq!(remove().status, 404);
+    });
+}
+
+#[test]
+fn options_ignore_an_unreadable_opening_balance_on_an_inactive_account() {
+    with_ledger(|server, db| {
+        db.execute(
+            "UPDATE ledger_account SET opening_balance=1.001 WHERE id=2",
+            [],
+        )
+        .unwrap();
+        let options = get(server, "/api/options/", 200);
+        assert_eq!(super::ids(&options["accounts"]), [1]);
+        assert_eq!(options["accounts"][0]["balance"], -1.11);
+    });
+}
+
+#[test]
+fn reconciliation_distinguishes_invalid_and_future_statement_dates() {
+    with_ledger(|server, _| {
+        let path = "/api/accounts/1/reconciliations/";
+        let invalid = "Indica una fecha y un saldo de extracto válidos.";
+        let future = "La fecha de extracto debe ser hoy o anterior.";
+        for (day, error) in [
+            (None, invalid),
+            (Some(""), invalid),
+            (Some("abc"), invalid),
+            (Some("2025-02-31"), invalid),
+            (Some("9999-12-31"), future),
+        ] {
+            let mut form = json!({"statement_balance":"-1.11"});
+            if let Some(date) = day {
+                form["date"] = json!(date);
+            }
+            let response = submit(server, "POST", path, &form);
+            assert_eq!(response.status, 400, "{day:?}");
+            assert_eq!(
+                response.json(),
+                json!({"ok":false,"error":error}),
+                "{day:?}"
+            );
+        }
+        assert_eq!(get(server, path, 200)["snapshots"], json!([]));
     });
 }
 

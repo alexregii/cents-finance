@@ -135,7 +135,7 @@ export function CsvProfilesPanel({imports: {profiles, default_profile_id}, load,
           </motion.div>;
         })}
       </div>
-      {onImport && profiles.length > 0 && <Button variant="secondary" onClick={onImport}>{t("settings.csv.importCsv")}</Button>}
+      {onImport && profiles.length > 0 && <Button variant="secondary" onClick={onImport}>{t("nav.importCsv")}</Button>}
     </div>
   );
 }

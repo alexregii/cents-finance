@@ -1,18 +1,14 @@
 use crate::support::{self, Server};
 use serde_json::json;
-use std::path::Path;
 
 const SECRET: &str = "synthetic-auth-secret-for-rust-tests-only";
-fn start(database: &Path) -> Server {
-    Server::launch(&mut support::command(database, "0", SECRET), 8)
-}
 
 #[test]
 fn json_method_rejections_and_access_checks_over_real_http() {
     let dir = tempfile::tempdir().unwrap();
     let database = dir.path().join("blank.sqlite3");
     drop(rusqlite::Connection::open(&database).unwrap());
-    let server = start(&database);
+    let server = Server::launch(&mut support::command(&database, "0", SECRET), 8);
     for (path, method, allow) in [
         ("/health/", "POST", "GET"),
         ("/api/auth/session/", "POST", "GET"),

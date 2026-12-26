@@ -46,7 +46,7 @@ fn migrated_snapshot(connection: &Connection) -> Value {
     let transactions = connection
         .prepare(
             "SELECT id,kind,CAST(amount AS TEXT),category_id,allocation_revision
-                  FROM ledger_transaction WHERE id IN (100, 102) ORDER BY id",
+                  FROM ledger_transaction WHERE id IN (100, 101, 102) ORDER BY id",
         )
         .unwrap()
         .query_map([], |row| {
@@ -125,8 +125,6 @@ fn rollback_second_allocation(connection: &mut Connection) -> Vec<Value> {
         .execute_batch("DROP TRIGGER fail_second_allocation")
         .unwrap();
     let legacy_parts = transaction_allocation_parts(connection, 101).unwrap();
-    assert_eq!(legacy_parts.len(), 1);
-    assert_eq!(legacy_parts[0].category_id, Some(1));
     cents_parts(&legacy_parts)
 }
 
@@ -174,6 +172,7 @@ fn split_retries_and_conflicts_do_not_invalidate_linked_months_twice() {
         state["transactions"],
         json!([
             [100, "expense", 10000, null, 1],
+            [101, "expense", 1000, 1, 0],
             [102, "income", 13000, 3, 0]
         ])
     );
@@ -402,6 +401,19 @@ fn canonical_sqlite_decimal_reader_accepts_maximum_model_amounts() {
     );
 }
 
+fn assert_original_purchase(connection: &Connection) {
+    let unchanged: (i64, i64) = connection
+        .query_row(
+            "SELECT allocation_revision,
+                (SELECT COUNT(*) FROM ledger_transactionallocation WHERE transaction_id = 100)
+         FROM ledger_transaction WHERE id = 100",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(unchanged, (0, 0));
+}
+
 #[test]
 fn nested_savepoint_does_not_commit_or_escape_outer_rollback() {
     let mut connection = synthetic_db();
@@ -411,21 +423,7 @@ fn nested_savepoint_does_not_commit_or_escape_outer_rollback() {
         replace_transaction_allocations(&mut connection, 100, &payload, Some(0)).unwrap();
     assert!(changed);
     connection.execute_batch("ROLLBACK").unwrap();
-    let revision: i64 = connection
-        .query_row(
-            "SELECT allocation_revision FROM ledger_transaction WHERE id = 100",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    let count: i64 = connection
-        .query_row(
-            "SELECT COUNT(*) FROM ledger_transactionallocation WHERE transaction_id = 100",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!((revision, count), (0, 0));
+    assert_original_purchase(&connection);
 }
 
 #[test]
@@ -433,8 +431,7 @@ fn release_failure_rolls_back_the_savepoint_and_leaves_connection_usable() {
     let mut connection = synthetic_db();
     connection
         .execute_batch(
-            "PRAGMA foreign_keys = ON;
-         CREATE TABLE deferred_probe (id INTEGER PRIMARY KEY, category_id INTEGER,
+            "CREATE TABLE deferred_probe (id INTEGER PRIMARY KEY, category_id INTEGER,
              FOREIGN KEY(category_id) REFERENCES ledger_category(id) DEFERRABLE INITIALLY DEFERRED);
          CREATE TRIGGER inject_deferred_failure AFTER UPDATE ON ledger_transaction
              WHEN NEW.id = 100 BEGIN INSERT INTO deferred_probe VALUES (1, 999); END;",
@@ -445,12 +442,7 @@ fn release_failure_rolls_back_the_savepoint_and_leaves_connection_usable() {
         replace_transaction_allocations(&mut connection, 100, &payload, Some(0)),
         Err(TransactionAllocationError::Sql(_))
     ));
-    let unchanged: (i64, i64) = connection.query_row(
-        "SELECT allocation_revision, (SELECT COUNT(*) FROM ledger_transactionallocation WHERE transaction_id = 100) FROM ledger_transaction WHERE id = 100",
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    ).unwrap();
-    assert_eq!(unchanged, (0, 0));
+    assert_original_purchase(&connection);
     connection
         .execute_batch("DROP TRIGGER inject_deferred_failure")
         .unwrap();

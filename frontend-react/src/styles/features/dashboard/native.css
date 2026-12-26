@@ -141,7 +141,6 @@
 .dashboard-shell .dashboard-widget.compact { padding: var(--space-sm); }
 .dashboard-shell .dashboard-widget--actionable.compact { padding: 0; }
 .dashboard-shell .dashboard-widget--actionable.compact .dashboard-widget-body { padding: var(--space-sm); }
-.dashboard-widget > .ui-text-button:not(.ui-card-action) { display: flex; justify-content: flex-start; padding-inline: 0; white-space: normal; text-align: start; }
 .dashboard-widget .widget-line,
 .dashboard-shell .snapshot-preview {
   display: flex;
@@ -204,7 +203,6 @@
   gap: 0.625rem;
   background: transparent;
   box-shadow: none;
-  padding: 0;
 }
 .dashboard-agenda .dashboard-decision-queue > li > .ui-notice-tile { height: 100%; }
 .dashboard-more-content > .dashboard-surface { padding: var(--dashboard-inset); align-self: stretch; }

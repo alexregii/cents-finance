@@ -38,7 +38,6 @@ describe("saved transaction views", () => {
     const raw = window.localStorage.getItem(SAVED_TRANSACTION_VIEWS_KEY)!;
     const parsed = JSON.parse(raw);
     expect(parsed).toEqual({version: 1, views: [view]});
-    expect(parsed).not.toHaveProperty("results");
     expect(raw).not.toMatch(/"amount"|"total"|"ledger"|"results"/i);
     expect(view.filters).not.toHaveProperty("page");
     expect(readSavedTransactionViews()).toEqual([view]);
@@ -49,19 +48,21 @@ describe("saved transaction views", () => {
       filters: {...savedTransactionViewFilters(filters), month: "2026-08", dateFrom: "", dateTo: ""},
       dateMode: "fixed",
     };
-    expect(resolveSavedTransactionView(fixedView, new Date(2027, 0, 3))).toMatchObject({month: "2026-08", page: 1});
+    expect(resolveSavedTransactionView(fixedView, new Date("2027-01-03T12:00:00Z"))).toMatchObject({month: "2026-08", page: 1});
 
     const relativeView: SavedTransactionView = {
       id: "current-month",
       name: "Este mes",
-      filters: {...savedTransactionViewFilters(filters), month: "2026-10", dateFrom: "", dateTo: ""},
+      filters: {...savedTransactionViewFilters(filters), dateFrom: "2026-10-04", dateTo: "2026-10-19"},
       dateMode: "current-month",
     };
-    expect(resolveSavedTransactionView(relativeView, new Date(2027, 0, 3))).toMatchObject({month: "2027-01", dateFrom: "", dateTo: "", page: 1});
+    expect(resolveSavedTransactionView(relativeView, new Date("2027-01-03T12:00:00Z"))).toMatchObject({month: "2027-01", dateFrom: "", dateTo: "", page: 1});
     expect(resolveSavedTransactionView(relativeView, new Date("2026-07-31T22:30:00Z")).month).toBe("2026-08");
     expect(resolveSavedTransactionView(relativeView, new Date("2026-12-31T22:30:00Z")).month).toBe("2026-12");
 
-    window.localStorage.setItem(SAVED_TRANSACTION_VIEWS_KEY, JSON.stringify({version: 99, views: [{id: "unsafe"}]}));
+    window.localStorage.setItem(SAVED_TRANSACTION_VIEWS_KEY, JSON.stringify({version: 99, views: [view]}));
+    expect(readSavedTransactionViews()).toEqual([]);
+    window.localStorage.setItem(SAVED_TRANSACTION_VIEWS_KEY, JSON.stringify({version: 1, views: [{id: "unsafe"}]}));
     expect(readSavedTransactionViews()).toEqual([]);
   });
 });

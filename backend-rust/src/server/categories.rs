@@ -9,17 +9,23 @@ use backend_rust::transaction_queries::transaction_json_for_ids;
 use chrono::{TimeDelta, Utc};
 use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::{Map, Value, json};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 pub mod merge;
 pub mod rules;
 
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug)]
 pub enum Error {
     Invalid(String),
     Fields(Map<String, Value>),
     Missing,
     MissingDestination,
     NotReversible,
+    MergedDestination,
     ReviewChanged,
     RuleImpactChanged,
     RuleDestinationUnavailable,
@@ -50,14 +56,31 @@ impl Error {
     }
 }
 
-fn error_field(field: &str, message: &str) -> Error {
+pub(super) fn error_field(field: &str, message: &str) -> Error {
     Error::Fields(Map::from_iter([(field.to_owned(), json!([message]))]))
+}
+
+fn category_write_error(field: &str, error: rusqlite::Error) -> Error {
+    match error.sqlite_error() {
+        Some(e) if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE => error_field(
+            field,
+            "Ya existe una categoría con este nombre y tipo en esta categoría principal.",
+        ),
+        _ => error.into(),
+    }
 }
 
 fn id_list(db: &Connection, sql: &str, params: impl Params) -> rusqlite::Result<Vec<i64>> {
     db.prepare(sql)?
         .query_map(params, |row| row.get(0))?
         .collect()
+}
+
+fn strict_ids(value: Option<&Value>) -> Option<Vec<i64>> {
+    match value {
+        None => Some(Vec::new()),
+        Some(items) => items.as_array()?.iter().map(strict_id).collect(),
+    }
 }
 
 fn payload(row: &CategorySummary) -> Value {
@@ -110,23 +133,21 @@ pub fn create(db: &mut Connection, v: &Value) -> Result {
     let mut errors = Map::new();
     let text = |key: &str| v[key].as_str().unwrap_or_default();
     let (name, kind, color, icon) = (text("name"), text("kind"), text("color"), text("icon"));
-    for (field, raw, len, limit) in [
-        ("name", name, name.len(), 80),
-        ("color", color, color.chars().count(), 7),
-    ] {
+    for (field, raw, limit) in [("name", name, 80), ("color", color, 7)] {
+        let len = raw.chars().count();
         if raw.is_empty() {
             errors.insert(field.into(), json!([REQUIRED]));
         } else if len > limit {
-            errors.insert(field.into(), json!([too_long(limit, raw.chars().count())]));
+            errors.insert(field.into(), json!([too_long(limit, len)]));
         }
     }
+    let invalid_choice = |value: &str| {
+        format!("Seleccione una opción válida. {value} no es una de las opciones disponibles.")
+    };
     if !matches!(kind, "income" | "expense") {
-        errors.insert(
-            "kind".into(),
-            json!(["Seleccione una opción válida. income no es una de las opciones disponibles."]),
-        );
+        errors.insert("kind".into(), json!([invalid_choice(kind)]));
     }
-    if icon.len() > 30 {
+    if icon.chars().count() > 30 {
         errors.insert(
             "icon".into(),
             json!(["Asegúrese de que este valor tenga como máximo 30 caracteres."]),
@@ -138,15 +159,12 @@ pub fn create(db: &mut Connection, v: &Value) -> Result {
         Value::String(s) => s.parse::<i64>().ok().map(Some),
         _ => raw.as_i64().map(Some),
     };
-    let invalid_parent = |id: &str| {
-        format!("Seleccione una opción válida. {id} no es una de las opciones disponibles.")
-    };
     let parent = number(&v["parent"]);
     if parent.is_none() {
         let raw = &v["parent"];
         errors.insert(
             "parent".into(),
-            json!([invalid_parent(raw.as_str().unwrap_or(&raw.to_string()))]),
+            json!([invalid_choice(raw.as_str().unwrap_or(&raw.to_string()))]),
         );
     }
     let sort_order = number(&v["sort_order"]);
@@ -158,11 +176,6 @@ pub fn create(db: &mut Connection, v: &Value) -> Result {
     }
     let parent = parent.flatten();
     let tx = db.transaction_with_behavior(super::transaction_behavior())?;
-    if let Some(id)=parent && !tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM ledger_category WHERE id=?1 AND kind=?2 AND parent_id IS NULL)",
-        params![id,kind],|row|row.get::<_,bool>(0))? {
-        return Err(error_field("parent",&invalid_parent(&id.to_string())));
-    }
     let flag = |name: &str| match &v[name] {
         Value::Null => false,
         Value::Bool(value) => *value,
@@ -172,14 +185,24 @@ pub fn create(db: &mut Connection, v: &Value) -> Result {
         }
         _ => true,
     };
-    tx.execute("INSERT INTO ledger_category(name,kind,parent_id,color,icon,active,exclude_from_analytics,sort_order,is_favorite)
-        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![name,kind,parent,color,icon,flag("active"),
-        flag("exclude_from_analytics"),sort_order.flatten().unwrap_or_default(),flag("is_favorite")])
-        .map_err(|error|match error.sqlite_error() {
-            Some(e) if e.extended_code==rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE=>
-                error_field("name","Ya existe una categoría con este nombre y tipo en esta categoría principal."),
-            _=>error.into()
-        })?;
+    let active = flag("active");
+    if let Some(id) = parent
+        && !tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM ledger_category
+             WHERE id=?1 AND kind=?2 AND parent_id IS NULL AND (NOT ?3 OR active))",
+            params![id, kind, active],
+            |row| row.get::<_, bool>(0),
+        )?
+    {
+        return Err(error_field("parent", &invalid_choice(&id.to_string())));
+    }
+    tx.execute(
+        "INSERT INTO ledger_category(name,kind,parent_id,color,icon,active,exclude_from_analytics,sort_order,is_favorite)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+        params![name, kind, parent, color, icon, active, flag("exclude_from_analytics"),
+            sort_order.flatten().unwrap_or_default(), flag("is_favorite")],
+    )
+    .map_err(|error| category_write_error("name", error))?;
     let result = updated(&tx, tx.last_insert_rowid())?;
     tx.commit()?;
     Ok(result)
@@ -196,17 +219,8 @@ pub fn edit(tx: &Connection, id: i64, body: &[u8]) -> Result {
     let name = text_field(field("name"), "name", 80, true, &mut errors);
     let color = text_field(field("color"), "color", 7, true, &mut errors);
     let icon = text_field(field("icon"), "icon", 30, false, &mut errors);
-    let kind = django_form::string(field("kind"));
-    if kind.is_empty() {
-        errors.insert("kind".into(), json!([REQUIRED]));
-    } else if !matches!(kind.as_ref(), "income" | "expense") {
-        errors.insert(
-            "kind".into(),
-            json!([format!(
-                "Escoja una opción válida. {kind} no es una de las opciones disponibles."
-            )]),
-        );
-    }
+    let kind = kind_field(field("kind"), &mut errors);
+    let active = django_form::checkbox(field("active"));
     let parent = match django_form::model_id(payload.get("parent").unwrap_or(&current["parent_id"]))
     {
         Ok(Some(parent)) if !category(tx, parent)?.is_null() => Some(parent),
@@ -229,6 +243,11 @@ pub fn edit(tx: &Connection, id: i64, body: &[u8]) -> Result {
             Some("La subcategoría debe tener el mismo tipo que su categoría principal.")
         } else if parent_id == id {
             Some("Una categoría no puede depender de sí misma.")
+        } else if active
+            && parent_category["active"] != true
+            && (current["active"] != true || current["parent_id"] != parent_id)
+        {
+            Some("Activa primero la categoría principal.")
         } else {
             None
         };
@@ -244,16 +263,12 @@ pub fn edit(tx: &Connection, id: i64, body: &[u8]) -> Result {
                 .push(json!("Categoría con este Nombre, Tipo y Categoría principal ya existe."));
         }
     }
-    let sort_order = match payload.get("sort_order") {
-        None => current["sort_order"].as_i64(),
-        Some(value) if django_form::empty(value) => None,
-        Some(value) => match django_form_integer(&django_form::string(value), true) {
-            Ok(value) => Some(value),
-            Err(message) => {
-                errors.insert("sort_order".into(), json!([message]));
-                None
-            }
-        },
+    let sort_order = match field("sort_order") {
+        value if django_form::empty(value) => 0,
+        value => django_form_integer(&django_form::string(value), true).unwrap_or_else(|message| {
+            errors.insert("sort_order".into(), json!([message]));
+            0
+        }),
     };
     if !errors.is_empty() {
         return Err(Error::Fields(errors));
@@ -266,14 +281,40 @@ pub fn edit(tx: &Connection, id: i64, body: &[u8]) -> Result {
             "Para cambiar el tipo o la categoría principal, mueve primero las subcategorías.",
         ));
     }
+    if current["kind"] != kind.as_ref()
+        && (!current["merged_into"].is_null()
+            || current["transaction_count"] != 0
+            || is_merge_destination(tx, id)?
+            || merge::has_references(tx, id)?)
+    {
+        return Err(error_field(
+            "kind",
+            "Para cambiar el tipo, resuelve primero los registros y las fusiones de esta categoría.",
+        ));
+    }
+    if !active && current["active"] == true {
+        check_deactivation(tx, id)?;
+    }
     tx.execute(
-        "UPDATE ledger_category SET name=?1,kind=?2,parent_id=?3,color=?4,icon=?5,active=?6,exclude_from_analytics=?7,sort_order=?8,is_favorite=?9 WHERE id=?10",
-        params![name, kind.as_ref(), parent, color, icon, django_form::checkbox(field("active")),
-            django_form::checkbox(field("exclude_from_analytics")), sort_order, django_form::checkbox(&payload["is_favorite"]), id],
+        "UPDATE ledger_category SET name=?1,kind=?2,parent_id=?3,color=?4,icon=?5,active=?6,exclude_from_analytics=?7,sort_order=?8,is_favorite=?9,
+            deactivated_at=CASE WHEN ?6 THEN NULL WHEN active THEN ?11 ELSE deactivated_at END,
+            merged_into_id=CASE WHEN ?6 THEN NULL ELSE merged_into_id END WHERE id=?10",
+        params![name, kind.as_ref(), parent, color, icon, active,
+            django_form::checkbox(field("exclude_from_analytics")), sort_order, django_form::checkbox(field("is_favorite")), id, merge::utc_db()],
     )?;
     invalidate_category_aggregates(tx)?;
 
     updated(tx, id)
+}
+
+fn kind_field<'a>(value: &'a Value, errors: &mut Map<String, Value>) -> Cow<'a, str> {
+    let kind = django_form::string(value);
+    if kind.is_empty() {
+        errors.insert("kind".into(), json!([REQUIRED]));
+    } else if !matches!(kind.as_ref(), "income" | "expense") {
+        errors.insert("kind".into(), json!([django_form::invalid_choice(&kind)]));
+    }
+    kind
 }
 
 fn too_long(limit: usize, size: usize) -> String {
@@ -302,31 +343,32 @@ fn text_field(
 
 pub fn impact(db: &Connection, id: i64) -> Result {
     let _snapshot = read_snapshot(db)?;
+    impact_for(db, id).map(|(impact, _)| impact)
+}
+
+fn impact_for(db: &Connection, id: i64) -> Result<(Value, HashSet<i64>)> {
     let category = category(db, id)?;
     if category.is_null() {
         return Err(Error::Missing);
     }
     let mut statement = db.prepare(
-        "SELECT CAST(amount AS TEXT), id, 0 FROM ledger_transaction WHERE category_id=?1 AND transfer_group IS NULL
-         UNION ALL SELECT CAST(a.amount AS TEXT), t.id, 1 FROM ledger_transactionallocation a
+        "SELECT CAST(amount AS TEXT), id FROM ledger_transaction WHERE category_id=?1 AND transfer_group IS NULL
+         UNION ALL SELECT CAST(a.amount AS TEXT), t.id FROM ledger_transactionallocation a
          JOIN ledger_transaction t ON t.id=a.transaction_id WHERE a.category_id=?1 AND t.transfer_group IS NULL",
     )?;
     let mut total = 0i128;
     let mut transaction_ids = HashSet::new();
     for row in statement.query_map([id], |row| {
-        Ok((
-            row.get::<_, SqlCents>(0)?.0,
-            row.get::<_, i64>(1)?,
-            row.get::<_, bool>(2)?,
-        ))
+        Ok((row.get::<_, SqlCents>(0)?.0, row.get::<_, i64>(1)?))
     })? {
-        let (amount, transaction, allocated) = row?;
+        let (amount, transaction) = row?;
         total = total.checked_add(amount).ok_or(Error::Storage)?;
-        transaction_ids.insert((transaction, allocated));
+        transaction_ids.insert(transaction);
     }
     let counts = db.query_row(
         "SELECT (SELECT COUNT(*) FROM ledger_budget WHERE category_id=?1),
-                (SELECT COUNT(*) FROM ledger_categoryrule WHERE category_id=?1),
+                (SELECT COUNT(*) FROM ledger_categoryrule WHERE category_id=?1)
+                  + (SELECT COUNT(*) FROM ledger_recurringrule WHERE category_id=?1),
                 (SELECT COUNT(*) FROM ledger_importrow WHERE category_id=?1),
                 (SELECT COUNT(*) FROM ledger_banktransaction WHERE category_id=?1),
                 (SELECT COUNT(*) FROM ledger_categoryprediction WHERE category_id=?1),
@@ -343,17 +385,23 @@ pub fn impact(db: &Connection, id: i64) -> Result {
             ))
         },
     )?;
-    Ok(
+    Ok((
         json!({"category":category,"transactions":transaction_ids.len(),
         "transaction_total":money_json(total),"budgets":counts.0,"rules":counts.1,"imports":counts.2,
         "bank_transactions":counts.3,"predictions":counts.4,"children":counts.5}),
+        transaction_ids,
+    ))
+}
+
+fn is_merge_destination(tx: &Connection, id: i64) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM ledger_category WHERE merged_into_id=?1)",
+        [id],
+        |row| row.get(0),
     )
 }
 
-pub fn deactivate(tx: &Connection, id: i64) -> Result {
-    if category(tx, id)?.is_null() {
-        return Err(Error::Missing);
-    }
+fn check_deactivation(tx: &Connection, id: i64) -> Result<()> {
     let active_children = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM ledger_category WHERE parent_id=?1 AND active)",
         [id],
@@ -365,10 +413,23 @@ pub fn deactivate(tx: &Connection, id: i64) -> Result {
             "Resuelve primero las subcategorías activas.",
         ));
     }
-    let now = Utc::now().format("%Y-%m-%d %H:%M:%S%.6f").to_string();
+    if is_merge_destination(tx, id)? {
+        return Err(error_field(
+            "category",
+            "Resuelve primero las categorías fusionadas en esta categoría.",
+        ));
+    }
+    Ok(())
+}
+
+pub fn deactivate(tx: &Connection, id: i64) -> Result {
+    if category(tx, id)?.is_null() {
+        return Err(Error::Missing);
+    }
+    check_deactivation(tx, id)?;
     tx.execute(
-        "UPDATE ledger_category SET active=0, deactivated_at=?1 WHERE id=?2",
-        params![now, id],
+        "UPDATE ledger_category SET active=0, deactivated_at=?1 WHERE id=?2 AND active",
+        params![merge::utc_db(), id],
     )?;
     invalidate_category_aggregates(tx)?;
     updated(tx, id)
@@ -400,20 +461,34 @@ pub fn order(db: &mut Connection, payload: &Value) -> Result {
         ));
     }
     write(db, |tx| {
-        let mut proposed: HashMap<i64, (Option<i64>, String)> = tx
-            .prepare("SELECT id,parent_id,kind FROM ledger_category")?
-            .query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?
+        let mut proposed: HashMap<i64, (Option<i64>, String, bool)> = tx
+            .prepare("SELECT id,parent_id,kind,active FROM ledger_category")?
+            .query_map([], |row| {
+                Ok((row.get(0)?, (row.get(1)?, row.get(2)?, row.get(3)?)))
+            })?
             .collect::<rusqlite::Result<_>>()?;
         let missing = || error_field("order", "La categoría indicada no existe.");
-        let mut changed_family = false;
+        let mut moved = Vec::new();
         for &(id, parent) in &order {
-            let (current, _) = proposed.get_mut(&id).ok_or_else(missing)?;
-            changed_family |= *current != parent;
+            let (current, _, active) = proposed.get_mut(&id).ok_or_else(missing)?;
+            if *current == parent {
+                continue;
+            }
             *current = parent;
+            moved.push(id);
+            if *active
+                && let Some(parent) = parent
+                && !proposed.get(&parent).ok_or_else(missing)?.2
+            {
+                return Err(error_field(
+                    "order",
+                    "Activa primero la categoría principal.",
+                ));
+            }
         }
-        for (parent, kind) in proposed.values() {
+        for (parent, kind, _) in proposed.values() {
             let Some(parent) = parent else { continue };
-            let (grandparent, parent_kind) = proposed.get(parent).ok_or_else(missing)?;
+            let (grandparent, parent_kind, _) = proposed.get(parent).ok_or_else(missing)?;
             if grandparent.is_some() {
                 return Err(error_field(
                     "order",
@@ -427,13 +502,21 @@ pub fn order(db: &mut Connection, payload: &Value) -> Result {
                 ));
             }
         }
+        // SQLite checks sibling uniqueness after each row, even during a swap.
+        for id in &moved {
+            tx.execute(
+                "UPDATE ledger_category SET parent_id=NULL WHERE id=?1",
+                [id],
+            )?;
+        }
         for (index, (id, parent)) in order.into_iter().enumerate() {
             tx.execute(
                 "UPDATE ledger_category SET sort_order=?1,parent_id=?2 WHERE id=?3",
                 params![index as i64, parent, id],
-            )?;
+            )
+            .map_err(|error| category_write_error("order", error))?;
         }
-        if changed_family {
+        if !moved.is_empty() {
             invalidate_category_aggregates(tx)?;
         }
         Ok(json!({"ok":true}))
@@ -481,9 +564,8 @@ fn category_list(db: &Connection, ids: &[i64]) -> Result<Vec<Value>> {
     Ok(rows.iter().map(payload).collect())
 }
 
-pub fn unused(db: &Connection, days: Option<i64>) -> Result {
-    let _snapshot = read_snapshot(db)?;
-    let cutoff = days.and_then(TimeDelta::try_days).and_then(|days| {
+pub fn unused(db: &Connection, days: i64) -> Result {
+    let cutoff = TimeDelta::try_days(days).and_then(|days| {
         Utc::now()
             .with_timezone(&backend_rust::ledger::calendar::zone())
             .date_naive()
@@ -491,8 +573,9 @@ pub fn unused(db: &Connection, days: Option<i64>) -> Result {
     });
     let Some(cutoff) = cutoff.filter(|date| (1..=9999).contains(&chrono::Datelike::year(date)))
     else {
-        return Err(Error::Storage);
+        return Err(error_field("days", "El plazo indicado no es válido."));
     };
+    let _snapshot = read_snapshot(db)?;
     let ids = id_list(
         db,
         "SELECT c.id FROM ledger_category c

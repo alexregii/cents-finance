@@ -76,7 +76,7 @@ export function AuthGate({children}: {children: (logout: () => Promise<void>, me
     const demoMode = Boolean(session.demo_mode);
     const passkeysEnabled = Boolean(session.passkeys_enabled);
     if (setupRequired || (session.required && !session.authenticated)) {
-      const message = !setupRequired && hadAuthenticatedSession() ? t("auth.expiredReturn") : "";
+      const message = !setupRequired && hadAuthenticatedSession() ? t("auth.expired") : "";
       markAnonymous(message, false, session.csrf_token, setupRequired, demoMode, passkeysEnabled);
       return;
     }

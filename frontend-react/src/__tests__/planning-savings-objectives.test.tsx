@@ -168,8 +168,7 @@ describe("PlanningSavingsObjectives", () => {
 
   it("reuses the create key and keeps the draft after an offline failure", async () => {
     const createView = props();
-    apiMock.createSavingsObjective.mockRejectedValueOnce(new TypeError("offline"))
-      .mockResolvedValueOnce({...mutation, created: true});
+    apiMock.createSavingsObjective.mockRejectedValueOnce(new TypeError("offline"));
     render(<PlanningSavingsObjectives {...createView} />);
     fireEvent.click(screen.getByText("Añadir meta"));
     fireEvent.change(screen.getByLabelText("Nombre de la meta"), {target: {value: "Fondo de emergencia"}});
@@ -179,6 +178,7 @@ describe("PlanningSavingsObjectives", () => {
     fireEvent.click(submit);
     await waitFor(() => expect(apiMock.createSavingsObjective).toHaveBeenCalledOnce());
     const firstRequest = apiMock.createSavingsObjective.mock.calls[0][0];
+    expect(firstRequest.idempotency_key).toMatch(/\S/);
     await waitFor(() => expect(createView.setError).toHaveBeenCalledWith("offline"));
     expect(screen.getByLabelText("Nombre de la meta")).toHaveValue("Fondo de emergencia");
     fireEvent.click(submit);
@@ -208,13 +208,17 @@ describe("PlanningSavingsObjectives", () => {
     expect(within(detailsForm as HTMLElement).getByLabelText("Nombre de la meta")).toHaveFocus();
     fireEvent.change(within(detailsForm as HTMLElement).getByLabelText("Nombre de la meta"), {target: {value: "Borrador sin guardar"}});
     fireEvent.change(within(row).getByLabelText("Importe asignado"), {target: {value: "300.00"}});
+    expect(within(row).getByRole("button", {name: "Restablecer"})).toBeEnabled();
     fireEvent.click(within(row).getByRole("button", {name: "Guardar asignación"}));
+    expect(apiMock.updateSavingsObjectiveAllocation).toHaveBeenCalledExactlyOnceWith(9, {assigned_amount: "300.00", expected_revision: 0});
+    await waitFor(() => expect(within(row).queryByRole("button", {name: "Restablecer"})).toBeNull());
     const cancel = within(row).getByRole("button", {name: "Cancelar edición"});
-    await waitFor(() => expect(cancel).toBeEnabled());
+    expect(cancel).toBeEnabled();
     expect(within(row).getByLabelText("Importe asignado")).toHaveValue("300.00");
     expect(within(detailsForm as HTMLElement).getByLabelText("Nombre de la meta")).toHaveValue("Borrador sin guardar");
     expect(detailsForm).toBeInTheDocument();
     fireEvent.click(cancel);
+    expect(row).toHaveTextContent(/Asignado.*300,00.*Falta.*900,00/);
     expect(within(row).queryByRole("textbox", {name: "Nombre de la meta"})).not.toBeInTheDocument();
     expect(within(row).getByRole("button", {name: "Editar detalles"})).not.toHaveAttribute("aria-controls");
     fireEvent.click(within(row).getByRole("button", {name: "Editar detalles"}));
@@ -226,11 +230,12 @@ describe("PlanningSavingsObjectives", () => {
     const row = openObjective();
     fireEvent.click(within(row).getByRole("button", {name: "Editar detalles"}));
     fireEvent.change(within(row).getByLabelText("Nombre de la meta"), {target: {value: "Estudios avanzados"}});
+    expect(apiMock.updateSavingsObjective).not.toHaveBeenCalled();
     fireEvent.click(within(row).getByRole("button", {name: "Guardar detalles"}));
     await waitFor(() => expect(apiMock.updateSavingsObjective).toHaveBeenCalledWith(9, expect.objectContaining({name: "Estudios avanzados"})));
     await waitFor(() => expect(within(row).queryByLabelText("Nombre de la meta")).not.toBeInTheDocument());
+    expect(apiMock.updateSavingsObjective).toHaveBeenCalledOnce();
     expect(within(row).getByRole("button", {name: "Editar detalles"})).toBeVisible();
-    expect(within(row).queryByLabelText("Nombre de la meta")).toBeNull();
   });
 
   it("retries the read alone after a committed edit when refreshing the plan fails", async () => {
@@ -285,16 +290,16 @@ describe("PlanningSavingsObjectives", () => {
       undefined,
       "allocation_snapshot_changed",
       {summary: {...refreshedSummary, assigned_total: 1100, overallocated: true, overallocated_by: 200}},
-    )).mockResolvedValueOnce(mutation);
+    ));
     render(<PlanningSavingsObjectives {...props()} />);
     const row = openObjective();
     fireEvent.change(within(row).getByLabelText("Importe asignado"), {target: {value: "1100.00"}});
     fireEvent.click(within(row).getByRole("button", {name: "Guardar asignación"}));
-    await screen.findByRole("alert");
+    expect(await within(row).findByRole("alert")).toHaveTextContent("El exceso es de 100,00");
     fireEvent.click(within(row).getByRole("button", {name: "Confirmar asignación"}));
     await waitFor(() => expect(apiMock.updateSavingsObjectiveAllocation).toHaveBeenCalledTimes(2));
     expect(apiMock.updateSavingsObjectiveAllocation.mock.calls[1][1]).toMatchObject({confirm_overallocation: true, confirmed_snapshot: "a".repeat(64)});
-    await waitFor(() => expect(within(row).getByText(/El exceso es de/i)).toBeInTheDocument());
+    await waitFor(() => expect(within(row).getByRole("alert")).toHaveTextContent("El exceso es de 200,00"));
     fireEvent.click(within(row).getByRole("button", {name: "Confirmar asignación"}));
     await waitFor(() => expect(apiMock.updateSavingsObjectiveAllocation).toHaveBeenCalledTimes(3));
     expect(apiMock.updateSavingsObjectiveAllocation.mock.calls[2][1]).toMatchObject({confirm_overallocation: true, confirmed_snapshot: "b".repeat(64)});
@@ -374,12 +379,15 @@ describe("PlanningSavingsObjectives", () => {
     expect(screen.getByLabelText("Importe asignado")).toHaveValue("360.50");
   });
 
+  const routeRule = {id: 41, name: "Seguro A", kind: "expense", amount: 500, start_date: "2026-06-01", frequency: "yearly", active: true, day_of_month: 1, account: {id: 1, name: "Cuenta"}} as PlanningPayload["rules"][number];
+  const reserveObjective: SavingsObjective = {...objective, id: 41, name: routeRule.name, recurring_rule_id: routeRule.id, annual_reserve: {
+    rule_id: routeRule.id, rule_name: routeRule.name, status: "active", due_date: "2027-10-01", months_remaining: 12, remaining_amount: 500, monthly_amount: 41.67,
+  }};
+
   it("does not steal focus after another annual reserve request", async () => {
-    const ruleOne = {id: 41, name: "Seguro A", kind: "expense", amount: 500, start_date: "2026-06-01", frequency: "yearly", active: true, day_of_month: 1, account: {id: 1, name: "Cuenta"}} as PlanningPayload["rules"][number];
+    const ruleOne = routeRule;
     const ruleTwo = {...ruleOne, id: 42, name: "Seguro B"};
-    const objectiveOne: SavingsObjective = {...objective, id: 41, name: ruleOne.name, recurring_rule_id: ruleOne.id, annual_reserve: {
-      rule_id: ruleOne.id, rule_name: ruleOne.name, status: "active", due_date: "2027-10-01", months_remaining: 12, remaining_amount: 500, monthly_amount: 41.67,
-    }};
+    const objectiveOne = reserveObjective;
     const objectiveTwo: SavingsObjective = {...objective, id: 42, name: ruleTwo.name, recurring_rule_id: ruleTwo.id, annual_reserve: {
       rule_id: ruleTwo.id, rule_name: ruleTwo.name, status: "active", due_date: "2027-10-01", months_remaining: 12, remaining_amount: 500, monthly_amount: 41.67,
     }};
@@ -405,11 +413,6 @@ describe("PlanningSavingsObjectives", () => {
     await screen.findByRole("heading", {name: "Seguro B"});
     expect(userChoice).toHaveFocus();
   });
-
-  const routeRule = {id: 41, name: "Seguro A", kind: "expense", amount: 500, start_date: "2026-06-01", frequency: "yearly", active: true, day_of_month: 1, account: {id: 1, name: "Cuenta"}} as PlanningPayload["rules"][number];
-  const reserveObjective: SavingsObjective = {...objective, id: 41, name: routeRule.name, recurring_rule_id: routeRule.id, annual_reserve: {
-    rule_id: routeRule.id, rule_name: routeRule.name, status: "active", due_date: "2027-10-01", months_remaining: 12, remaining_amount: 500, monthly_amount: 41.67,
-  }};
 
   it("masks an open annual reserve when privacy changes without a new plan", () => {
     const config = {...props(), objectives: {items: [reserveObjective], summary}};
@@ -461,8 +464,6 @@ describe("PlanningSavingsObjectives", () => {
     let resolveCreate: ((result: SavingsObjectiveMutation) => void) | undefined;
     let refreshCount = 0;
     apiMock.createSavingsObjective.mockImplementationOnce(() => new Promise<SavingsObjectiveMutation>((resolve) => {resolveCreate = resolve;}));
-    apiMock.updateSavingsObjectiveAllocation.mockResolvedValueOnce(mutation);
-    apiMock.updateSavingsObjective.mockResolvedValueOnce(mutation);
     const base = props();
     function MutationHarness() {
       const [items, setItems] = useState([otherObjective]);
@@ -526,17 +527,18 @@ describe("PlanningSavingsObjectives", () => {
     expect(apiMock.updateSavingsObjective).not.toHaveBeenCalled();
   });
 
+  function ArchiveHarness() {
+    const [archiveView] = useState(props);
+    const [archived, setArchived] = useState(false);
+    const refreshPlan = async () => setArchived(true);
+    return <PlanningSavingsObjectives
+      {...archiveView}
+      objectives={{...archiveView.objectives, items: [{...objective, archived, revision: archived ? 1 : 0}]}}
+      refreshPlan={refreshPlan}
+    />;
+  }
+
   it("moves focus to reactivate after archiving from the keyboard", async () => {
-    const archiveView = props();
-    function ArchiveHarness() {
-      const [archived, setArchived] = useState(false);
-      const refreshPlan = async () => setArchived(true);
-      return <PlanningSavingsObjectives
-        {...archiveView}
-        objectives={{...archiveView.objectives, items: [{...objective, archived, revision: archived ? 1 : 0}]}}
-        refreshPlan={refreshPlan}
-      />;
-    }
     apiMock.updateSavingsObjective.mockResolvedValue({...mutation, objective: {...objective, archived: true, revision: 1}});
     render(<ArchiveHarness />);
     const row = openObjective();
@@ -566,19 +568,9 @@ describe("PlanningSavingsObjectives", () => {
   });
 
   it("respects focus changes while archiving", async () => {
-    const nonStealView = props();
     let resolveUpdate: ((value: typeof mutation) => void) | undefined;
     apiMock.updateSavingsObjective.mockReturnValue(new Promise((resolve) => {resolveUpdate = resolve;}));
-    function NonStealHarness() {
-      const [archived, setArchived] = useState(false);
-      const refreshPlan = async () => setArchived(true);
-      return <PlanningSavingsObjectives
-        {...nonStealView}
-        objectives={{...nonStealView.objectives, items: [{...objective, archived, revision: archived ? 1 : 0}]}}
-        refreshPlan={refreshPlan}
-      />;
-    }
-    render(<NonStealHarness />);
+    render(<ArchiveHarness />);
     const row = openObjective();
     fireEvent.click(within(row).getByRole("button", {name: "Archivar meta"}));
     const archiveConfirm = within(row).getByRole("button", {name: "Confirmar archivo"});
@@ -627,6 +619,8 @@ describe("PlanningSavingsObjectives", () => {
     expect(screen.getByLabelText("Nombre de la meta")).toHaveValue("");
     const [[first], [reserve], [retry]] = apiMock.createSavingsObjective.mock.calls;
     expect(first).toMatchObject({name: "Emergencias", target_amount: "1500.50", target_date: "2027-04-15", priority: 3});
+    expect(first.idempotency_key).toMatch(/\S/);
+    expect(reserve.idempotency_key).toMatch(/\S/);
     expect(reserve.idempotency_key).not.toBe(first.idempotency_key);
     expect(retry).toEqual(first);
   });

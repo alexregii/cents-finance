@@ -60,12 +60,7 @@ fn run(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<(), String>
             }
             Some(_) => return Err("seed_defaults no admite argumentos adicionales".into()),
         }
-        let base = env::var_os("APP_BASE_DIR")
-            .map(PathBuf::from)
-            .unwrap_or(env::current_dir().map_err(|error| error.to_string())?);
-        let database = env::var_os("DATABASE_PATH")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| base.join("data/db.sqlite3"));
+        let (_, database) = database_paths()?;
         seed_defaults::run(&database)?;
         println!("Datos iniciales disponibles.");
         return Ok(());
@@ -100,12 +95,7 @@ fn run(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<(), String>
         return Err("--layout-only y --checkpoint son mutuamente excluyentes".into());
     }
 
-    let base = env::var_os("APP_BASE_DIR")
-        .map(PathBuf::from)
-        .unwrap_or(env::current_dir().map_err(|error| error.to_string())?);
-    let database = env::var_os("DATABASE_PATH")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| base.join("data/db.sqlite3"));
+    let (base, database) = database_paths()?;
     let media = env::var_os("MEDIA_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|| base.join("data/media"));
@@ -130,6 +120,16 @@ fn run(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<(), String>
         }
     }
     Ok(())
+}
+
+fn database_paths() -> Result<(PathBuf, PathBuf), String> {
+    let base = env::var_os("APP_BASE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or(env::current_dir().map_err(|error| error.to_string())?);
+    let database = env::var_os("DATABASE_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| base.join("data/db.sqlite3"));
+    Ok((base, database))
 }
 
 fn rebuild_financial_read_model(
@@ -194,12 +194,7 @@ fn rebuild_financial_read_model(
     if matches!((&start, &end), (Some(first), Some(last)) if first > last) {
         return Err("--start no puede ser posterior a --end.".into());
     }
-    let base = env::var_os("APP_BASE_DIR")
-        .map(PathBuf::from)
-        .unwrap_or(env::current_dir().map_err(|error| error.to_string())?);
-    let database = env::var_os("DATABASE_PATH")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| base.join("data/db.sqlite3"));
+    let (_, database) = database_paths()?;
     let mut connection =
         cents_storage::open_with_flags(&database, OpenFlags::SQLITE_OPEN_READ_WRITE)
             .map_err(|error| error.to_string())?;
@@ -258,7 +253,7 @@ fn assert_supported_restore_layout(
     if engine != "django.db.backends.sqlite3" {
         return Err("La restauración solo admite SQLite en el volumen de datos soportado.".into());
     }
-    if is_symlink(&data_root) || is_symlink(database) || is_symlink(media) {
+    if data_root.is_symlink() || database.is_symlink() || media.is_symlink() {
         return Err("La restauración no admite rutas de datos enlazadas simbólicamente.".into());
     }
     if resolve(database) != resolve(&expected_database)
@@ -272,12 +267,6 @@ fn assert_supported_restore_layout(
         );
     }
     Ok(database.to_path_buf())
-}
-
-fn is_symlink(path: &Path) -> bool {
-    fs::symlink_metadata(path)
-        .map(|metadata| metadata.file_type().is_symlink())
-        .unwrap_or(false)
 }
 
 fn resolve(path: &Path) -> PathBuf {
@@ -419,11 +408,11 @@ fn operation_lock_status(base: &Path) -> Result<Option<String>, String> {
     let recovery_directory = base.join("data/recovery");
     fs::create_dir_all(&recovery_directory).map_err(|error| error.to_string())?;
     let lock = base.join("data/recovery/operation.lock");
-    if !lock.exists() && !is_symlink(&lock) {
+    if !lock.exists() && !lock.is_symlink() {
         return Ok(None);
     }
     let unknown = || Some("unknown".to_string());
-    if is_symlink(&lock) || !lock.is_dir() {
+    if lock.is_symlink() || !lock.is_dir() {
         return Ok(unknown());
     }
     let payload = match fs::read_to_string(lock.join("operation.json")) {
@@ -456,19 +445,7 @@ fn sqlite_error(error: rusqlite::Error) -> String {
 mod tests {
     use super::*;
     use std::fs;
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-
-    fn temp_dir() -> PathBuf {
-        let path = env::temp_dir().join(format!(
-            "restore-rust-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&path).unwrap();
-        path
-    }
+    use tempfile::tempdir;
 
     fn create_schema(path: &Path, omit: Option<(&str, Option<&str>)>) {
         let connection = rusqlite::Connection::open(path).unwrap();
@@ -498,13 +475,14 @@ mod tests {
     }
 
     #[test]
-    fn layout_rejects_nonstandard_paths_and_symlinks() {
-        let base = temp_dir();
+    fn layout_rejects_nonstandard_paths_and_engines() {
+        let dir = tempdir().unwrap();
+        let base = dir.path();
         fs::create_dir_all(base.join("data/media")).unwrap();
         fs::write(base.join("data/db.sqlite3"), b"not sqlite").unwrap();
         assert!(
             assert_supported_restore_layout(
-                &base,
+                base,
                 &base.join("data/custom.sqlite3"),
                 &base.join("data/media"),
                 "django.db.backends.sqlite3"
@@ -514,7 +492,7 @@ mod tests {
         );
         assert!(
             assert_supported_restore_layout(
-                &base,
+                base,
                 &base.join("data/db.sqlite3"),
                 &base.join("data/media"),
                 "postgres"
@@ -522,7 +500,34 @@ mod tests {
             .unwrap_err()
             .contains("solo admite SQLite")
         );
-        let _ = fs::remove_dir_all(base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn layout_rejects_direct_symlinks_to_existing_data_paths() {
+        for entry in ["data/db.sqlite3", "data/media", "data"] {
+            let dir = tempdir().unwrap();
+            let base = dir.path();
+            let database = base.join("data/db.sqlite3");
+            let media = base.join("data/media");
+            fs::create_dir_all(&media).unwrap();
+            fs::write(&database, b"fixture").unwrap();
+            let original = base.join(entry);
+            let target = base.join("target");
+            fs::rename(&original, &target).unwrap();
+            std::os::unix::fs::symlink(&target, &original).unwrap();
+            let error = assert_supported_restore_layout(
+                base,
+                &database,
+                &media,
+                "django.db.backends.sqlite3",
+            )
+            .unwrap_err();
+            assert!(
+                error.contains("enlazadas simbólicamente"),
+                "{entry}: {error}"
+            );
+        }
     }
 
     #[cfg(unix)]
@@ -530,7 +535,8 @@ mod tests {
     fn layout_resolves_existing_symlinked_parent_components_like_path_resolve() {
         use std::os::unix::fs::symlink;
 
-        let base = temp_dir();
+        let dir = tempdir().unwrap();
+        let base = dir.path();
         let data = base.join("data");
         fs::create_dir_all(data.join("media")).unwrap();
         fs::write(data.join("db.sqlite3"), b"not sqlite").unwrap();
@@ -538,7 +544,7 @@ mod tests {
         symlink(&data, &alias).unwrap();
         assert_eq!(
             assert_supported_restore_layout(
-                &base,
+                base,
                 &alias.join("db.sqlite3"),
                 &alias.join("media"),
                 "django.db.backends.sqlite3"
@@ -546,12 +552,12 @@ mod tests {
             .unwrap(),
             alias.join("db.sqlite3")
         );
-        let _ = fs::remove_dir_all(base);
     }
 
     #[test]
     fn schema_validation_distinguishes_missing_tables_and_columns_read_only() {
-        let base = temp_dir();
+        let dir = tempdir().unwrap();
+        let base = dir.path();
         let missing_table = base.join("missing-table.sqlite3");
         create_schema(&missing_table, Some(("django_admin_log", None)));
         let error =
@@ -572,12 +578,40 @@ mod tests {
             error,
             "El esquema restaurado no contiene todas las columnas de esta versión."
         );
-        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn restore_manifest_matches_all_migrated_model_columns() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("migrated.sqlite3");
+        ledger_sqlite_migrations::migrate_path(&path).unwrap();
+        let db = cents_storage::open(&path).unwrap();
+        let actual = db
+            .prepare(
+                "SELECT t.name, c.name FROM sqlite_master t JOIN pragma_table_info(t.name) c
+             WHERE t.type='table' AND t.name NOT GLOB 'sqlite_*' AND t.name != 'django_migrations'
+             ORDER BY t.name, c.name",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<(String, String)>>>()
+            .unwrap();
+        let models: Vec<ModelSchema> = serde_json::from_str(SCHEMA).unwrap();
+        let mut expected = Vec::new();
+        for model in models {
+            for column in model.columns {
+                expected.push((model.table.clone(), column));
+            }
+        }
+        expected.sort();
+        assert_eq!(actual, expected);
     }
 
     #[test]
     fn complete_synthetic_schema_matches_model_count() {
-        let base = temp_dir();
+        let dir = tempdir().unwrap();
+        let base = dir.path();
         let path = base.join("complete.sqlite3");
         create_schema(&path, None);
         let models: Vec<ModelSchema> = serde_json::from_str(SCHEMA).unwrap();
@@ -597,51 +631,53 @@ mod tests {
                 .unwrap_err()
                 .contains("adjunto")
         );
-        let _ = fs::remove_dir_all(base);
     }
 
     #[test]
     fn lock_requires_valid_restore_operation_and_message() {
-        let base = temp_dir();
-        assert_eq!(operation_lock_status(&base).unwrap(), None);
+        let dir = tempdir().unwrap();
+        let base = dir.path();
+        assert_eq!(operation_lock_status(base).unwrap(), None);
         assert!(base.join("data/recovery").is_dir());
         let lock = base.join("data/recovery/operation.lock");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(base.join("missing"), &lock).unwrap();
+            assert_eq!(
+                operation_lock_status(base).unwrap().as_deref(),
+                Some("unknown")
+            );
+            fs::remove_file(&lock).unwrap();
+        }
         fs::create_dir_all(&lock).unwrap();
         fs::write(
             lock.join("operation.json"),
             r#"{"operation":"restore","message":"busy"}"#,
         )
         .unwrap();
-        assert_eq!(
-            operation_lock_status(&base).unwrap(),
-            Some("restore".into())
-        );
+        assert_eq!(operation_lock_status(base).unwrap(), Some("restore".into()));
         fs::write(lock.join("operation.json"), r#"{"operation":"restore"}"#).unwrap();
-        assert_eq!(
-            operation_lock_status(&base).unwrap(),
-            Some("unknown".into())
-        );
-        let _ = fs::remove_dir_all(base);
+        assert_eq!(operation_lock_status(base).unwrap(), Some("unknown".into()));
     }
 
     #[test]
     fn checkpoint_does_not_create_a_missing_database() {
-        let base = temp_dir();
+        let dir = tempdir().unwrap();
+        let base = dir.path();
         let path = base.join("missing.sqlite3");
         assert_eq!(
             checkpoint_sqlite_wal(&path).unwrap_err(),
             "El archivo SQLite no existe para checkpoint."
         );
         assert!(!path.exists());
-        let _ = fs::remove_dir_all(base);
     }
 
     #[test]
     fn lock_lookup_reports_recovery_directory_creation_errors() {
-        let base = temp_dir();
+        let dir = tempdir().unwrap();
+        let base = dir.path();
         fs::create_dir_all(base.join("data")).unwrap();
         fs::write(base.join("data/recovery"), b"not a directory").unwrap();
-        assert!(operation_lock_status(&base).is_err());
-        let _ = fs::remove_dir_all(base);
+        assert!(operation_lock_status(base).is_err());
     }
 }

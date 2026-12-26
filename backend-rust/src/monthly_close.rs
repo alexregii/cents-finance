@@ -2,8 +2,10 @@
 //! Historical reports retain exactly the same signed fields, ordering and decimal scales.
 use crate::json_body::digest;
 use crate::ledger::{
-    SqlCents, balances::reconciliation_ledger_balance, calendar::month_end, format_cents,
-    read_snapshot,
+    MAX_TRANSACTION_CENTS, SqlCents,
+    balances::reconciliation_ledger_balance,
+    calendar::{madrid_date, month_end},
+    format_cents, read_snapshot,
 };
 use crate::statistics::{StatisticsError, month_snapshot};
 use crate::transaction_allocations::transaction_allocation_parts;
@@ -57,9 +59,7 @@ fn parse_month(value: &str) -> Result<(NaiveDate, NaiveDate)> {
     let month = NaiveDate::parse_from_str(&format!("{value}-01"), "%Y-%m-%d")
         .map_err(|_| CloseError::BadRequest("El mes no es válido.".into()))?;
     let cutoff = month_end(month);
-    let today = Utc::now()
-        .with_timezone(&crate::ledger::calendar::zone())
-        .date_naive();
+    let today = madrid_date(Utc::now());
     if cutoff >= today {
         return Err(CloseError::BadRequest(
             "Solo se pueden cerrar meses completos ya finalizados.".into(),
@@ -184,15 +184,9 @@ fn add_source_links(mut report: Value) -> Result {
     } else {
         "all"
     };
-    let start = report["scope"]["date_from"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned();
-    let end = report["scope"]["date_to"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned();
-    report["source_movements_url"] = json!(react_transactions_url(&start, &end, basis));
+    let start = report["scope"]["date_from"].as_str().unwrap_or_default();
+    let end = report["scope"]["date_to"].as_str().unwrap_or_default();
+    report["source_movements_url"] = json!(react_transactions_url(start, end, basis));
     if let Some(days) = report["daily_series"].as_array_mut() {
         for day in days {
             if let Some(date) = day["date"].as_str() {
@@ -269,7 +263,7 @@ fn account_cut_data(
              SELECT account_id FROM ledger_transaction WHERE archived=0 AND date<=?1
              UNION ALL SELECT refund.account_id FROM ledger_transaction refund
                JOIN ledger_transaction expense ON expense.id=refund.refund_for_id
-               WHERE refund.kind='income' AND expense.archived=0 AND expense.kind='expense'
+               WHERE refund.archived=0 AND refund.kind='income' AND expense.archived=0 AND expense.kind='expense'
                  AND expense.date BETWEEN ?2 AND ?1
              UNION ALL SELECT ba.account_id FROM ledger_banktransaction bt
                JOIN ledger_bankaccount ba ON ba.id=bt.bank_account_id
@@ -290,10 +284,7 @@ fn account_cut_data(
     while let Some(row) = rows.next()? {
         let created_at: String = row.get("created_at")?;
         let created = crate::ledger::timestamp_utc(&created_at).ok_or(CloseError::Internal)?;
-        if created
-            .with_timezone(&crate::ledger::calendar::zone())
-            .date_naive()
-            > cutoff
+        if madrid_date(created) > cutoff
             && !row.get::<_, Option<bool>>("has_activity")?.unwrap_or(false)
         {
             continue;
@@ -483,31 +474,46 @@ fn transfer_data(
     issues: &mut Vec<Value>,
 ) -> Result<Vec<Value>> {
     // One leg before the cut brings in the entire group, including later legs.
-    let mut statement=db.prepare(
-        "SELECT g.transfer_group, a.id, a.name, t.date, t.kind, CAST(t.amount AS TEXT), t.description
-         FROM (SELECT DISTINCT transfer_group FROM ledger_transaction
-               WHERE archived=0 AND transfer_group IS NOT NULL AND date<=?1) g
-         LEFT JOIN ledger_transaction t ON t.transfer_group=g.transfer_group AND NOT t.archived
-         LEFT JOIN ledger_account a ON a.id=t.account_id
-         ORDER BY g.transfer_group, t.date, t.id")?;
+    // A missing group must never pair two unrelated legs.
+    let mut statement = db.prepare(
+        "SELECT t.transfer_group, a.id, a.name, t.date, t.kind, CAST(t.amount AS TEXT), t.description, t.id
+         FROM ledger_transaction t LEFT JOIN ledger_account a ON a.id=t.account_id
+         WHERE t.archived=0 AND (
+            t.transfer_group IN (SELECT transfer_group FROM ledger_transaction
+                                 WHERE archived=0 AND transfer_group IS NOT NULL AND date<=?1)
+            OR (t.transfer_group IS NULL AND t.kind IN ('transfer_in','transfer_out') AND t.date<=?1)
+         )
+         ORDER BY t.transfer_group, t.date, t.id",
+    )?;
     let mut rows = statement.query([cutoff.to_string()])?;
-    let mut groups = BTreeMap::<String, Vec<(i64, Value)>>::new();
+    let mut groups = BTreeMap::new();
     while let Some(row) = rows.next()? {
-        let legs = groups.entry(row.get(0)?).or_default();
+        let key = match row.get::<_, Option<String>>(0)? {
+            Some(group) => (group, None),
+            None => (String::new(), Some(row.get::<_, i64>(7)?)),
+        };
+        let legs = groups.entry(key).or_insert_with(Vec::new);
         if let Some(account) = row.get::<_, Option<i64>>(1)? {
-            legs.push((account,json!({
-                "account_name":row.get::<_,String>(2)?,"date":row.get::<_,String>(3)?,
-                "kind":row.get::<_,String>(4)?,"amount":format_cents(row.get::<_,SqlCents>(5)?.0),
-                "description":row.get::<_,String>(6)?
-            })));
+            let amount = row.get::<_, SqlCents>(5)?.0;
+            legs.push((
+                account,
+                amount,
+                json!({
+                    "account_name":row.get::<_,String>(2)?,"date":row.get::<_,String>(3)?,
+                    "kind":row.get::<_,String>(4)?,"amount":format_cents(amount),
+                    "description":row.get::<_,String>(6)?
+                }),
+            ));
         }
     }
     let mut signatures = Vec::new();
-    for (raw, legs) in groups {
+    for ((raw, ungrouped_id), legs) in groups {
         let consistent = match legs.as_slice() {
-            [(a, left), (b, right)] => {
-                a != b
-                    && left["amount"] == right["amount"]
+            [(a, amount, left), (b, other, right)] => {
+                !raw.is_empty()
+                    && a != b
+                    && (1..=MAX_TRANSACTION_CENTS).contains(amount)
+                    && amount == other
                     && matches!(
                         (left["kind"].as_str(), right["kind"].as_str()),
                         (Some("transfer_in"), Some("transfer_out"))
@@ -516,11 +522,15 @@ fn transfer_data(
             }
             _ => false,
         };
-        let values: Vec<_> = legs.into_iter().map(|(_, leg)| leg).collect();
+        let values: Vec<_> = legs.into_iter().map(|(_, _, leg)| leg).collect();
         if !consistent {
             let group = normalize_uuid(&raw);
+            let key = match ungrouped_id {
+                Some(id) => format!("transfer_ungrouped:{id}"),
+                None => format!("transfer:{group}"),
+            };
             issues.push(json!({
-                "key":format!("transfer:{group}"),"type":"transfer_inconsistent",
+                "key":key,"type":"transfer_inconsistent",
                 "title":"Traspaso interno inconsistente",
                 "description":"El traspaso debe tener un cargo y un abono del mismo importe en cuentas distintas.",
                 "details":{"group_id":group,"legs":values},
@@ -822,10 +832,7 @@ fn validate_declarations(declarations: &[Value], issue_keys: &BTreeSet<String>) 
             "La declaración hace referencia a una incidencia que ya no existe.".into(),
         ));
     }
-    if issue_keys
-        .iter()
-        .any(|key| !declared.contains(key.as_str()))
-    {
+    if declared.len() != issue_keys.len() {
         return Err(CloseError::Conflict(
             "Declara o resuelve todas las incidencias materiales antes de cerrar el mes.".into(),
         ));

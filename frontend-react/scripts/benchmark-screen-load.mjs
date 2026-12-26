@@ -1,5 +1,8 @@
 import {createHash} from "node:crypto";
 import {chromium} from "playwright";
+import {
+  observeScreen, reviewWithRows, screens, screenTiming, waitForActiveScreen, waitForData, waitForMountedScreens,
+} from "./screen-readiness.mjs";
 
 const argument = (name, fallback) => {
   const index = process.argv.indexOf(name);
@@ -13,48 +16,14 @@ const reducedMotion = process.argv.includes("--reduced-motion");
 const waitPrefetch = process.argv.includes("--wait-prefetch");
 const waitAllPreloaded = process.argv.includes("--wait-all-preloaded");
 const hoverMs = Number(argument("--hover-ms", "0"));
-const selectedScreen = argument("--screen", "");
+const selectedScreen = argument("--screen", null);
 if (!Number.isInteger(iterations) || iterations < 3) throw new Error("--iterations debe ser >= 3");
 if (!Number.isFinite(hoverMs) || hoverMs < 0) throw new Error("--hover-ms debe ser >= 0");
 
-const screens = [
-  {
-    name: "transactions",
-    label: "Movimientos",
-    api: [/^\/api\/transactions\/$/],
-    ready: async (page) => {
-      await page.getByRole("heading", {name: "Movimientos", exact: true}).waitFor({state: "visible"});
-      await page.locator("[data-transaction-count]").waitFor({state: "visible"});
-      await page.locator(".ui-ledger-loading-state").waitFor({state: "detached"});
-    },
-  },
-  {
-    name: "review",
-    label: "Revisión",
-    api: [/^\/api\/bank-review\/$/, /^\/api\/imports\/$/, /^\/api\/imports\/\d+\/rows\/$/],
-    ready: async (page) => {
-      await page.getByRole("heading", {name: "Revisión", exact: true}).waitFor({state: "visible"});
-      await page.locator(".review-bank-workspace .loading-panel").waitFor({state: "detached"});
-      await page.locator(".review-csv-workspace .loading-panel").waitFor({state: "detached"});
-    },
-  },
-  {
-    name: "statistics",
-    label: "Estadísticas",
-    api: [/^\/api\/statistics\/$/],
-    ready: async (page) => {
-      await page.getByRole("heading", {name: "Estadísticas", exact: true}).waitFor({state: "visible"});
-      await page.locator('.stats-view[aria-busy="false"]').waitFor({state: "visible"});
-      const engine = await page.locator(".stats-view").getAttribute("data-chart-engine");
-      if (engine === "ag-charts") {
-        await page.locator(".ag-donut-shell canvas").first().waitFor({state: "visible"});
-      } else {
-        await page.locator(".donut-svg").first().waitFor({state: "visible"});
-      }
-      await page.getByRole("navigation", {name: "Abrir movimientos por familia principal"}).waitFor({state: "visible"});
-    },
-  },
-];
+const targets = Object.keys(screens).filter(name => selectedScreen === null || name === selectedScreen);
+if (!targets.length) throw new Error(`--screen desconocida: ${selectedScreen}. Opciones: ${Object.keys(screens).join(", ")}`);
+
+const csvRowsPath = /^\/api\/imports\/\d+\/rows\/$/;
 
 const percentile = (values, fraction) => {
   const sorted = [...values].sort((left, right) => left - right);
@@ -69,29 +38,21 @@ const summarize = (values) => ({
   max_ms: Number(Math.max(...values).toFixed(1)),
 });
 
-const contentSnapshot = async (page, screen) => {
-  const screenKey = screen === "transactions" ? "transactions" : screen === "review" ? "review" : "statistics";
-  const cachedRoot = page.locator(`[data-cached-tab="${screenKey}"]`);
+const contentSnapshot = async (page, screen, csvBatches) => {
+  const cachedRoot = page.locator(`[data-cached-tab="${screen}"]`);
   const root = await cachedRoot.count() ? cachedRoot : page.locator("main");
   if (screen === "transactions") return root.evaluate((element) => ({
     ledgerRows: element.querySelectorAll(".ui-statement-ledger__row").length,
     paginationControls: element.querySelectorAll(".ui-ledger-pagination__nav-button").length,
   }));
-  if (screen === "review") {
-    const bankReviewItems = await root.locator(".review-bank-workspace [data-review-item]").count();
-    const batchButtons = root.locator(".review-csv-workspace .batch-select-button");
-    const csvBatches = await batchButtons.count();
-    if (csvBatches) {
-      await batchButtons.first().click();
-      await root.locator(".review-csv-workspace .import-row-list").waitFor({state: "visible"});
-    }
-    return {
-      bankReviewItems,
-      csvBatches,
-      csvRows: await root.locator(".review-csv-workspace .import-row-list > *").count(),
-    };
-  }
+  if (screen === "review") return root.evaluate((element, batches) => ({
+    bankReviewItems: element.querySelectorAll('.review-workspace [data-review-item^="bank:"]').length,
+    csvBatches: batches,
+    csvRows: element.querySelectorAll('.review-workspace [data-review-item^="csv:"]').length,
+  }), csvBatches);
   return root.evaluate((element) => ({
+    donutSegments: element.querySelectorAll(".stats-chart-card .donut-segment").length,
+    categoryLinks: element.querySelectorAll(".stats-category-panel .stats-category-quick-links li a").length,
     chartCanvasCount: element.querySelectorAll("canvas").length,
     monthlyDisclosureRows: element.querySelectorAll(".monthly-series-table tbody tr").length,
     categoryDisclosureRows: element.querySelectorAll(".category-summary-table tbody tr").length,
@@ -101,7 +62,7 @@ const contentSnapshot = async (page, screen) => {
 };
 
 const apiShape = (pathname, payload) => {
-  if (pathname === "/api/transactions/") return {
+  if (pathname === "/api/transactions/" || csvRowsPath.test(pathname)) return {
     pageRecords: payload.results?.length ?? 0,
     totalRecords: payload.count ?? 0,
     pages: payload.num_pages ?? 0,
@@ -112,11 +73,6 @@ const apiShape = (pathname, payload) => {
     categories: payload.categories?.length ?? 0,
   };
   if (pathname === "/api/imports/") return {batches: payload.batches?.length ?? 0};
-  if (/^\/api\/imports\/\d+\/rows\/$/.test(pathname)) return {
-    pageRecords: payload.results?.length ?? 0,
-    totalRecords: payload.count ?? 0,
-    pages: payload.num_pages ?? 0,
-  };
   if (pathname === "/api/statistics/") return {
     monthlyPoints: payload.monthly_series?.length ?? 0,
     categoryFamilies: payload.categories?.length ?? 0,
@@ -131,7 +87,9 @@ const apiShape = (pathname, payload) => {
 const browser = await chromium.launch({headless: true});
 const results = {};
 try {
-for (const screen of screens.filter((item) => !selectedScreen || item.name === selectedScreen)) {
+  for (const name of targets) {
+    const {label, ready} = screens[name];
+    let content;
     const samples = [];
     const visibleReadySamples = [];
     let trace;
@@ -143,28 +101,20 @@ for (const screen of screens.filter((item) => !selectedScreen || item.name === s
         serviceWorkers: "block",
       });
       const page = await context.newPage();
-      const apiResponsePromises = [];
-      const apiResponsesSeen = [];
-      page.on("response", (response) => {
-        const url = new URL(response.url());
-        if (!url.pathname.startsWith("/api/")) return;
-        apiResponsesSeen.push(response);
-        if (traceFirst && index === 0) {
-          apiResponsePromises.push((async () => {
-            const body = await response.body();
-            return {
-              url: `${url.pathname}${url.search}`,
-              status: response.status(),
-              bytes: body.byteLength,
-              sha256: createHash("sha256").update(body).digest("hex"),
-              structure: apiShape(url.pathname, JSON.parse(body.toString("utf8"))),
-            };
-          })());
-        }
+      const seen = new Map();
+      const traced = [];
+      page.on("response", response => {
+        const {pathname} = new URL(response.url());
+        const relevant = name === "review"
+          ? pathname === "/api/bank-review/" || pathname === "/api/imports/" || csvRowsPath.test(pathname)
+          : pathname === `/api/${name}/`;
+        if (!relevant) return;
+        if (!seen.has(pathname)) seen.set(pathname, response);
+        if (traceFirst && index === 0) traced.push(response);
       });
-      await page.addInitScript((screenLabel) => {
+      await page.addInitScript(observeScreen, {name, label, ready});
+      if (waitAllPreloaded || (traceFirst && index === 0)) await page.addInitScript(() => {
         window.__screenLoadTasks = [];
-        window.__screenLoadMilestones = [];
         new PerformanceObserver((list) => {
           list.getEntries().forEach((entry) => window.__screenLoadTasks.push({
             start: entry.startTime,
@@ -179,74 +129,13 @@ for (const screen of screens.filter((item) => !selectedScreen || item.name === s
             })),
           }));
         }).observe({type: "longtask", buffered: true});
-        const recordTargetNavigation = () => {
-          const active = [...document.querySelectorAll('button[aria-current="page"]')]
-            .find((button) => `${button.getAttribute("aria-label") || ""} ${button.getAttribute("title") || ""} ${button.textContent || ""}`.includes(screenLabel));
-          if (active && !window.__screenLoadMilestones.some((item) => item.heading === "navigation")) {
-            window.__screenLoadMilestones.push({heading: "navigation", time: performance.now()});
-          }
-        };
-        const screenKey = ({Movimientos: "transactions", Revisión: "review", Estadísticas: "statistics"})[screenLabel];
-        const recordScreenReady = () => {
-          const wrapper = document.querySelector(`[data-cached-tab="${screenKey}"]`) || document.querySelector("main");
-          if (!wrapper || wrapper.getAttribute("aria-hidden") === "true") return;
-          const headingMatches = [...wrapper.querySelectorAll("h1")].some((heading) => heading.textContent?.trim() === screenLabel);
-          if (!headingMatches) return;
-          const ready = screenKey === "transactions"
-            ? wrapper.querySelector('[data-screen-ready="true"]') !== null
-              || (!wrapper.querySelector(".ui-ledger-loading-state") && wrapper.querySelector("[data-transaction-count]"))
-            : screenKey === "review"
-              ? ["bank", "imports", "rows"].every((name) => wrapper.querySelector(`[data-review-${name}-ready="true"]`))
-                || ([".review-bank-workspace", ".review-csv-workspace"].every((selector) => wrapper.querySelector(selector) !== null)
-                  && !wrapper.querySelector(".review-bank-workspace .loading-panel")
-                  && !wrapper.querySelector(".review-csv-workspace .loading-panel"))
-              : wrapper.querySelector('.stats-view[aria-busy="false"]') !== null
-                && [...wrapper.querySelectorAll("canvas")].some((canvas) => canvas.getBoundingClientRect().width > 0);
-          if (ready && !window.__screenLoadMilestones.some((item) => item.heading === "screen-ready")) {
-            window.__screenLoadMilestones.push({heading: "screen-ready", time: performance.now()});
-          }
-        };
-        new MutationObserver(() => {
-          recordTargetNavigation();
-          recordScreenReady();
-          const heading = document.querySelector("main h1")?.textContent?.trim();
-          if (heading === screenLabel && !window.__screenLoadMilestones.some((item) => item.heading === heading)) {
-            window.__screenLoadMilestones.push({heading, time: performance.now()});
-          }
-        }).observe(document, {
-          attributes: true,
-          attributeFilter: ["aria-current", "aria-busy", "aria-hidden", "data-screen-ready", "data-review-bank-ready", "data-review-imports-ready", "data-review-rows-ready"],
-          childList: true,
-          characterData: true,
-          subtree: true,
-        });
-        document.addEventListener("click", (event) => {
-          const button = event.target?.closest("button");
-          if (button?.textContent?.trim().includes(screenLabel)) {
-            performance.mark("screen-load-click");
-            window.__screenLoadMilestones.push({heading: "click", time: performance.now()});
-          }
-        }, true);
-        recordTargetNavigation();
-        recordScreenReady();
-      }, screen.label);
+      });
       const pageErrors = [];
       page.on("pageerror", (error) => pageErrors.push(error.message));
       await page.goto(`${baseUrl}/`, {waitUntil: "domcontentloaded"});
       await page.getByRole("heading", {name: "Resumen", exact: true}).waitFor({state: "visible"});
       if (waitAllPreloaded) {
-        await page.waitForFunction(() => {
-          const cache = document.querySelector(".database-screen-cache");
-          const ready = (tab, selector, attribute, expected = "true") => cache
-            ?.querySelector(`[data-cached-tab="${tab}"] ${selector}`)
-            ?.getAttribute(attribute) === expected;
-          return ready("transactions", "[data-screen-ready]", "data-screen-ready")
-            && ready("review", "[data-review-bank-ready]", "data-review-bank-ready")
-            && ready("review", "[data-review-imports-ready]", "data-review-imports-ready")
-            && ready("review", "[data-review-rows-ready]", "data-review-rows-ready")
-            && ready("statistics", ".stats-view", "aria-busy", "false")
-            && Boolean(cache.querySelector('[data-cached-tab="statistics"] canvas'));
-        }, null, {timeout: 30_000});
+        await waitForMountedScreens(page);
         await page.waitForFunction(() => {
           const tasks = window.__screenLoadTasks || [];
           const now = performance.now();
@@ -254,53 +143,34 @@ for (const screen of screens.filter((item) => !selectedScreen || item.name === s
         }, null, {timeout: 15_000});
       }
       const navigation = page.getByRole("navigation", {name: "Navegación principal de escritorio"});
-      const expectedResponses = screen.api.map((pattern) => {
-        const existing = apiResponsesSeen.find((response) => pattern.test(new URL(response.url()).pathname));
-        return existing ? Promise.resolve(existing) : page.waitForResponse(
-          (response) => pattern.test(new URL(response.url()).pathname),
-          {timeout: 15_000},
-        );
-      });
-      if (waitPrefetch) await Promise.all(expectedResponses);
-      const target = navigation.getByRole("button", {name: screen.label, exact: true});
+      let csvBatches;
+      if (waitPrefetch) csvBatches = await waitForData(page, seen, name);
+      const target = navigation.getByRole("button", {name: label, exact: true});
       if (hoverMs > 0) {
         await target.hover();
         await page.waitForTimeout(hoverMs);
       }
       const started = performance.now();
       await target.click();
-      const screenResponses = await Promise.all(expectedResponses);
-      const responseStatuses = screenResponses.map((response) => response.status());
-      if (responseStatuses.some((status) => status !== 200)) {
-        throw new Error(`${screen.name}: respuestas API ${responseStatuses.join(", ")}`);
+      if (!waitPrefetch) csvBatches = await waitForData(page, seen, name);
+      await waitForActiveScreen(page, name, csvBatches ? reviewWithRows : ready);
+      if (name === "statistics" && await page.locator('.stats-chart-card .category-donut[data-interactive="true"]').count()) {
+        await page.getByRole("navigation", {name: "Abrir movimientos por familia principal"}).waitFor();
       }
-      await screen.ready(page);
-      await page.evaluate(() => new Promise(requestAnimationFrame));
-      await page.evaluate(() => new Promise(requestAnimationFrame));
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       samples.push(performance.now() - started);
-      visibleReadySamples.push(await page.evaluate(() => {
-        const click = performance.getEntriesByName("screen-load-click").at(-1)?.startTime;
-        const ready = window.__screenLoadMilestones.find((item) => item.heading === "screen-ready")?.time;
-        return click === undefined || ready === undefined ? Number.NaN : ready - click;
-      }));
+      const milestones = await page.evaluate(() => window.__screenLoadMilestones);
+      const timing = screenTiming(milestones, csvBatches, `${name}, iteración ${index + 1}`);
+      visibleReadySamples.push(timing.screen_ready_ms);
       if (traceFirst && index === 0) {
-        const apiResponses = await Promise.all(apiResponsePromises);
         trace = await page.evaluate(() => {
-          const start = performance.getEntriesByName("screen-load-click").at(-1)?.startTime ?? 0;
+          const start = performance.getEntriesByName("screen-load-click").at(-1).startTime;
           return {
             browser_elapsed_ms: Number((performance.now() - start).toFixed(1)),
-            screen_ready_ms: (() => {
-              const ready = window.__screenLoadMilestones.find((item) => item.heading === "screen-ready");
-              return ready ? Number((ready.time - start).toFixed(1)) : null;
-            })(),
             long_tasks: window.__screenLoadTasks.map(({start: taskStart, duration, attribution}) => ({
               start_ms: Number((taskStart - start).toFixed(1)),
               duration_ms: Number(duration.toFixed(1)),
               attribution,
-            })),
-            milestones: window.__screenLoadMilestones.map(({heading, time}) => ({
-              event: heading,
-              start_ms: Number((time - start).toFixed(1)),
             })),
             resources: performance.getEntriesByType("resource")
               .filter((entry) => entry.startTime >= Math.max(0, start - 1_500) && entry.responseEnd >= start)
@@ -313,16 +183,28 @@ for (const screen of screens.filter((item) => !selectedScreen || item.name === s
               })),
           };
         });
-        trace.api_responses = apiResponses.filter((item) => screen.api.some((pattern) => pattern.test(new URL(`http://local${item.url}`).pathname)));
+        trace.screen_ready_ms = Number(timing.screen_ready_ms.toFixed(1));
+        trace.milestones = timing.milestones;
+        trace.api_responses = await Promise.all(traced.map(async response => {
+          const {pathname, search} = new URL(response.url());
+          const body = await response.body();
+          return {
+            url: pathname + search,
+            status: response.status(),
+            bytes: body.byteLength,
+            sha256: createHash("sha256").update(body).digest("hex"),
+            structure: apiShape(pathname, JSON.parse(body.toString("utf8"))),
+          };
+        }));
       }
-      if (pageErrors.length) throw new Error(`${screen.name}: ${pageErrors.join(" | ")}`);
-      if (index === 0) screen.content = await contentSnapshot(page, screen.name);
+      if (pageErrors.length) throw new Error(`${name}: ${pageErrors.join(" | ")}`);
+      if (index === 0) content = await contentSnapshot(page, name, csvBatches);
       await context.close();
     }
-    results[screen.name] = {
+    results[name] = {
       ...summarize(samples),
-      browser_visible_ready: summarize(visibleReadySamples.filter(Number.isFinite)),
-      ...(screen.content ? {content: screen.content} : {}),
+      browser_visible_ready: summarize(visibleReadySamples),
+      content,
       ...(trace ? {trace} : {}),
     };
   }

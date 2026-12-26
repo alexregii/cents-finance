@@ -44,7 +44,6 @@ async function login(page: import("playwright/test").Page) {
 }
 
 test("auth flows preserve mobile scale, session isolation, revocation, and More sheet logout", async ({browser}, testInfo) => {
-  const scenarioTimeout = 30_000;
   const steps: Array<{title: string; run: (page: Page) => Promise<void>}> = [
     {
       title: "enfocar Usuario y Contraseña en viewport móvil mantiene 16px y la escala",
@@ -128,7 +127,7 @@ test("auth flows preserve mobile scale, session isolation, revocation, and More 
     },
   ];
 
-  await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page), {defaultTimeoutMs: scenarioTimeout});
+  await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page));
 });
 
 test("the optional release smoke enforces credentials, HTTPS, and confidentiality", async ({}, testInfo) => {

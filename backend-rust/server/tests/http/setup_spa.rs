@@ -181,7 +181,8 @@ fn setup_enforces_csrf_password_policy_authenticates_and_locks_after_first_accou
         .request("GET", "/api/imports/", &[("Cookie", &auth_cookie)], b"")
         .json();
     assert_eq!(imports["profiles"][0]["name"], "Generic CSV");
-    assert_eq!(imports["default_profile_id"], imports["profiles"][0]["id"]);
+    let id = imports["profiles"][0]["id"].as_i64().unwrap();
+    assert_eq!(imports["default_profile_id"], id);
     let admin = server.request("GET", "/admin/", &[("Cookie", &auth_cookie)], b"");
     assert_eq!(admin.status, 200);
 
@@ -586,7 +587,6 @@ fn spa_serving_handles_assets_manifest_sw_headers_fallback_traversal_and_reserve
         "console.log('ok');",
     )
     .unwrap();
-    fs::write(static_root.join("assets/app-1a2b3c.css"), "body{margin:0}").unwrap();
     fs::write(static_root.join("brand/icon-192.png"), b"\x89PNG\r\n\x1a\n").unwrap();
     fs::write(static_root.join(".env"), "SECRET=do-not-leak").unwrap();
     fs::write(static_root.join("dump.sqlite3"), "raw-db-secret").unwrap();
@@ -623,15 +623,18 @@ fn spa_serving_handles_assets_manifest_sw_headers_fallback_traversal_and_reserve
             "{spa_route}"
         );
         assert_eq!(resp.body, b"<!doctype html><h1>Cents</h1>", "{spa_route}");
+        assert_eq!(resp.header("Content-Length"), Some("29"), "{spa_route}");
+        assert!(resp.header("Transfer-Encoding").is_none());
     }
 
-    // HEAD returns headers with empty body.
     let head = server.request("HEAD", "/", &[], b"");
     assert_eq!(head.status, 200);
     assert_eq!(
         head.header("Content-Type"),
         Some("text/html; charset=utf-8")
     );
+    assert_eq!(head.header("Content-Length"), Some("29"));
+    assert!(head.header("Transfer-Encoding").is_none());
     assert!(head.body.is_empty());
 
     // Unsafe methods must NEVER fall back to index.html.
@@ -675,7 +678,6 @@ fn spa_serving_handles_assets_manifest_sw_headers_fallback_traversal_and_reserve
         Some("no-cache, no-store, must-revalidate")
     );
 
-    // Static brand asset works.
     let icon = server.request("GET", "/brand/icon-192.png", &[], b"");
     assert_eq!(icon.status, 200);
     assert_eq!(icon.header("Content-Type"), Some("image/png"));
@@ -860,11 +862,32 @@ fn onboarding_and_owner_scoped_mcp_access() {
         server.request("GET", read, &[auth[0], auth[0]], b"").status,
         401
     );
+    let today = chrono::Utc::now()
+        .with_timezone(&chrono_tz::Pacific::Auckland)
+        .date_naive();
+    let months = [3, 2, 0].map(|offset| {
+        (today - chrono::Months::new(offset))
+            .format("%Y-%m")
+            .to_string()
+    });
+    for month in &months {
+        c.execute(
+            "INSERT INTO ledger_transaction
+             (kind,amount,date,description,notes,source,fingerprint,archived,created_at,updated_at,account_id,allocation_revision)
+             SELECT 'expense',1,?1||'-01','Test','','manual',?1,0,?1||'-01',?1||'-01',id,0
+             FROM ledger_account WHERE name='Wallet'",
+            [month],
+        ).unwrap();
+    }
     let data = server.request("GET", read, &auth, b"");
     assert_eq!(data.status, 200);
-    assert_eq!(data.json()["scope"]["basis"], "analytics");
-    assert!(data.json().get("categories").is_none());
-    assert!(data.json()["monthly_series"].as_array().unwrap().len() <= 3);
+    let summary = data.json();
+    assert_eq!(summary["scope"]["basis"], "analytics");
+    assert!(summary.get("categories").is_none());
+    let series = summary["monthly_series"].as_array().unwrap();
+    assert_eq!(series.len(), 2, "{series:?}");
+    assert_eq!(series[0]["month"], months[1], "{series:?}");
+    assert_eq!(series[1]["month"], months[2]);
     add_second_user(&c);
     assert_eq!(server.request("GET", manage, &headers, b"").status, 403);
     assert_eq!(
@@ -904,12 +927,8 @@ fn onboarding_and_owner_scoped_mcp_access() {
     );
 }
 
-#[cfg(unix)]
-#[test]
-fn private_bank_setup_requires_owner_https_csrf_and_checks_password_before_provider() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = migrated_db(dir.path());
-    let server = TestServer::start(&db, &[]);
+fn setup_owner(db: &Path) -> (String, String, String) {
+    let server = TestServer::start(db, &[]);
     let boot = server.request("GET", "/api/auth/session/", &[], b"");
     let password = format!("B1!d{}", random_string(28));
     let issued = server.request(
@@ -932,21 +951,38 @@ fn private_bank_setup_requires_owner_https_csrf_and_checks_password_before_provi
         issued.cookie("csrftoken")
     );
     let csrf = issued.json()["csrf_token"].as_str().unwrap().to_owned();
-    let headers = [
-        ("Cookie", cookies.as_str()),
+    (password, cookies, csrf)
+}
+
+fn owner_headers<'a>(cookies: &'a str, csrf: &'a str) -> [(&'a str, &'a str); 6] {
+    [
+        ("Cookie", cookies),
         ("Host", "CENTS.example.com:443"),
         ("Origin", "https://cents.example.com"),
         ("X-Forwarded-Proto", "HTTPS"),
         ("Content-Type", "application/json"),
-        ("X-CSRFToken", &csrf),
-    ];
-    let vars = [
+        ("X-CSRFToken", csrf),
+    ]
+}
+
+fn standalone_vars(dir: &Path) -> [(&str, &str); 5] {
+    [
         ("CENTS_STANDALONE", "1"),
-        ("APP_BASE_DIR", dir.path().to_str().unwrap()),
+        ("APP_BASE_DIR", dir.to_str().unwrap()),
         ("APP_ORIGIN", "https://cents.example.com:443/"),
         ("DJANGO_SECURE_COOKIES", "1"),
         ("DJANGO_CSRF_COOKIE_SECURE", "1"),
-    ];
+    ]
+}
+
+#[cfg(unix)]
+#[test]
+fn private_bank_setup_requires_owner_https_csrf_and_checks_password_before_provider() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = migrated_db(dir.path());
+    let (password, cookies, csrf) = setup_owner(&db);
+    let headers = owner_headers(&cookies, &csrf);
+    let vars = standalone_vars(dir.path());
     let path = "/api/bank-connect/setup/";
     let server = TestServer::start(&db, &vars);
     let prepare = br#"{"action":"prepare"}"#;
@@ -1057,44 +1093,9 @@ fn private_bank_setup_requires_owner_https_csrf_and_checks_password_before_provi
 fn passkeys_require_owner_origin_csrf_and_password() {
     let dir = tempfile::tempdir().unwrap();
     let db = migrated_db(dir.path());
-    let server = TestServer::start(&db, &[]);
-    let boot = server.request("GET", "/api/auth/session/", &[], b"");
-    let password = format!("B1!d{}", random_string(28));
-    let issued = server.request(
-        "POST",
-        "/api/auth/setup/",
-        &[
-            ("Cookie", &format!("csrftoken={}", boot.cookie("csrftoken"))),
-            ("X-CSRFToken", boot.json()["csrf_token"].as_str().unwrap()),
-            ("Content-Type", "application/json"),
-        ],
-        json!({"username":"alex","password":password})
-            .to_string()
-            .as_bytes(),
-    );
-    assert_eq!(issued.status, 200);
-    drop(server);
-    let cookies = format!(
-        "sessionid={}; csrftoken={}",
-        issued.cookie("sessionid"),
-        issued.cookie("csrftoken")
-    );
-    let csrf = issued.json()["csrf_token"].as_str().unwrap().to_owned();
-    let headers = [
-        ("Cookie", cookies.as_str()),
-        ("Host", "CENTS.example.com:443"),
-        ("Origin", "https://cents.example.com"),
-        ("X-Forwarded-Proto", "HTTPS"),
-        ("Content-Type", "application/json"),
-        ("X-CSRFToken", &csrf),
-    ];
-    let vars = [
-        ("CENTS_STANDALONE", "1"),
-        ("APP_BASE_DIR", dir.path().to_str().unwrap()),
-        ("APP_ORIGIN", "https://cents.example.com:443/"),
-        ("DJANGO_SECURE_COOKIES", "1"),
-        ("DJANGO_CSRF_COOKIE_SECURE", "1"),
-    ];
+    let (password, cookies, csrf) = setup_owner(&db);
+    let headers = owner_headers(&cookies, &csrf);
+    let vars = standalone_vars(dir.path());
     let path = "/api/auth/passkeys/";
     let server = TestServer::start(&db, &vars);
     let status = server

@@ -34,7 +34,7 @@ export function useRuleApplications(rules: CategoryRule[], load: () => Promise<v
     }
   };
 
-  const apply = async (afterApply: (ruleId: number) => void) => {
+  const apply = async (afterApply: () => void) => {
     if (!approval) return;
     const ruleId = approval.rule.id;
     let result: CategoryRuleApplyResult;
@@ -43,13 +43,13 @@ export function useRuleApplications(rules: CategoryRule[], load: () => Promise<v
     } catch (reason) {
       if (!(reason instanceof ApiError) || reason.status !== 409) throw reason;
       confirm(null);
-      afterApply(ruleId);
+      afterApply();
       setStatus(reason.message);
       await load().catch(() => setStatus(t("settings.rules.reloadBeforeTest")));
       return;
     }
     confirm(null);
-    afterApply(ruleId);
+    afterApply();
     setRecent({ruleId, result});
     setStatus(t("settings.rules.appliedCount", {count: result.total, word: t(result.total === 1 ? "settings.rules.recordOne" : "settings.rules.recordMany")}));
     await load().catch(() => setStatus(t("settings.rules.appliedRefreshErr")));
@@ -64,7 +64,7 @@ export function useRuleApplications(rules: CategoryRule[], load: () => Promise<v
     await load().catch(() => setStatus(t("settings.rules.undoneRefreshErr")));
     return true;
   });
-  const undoRecent = async (restoreFocus?: (id: number) => void) => {
+  const undoRecent = async (restoreFocus: (id: number) => void) => {
     if (!recent) return;
     try {
       if (!await undo(recent.ruleId, recent.result.application_id)) return;
@@ -72,14 +72,14 @@ export function useRuleApplications(rules: CategoryRule[], load: () => Promise<v
       setStatus(t("settings.rules.errUndo"));
       return;
     }
-    restoreFocus?.(recent.ruleId);
+    restoreFocus(recent.ruleId);
   };
 
   return {current, preview, approval, confirm, apply, undo, undoRecent, undoing, undone,
     recent: recent && !undone[recent.result.application_id] ? recent : null};
 }
 
-export function ApplyRuleDialog({actions, onApplied}: {actions: Actions; onApplied: (ruleId: number) => void}) {
+export function ApplyRuleDialog({actions, onApplied}: {actions: Actions; onApplied: () => void}) {
   const {t} = useI18n();
   if (!actions.approval) return null;
   const {rule, result} = actions.approval;
@@ -92,7 +92,7 @@ export function ApplyRuleDialog({actions, onApplied}: {actions: Actions; onAppli
   />;
 }
 
-export function AppliedRule({actions, compact, restoreFocus}: {actions: Actions; compact?: boolean; restoreFocus?: (id: number) => void}) {
+export function AppliedRule({actions, restoreFocus}: {actions: Actions; restoreFocus: (id: number) => void}) {
   const {t} = useI18n();
   if (!actions.recent) return null;
   const {result} = actions.recent;
@@ -107,7 +107,5 @@ export function AppliedRule({actions, compact, restoreFocus}: {actions: Actions;
       {t(busy ? "settings.merge.undoing" : "settings.rules.undoApply")}
     </Button>
   </div>;
-  return compact
-    ? <div className="inline-confirm"><strong>{t("settings.rules.appliedTitle")}</strong><span>{detail}</span>{controls}</div>
-    : <Panel><SectionHeader title={t("settings.rules.appliedTitle")} detail={detail} />{controls}</Panel>;
+  return <Panel><SectionHeader title={t("settings.rules.appliedTitle")} detail={detail} />{controls}</Panel>;
 }

@@ -1,8 +1,6 @@
 @media (prefers-reduced-transparency: reduce) {
-  .app-header,
   .bottom-nav,
-  .more-sheet,
-  .desktop-rail {
+  .more-sheet {
     box-shadow: none;
   }
 }

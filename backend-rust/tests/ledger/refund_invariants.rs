@@ -34,6 +34,28 @@ fn split(row: &mut Movement, parts: &[Cents]) {
 }
 
 #[test]
+fn repeated_categories_keep_each_split_balance_until_it_is_spent() {
+    for category in [Some(7), None] {
+        let mut expense = movement(10, "expense", 2);
+        split(&mut expense, &[1, 1]);
+        for row in &mut expense.allocations {
+            row.category_id = category;
+        }
+        let refunds = [3, 1, 2].map(|id| LinkedRefund {
+            refund: movement(id, "income", 1),
+            expense: expense.clone(),
+        });
+        let result = allocate_refunds(&refunds).unwrap();
+        for row in &result[..2] {
+            assert_eq!((row.applied, row.extra), (1, 0));
+            assert_eq!(row.category_applied, [(category, 1)]);
+        }
+        assert_eq!((result[2].applied, result[2].extra), (0, 1));
+        assert!(result[2].category_applied.is_empty());
+    }
+}
+
+#[test]
 fn same_day_refunds_assign_the_same_excess_in_every_input_order() {
     let mut expense = movement(9, "expense", 1000);
     split(&mut expense, &[500, 500]);

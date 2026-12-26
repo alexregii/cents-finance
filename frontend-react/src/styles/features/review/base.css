@@ -38,7 +38,6 @@
   min-height: var(--control-height);
   padding-inline: 0.5rem;
   color: var(--ink-2);
-  font-weight: 525;
 }
 
 .review-primary-bar {
@@ -575,6 +574,8 @@
   align-items: center;
   gap: 0.55rem;
   overflow: hidden;
+  padding: 0.75rem 0.875rem;
+  border-radius: var(--ui-radius-control);
 }
 
 .batch-select-button {
@@ -591,11 +592,6 @@
 .batch-card :is(strong, span, small) {
   white-space: normal;
   word-break: break-word;
-}
-
-.batch-card {
-  padding: 0.75rem 0.875rem;
-  border-radius: var(--ui-radius-control);
 }
 
 .batch-card.selected {

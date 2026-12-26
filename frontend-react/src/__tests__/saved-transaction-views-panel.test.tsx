@@ -1,7 +1,6 @@
 import {Activity, useState} from "react";
 import {cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
-import {ledgerMonth} from "../format";
 import type {BootstrapPayload} from "../shared/model/bootstrap";
 import {SavedTransactionViewsPanel} from "../features/transactions/SavedTransactionViewsPanel";
 import {readSavedTransactionViews, savedTransactionViewFilters, SAVED_TRANSACTION_VIEWS_KEY, writeSavedTransactionViews} from "../features/transactions/savedTransactionViews";
@@ -61,6 +60,7 @@ describe("saved transaction views panel", () => {
   afterEach(resetScenario);
 
   it("saves/opens/renames/deletes criteria, resets empty views, and defaults current month to relative", () => {
+    vi.setSystemTime(new Date("2026-09-15T12:00:00Z"));
     const openView = vi.fn();
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
@@ -74,7 +74,8 @@ describe("saved transaction views panel", () => {
     const saved = readSavedTransactionViews()[0];
     expect(saved).toMatchObject({name: "Cierre mensual", dateMode: "fixed"});
     expect(saved.filters).toEqual(savedTransactionViewFilters(filters));
-    const raw = window.localStorage.getItem("miscuentas.session.transactions.saved-views.v1") || "";
+    const raw = window.localStorage.getItem("miscuentas.session.transactions.saved-views.v1");
+    expect(raw).toContain("Cierre mensual");
     expect(raw).not.toMatch(/"amount"|"results"|"summary"|"total"/i);
     menuClick("Cierre mensual");
     expect(openView).toHaveBeenCalledOnce();
@@ -108,19 +109,18 @@ describe("saved transaction views panel", () => {
     expect(Object.fromEntries(resetSearch)).toEqual({analytics: "all", page: "1"});
 
     resetScenario();
+    vi.setSystemTime(new Date("2026-12-31T12:00:00Z"));
     const openRelative = vi.fn();
-    const relativeFilters = {
-      ...filters,
-      month: ledgerMonth(),
-    };
-    renderPanel({filters: relativeFilters, onOpenView: openRelative});
+    renderPanel({filters: {...filters, month: "2026-12"}, onOpenView: openRelative});
     menuClick("Guardar filtros actuales");
     expect(screen.getByRole("checkbox", {name: "Usar el mes actual cuando abra esta vista"})).toBeChecked();
     fireEvent.change(screen.getByRole("textbox", {name: "Nombre de la vista"}), {target: {value: "Este mes"}});
     fireEvent.click(screen.getByRole("button", {name: "Guardar vista"}));
-    expect(readSavedTransactionViews()[0].dateMode).toBe("current-month");
+    expect(readSavedTransactionViews()[0]).toMatchObject({dateMode: "current-month", filters: {month: "2026-12"}});
+    vi.setSystemTime(new Date("2026-12-31T23:30:00Z")); // January in Madrid.
     menuClick("Este mes");
-    expect(Object.fromEntries(openRelative.mock.calls[0][0] as URLSearchParams)).toMatchObject({month: relativeFilters.month});
+    expect(openRelative).toHaveBeenCalledOnce();
+    expect(Object.fromEntries(openRelative.mock.calls[0][0] as URLSearchParams)).toMatchObject({month: "2027-01"});
   });
 
   it("reads storage once on entry, never during prefetch or while away", () => {

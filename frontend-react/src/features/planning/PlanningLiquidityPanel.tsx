@@ -114,7 +114,7 @@ function FlowList({flows, filters, day, navigate, onFollow}: {
           <strong>{flow.description}</strong><small>{kind}{day && ` · ${planningDate.long(flow.date)}`}</small>
         </span>
         <strong className={`money ${flow.signed_amount < 0 ? "negative" : "positive"}`}>{euro(flow.signed_amount)}</strong>
-        <a href={flowHref(flow, filters)} onClick={confirmed ? undefined : openRecurring}>{t(confirmed ? "planning.sub.viewMovements" : "planning.liq.viewRecurring")}</a>
+        <a href={flowHref(flow, filters)} onClick={confirmed ? undefined : openRecurring}>{t(confirmed ? "nav.viewTransactions" : "planning.liq.viewRecurring")}</a>
       </li>;
     })}
   </List>;
@@ -284,7 +284,7 @@ export function PlanningLiquidityPanel({accounts, today, routeKey, navigate, isA
           })}</tbody>
         </table></div>
         {selectedDay ? <section className="planning-liquidity-day-detail" aria-labelledby="planning-liquidity-day-title">
-          <h3 id="planning-liquidity-day-title">{t("planning.liq.detailTitle", {date: planningDate.full(selectedDay.date)})}</h3>
+          <h3 id="planning-liquidity-day-title">{t("planning.cal.detailTitle", {date: planningDate.full(selectedDay.date)})}</h3>
           <p>{t("planning.liq.colBalance")} <strong className="money"><MoneyAmount value={selectedDay.closing_balance ?? 0} tone="inherit" /></strong></p>
           <FlowList flows={selectedDay.cashflows} filters={draft} day={selectedDay.date} navigate={navigate} onFollow={closeDays} />
         </section> : null}

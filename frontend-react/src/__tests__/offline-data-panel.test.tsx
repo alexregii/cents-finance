@@ -1,4 +1,5 @@
-import {cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {expectPendingButton} from "../test-fixtures/async";
+import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {OfflineDataPanel} from "../features/settings/OfflineDataPanel";
 
@@ -7,16 +8,24 @@ vi.mock("../shared/api/client", () => offlineApiMock);
 
 function resetScenario() {
   cleanup();
-  vi.unstubAllGlobals();
   vi.clearAllMocks();
-  offlineApiMock.clearOfflineData.mockResolvedValue(undefined);
-  window.localStorage.clear();
+  offlineApiMock.clearOfflineData.mockResolvedValue(true);
 }
 
 beforeEach(resetScenario);
 afterEach(resetScenario);
 
 describe("OfflineDataPanel", () => {
+  it("reports only a partial cleanup when a local copy could not be removed", async () => {
+    offlineApiMock.clearOfflineData.mockResolvedValueOnce(false);
+    const setStatus = vi.fn();
+    render(<OfflineDataPanel setStatus={setStatus} />);
+    fireEvent.click(screen.getByRole("button", {name: "Borrar datos sin conexión"}));
+    fireEvent.click(screen.getByRole("button", {name: "Borrar datos"}));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(setStatus).toHaveBeenCalledExactlyOnceWith("La limpieza quedó incompleta; alguna copia local no se pudo borrar. Inténtalo otra vez.");
+  });
+
   it("handles cancel, pending lock, error retry, and confirmed device-only offline clear", async () => {
     const cancelStatus = vi.fn();
     render(<OfflineDataPanel setStatus={cancelStatus} />);
@@ -37,8 +46,8 @@ describe("OfflineDataPanel", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     resetScenario();
-    let finishClear!: () => void;
-    offlineApiMock.clearOfflineData.mockImplementationOnce(() => new Promise<void>((resolve) => {finishClear = resolve;}));
+    let finishClear!: (cleared: boolean) => void;
+    offlineApiMock.clearOfflineData.mockImplementationOnce(() => new Promise<boolean>((resolve) => {finishClear = resolve;}));
     const lockStatus = vi.fn();
     render(<OfflineDataPanel setStatus={lockStatus} />);
     fireEvent.click(screen.getByRole("button", {name: "Borrar datos sin conexión"}));
@@ -46,19 +55,20 @@ describe("OfflineDataPanel", () => {
     confirmButton.focus();
     fireEvent.click(confirmButton);
     const confirm = await screen.findByRole("button", {name: "Aplicando…"});
-    expect(confirm).toHaveAttribute("aria-disabled", "true");
-    expect(confirm).toHaveAttribute("aria-busy", "true");
-    expect(confirm).not.toBeDisabled();
-    expect(confirm).toHaveFocus();
+    expectPendingButton(confirm);
     expect(screen.getByRole("button", {name: "Cancelar"})).toBeDisabled();
     expect(screen.getByRole("button", {name: "Borrando datos…"})).toBeDisabled();
     expect(offlineApiMock.clearOfflineData).toHaveBeenCalledOnce();
-    finishClear();
-    await waitFor(() => expect(lockStatus).toHaveBeenCalledWith("Datos sin conexión eliminados de este dispositivo. El servidor no se ha modificado."));
+    await act(async () => {fireEvent.click(confirm);});
+    expect(offlineApiMock.clearOfflineData).toHaveBeenCalledOnce();
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(lockStatus).not.toHaveBeenCalled();
+    finishClear(true);
+    await waitFor(() => expect(lockStatus).toHaveBeenCalledExactlyOnceWith("Datos sin conexión eliminados de este dispositivo. El servidor no se ha modificado."));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     resetScenario();
-    offlineApiMock.clearOfflineData.mockRejectedValueOnce(new Error("Cache local inaccesible.")).mockResolvedValueOnce(undefined);
+    offlineApiMock.clearOfflineData.mockRejectedValueOnce(new Error("Cache local inaccesible.")).mockResolvedValueOnce(true);
     const retryStatus = vi.fn();
     render(<OfflineDataPanel setStatus={retryStatus} />);
     fireEvent.click(screen.getByRole("button", {name: "Borrar datos sin conexión"}));

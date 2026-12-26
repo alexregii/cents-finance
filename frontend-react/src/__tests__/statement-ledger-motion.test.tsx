@@ -1,6 +1,6 @@
 import {createElement} from "react";
 import {cleanup, render} from "@testing-library/react";
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {describe, expect, it, vi} from "vitest";
 import {useReducedMotion} from "motion/react";
 import {StatementLedger} from "../ui/finance/StatementLedger";
 import {ledgerFixtures} from "../test-fixtures/ledger";
@@ -14,9 +14,6 @@ vi.mock("motion/react", () => ({
 }));
 
 describe("StatementLedger row motion", () => {
-  beforeEach(() => vi.mocked(useReducedMotion).mockReset());
-  afterEach(() => cleanup());
-
   it("uses 0s or 0.18s layout duration based on reduced motion preference", () => {
     for (const {reduced, duration} of [
       {reduced: true, duration: "0"},

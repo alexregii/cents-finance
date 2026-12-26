@@ -13,31 +13,27 @@ fn encode(value: &str) -> String {
     }
     out
 }
-fn query(filters: &[(&str, String)]) -> String {
-    let mut fields = vec![("tab".to_string(), "transactions".to_string())];
-    fields.extend(filters.iter().map(|(k, v)| (k.to_string(), v.clone())));
+fn movement_url(from: &str, to: &str, basis: &str, extra: &[(&str, String)]) -> String {
+    let analytics = if basis == "analytics" {
+        "included"
+    } else {
+        "all"
+    };
+    let fields = [
+        ("tab", "transactions"),
+        ("date_from", from),
+        ("date_to", to),
+        ("analytics", analytics),
+    ];
     format!(
         "/?{}",
         fields
-            .iter()
+            .into_iter()
+            .chain(extra.iter().map(|(key, value)| (*key, value.as_str())))
             .map(|(k, v)| format!("{}={}", encode(k), encode(v)))
             .collect::<Vec<_>>()
             .join("&")
     )
-}
-fn movement_url(from: &str, to: &str, basis: &str, extra: &[(&str, String)]) -> String {
-    let analytics = match basis {
-        "analytics" => "included",
-        "excluded" => "excluded",
-        _ => "all",
-    };
-    let mut filters = vec![
-        ("date_from", from.to_string()),
-        ("date_to", to.to_string()),
-        ("analytics", analytics.to_string()),
-    ];
-    filters.extend(extra.iter().map(|(k, v)| (*k, v.clone())));
-    query(&filters)
 }
 fn family_filter(id: &Value) -> (&'static str, String) {
     (
@@ -67,6 +63,7 @@ pub(super) fn add_statistics_links(payload: &mut Value) {
         .as_str()
         .unwrap_or("analytics")
         .to_string();
+    add_category_links(payload, &from, &to, &basis);
     if payload.get("daily_series").is_some() {
         add_month_links(payload, &from, &to, &basis);
         return;
@@ -116,23 +113,6 @@ pub(super) fn add_statistics_links(payload: &mut Value) {
             ));
         }
     }
-    if let Some(families) = payload["categories"].as_array_mut() {
-        for family in families {
-            let extra = family_extra(&family["family_id"]);
-            family["movements_url"] = json!(movement_url(&from, &to, &basis, &extra));
-            if let Some(subs) = family["subcategories"].as_array_mut() {
-                for sub in subs {
-                    let mut extra = vec![("statistics_attribution", "purchase".into())];
-                    if sub["category_id"].is_null() {
-                        extra.push(("category_family", "uncategorized".into()))
-                    } else {
-                        extra.push(("category", sub["category_id"].to_string()))
-                    };
-                    sub["movements_url"] = json!(movement_url(&from, &to, &basis, &extra));
-                }
-            }
-        }
-    }
     if let Some(families) = payload
         .get_mut("income_categories")
         .and_then(Value::as_array_mut)
@@ -168,51 +148,43 @@ pub(super) fn add_statistics_links(payload: &mut Value) {
     }
     let month_ranges = payload["monthly_series"]
         .as_array()
-        .cloned()
-        .unwrap_or_default();
+        .into_iter()
+        .flatten()
+        .map(|item| (item["date_from"].clone(), item["date_to"].clone()))
+        .collect::<Vec<_>>();
     if let Some(rows) = payload["analysis"]["category_matrix"]["rows"].as_array_mut() {
         for row in rows {
             let extra = family_extra(&row["family_id"]);
             if let Some(values) = row["values"].as_array_mut() {
-                for value in values {
-                    let month = value["month"].as_str().unwrap_or("");
-                    if let Some(scope) = month_ranges.iter().find(|item| item["month"] == month) {
-                        value["movements_url"] = json!(movement_url(
-                            scope["date_from"].as_str().unwrap_or(""),
-                            scope["date_to"].as_str().unwrap_or(""),
-                            &basis,
-                            &extra
-                        ));
-                    }
+                for (value, (start, end)) in values.iter_mut().zip(&month_ranges) {
+                    value["movements_url"] = json!(movement_url(
+                        start.as_str().unwrap_or(""),
+                        end.as_str().unwrap_or(""),
+                        &basis,
+                        &extra
+                    ));
                 }
             }
         }
     }
-    if !payload["data_quality"]["uncategorized"].is_null() {
-        payload["data_quality"]["uncategorized"]["movements_url"] = json!(movement_url(
-            &from,
-            &to,
-            &basis,
-            &[
-                ("category_family", "uncategorized".into()),
-                ("statistics_attribution", "purchase".into())
-            ]
-        ));
-    }
+    payload["data_quality"]["uncategorized"]["movements_url"] = json!(movement_url(
+        &from,
+        &to,
+        &basis,
+        &[
+            ("category_family", "uncategorized".into()),
+            ("statistics_attribution", "purchase".into())
+        ]
+    ));
     if let Some(items) = payload["money_map"]["links"].as_array_mut() {
         for item in items {
-            let families = item["category_families"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
+            let Some(families) = item["category_families"].as_array() else {
+                continue;
+            };
             if families.len() > 1 {
                 let family_values = families
                     .iter()
-                    .map(|id| {
-                        id.as_i64()
-                            .map(|v| v.to_string())
-                            .unwrap_or_else(|| "uncategorized".into())
-                    })
+                    .map(|id| family_filter(id).1)
                     .collect::<Vec<_>>()
                     .join(",");
                 item["movements_url"] = json!(movement_url(
@@ -229,7 +201,7 @@ pub(super) fn add_statistics_links(payload: &mut Value) {
     }
 }
 
-fn add_month_links(payload: &mut Value, from: &str, to: &str, basis: &str) {
+fn add_category_links(payload: &mut Value, from: &str, to: &str, basis: &str) {
     if let Some(families) = payload.get_mut("categories").and_then(Value::as_array_mut) {
         for family in families {
             let extra = family_extra(&family["family_id"]);
@@ -250,6 +222,9 @@ fn add_month_links(payload: &mut Value, from: &str, to: &str, basis: &str) {
             }
         }
     }
+}
+
+fn add_month_links(payload: &mut Value, from: &str, to: &str, basis: &str) {
     if let Some(points) = payload
         .get_mut("insights")
         .and_then(|insights| insights.get_mut("rhythm"))

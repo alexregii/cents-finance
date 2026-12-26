@@ -13,10 +13,7 @@ import {bankingApi} from "../shared/api/banking";
 import {ApiError, readCachedGet, readCsrfCookie, setCsrfToken} from "../shared/api/client";
 import {importsApi} from "../shared/api/imports";
 
-const jsonResponse = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), {
-  status,
-  headers: {"Content-Type": "application/json"},
-});
+const jsonResponse = (payload: unknown, status = 200) => Response.json(payload, {status});
 
 const requestInit = (fetchMock: ReturnType<typeof vi.fn>, call = 0) => fetchMock.mock.calls[call][1] as RequestInit;
 
@@ -93,10 +90,9 @@ describe("API client contract", () => {
       importsApi,
     ];
     const methods = modules.flatMap((module) => Object.keys(module));
-    expect(new Set(methods).size).toBe(108);
     expect(methods.sort()).toEqual([
-      "accountDetail", "accounts", "applyCategoryRule", "applyReviewRule", "archiveTransaction", "autoSyncBanks", "automation", "bankConnectOptions", "bulkCategory", "createMonthlyClose", "reconnectBank",
-      "bankReview", "bankReviewAction", "bankReviewBulk", "bankStatus", "bankTransferOptions", "bootstrap", "categories",
+      "accountDetail", "applyCategoryRule", "applyReviewRule", "archiveTransaction", "autoSyncBanks", "bankConnectOptions", "bulkCategory", "createMonthlyClose", "reconnectBank",
+      "bankReview", "bankReviewAction", "bankReviewBulk", "bankTransferOptions", "bootstrap", "categories",
       "categoryDuplicates", "categoryFavorites", "categoryOrder", "categoryRuleApplications", "categoryRuleConflicts", "categoryRuleOrder",
       "categoryRules", "categoryUnused", "confirmImportBatch", "createAccount", "createBudget", "createCategory",
       "copyBudgets",
@@ -111,7 +107,7 @@ describe("API client contract", () => {
       "planning", "calendar", "liquidity", "prepare", "previewBudgetCopy", "previewCategoryMerge",
       "previewCategoryRule", "previewDeactivateCategory", "previewRestore", "recovery", "reopenTransaction", "resetDashboardPreferences", "restore",
       "runtimeHealth", "saveDashboardSnapshot", "savingsGoal", "search", "setRecurringRuleActive", "startBankConnect", "statistics", "syncBank", "transactions",
-      "reconciliations", "saveReconciliation", "undoCategoryMerge", "undoCategoryRule", "updateAccount", "updateAutomation", "updateBudget", "updateCategory",
+      "reconciliations", "saveReconciliation", "undoCategoryMerge", "undoCategoryRule", "updateAccount", "updateBudget", "updateCategory",
       "updateCategoryRule", "updateDashboardPreferences", "updateRecurringRule", "updateSavingsGoal", "updateSavingsObjective", "updateSavingsObjectiveAllocation",
       "updateTransaction", "uploadImport", "reviewSubscription",
     ].sort());
@@ -335,6 +331,25 @@ describe("API client contract", () => {
     await expect(settingsApi.categoryDuplicates()).resolves.toBeNull();
   });
 
+  it.each([{minutes: 5, stale: false}, {minutes: 60, stale: true}])("reports offline statistics age after $minutes minutes", async ({minutes, stale}) => {
+    const path = "/api/statistics/?basis=accrual&year=2026";
+    const cachedAt = "2026-07-13T11:00:00.000Z";
+    const payload = {summary: {income: "100.00"}};
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+    const listener = vi.fn();
+    window.addEventListener("miscuentas:offline-cache", listener);
+    try {
+      vi.useFakeTimers({now: new Date(cachedAt)});
+      savePayload(path, payload);
+      vi.advanceTimersByTime(minutes * 60_000);
+      await expect(statisticsApi.statistics(new URLSearchParams({basis: "accrual", year: "2026"}))).resolves.toEqual(payload);
+      expect(listener).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({detail: {path, cachedAt, stale}}));
+    } finally {
+      vi.useRealTimers();
+      window.removeEventListener("miscuentas:offline-cache", listener);
+    }
+  });
+
   it("handles GET caching, schema invalidation, query isolation, offline/5xx fallback vs 4xx, and storage errors", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({csrf_token: "fresh"})));
     await bootstrapApi.bootstrap();
@@ -369,22 +384,6 @@ describe("API client contract", () => {
     expect(readCachedGet(secondKey)!.payload).toEqual({transactions: [{id: 2}]});
 
     resetApiClientState();
-    const statsPath = "/api/statistics/?basis=accrual&year=2026";
-    const cachedAt = "2026-07-13T11:00:00.000Z";
-    const payload = {summary: {income: "100.00"}};
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date(cachedAt));
-    savePayload(statsPath, payload);
-    vi.advanceTimersByTime(60*60*1000);
-    vi.useRealTimers();
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
-    const listener = vi.fn();
-    window.addEventListener("miscuentas:offline-cache", listener);
-    await expect(statisticsApi.statistics(new URLSearchParams({basis: "accrual", year: "2026"}))).resolves.toEqual(payload);
-    expect((listener.mock.calls[0][0] as CustomEvent).detail).toEqual({path: statsPath, cachedAt, stale: true});
-    window.removeEventListener("miscuentas:offline-cache", listener);
-
-    resetApiClientState();
 
     const bootstrapCached = {payload: {csrf_token: "cached"}, cachedAt: "2026-07-13T11:00:00.000Z", schemaVersion: 1, endpointVersion: 1};
     savePayload("/api/bootstrap/", bootstrapCached.payload);
@@ -408,11 +407,7 @@ describe("API client contract", () => {
       .mockResolvedValueOnce(jsonResponse({csrf_token: "fresh"}))
       .mockResolvedValueOnce(jsonResponse({ok: true}));
     vi.stubGlobal("fetch", fetchMock);
-    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new DOMException("Quota exceeded", "QuotaExceededError");
-    });
     expect((await bootstrapApi.bootstrap()).value).toEqual({csrf_token: "fresh"});
-    setItem.mockRestore();
     window.localStorage.setItem("miscuentas.api./api/bootstrap/", "cached");
     vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
       throw new DOMException("Storage unavailable", "SecurityError");

@@ -1,12 +1,11 @@
 import {useContext} from "react";
-import {areAmountsPrivate, euro, maskedEuro} from "../../../format";
+import {areAmountsPrivate, euro, euroAxisNumber, maskedEuro} from "../../../format";
 import {MoneyAmountPrivacy} from "../../../ui/finance/MoneyAmount";
-import {chartTickValue} from "../statisticsFormatting";
 import type {StatisticsMonthlyPoint} from "../types";
 import type {ChartFormat, FinanceChartPoint} from "./chartTypes";
 import {t} from "../../../shared/i18n/catalog";
 
-const visible: ChartFormat = {amount: euro, tick: chartTickValue};
+const visible: ChartFormat = {amount: euro, tick: euroAxisNumber};
 const hidden: ChartFormat = {amount: () => maskedEuro, tick: () => "••••"};
 
 export function useAmountsPrivate() {
@@ -18,9 +17,9 @@ export function useChartFormat() {
 }
 
 export const financeSeries = [
-  {key: "income", get label() { return t("stats.series.income"); }, tone: "income"},
-  {key: "netExpense", get label() { return t("stats.series.expense"); }, tone: "expense"},
-  {key: "netResult", get label() { return t("stats.series.result"); }, tone: "result"},
+  {key: "income", get label() { return t("stats.col.income"); }, tone: "income"},
+  {key: "netExpense", get label() { return t("stats.col.netExpense"); }, tone: "expense"},
+  {key: "netResult", get label() { return t("stats.col.result"); }, tone: "result"},
 ] as const;
 
 export function monthlyChartPoint(item: StatisticsMonthlyPoint): FinanceChartPoint {

@@ -1,7 +1,7 @@
 use crate::{Model, escape};
 use backend_rust::attachments::{MAX_BYTES, UploadedAttachment};
 use rusqlite::Connection;
-use std::fmt::Write as _;
+use std::{fmt::Write as _, path::Path};
 
 pub(super) fn validate(
     upload: Option<&UploadedAttachment>,
@@ -26,6 +26,16 @@ pub(super) fn validate(
     Ok(())
 }
 
+// Like deletion, cleanup is best effort after the database commit.
+pub(super) fn remove_replaced(root: &Path, file: &str) {
+    if let Ok(root) = root.canonicalize() {
+        let path = root.join(file);
+        if path.starts_with(&root) && path.canonicalize().is_ok_and(|resolved| resolved == path) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 pub(super) fn files_to_delete(
     connection: &Connection,
     model: &Model,
@@ -37,7 +47,8 @@ pub(super) fn files_to_delete(
         _ => return Ok(Vec::new()),
     };
     let mut statement = connection.prepare(&format!(
-        "SELECT file FROM ledger_attachment WHERE {column}=?1"
+        "SELECT DISTINCT a.file FROM ledger_attachment a WHERE a.{column}=?1
+         AND NOT EXISTS (SELECT 1 FROM ledger_attachment b WHERE b.file=a.file AND b.{column}<>?1)"
     ))?;
     statement
         .query_map([id], |row| row.get::<_, String>(0))?

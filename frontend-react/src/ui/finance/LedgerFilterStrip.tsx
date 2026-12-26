@@ -71,7 +71,8 @@ export function LedgerFilterStrip<Key extends string = LedgerFilterKey>(props: L
   const range = activeRange(values, locale);
   const customPeriod = choosingRange || Boolean(range);
   const currentPeriodLabel = customPeriod ? uiText("Rango personalizado", "Custom range", locale)
-    : values.month ? formatMonthTitle(new Date(`${values.month}-01T12:00:00`), locale) : uiText("Cualquier periodo", "Any period", locale);
+    : !values.month ? uiText("Cualquier periodo", "Any period", locale)
+    : activeFilters.find(({key}) => key === "month")?.value ?? formatMonthTitle(new Date(`${values.month}-01T12:00:00`), locale);
   const visibleActiveFilters = activeFilters.filter(({key}) => key !== "dateFrom" && key !== "dateTo" && !(range && key === "month"));
   const refinementCount = visibleActiveFilters.filter(({key}) => key !== "query" && key !== "month").length;
 
@@ -156,12 +157,11 @@ export function LedgerFilterStrip<Key extends string = LedgerFilterKey>(props: L
         }}>{uiText("Filtros", "Filters", locale)}{refinementCount ? ` ${refinementCount}` : ""}</Button>
       {panel === "period" && !locked && <ActionSheet title={uiText("Periodo", "Period", locale)} onClose={() => setPanel(null)}>
         <div className="ui-ledger-filter-strip__period-menu">
-          <label>{uiText("Mes", "Month", locale)}<input type="month" value={values.month} disabled={locked} onChange={(event) => {
-            if (locked) return;
+          <label>{uiText("Mes", "Month", locale)}<input type="month" value={values.month} onChange={(event) => {
             change("month", event.target.value);
             clearRange();
           }} /></label>
-          <button type="button" disabled={locked} className={customPeriod ? "is-active" : ""} onClick={() => {
+          <button type="button" className={customPeriod ? "is-active" : ""} onClick={() => {
             setChoosingRange(!range);
             change("month", "");
           }}>{uiText("Rango personalizado", "Custom range", locale)}</button>

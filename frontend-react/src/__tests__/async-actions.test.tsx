@@ -66,6 +66,7 @@ it("does not end a newer load when an older request settles or publish after can
   expect(result.current.loading).toBe(false);
   expect(publish).not.toHaveBeenCalled();
   const current = snapshot();
+  expect(current()).toBe(true);
   unmount();
   expect(current()).toBe(false);
 });
@@ -102,7 +103,7 @@ it("aborts superseded reads and unmounts without cancelling a different owner", 
   });
   expect(signals.map((signal) => signal.aborted)).toEqual([true, false, false]);
   act(() => result.current[0].cancel());
-  expect(signals[2].aborted).toBe(true);
+  expect(signals.map((signal) => signal.aborted)).toEqual([true, false, true]);
   unmount();
   expect(signals[1].aborted).toBe(true);
   await act(async () => task.release());

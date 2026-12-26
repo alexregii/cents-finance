@@ -480,13 +480,7 @@ fn admin_error(error: AdminError) -> HttpResponse {
     match error {
         AdminError::Forbidden => html(403, "<h1>Permiso denegado</h1>"),
         AdminError::NotFound => html(404, "<h1>No encontrado</h1>"),
-        AdminError::Invalid(message) => html(
-            200,
-            &format!(
-                "<ul class=\"errorlist\"><li>{}</li></ul><a href=\"/admin/ledger/tag/add/\">Volver</a>",
-                escape(&message)
-            ),
-        ),
+        AdminError::Invalid(_) => invalid_form(),
         AdminError::InvalidPage => html(400, "<h1>Página no válida</h1>"),
         AdminError::Database(_) => html(500, "<h1>Error de base de datos</h1>"),
     }

@@ -5,13 +5,12 @@ import {DashboardView} from "../features/dashboard/DashboardView";
 import {DashboardCustomizer} from "../features/dashboard/components/DashboardCustomizer";
 import {buildDashboardDecisionQueue} from "../features/dashboard/dashboardDecisionQueue";
 import {
-  DASHBOARD_WIDGET_IDS,
   canMoveDashboardWidget,
   dashboardData,
   dashboardWidgetOrder,
   isDashboardWidgetVisible,
 } from "../features/dashboard/dashboardModel";
-import {dashboardWidgetRegistry} from "../features/dashboard/widgets/dashboardWidgetRegistry";
+import {DASHBOARD_WIDGET_IDS, dashboardWidgetRegistry} from "../features/dashboard/widgets/dashboardWidgetRegistry";
 import type {BootstrapPayload} from "../shared/model/bootstrap";
 import type {DashboardPreferences} from "../shared/model/dashboard";
 import {setPrivacyMode} from "../format";
@@ -22,7 +21,6 @@ const apiMocks = vi.hoisted(() => ({
   saveDashboardSnapshot: vi.fn(),
   updateDashboardPreferences: vi.fn(),
   dashboardPreferences: vi.fn(),
-  resetDashboardPreferences: vi.fn(),
 }));
 
 vi.mock("../features/dashboard/api", () => ({
@@ -95,7 +93,6 @@ function resetScenario() {
   data = {...data};
   vi.clearAllMocks();
   setPrivacyMode(false);
-  Object.defineProperty(window, "scrollTo", {value: vi.fn(), writable: true});
   apiMocks.dashboardOverview.mockResolvedValue({
     total_balance: 1000, daily_balances: [{date: "2026-07-01", balance: 1000}], savings_objective_count: 0,
   });
@@ -123,9 +120,7 @@ async function openCustomizer() {
 }
 
 describe("dashboard architecture", () => {
-  beforeEach(() => {
-    resetScenario();
-  });
+  beforeEach(resetScenario);
 
   it("does not steal focus on returning to an already open details panel", async () => {
     const renderTab = (isActive: boolean) => <><button>Other tab</button><DashboardView data={data} {...callbacks} isActive={isActive} /></>;
@@ -285,7 +280,9 @@ describe("dashboard architecture", () => {
     await openMore();
     expect(apiMocks.dashboardOverview).not.toHaveBeenCalled();
     view.rerender(<DashboardView data={data} {...callbacks} />);
-    await waitFor(() => expect(screen.queryByText("Cargando evolución…")).toBeNull());
+    const summary = await backToSummary();
+    expect(await within(summary).findByText("Mañana podrás comparar los dos primeros días del mes.")).toBeVisible();
+    expect(within(summary).queryByText(/Cierre de hoy/)).toBeNull();
     expect(screen.queryByRole("slider")).toBeNull();
     expect(apiMocks.dashboardOverview).toHaveBeenCalledOnce();
   });
@@ -311,7 +308,8 @@ describe("dashboard architecture", () => {
     const source = {...data, recent, metrics: {...data.metrics, net_savings: -19.34}};
     const view = render(<DashboardView data={source} {...callbacks} />);
     const links = screen.getAllByRole("link", {name: /Café/});
-    expect(links).toHaveLength(4);
+    const concept = (link: HTMLElement) => link.querySelector(".dashboard-movement-name")?.textContent;
+    expect(links.map(concept)).toEqual(["Café & té 1", "Café & té 2", "Café & té 3", "Café & té 4"]);
     const query = new URL((links[0] as HTMLAnchorElement).href).searchParams;
     expect(Object.fromEntries(query)).toEqual({
       tab: "transactions", exact_description: "Café & té 1", account: "1", date_from: "2026-07-03", date_to: "2026-07-03", kind: "transfer_out",
@@ -322,7 +320,7 @@ describe("dashboard architecture", () => {
     fireEvent.click(screen.getByRole("button", {name: "Ver todos"}));
     expect(callbacks.onOpenTransactions).toHaveBeenCalledExactlyOnceWith();
     await openMore();
-    expect(screen.getAllByRole("link", {name: /Café/})).toHaveLength(2);
+    expect(screen.getAllByRole("link", {name: /Café/}).map(concept)).toEqual(["Café & té 5", "Café & té 6"]);
     expect(screen.getByRole("heading", {name: "Movimientos anteriores"})).toBeVisible();
     expect(view.container.querySelectorAll(".dashboard-movement")).toHaveLength(6);
     view.rerender(<DashboardView data={source} {...callbacks} privateAmounts />);
@@ -331,6 +329,10 @@ describe("dashboard architecture", () => {
   });
 
   it("validates widget registry order, region bounds, legacy IDs, and mode visibility allowlists", () => {
+    expect(DASHBOARD_WIDGET_IDS).toEqual([
+      "balance", "actions", "priority", "bank_health", "savings", "safe_spend", "budget_risk",
+      "recurring_next", "refunds", "subscriptions", "accounts", "category_rise", "recent", "activation",
+    ]);
     expect(Object.keys(dashboardWidgetRegistry)).toEqual(DASHBOARD_WIDGET_IDS);
     expect(dashboardWidgetOrder(preferences)).toEqual(DASHBOARD_WIDGET_IDS);
     expect(Object.values(dashboardWidgetRegistry).map(({title}) => title)).toEqual([
@@ -403,13 +405,14 @@ describe("dashboard architecture", () => {
     expect(await within(more).findByRole("heading", {name: "Cierre mensual"})).toBeInTheDocument();
 
     resetScenario();
-    const hidden = {...customized.preferences, hidden_widgets: ["actions", "accounts", "safe_spend"]};
+    const hidden = {...customized.preferences, hidden_widgets: ["actions", "accounts", "safe_spend", "category_rise"]};
     render(<DashboardView data={{...customized, preferences: hidden}} {...callbacks} />);
     expect(screen.getByRole("region", {name: "Estado del mes"})).toHaveTextContent("Saldo total");
     await openMore();
     expect(screen.queryByRole("navigation", {name: "Acciones rápidas"})).toBeNull();
     expect(screen.queryByText("Margen mensual previsto")).toBeNull();
     expect(screen.queryByRole("heading", {name: "Saldo por cuenta"})).toBeNull();
+    expect(screen.queryByRole("heading", {name: "Categoría con mayor subida"})).toBeNull();
     expect(screen.getByText("Aún no hay movimientos.")).toBeInTheDocument();
   });
 
@@ -516,6 +519,7 @@ describe("dashboard architecture", () => {
     expect(shell).toHaveClass("is-compact");
     await act(async () => {finish();});
     await waitFor(() => expect(apiMocks.updateDashboardPreferences).toHaveBeenCalledTimes(2));
+    expect(apiMocks.updateDashboardPreferences).toHaveBeenNthCalledWith(2, {hidden_widgets: ["actions"]});
     expect(shell).toHaveClass("is-compact");
     returned.rerender(<DashboardView data={{...data, preferences: {...preferences, density: "normal"}}} {...callbacks} />);
     expect(shell).not.toHaveClass("is-compact");
@@ -581,6 +585,7 @@ describe("dashboard architecture", () => {
     expect(budgetDetail(projected, true)).toBe("Gasto por encima del ritmo previsto");
     render(<DashboardView data={withBudgetRisk} {...callbacks} />);
     await openMore();
+    expect(screen.getByRole("complementary")).toHaveTextContent(/120\s*% del presupuesto/);
     expect(screen.getByText("Sin sincronizaciones bancarias recientes")).toBeInTheDocument();
     expect(screen.getByText("Alimentación supera el ritmo previsto")).toBeInTheDocument();
 
@@ -615,13 +620,9 @@ describe("dashboard architecture", () => {
 
     resetScenario();
     const hiddenBudgetRisk = {
-      ...data,
+      ...withBudgetRisk,
       preferences: {...preferences, hidden_widgets: ["budget_risk"]},
-      dashboard: {
-        ...data.dashboard,
-        budget_risk: {category: {display_name: "Alimentación"}, pace: "high", spent: 120, limit: 100, actual_percent: 120, projected_percent: 140},
-      },
-    } as unknown as BootstrapPayload;
+    };
     expect(isDashboardWidgetVisible({
       id: "budget_risk",
       hidden: ["budget_risk"],
@@ -633,7 +634,7 @@ describe("dashboard architecture", () => {
     await openMore();
     expect(screen.getByText("Alimentación supera el ritmo previsto")).toBeInTheDocument();
     expect(screen.getByRole("link", {name: "Revisar presupuesto"})).toHaveAttribute("href", "/?tab=planning#planning-budgets");
-    expect(screen.getByRole("complementary")).not.toHaveTextContent("140%");
+    expect(screen.getByRole("complementary")).not.toHaveTextContent(/(?:120|140)\s*%/);
   });
 
   it("keeps all distinct signals and overdue tasks alongside the ordered review queue", async () => {
@@ -688,18 +689,22 @@ describe("dashboard architecture", () => {
 
   it("keeps every dashboard warning visible and labels its destination by the action it opens", async () => {
     const destinations = [
-      ["bank:connection", "Revisar conexiones", "/?tab=accounts#bank-connections"],
-      ["bank:pending", "Revisar cola bancaria", "/?tab=review&focus=bank-review"],
-      ["csv:pending", "Revisar importaciones CSV", "/?tab=review&focus=csv-review"],
-      ["duplicates:pending", "Revisar duplicados", "/?tab=review&focus=bank-duplicate"],
-      ["transactions:uncategorized", "Ver gastos sin categoría", "/?tab=transactions&kind=expense&category_family=uncategorized"],
-      ["recurring:expired", "Ver reglas vencidas", "/?tab=planning#rules-expired"],
+      ["bank:connection", "Conexiones bancarias con incidencia", "Revisar conexiones", "/?tab=accounts#bank-connections"],
+      ["bank:pending", "Movimientos bancarios pendientes", "Revisar cola bancaria", "/?tab=review&focus=bank-review"],
+      ["csv:pending", "Importaciones CSV pendientes", "Revisar importaciones CSV", "/?tab=review&focus=csv-review"],
+      ["duplicates:pending", "Posibles duplicados", "Revisar duplicados", "/?tab=review&focus=bank-duplicate"],
+      ["transactions:uncategorized", "Gastos sin categoría", "Ver gastos sin categoría", "/?tab=transactions&kind=expense&category_family=uncategorized"],
+      ["recurring:expired", "Reglas recurrentes vencidas", "Ver reglas vencidas", "/?tab=planning#rules-expired"],
     ];
-    const review_queue = destinations.map(([id, title, href], index) => ({id, title, href, type: "notice", priority: index + 1, detail: "Pendiente", impact: 0}));
+    const review_queue = destinations.map(([id, title, , href], index) => ({id, title, href, type: "notice", priority: index + 1, detail: "Pendiente", impact: 0}));
     render(<DashboardView data={{...data, review_queue}} {...callbacks} />);
     await openMore();
     expect(within(screen.getByRole("complementary")).getAllByRole("listitem")).toHaveLength(6);
-    for (const [, action, href] of destinations) expect(screen.getByRole("link", {name: action})).toHaveAttribute("href", href);
+    for (const [, title, action, href] of destinations) {
+      const link = screen.getByRole("link", {name: action});
+      expect(link).toHaveAttribute("href", href);
+      expect(link).toHaveTextContent(title);
+    }
   });
 
   it("derives activation steps from backend facts and stays hidden when absent, mature, or completed", async () => {
@@ -718,7 +723,7 @@ describe("dashboard architecture", () => {
         is_mature: false,
         time_to_first_reviewed_movement_seconds: null,
       },
-    } as BootstrapPayload;
+    };
     render(<DashboardView data={empty} {...callbacks} />);
     const heading = screen.getByRole("heading", {name: "Primeros pasos"});
     expect(heading).toBeInTheDocument();
@@ -730,17 +735,9 @@ describe("dashboard architecture", () => {
 
     resetScenario();
     const partial = {
-      ...data,
-      activation: {
-        has_active_account: true,
-        has_reviewed_movement: false,
-        pending_review_count: 2,
-        has_savings_objective: false,
-        distinct_activity_months: 0,
-        is_mature: false,
-        time_to_first_reviewed_movement_seconds: null,
-      },
-    } as BootstrapPayload;
+      ...empty,
+      activation: {...empty.activation, has_active_account: true, pending_review_count: 2},
+    };
     render(<DashboardView data={partial} {...callbacks} />);
     expect(screen.getByText("2 movimientos pendientes de revisar")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", {name: "Revisar movimientos"}));
@@ -749,24 +746,16 @@ describe("dashboard architecture", () => {
 
     resetScenario();
     const movementNeeded = {
-      ...data,
-      activation: {
-        has_active_account: true,
-        has_reviewed_movement: false,
-        pending_review_count: 0,
-        has_savings_objective: false,
-        distinct_activity_months: 0,
-        is_mature: false,
-        time_to_first_reviewed_movement_seconds: null,
-      },
-    } as BootstrapPayload;
+      ...partial,
+      activation: {...partial.activation, pending_review_count: 0},
+    };
     const {rerender} = render(<DashboardView data={movementNeeded} {...callbacks} />);
     fireEvent.click(screen.getByRole("button", {name: "Añadir mi primer movimiento"}));
     expect(callbacks.onAddTransaction).toHaveBeenCalledOnce();
 
     const objectiveNeeded = {
       ...movementNeeded,
-      activation: {...movementNeeded.activation!, has_reviewed_movement: true, distinct_activity_months: 1, time_to_first_reviewed_movement_seconds: 18},
+      activation: {...movementNeeded.activation, has_reviewed_movement: true, distinct_activity_months: 1, time_to_first_reviewed_movement_seconds: 18},
     } as BootstrapPayload;
     rerender(<DashboardView data={objectiveNeeded} {...callbacks} />);
     fireEvent.click(screen.getByRole("button", {name: "Crear un objetivo de ahorro"}));
@@ -785,9 +774,13 @@ describe("dashboard architecture", () => {
     setPrivacyMode(true);
     try {
       render(<DashboardView data={data} {...callbacks} privateAmounts />);
-      expect(screen.queryAllByText("1000,00 €")).toHaveLength(0);
+      expect(screen.getByRole("region", {name: "Estado del mes"})).not.toHaveTextContent(/1[.\s]?000,00/);
       expect(screen.getAllByText("•••• €").length).toBeGreaterThan(0);
       expect(screen.getByRole("region", {name: "Estado del mes"})).toHaveTextContent("•••• €");
+      const accounts = (await openMore()).querySelector(".account-balance-list");
+      expect(accounts).toHaveTextContent("Principal");
+      expect(accounts).toHaveTextContent("•••• €");
+      expect(accounts).not.toHaveTextContent(/1[.\s]?000,00/);
     } finally {
       setPrivacyMode(false);
     }
@@ -821,7 +814,7 @@ describe("dashboard architecture", () => {
 
     const month = screen.getByRole("region", {name: "Estado del mes"});
     expect(month).toHaveTextContent("Saldo total");
-    expect(month.querySelector(".dashboard-balance")).toHaveTextContent(/0,00/);
+    expect(within(month).getByRole("img", {name: /^Saldo total: 0,00\s*€$/})).toBeVisible();
     expect(month).toHaveTextContent("Ingresos menos gastos");
     expect(month).not.toHaveTextContent(/3\.?000,00/);
     const morePanel = await openMore();
@@ -846,8 +839,7 @@ describe("dashboard architecture", () => {
 
     view.rerender(<DashboardView data={{...data, metrics: {...data.metrics, safe_to_spend: undefined}} as BootstrapPayload} {...callbacks} />);
     margin = negMonth.querySelector(".dashboard-safe-spend-note") as HTMLElement;
-    expect(margin).toHaveTextContent("Sin datos");
-    expect(margin).not.toHaveTextContent("0,00 €");
+    expect(margin.querySelector("strong")).toHaveTextContent(/^Sin datos$/);
 
     resetScenario();
     const withPlanningOnlyDetails = {
@@ -870,14 +862,21 @@ describe("dashboard architecture", () => {
         }],
       },
     } as unknown as BootstrapPayload;
-    render(<DashboardView data={withPlanningOnlyDetails} {...callbacks} />);
+    const {rerender} = render(<DashboardView data={withPlanningOnlyDetails} {...callbacks} />);
     await openMore();
     expect(screen.getByText("Tasa de ahorro mensual")).toBeInTheDocument();
     expect(screen.getByText("25,0%")).toBeInTheDocument();
     expect(screen.queryByText("Servicio que no debe listarse")).not.toBeInTheDocument();
     expect(screen.getByText("200,00 €")).toBeInTheDocument();
     expect(screen.getByText(/1 patrón pendiente de confirmar/)).toBeInTheDocument();
-    expect(screen.getByRole("link", {name: "Revisar suscripciones en Plan"})).toHaveAttribute("href", "/?tab=planning#planning-candidates-heading");
+    const subscriptionLink = {name: "Revisar suscripciones en Plan"};
+    expect(screen.getByRole("link", subscriptionLink)).toHaveAttribute("href", "/?tab=planning#planning-candidates-heading");
+    for (const count of [4, 0]) {
+      const updated = {...withPlanningOnlyDetails, dashboard: {...withPlanningOnlyDetails.dashboard!, pending_subscription_count: count}};
+      rerender(<DashboardView data={updated} {...callbacks} />);
+      if (count) expect(screen.getByText("4 patrones pendientes de confirmar")).toBeInTheDocument();
+      else expect(screen.queryByRole("link", subscriptionLink)).not.toBeInTheDocument();
+    }
     await backToSummary();
     fireEvent.click(screen.getByRole("button", {name: /Plan de julio/}));
     expect(callbacks.onOpenPlanning).toHaveBeenCalledOnce();
