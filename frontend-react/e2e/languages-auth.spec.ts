@@ -1,5 +1,6 @@
 import type {Page} from "playwright/test";
 import {expect, test} from "./helpers";
+import {withStandaloneLedger} from "./standaloneFixture";
 import {es} from "../src/shared/i18n/es";
 import {en} from "../src/shared/i18n/en";
 import {fr} from "../src/shared/i18n/fr";
@@ -65,6 +66,7 @@ test("setup adapts to longer labels without renaming the draft or creating a use
   await expect(page.getByRole("heading", {name: fr["setup.accountTitle"]})).toBeVisible();
   await expect(page.locator('input[name="account_name"]')).toHaveValue("Compte épargne");
   await expect(page.locator('input[name="opening_balance"]')).toHaveValue("1.234,56");
+  await page.locator('input[name="opening_balance"]').fill("1\u202f234,56");
   await checkWidth(page);
   await page.getByRole("button", {name: fr["setup.next"]}).click();
   for (const [code, messages] of Object.entries(languages)) {
@@ -74,6 +76,45 @@ test("setup adapts to longer labels without renaming the draft or creating a use
   }
   expect(submissions).toEqual([]);
 });
+
+for (const [locale, amount, profile, expected] of [
+  ["fr", "1\u202f234,56", "CSV générique", 1234.56],
+  ["de", "-1.234,56", "Standard-CSV", -1234.56],
+] as const) {
+  test("first owner reaches the summary with a localized new ledger · " + locale, async ({page}, testInfo) => {
+    testInfo.setTimeout(90_000);
+    await withStandaloneLedger(testInfo, "empty", async origin => {
+      const text = languages[locale];
+      await page.setViewportSize({width: locale === "fr" ? 360 : 390, height: 844});
+      await page.goto(origin);
+      await page.locator('button[lang="' + locale + '"]').click();
+      await expect(page.getByRole("heading", {name: text["auth.setupTitle"]})).toBeVisible();
+      const next = page.getByRole("button", {name: text["setup.next"]});
+      await next.click();
+      await page.getByLabel(text["auth.accountName"]).fill("Épargne · März");
+      await page.getByLabel(text["auth.opening"]).fill(amount);
+      await next.click();
+      await page.getByLabel(text["auth.username"], {exact: true}).fill("operator");
+      for (const label of [text["auth.password"], text["auth.confirmPassword"]]) {
+        await page.getByLabel(label, {exact: true}).fill("E2E-only-test-password-2026!");
+      }
+      const submitted = page.waitForResponse(origin + "/api/auth/setup/");
+      await page.getByRole("button", {name: text["auth.submitSetup"]}).click();
+      expect((await submitted).ok()).toBe(true);
+      const summary = page.getByRole("heading", {name: text["nav.dashboard"], exact: true});
+      await expect(summary).toBeVisible();
+      await page.reload();
+      await expect(summary).toBeVisible();
+      await checkWidth(page);
+      const imports = await page.request.get(origin + "/api/imports/");
+      expect((await imports.json()).profiles).toEqual([expect.objectContaining({name: profile})]);
+      const data = await page.request.get(origin + "/api/bootstrap/", {headers: {Prefer: 'include="overview"'}});
+      expect((await data.json()).accounts).toEqual([
+        expect.objectContaining({name: "Épargne · März", balance: expected, opening_balance: expected, transaction_count: 0}),
+      ]);
+    });
+  });
+}
 
 test("a missing language chunk cannot lock out the owner or replace a stored choice", async ({page}) => {
   await page.route("**/assets/fr-*.js", route => route.abort());

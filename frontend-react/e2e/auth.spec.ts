@@ -1,6 +1,6 @@
 import type {Page} from "playwright/test";
 import {e2eFrontendOrigin, expect, runAppSteps, test} from "./helpers";
-import {withStandaloneOwner} from "./standaloneFixture";
+import {withStandaloneLedger} from "./standaloneFixture";
 import {spawn, spawnSync} from "node:child_process";
 import {createServer} from "node:http";
 import {fileURLToPath} from "node:url";
@@ -133,7 +133,7 @@ test("auth flows preserve mobile scale, session isolation, revocation, and More 
 
 test("a virtual platform passkey signs in on localhost after a cancelled attempt @chromium-only", async ({page}, testInfo) => {
   testInfo.setTimeout(90_000);
-  await withStandaloneOwner(testInfo, async (origin) => {
+  await withStandaloneLedger(testInfo, "owner", async (origin) => {
     await page.setViewportSize({width: 390, height: 844});
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("WebAuthn.enable");

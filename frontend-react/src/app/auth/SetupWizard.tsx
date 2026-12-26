@@ -89,7 +89,8 @@ export function SetupWizard({busy, error, codeRequired, onSetup}: {
       if (!name && (raw || account)) return setIssue("api.setup_account");
       // Never round an extra decimal or silently discard a misplaced separator.
       const valid = /^-?(?:\d{1,12}(?:[.,]\d{1,2})?|\d{1,3}(?:\.\d{3}){1,3},\d{1,2}|\d{1,3}(?:,\d{3}){1,3}\.\d{1,2})$/;
-      if (raw && (amount === null || !valid.test(raw))) return setIssue("api.setup_balance");
+      const groupedWithSpaces = /^-?\d{1,3}(?:[ \u00a0\u202f]\d{3}){1,3}(?:,\d{1,2})?$/;
+      if (raw && (amount === null || !(valid.test(raw) || groupedWithSpaces.test(raw)))) return setIssue("api.setup_balance");
     }
     if (!last) return move(step + 1);
     const form = event.currentTarget;

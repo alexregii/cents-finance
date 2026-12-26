@@ -142,7 +142,7 @@ export const uiMessages = {
     fr: "Renseignez tous les détails de l’opération en une fois.",
     de: "Alle Angaben zur Buchung in einem Schritt ergänzen.",
   },
-  transactionDescription: {es: "Concepto", en: "Description", fr: "Libellé", de: "Verwendungszweck"},
+  transactionDescription: {es: "Concepto", en: "Description", fr: "Libellé", de: "Buchungstext"},
   exampleDescription: {es: "Ej. compra semanal", en: "e.g. weekly groceries", fr: "Ex. courses de la semaine", de: "z. B. Wocheneinkauf"},
   transferFrom: {es: "Origen", en: "From", fr: "De", de: "Von"},
   transferTo: {es: "Destino", en: "To", fr: "Vers", de: "Nach"},

@@ -198,7 +198,7 @@ function AccountDetails({
         {bankLink ? <dl className="account-detail-bank-balance" aria-label={tr("accounts.bankBalance")}>
           {!hasVerifiableBankBalance ? <div><dt>{tr("accounts.bankBalance")}</dt><dd>{tr("accounts.bankBalanceUnverified")}</dd></div> : <>
             {amount(tr("accounts.bankBalance"), bankLink.remote_balance!)}
-            <div><dt>{tr("accounts.type")}</dt><dd>{bankBalanceTypeKeys[bankLink.remote_balance_type] ? tr(bankBalanceTypeKeys[bankLink.remote_balance_type]) : tr("accounts.notReported")}</dd></div>
+            <div><dt>{tr("accounts.balanceType")}</dt><dd>{bankBalanceTypeKeys[bankLink.remote_balance_type] ? tr(bankBalanceTypeKeys[bankLink.remote_balance_type]) : tr("accounts.notReported")}</dd></div>
             <div><dt>{tr("accounts.referenceDate")}</dt><dd>{bankLink.remote_balance_reference_date ? formatDate(bankLink.remote_balance_reference_date) : tr("accounts.notReportedFem")}</dd></div>
             <div><dt>{tr("accounts.observedAt")}</dt><dd>{formatObservedAt(bankLink.balance_updated_at)}</dd></div>
           </>}

@@ -1,6 +1,8 @@
 import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {AuthGate} from "../app/auth/AuthGate";
+import {SetupWizard} from "../app/auth/SetupWizard";
+import {loadCatalog, t} from "../shared/i18n/catalog";
 import {AUTH_INVALIDATED_EVENT} from "../shared/api/client";
 import {setLocale} from "../shared/i18n/locale";
 import {APP_PREFERENCES_STORAGE_KEY} from "../shared/lib/appPreferences";
@@ -258,6 +260,36 @@ describe("application authentication gate", () => {
     expect(setupFetch.mock.calls[1][0]).toBe("/api/auth/setup/");
     expect(new Headers(setupFetch.mock.calls[1][1].headers).get("X-CSRFToken")).toBe("test-csrf-token");
     expect(JSON.parse(setupFetch.mock.calls[1][1].body)).toEqual({username: "admin", password: "Ag6!yxZu", time_zone: "UTC", language: "es", account_name: "Banco", opening_balance: "1729.23"});
+  });
+
+  it.each([
+    ["1\u202f234,56", "1234.56"], ["-12\u00a0345,60", "-12345.6"], ["1 234 567", "1234567"],
+  ])("validates French opening balance groups before posting %s", async (raw, expected) => {
+    await loadCatalog("fr");
+    setLocale("fr", {persist: false});
+    const setup = vi.fn();
+    render(<SetupWizard busy={false} error="" codeRequired={false} onSetup={setup} />);
+    const next = () => fireEvent.click(screen.getByRole("button", {name: t("setup.next")}));
+    next();
+    fireEvent.change(screen.getByLabelText(t("auth.accountName")), {target: {value: "Épargne"}});
+    const input = screen.getByLabelText(t("auth.opening"));
+    for (const value of ["12\u202f34,56", "1 234,567", "1 23 456", "1\t234", "1 234.5,6"]) {
+      fireEvent.change(input, {target: {value}});
+      next();
+      expect(screen.getByRole("alert")).toHaveTextContent(t("api.setup_balance"));
+      expect(setup).not.toHaveBeenCalled();
+    }
+    fireEvent.change(input, {target: {value: raw}});
+    next();
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(screen.getByLabelText(t("auth.username")), {target: {value: "admin"}});
+    for (const label of [t("auth.password"), t("auth.confirmPassword")]) {
+      fireEvent.change(screen.getByLabelText(label), {target: {value: "Ag6!yxZu"}});
+    }
+    fireEvent.click(screen.getByRole("button", {name: t("auth.submitSetup")}));
+    expect(setup).toHaveBeenCalledWith("admin", "Ag6!yxZu", expect.objectContaining({
+      language: "fr", account_name: "Épargne", opening_balance: expected,
+    }));
   });
 
   it("skips the manual account, clears secrets on back and requires the remote setup code", async () => {
