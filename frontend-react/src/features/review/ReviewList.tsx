@@ -3,7 +3,7 @@ import {displayEuro, formatDate} from "../../format";
 import {prepareRuleForMovement} from "../../shared/lib/categoryRuleDraftHandoff";
 import {movementIllustration} from "../../shared/adapters/movementIllustration";
 import {MovementIllustration} from "../../ui/finance/MovementIllustration";
-import {TextButton} from "../../ui/controls/Button";
+import {Button, TextButton} from "../../ui/controls/Button";
 import {MoneyAmount} from "../../ui/finance/MoneyAmount";
 import {ReviewChanges} from "../../ui/finance/ReviewChanges";
 import {ReviewTransactionCard} from "../../ui/finance/ReviewTransactionCard";
@@ -25,9 +25,11 @@ const shortDate = (value: string) => {
 };
 
 type NewRule = (search: URLSearchParams) => void;
+type AcceptSuggestion = (row: PreparedReview) => void;
 
-export function ReviewList({bank, csv, warningsOnly, transfer, emptyText, onNewRule}: {
+export function ReviewList({bank, csv, warningsOnly, transfer, emptyText, onNewRule, onAccept}: {
   onNewRule: NewRule;
+  onAccept?: AcceptSuggestion;
   bank?: ReviewQueue;
   csv?: ReviewQueue;
   warningsOnly: boolean;
@@ -35,6 +37,7 @@ export function ReviewList({bank, csv, warningsOnly, transfer, emptyText, onNewR
   emptyText: string;
 }) {
   const {t} = useI18n();
+  const [ignored, setIgnored] = useState(() => new Map<string, string>());
   const entries = useMemo(() => {
     const merged = [...bank?.display ?? [], ...csv?.display ?? []];
     return (warningsOnly ? merged.filter(hasWarning) : merged)
@@ -49,6 +52,8 @@ export function ReviewList({bank, csv, warningsOnly, transfer, emptyText, onNewR
       </div>;
       const queue = row.source === "bank" ? bank : csv;
       return queue && <PreparedReviewCard key={row.item.id} queue={queue} prepared={row}
+        onAccept={onAccept} ignoredVersion={ignored.get(row.item.id)}
+        onIgnore={(version) => setIgnored((current) => new Map(current).set(row.item.id, version))}
         transfer={row.source === "bank" ? transfer : undefined} onNewRule={onNewRule} />;
     })}
     {!entries.length && emptyText && <p id="review-empty" className="empty-state" tabIndex={-1}>{emptyText}</p>}
@@ -93,7 +98,44 @@ function ReviewComparison({prepared, queue}: {prepared: PreparedReview; queue: R
   </>;
 }
 
-function PreparedReviewCard({prepared, queue, transfer, onNewRule}: {prepared: PreparedReview; queue: ReviewQueue; transfer?: TransferLink; onNewRule: NewRule}) {
+function RuleSuggestion({rule, onAccept, onIgnore}: {
+  rule: NonNullable<PreparedReview["ruleSuggestion"]>;
+  onAccept: () => void;
+  onIgnore: () => void;
+}) {
+  const {t} = useI18n();
+  const title = useId();
+  const reason = useId();
+  return <div className="review-suggestion" role="group" aria-labelledby={title} aria-describedby={reason}>
+    <div>
+      <strong id={title}>{t("review.suggestion.title", {category: rule.category.display_name})}</strong>
+      <p id={reason}>{t(`review.suggestion.why.${rule.match_mode}`, {description: rule.description})}{" "}
+        {(rule.amount_min !== null || rule.amount_max !== null) && t("review.suggestion.limited") + " "}
+        {t(rule.account_id === null ? "review.suggestion.scopeAll" : "review.suggestion.scopeOne")}
+      </p>
+    </div>
+    <div className="review-suggestion-actions">
+      <Button variant="secondary" aria-haspopup="dialog" aria-describedby={title} onClick={(event) => {
+        event.currentTarget.closest("article")?.querySelector<HTMLElement>(".review-identity")?.focus({preventScroll: true});
+        onAccept();
+      }}>{t("review.suggestion.accept")}</Button>
+      <TextButton onClick={(event) => {
+        event.currentTarget.closest("article")?.querySelector<HTMLElement>(".review-category-choice")?.focus({preventScroll: true});
+        onIgnore();
+      }}>{t("review.suggestion.ignore")}</TextButton>
+    </div>
+  </div>;
+}
+
+function PreparedReviewCard({prepared, queue, transfer, onNewRule, onAccept, ignoredVersion, onIgnore}: {
+  prepared: PreparedReview;
+  queue: ReviewQueue;
+  transfer?: TransferLink;
+  onNewRule: NewRule;
+  onAccept?: AcceptSuggestion;
+  ignoredVersion?: string;
+  onIgnore: (version: string) => void;
+}) {
   const {t} = useI18n();
   const {review, privateAmounts, selectionMode, editor} = queue;
   const {sourceId: id, item} = prepared;
@@ -102,6 +144,12 @@ function PreparedReviewCard({prepared, queue, transfer, onNewRule}: {prepared: P
   const editingDisabled = disabled || (queue.actions.has(id) && prepared.source === "bank");
   const selected = queue.selected.has(id);
   const canSelect = selectionMode && queue.selectable.has(id);
+  const editable = !selectionMode && prepared.capabilities.editableFields.includes("category");
+  const [choosing, setChoosing] = useState(false);
+  if (choosing && !editable) setChoosing(false);
+  const rule = onAccept && editable && !editingDisabled && transfer?.id !== id &&
+    prepared.ruleSuggestion && review.canSuggest(prepared.source, id) ? prepared.ruleSuggestion : undefined;
+  const ignored = rule?.review_version === ignoredVersion;
   const edit = (patch: Partial<ReviewDraft>) => review.editDraft(prepared, patch);
   const [panel, setPanel] = useState<"comparison" | "details" | null>(null);
   const open = panel !== null;
@@ -121,11 +169,14 @@ function PreparedReviewCard({prepared, queue, transfer, onNewRule}: {prepared: P
     setPanel(duplicateOnly && !prepared.draftIsDirty ? "comparison" : "details");
   };
   const [handoffError, setHandoffError] = useState(false);
+  const account = prepared.contextAccountId;
+  const {kind} = prepared.draft;
+  const canCreateRule = account !== undefined && Number.isSafeInteger(account) && account > 0 &&
+    prepared.draft.account === String(account) && Boolean(item.description.trim()) && kind !== "transfer";
   const createRule = () => {
-    if (prepared.draft.kind === "transfer") return;
+    if (!canCreateRule) return;
     if (!prepareRuleForMovement({
-      kind: prepared.draft.kind, description: item.description, category: Number(prepared.draft.category),
-      account: prepared.contextAccountId ?? null,
+      kind, description: item.description, category: Number(prepared.draft.category), account,
     })) {
       setHandoffError(true);
       return;
@@ -153,7 +204,8 @@ function PreparedReviewCard({prepared, queue, transfer, onNewRule}: {prepared: P
               else setPanel("details");
             }}>{identity}</button>}
         <div className="review-category" data-review-inline-field="category">
-          <ReviewCategory prepared={prepared} disabled={editingDisabled} readOnly={selectionMode}
+          <ReviewCategory prepared={prepared} disabled={editingDisabled} editable={editable}
+            choosing={choosing} setChoosing={setChoosing} suggested={Boolean(rule && !ignored)}
             categoriesByKind={editor.categoriesByKind} onCategoryChange={(category) => edit({category})} />
         </div>
         <div className="review-decision">
@@ -166,6 +218,10 @@ function PreparedReviewCard({prepared, queue, transfer, onNewRule}: {prepared: P
             <ReviewActions {...actionProps} />}
         </div>
       </div>
+      {rule && onAccept && !choosing && (ignored ?
+        <span className="review-suggestion-ignored" role="status">{t("review.suggestion.ignored")}</span> :
+        <RuleSuggestion key={rule.review_version} rule={rule} onAccept={() => onAccept(prepared)}
+          onIgnore={() => onIgnore(rule.review_version)} />)}
       {prepared.blockingIssues.map(({code, message}) => code === "category-missing"
         ? <span className="sr-only" key={code}>{t("review.chooseCategoryBlocker")}</span>
         : <span className="review-blocker" key={code} role="alert">{message}</span>)}
@@ -175,8 +231,8 @@ function PreparedReviewCard({prepared, queue, transfer, onNewRule}: {prepared: P
           <small className="prepared-review-origin">{formatDate(item.date)} · {t(item.kind === "expense" ? "review.expense" : "review.income")} · {item.sourceLabel}</small>
           <ReviewChanges changes={prepared.changes} privateAmounts={privateAmounts} />
           <ReviewDetails prepared={prepared} disabled={editingDisabled} refundCandidates={editor.refundCandidates} edit={edit} />
-          {!incorporated && prepared.capabilities.canEditDraft && prepared.draft.category &&
-            !prepared.draft.new_category && !prepared.draft.new_subcategory && prepared.draft.kind !== "transfer" &&
+          {!incorporated && prepared.capabilities.canEditDraft && prepared.draft.category && canCreateRule &&
+            !prepared.draft.new_category && !prepared.draft.new_subcategory &&
             <TextButton className="review-new-rule" disabled={editingDisabled} onClick={createRule}>{t("tx.createRuleButton")}</TextButton>}
           {handoffError && <p role="alert">{t("review.createRuleError")}</p>}
         </>}

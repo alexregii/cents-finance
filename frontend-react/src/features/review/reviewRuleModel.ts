@@ -1,7 +1,59 @@
 import type {ReviewCategoryRuleMatch} from "./types";
+import {isIsoDate} from "../../shared/api/statisticsRange";
 import {sameRuleConditions} from "../../shared/lib/reviewRuleHandoff";
+import type {Category} from "../../shared/model/categories";
 import type {PreparedReview} from "./adapters/reviewAdapterTypes";
+import type {ReviewEditorSource} from "./adapters/reviewEditorAdapter";
 import {t} from "../../shared/i18n/catalog";
+
+const positiveInteger = (value: number) => Number.isSafeInteger(value) && value > 0;
+const validVersion = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+
+function validAmount(amount: number) {
+  // The ledger supports up to 12 whole digits and two fractional digits.
+  return amount > 0 && amount <= 999_999_999_999.99 && Math.round(amount * 100) / 100 === amount;
+}
+
+function sameDestination(item: Category, category: Category) {
+  return item?.active && item.merged_into == null && item.id === category.id && item.kind === category.kind &&
+    item.display_name === category.display_name && item.parent_id === category.parent_id &&
+    item.exclude_from_analytics === category.exclude_from_analytics;
+}
+
+// Rust owns matching and precedence. Only accept its explicit reference to the first live match.
+export function suggestedRule(origin: ReviewEditorSource, categories: readonly Category[]): PreparedReview["ruleSuggestion"] {
+  const {row} = origin;
+  const reference = row.category_suggestion;
+  if (reference?.source !== "rule" || !positiveInteger(reference.rule_id) || !positiveInteger(row.id)) return;
+  if (row.status !== "pending" || row.category !== null || row.kind !== "expense" || row.reopened_split || row.reopened_refund ||
+      row.comparison !== null || row.possible_duplicate || !row.description.trim() || !validAmount(row.amount)) return;
+  const policy = row.review;
+  if (!policy?.editable_category || !policy.can_select || policy.can_choose_refund || policy.warnings.length) return;
+
+  const matches = row.category_rule_matches;
+  const rule = matches?.[0];
+  if (!rule || rule.id !== reference.rule_id || !validVersion(rule.review_version) || rule.kind !== row.kind ||
+      !positiveInteger(rule.priority) || typeof rule.description !== "string" || !rule.description.trim() ||
+      !["exact", "contains", "starts_with", "ends_with"].includes(rule.match_mode)) return;
+  if ((rule.amount_min !== null && (!Number.isFinite(rule.amount_min) || row.amount < rule.amount_min)) ||
+      (rule.amount_max !== null && (!Number.isFinite(rule.amount_max) || row.amount > rule.amount_max))) return;
+  const account = origin.source === "bank" ? origin.row.bank_account.account : origin.batch.account;
+  if (!account.active || !positiveInteger(account.id) || (rule.account_id !== null && rule.account_id !== account.id)) return;
+  const {category} = rule;
+  if (!category || !positiveInteger(category.id) || category.kind !== row.kind || !category.display_name?.trim() ||
+      !categories.some((item) => sameDestination(item, category)) ||
+      !matches.every((match) => sameDestination(match.category, category))) return;
+
+  if (origin.source === "bank") {
+    const bank = origin.row;
+    if (!isIsoDate(bank.booking_date) || bank.currency !== "EUR" || bank.fee_transaction_id !== null ||
+        bank.possible_transfer || bank.possibly_independent || bank.balance_after_conflicted ||
+        (bank.prediction?.category && bank.prediction.category.id !== category.id) ||
+        (bank.suggested_category && bank.suggested_category.id !== category.id)) return;
+  } else if (origin.row.transaction_id !== null || !positiveInteger(origin.batch.id) || origin.row.batch_id !== origin.batch.id ||
+      origin.batch.status !== "review" || !isIsoDate(origin.row.date)) return;
+  return {...rule, review_version: rule.review_version};
+}
 
 export type ReviewRuleGroup = Readonly<{
   id: string;
@@ -44,7 +96,7 @@ export function buildReviewRuleGroups(preparedRows: readonly PreparedReview[]): 
   const conflicts: ReviewRuleConflict[] = [];
   for (const prepared of preparedRows) {
     const matches = prepared.categoryRuleMatches ?? [];
-    if (!matches.length || prepared.decision !== "pending") continue;
+    if (!matches.length || prepared.decision !== "pending" || prepared.requiresRuleSelection) continue;
     const reason = individualReason(prepared, matches);
     if (reason) {
       conflicts.push({prepared, matches, reason});
@@ -92,12 +144,12 @@ export function pendingRules(rows: readonly PreparedReview[]) {
       const blocked = changed ? t("review.blocked.ruleChanged") : draftIsDirty ? t("review.blocked.draftKept") :
         !rule.category.active ? t("review.blocked.inactiveCat") :
         savedCategory?.id === rule.category.id ? t("review.blocked.alreadySame") :
-        !rule.review_version ? t("review.blocked.individual") : "";
+        !validVersion(rule.review_version) ? t("review.blocked.individual") : "";
       const warnings = [savedCategory && t("review.warn.before", {name: savedCategory.display_name}), conflict && t("review.warn.multipleRules"), attentionIssues.length > 0 && t("review.withWarning")]
         .filter(Boolean).join(" · ");
       choice.candidates.push({
         prepared, reason: blocked || warnings, version: blocked ? undefined : rule.review_version,
-        selected: !blocked && !warnings,
+        selected: !blocked && !warnings && !prepared.requiresRuleSelection,
       });
     }
   }

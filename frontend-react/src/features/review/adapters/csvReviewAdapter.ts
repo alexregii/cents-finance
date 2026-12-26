@@ -12,6 +12,7 @@ export function toPreparedCsvReview(row: ImportRow, batch: ImportBatch, edit?: R
   const initial = initialReviewDraft(origin);
   const draft = row.reopened_split?.allocations.length ? initial : edit ?? initial;
   return prepareReview(origin, initial, draft, {
+    categories,
     account: accountEntity(batch.account),
     category: draftCategory(draft.category, categories, row.category),
     attentionIssues: (row.review ? row.review.warnings.length > 0 : row.possible_duplicate)

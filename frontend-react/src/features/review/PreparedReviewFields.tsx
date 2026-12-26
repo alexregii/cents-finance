@@ -1,4 +1,4 @@
-import {useLayoutEffect, useRef, useState} from "react";
+import {useLayoutEffect, useRef} from "react";
 import {Pencil} from "lucide-react";
 import {Button} from "../../ui/controls/Button";
 import {TransactionCategoryEditor} from "../../ui/finance/TransactionCategoryEditor";
@@ -6,21 +6,21 @@ import type {PreparedReview} from "./adapters/reviewAdapterTypes";
 import type {ReviewEditorOptions} from "./adapters/reviewEditorAdapter";
 import {useI18n} from "../../shared/i18n/catalog";
 
-export function ReviewCategory({prepared, categoriesByKind, onCategoryChange, disabled, readOnly}: {
+export function ReviewCategory({prepared, categoriesByKind, onCategoryChange, disabled, editable, choosing, setChoosing, suggested}: {
   prepared: PreparedReview;
   categoriesByKind: ReviewEditorOptions["categoriesByKind"];
   onCategoryChange: (value: string) => void;
   disabled: boolean;
-  readOnly: boolean;
+  editable: boolean;
+  choosing: boolean;
+  setChoosing: (open: boolean) => void;
+  suggested: boolean;
 }) {
   const {t} = useI18n();
   const {draft, item, preservedAllocationLabels} = prepared;
-  const [choosing, setChoosing] = useState(false);
   const anchor = useRef<{card: HTMLElement; top: number} | null>(null);
   const buttonId = `prepared-review-inline-value-${item.id}-category`;
   const editorId = `prepared-review-inline-editor-${item.id}-category`;
-  const editable = !readOnly && prepared.capabilities.editableFields.includes("category");
-  if (choosing && !editable) setChoosing(false);
 
   const toggleEditor = (open: boolean, restoreFocus = true) => {
     const card = document.getElementById(open ? buttonId : editorId)?.closest<HTMLElement>("[data-review-item]");
@@ -48,9 +48,10 @@ export function ReviewCategory({prepared, categoriesByKind, onCategoryChange, di
       }}
       onCancel={(restoreFocus) => toggleEditor(false, Boolean(restoreFocus))} />
   </div>;
+  const choice = t(suggested ? "review.suggestion.change" : "review.chooseCategory");
   return <Button id={buttonId} className="review-category-choice" disabled={disabled}
-    aria-label={label ? t("review.categoryValueAria", {label}) : t("review.chooseCategory")} aria-haspopup="listbox"
+    aria-label={label ? t("review.categoryValueAria", {label}) : choice} aria-haspopup="listbox"
     onClick={() => toggleEditor(true)}>
-    <span>{label || t("review.chooseCategory")}</span><Pencil aria-hidden="true" />
+    <span>{label || choice}</span><Pencil aria-hidden="true" />
   </Button>;
 }

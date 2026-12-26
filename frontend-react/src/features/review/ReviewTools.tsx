@@ -17,7 +17,7 @@ function onResize(notify: () => void) {
 const isWide = () => window.matchMedia?.(desktop)?.matches ?? false;
 
 export type ReviewFilter = "all" | "bank" | "csv";
-export type ReviewSheet = "menu" | "actions" | "upload" | "batches" | "sync" | "safe" | "rules" | null;
+export type ReviewSheet = "menu" | "actions" | "upload" | "batches" | "sync" | "safe" | "rules" | "suggestion" | null;
 const sources = {
   get all() { return t("common.all"); },
   get bank() { return t("review.bank"); },
