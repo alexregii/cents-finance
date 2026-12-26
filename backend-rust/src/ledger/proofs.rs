@@ -9,6 +9,8 @@ fn amount() -> Cents {
 }
 
 #[kani::proof]
+// Both stored status strings have ten bytes. Check the full comparison and its exit.
+#[kani::unwind(11)]
 fn reconciliation_difference() {
     let limit = MAX_TRANSACTION_CENTS;
     let statement: Cents = kani::any();
@@ -19,7 +21,12 @@ fn reconciliation_difference() {
         && (statement - limit..=statement + limit).contains(&ledger);
     assert_eq!(difference.is_some(), fits);
     if let Some((delta, status)) = difference {
-        assert_eq!(status == "reconciled", delta == 0);
+        let expected = if ledger == statement {
+            "reconciled"
+        } else {
+            "difference"
+        };
+        assert_eq!(status, expected);
         assert_eq!(ledger + delta, statement);
         assert_eq!(delta == 0, ledger == statement);
         assert_eq!(delta < 0, statement < ledger);

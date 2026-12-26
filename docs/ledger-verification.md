@@ -184,7 +184,7 @@ run the same [ledger](../backend-rust/src/ledger/proofs.rs) and
 | `stored_transfers` | Fixed group and directions, arbitrary signed account IDs and amounts, and both archive flags. Checks the conditions for accepting and rejecting a stored pair. |
 | `reserve_round_trip` | Valid reserve and payment amounts and any intervening valid balance. Consuming and restoring conserve funds. An out-of-range restoration fails. |
 | `liquidity_prefix` | One step from any signed opening, earlier low at or below it and two signed daily flows. Checks unknown values, both additions, ties and the first negative date. |
-| `reconciliation_difference` | For every valid signed statement and any signed 128-bit ledger balance, the stored difference must fit the limit and reconstruct the statement exactly. |
+| `reconciliation_difference` | For every valid signed statement and any signed 128-bit ledger balance, the stored difference must fit the limit and reconstruct the statement exactly. The status must match the original balances. The bound of 11 checks both ten-byte status strings and the final loop exit. |
 | `retry_after_interruption` | Checks every combination of prior commit, matching request and current snapshot. A matching retry acknowledges a prior commit even when that commit changed the revision. |
 | `concurrent_edits` | With two distinct revision tokens, the second writer can update only from the current revision. |
 | `confirmed_payment_edit` | Every pair of signed amounts and every signed 64-bit day offset. Checks account, direction, the inclusive seven-day window and the reserve lock. |
