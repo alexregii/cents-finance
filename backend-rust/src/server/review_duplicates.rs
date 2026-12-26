@@ -35,7 +35,7 @@ impl ReviewDuplicates {
         Ok(self.find(db, account, origin, stored, canonical)?.is_some())
     }
 
-    /// Revalidate one pending suggestion under the write lock without building an
+    /// Revalidate one pending suggestion in a read snapshot without building an
     /// account-wide index. Stored fingerprints must be checked even across dates.
     pub fn matches_one(
         db: &Connection,

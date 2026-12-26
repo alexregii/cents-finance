@@ -132,10 +132,8 @@ pub(super) const ROUTES: &[Route] = &[
     api(
         "/api/category-rules/{pk}/review/",
         &[("POST", WRITE, |i| {
-            let body = i.body;
-            change_rule(
-                i,
-                |db, id| rules::apply_review(db, id, body),
+            rule_result(
+                rules::apply_review(i.connection, i.params.pk.unwrap(), i.body),
                 "No se pudo aplicar la regla a los pendientes.",
             )
         })],

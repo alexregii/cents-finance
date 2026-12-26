@@ -22,6 +22,49 @@ fn ledger() -> (tempfile::TempDir, Connection) {
 }
 
 #[test]
+fn suggestion_snapshot_allows_another_writer_and_rejects_the_stale_decision() {
+    let (dir, mut db) = ledger();
+    db.execute_batch(
+        "PRAGMA journal_mode=WAL;
+         INSERT INTO ledger_importbatch(id,filename,status,created_at,account_id)
+         VALUES(1,'pending.csv','review','2026-01-02',1);
+         INSERT INTO ledger_importrow(id,row_number,date,description,amount,kind,fingerprint,possible_duplicate,status,batch_id)
+         VALUES(1,1,'2026-01-02','Pan',0.29,'expense','original',0,'pending',1);",
+    ).unwrap();
+    save(&db, PAN, None).unwrap();
+    let other = Connection::open(dir.path().join("rules.sqlite3")).unwrap();
+    other.busy_timeout(std::time::Duration::ZERO).unwrap();
+
+    let result = apply_suggestion(&mut db, |snapshot| {
+        let rule = load_rule(snapshot, 1)?.unwrap().rule;
+        // A second tab changes the pending category during the historical scan.
+        assert_eq!(
+            other
+                .execute("UPDATE ledger_importrow SET category_id=1 WHERE id=1", [])
+                .unwrap(),
+            1
+        );
+        assert!(snapshot.query_row(
+            "SELECT category_id IS NULL FROM ledger_importrow WHERE id=1",
+            [],
+            |r| r.get::<_, bool>(0)
+        )?);
+        Ok((rule, vec![("csv", 1, None)]))
+    });
+    assert!(matches!(result, Err(Error::ReviewChanged)));
+    assert!(
+        db.query_row(
+            "SELECT category_id=1 AND NOT EXISTS(SELECT 1 FROM ledger_categoryruleapplication)
+         AND (SELECT application_count=0 FROM ledger_categoryrule WHERE id=1)
+         FROM ledger_importrow WHERE id=1",
+            [],
+            |r| r.get::<_, bool>(0),
+        )
+        .unwrap()
+    );
+}
+
+#[test]
 fn patch_preserves_omissions_and_validates_against_retained_bounds() {
     let (_dir, db) = ledger();
     save(&db, PAN, None).unwrap();

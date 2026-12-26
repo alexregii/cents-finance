@@ -596,12 +596,30 @@ fn a_skipped_receipt_authorizes_no_category_write() {
 }
 
 #[test]
+fn an_existing_duplicate_is_rejected_without_reserving_the_writer() {
+    with_ledger(|server, db| {
+        seed(db);
+        let selected = acceptance(server, "csv");
+        db.execute_batch(
+            "INSERT INTO ledger_importrow (id,row_number,date,description,amount,kind,fingerprint,possible_duplicate,status,batch_id)
+             VALUES (10,10,'2026-01-02','Pan del día',0.29,'expense',printf('%064x',10),0,'pending',1);
+             BEGIN IMMEDIATE;",
+        ).unwrap();
+        let response = submit(server, "POST", APPLY, &json!({"rows":[selected]}));
+        db.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(response.status, 409, "{}", response.json());
+        assert_eq!(effects(db), (None, None, 0, 0));
+    });
+}
+
+#[test]
 fn version_binds_the_visible_destination_of_an_accepted_rule() {
     with_ledger(|server, db| {
         seed(db);
         for change in [
             "UPDATE ledger_category SET name='Otra finalidad' WHERE id=2",
             "UPDATE ledger_category SET parent_id=4 WHERE id=2",
+            "UPDATE ledger_category SET name='Otro grupo' WHERE id=4",
             "UPDATE ledger_category SET exclude_from_analytics=1-exclude_from_analytics WHERE id=2",
         ] {
             let selections = [acceptance(server, "bank"), acceptance(server, "csv")];
@@ -639,7 +657,7 @@ fn one_acceptance_reconstructs_only_relevant_legacy_fingerprints() {
             .unwrap();
             assert_eq!(submit_one(target), 409);
         }
-        // An unrelated legacy entry is not decoded under the write lock.
+        // An unrelated legacy entry is not decoded when evaluating a suggestion.
         db.execute_batch("UPDATE ledger_importrow SET date='2025-02-20', description=CAST(X'FF' AS TEXT) WHERE id=10;
             UPDATE ledger_importrow SET date='2026-01-01',kind='income',description=CAST(X'FF' AS TEXT) WHERE id=11;").unwrap();
         assert_eq!(submit_one(&bank), 200);

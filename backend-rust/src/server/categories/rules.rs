@@ -675,21 +675,20 @@ pub fn apply(tx: &Connection, id: i64, body: &[u8]) -> Outcome {
     )
 }
 
-/// A distinct route keeps older servers from treating a pending-only request
-/// as an unrestricted historical application. The caller holds the write lock.
-pub fn apply_review(tx: &Connection, id: i64, body: &[u8]) -> Outcome {
-    use crate::server::review::{
-        bank, csv,
-        rules::{applicable_queue_rule, queue_rules},
-    };
+type ReviewSelection = (Rule, Vec<(&'static str, i64, Option<i64>)>);
 
-    let invalid =
-        || Error::Invalid("Selecciona filas pendientes de banco o CSV sin repetirlas.".into());
+fn invalid_selection() -> Error {
+    Error::Invalid("Selecciona filas pendientes de banco o CSV sin repetirlas.".into())
+}
+
+/// A distinct route keeps older servers from treating a pending-only request
+/// as an unrestricted historical application.
+pub fn apply_review(db: &mut Connection, id: i64, body: &[u8]) -> Outcome {
     let input = input(body)?;
     let rows = input["rows"]
         .as_array()
         .filter(|v| !v.is_empty())
-        .ok_or_else(invalid)?;
+        .ok_or_else(invalid_selection)?;
     if input.get("suggestion").is_some()
         || rows.iter().any(|row| match row.get("suggestion") {
             None | Some(Value::Bool(false)) => false,
@@ -697,8 +696,45 @@ pub fn apply_review(tx: &Connection, id: i64, body: &[u8]) -> Outcome {
             _ => true,
         })
     {
-        return Err(invalid());
+        return Err(invalid_selection());
     }
+    if rows[0]["suggestion"] == true {
+        return apply_suggestion(db, |snapshot| review_selection(snapshot, id, rows));
+    }
+    super::write(db, |tx| {
+        let (rule, edits) = review_selection(tx, id, rows)?;
+        apply_records(tx, &rule, edits.into_iter())
+    })
+}
+
+// Older CSV and bank tables lack date indexes. Scan for legacy duplicates
+// in a read snapshot, then reserve the writer only to verify and save it.
+// Both data_version reads must use the same connection, with no local writes
+// between them. Any intervening external commit invalidates the whole decision.
+fn apply_suggestion(
+    db: &mut Connection,
+    prepare: impl FnOnce(&Connection) -> Result<ReviewSelection, Error>,
+) -> Outcome {
+    let version =
+        |db: &Connection| db.query_row("PRAGMA main.data_version", [], |row| row.get::<_, i64>(0));
+    let (before, (rule, edits)) = {
+        let _snapshot = read_snapshot(db)?;
+        (version(db)?, prepare(db)?)
+    };
+    super::write(db, |tx| {
+        if version(tx)? != before {
+            return Err(Error::ReviewChanged);
+        }
+        apply_records(tx, &rule, edits.into_iter())
+    })
+}
+
+fn review_selection(tx: &Connection, id: i64, rows: &[Value]) -> Result<ReviewSelection, Error> {
+    use crate::server::review::{
+        bank, csv,
+        rules::{applicable_queue_rule, queue_rules},
+    };
+
     let rule = applicable_queue_rule(tx, id)?.ok_or(Error::ReviewChanged)?;
     let destination = api_category(tx, rule.category_id)?;
     let queue = (rows[0]["suggestion"] == true)
@@ -709,11 +745,11 @@ pub fn apply_review(tx: &Connection, id: i64, body: &[u8]) -> Outcome {
     let mut edits = Vec::with_capacity(rows.len());
     let mut seen = std::collections::HashSet::with_capacity(rows.len());
     for row in rows {
-        let row_id = strict_id(&row["id"]).ok_or_else(invalid)?;
+        let row_id = strict_id(&row["id"]).ok_or_else(invalid_selection)?;
         let version = row["version"]
             .as_str()
             .filter(|v| v.len() == 64)
-            .ok_or_else(invalid)?;
+            .ok_or_else(invalid_selection)?;
         let (source, edit) = match row["source"].as_str() {
             Some("bank") => (
                 "bank",
@@ -730,10 +766,10 @@ pub fn apply_review(tx: &Connection, id: i64, body: &[u8]) -> Outcome {
                 "csv",
                 csv::check_rule_target(tx, row_id, &rule, &destination, version, queue.as_deref())?,
             ),
-            _ => return Err(invalid()),
+            _ => return Err(invalid_selection()),
         };
         if !seen.insert((source, row_id)) {
-            return Err(invalid());
+            return Err(invalid_selection());
         }
         let edit = edit.ok_or(Error::ReviewChanged)?;
         if !visible.query_row([edit.account], |row| row.get::<_, bool>(0))? {
@@ -741,7 +777,7 @@ pub fn apply_review(tx: &Connection, id: i64, body: &[u8]) -> Outcome {
         }
         edits.push((source, row_id, edit.previous));
     }
-    apply_records(tx, &rule, edits.iter().copied())
+    Ok((rule, edits))
 }
 
 fn apply_records(
