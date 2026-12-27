@@ -482,6 +482,30 @@ fn active_identity_and_null_defaults_are_unique_and_reversible_without_replaying
 }
 
 #[test]
+fn booking_dates_are_indexed_on_upgrade_without_requiring_the_index_in_older_backups() {
+    let TempDb(ref path) = temp_db();
+    let mut db = cents_storage::open(path).unwrap();
+    migrate(&mut db).unwrap();
+    db.execute("DROP INDEX cents_v1_bank_booking", []).unwrap();
+    let previous = schema_signature(path);
+    assert_eq!(verify_snapshot(&db), Ok(39));
+    assert_eq!(schema_signature(path), previous);
+    migrate(&mut db).unwrap();
+    let mut current = schema_signature(path);
+    assert_eq!(
+        current.remove(&("index".into(), "cents_v1_bank_booking".into())),
+        Some(normalize_sql(
+            "CREATE INDEX cents_v1_bank_booking ON ledger_banktransaction(bank_account_id,booking_date)"
+        ))
+    );
+    assert_eq!(current, previous);
+    db.execute_batch("DROP INDEX cents_v1_bank_booking; CREATE INDEX cents_v1_bank_booking ON ledger_banktransaction(created_at)").unwrap();
+    assert!(verify_snapshot(&db).is_err());
+    assert!(migrate(&mut db).is_err());
+    assert!(drop_native_indexes(&mut db).is_err());
+}
+
+#[test]
 fn legacy_collisions_survive_until_resolved_and_renamed_indexes_do_not_override_the_catalog() {
     let TempDb(ref path) = temp_db();
     snapshot_database(path, TARGET_VERSION);

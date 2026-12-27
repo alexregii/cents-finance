@@ -60,6 +60,12 @@ const COVERING: [Index; 2] = [
         on: "ledger_transaction(archived,account_id,date,kind,amount)",
     },
 ];
+// Added after the original pair. Older v1 snapshots can lack this index.
+const BANK_BOOKING: Index = Index {
+    name: "cents_v1_bank_booking",
+    unique: false,
+    on: "ledger_banktransaction(bank_account_id,booking_date)",
+};
 const ROOT: Index = Index {
     name: "cents_v1_active_root",
     unique: true,
@@ -84,7 +90,7 @@ const SNAPSHOTS: Index = Index {
 pub(super) fn indexes() -> impl Iterator<Item = &'static Index> {
     COVERING
         .iter()
-        .chain([&ROOT, &CHILD, &PREFERENCES, &SNAPSHOTS])
+        .chain([&BANK_BOOKING, &ROOT, &CHILD, &PREFERENCES, &SNAPSHOTS])
 }
 
 #[derive(Default, Debug, PartialEq, Eq)]
@@ -119,6 +125,7 @@ pub(super) fn install(tx: &Transaction<'_>) -> Result<(), String> {
     for index in &COVERING {
         index.install(tx)?;
     }
+    BANK_BOOKING.install(tx)?;
     let collisions = inventory(tx)?;
     if collisions.shared_preferences == 0 {
         PREFERENCES.install(tx)?;
@@ -150,6 +157,7 @@ pub(super) fn verify(db: &Connection) -> Result<(), String> {
     {
         return Err("Migración de índices Cents v1 incompleta.".into());
     }
+    BANK_BOOKING.installed(db)?;
     PREFERENCES.installed(db)?;
     SNAPSHOTS.installed(db)?;
     Ok(())

@@ -296,14 +296,19 @@ below. It reports counts and works on the previous schema after migration
 docker compose exec -T app ledger-sqlite-migrations --inventory /app/state/data/db.sqlite3
 ```
 
-Startup adds two transaction indexes. It skips a uniqueness constraint
-when historical records conflict. Category checks also account for a
-possible merge reversal. Review duplicates in Settings before merging.
+Startup adds two transaction indexes and a separate index on bank account
+and booking date for the last downloaded entry. Backups without that index
+remain valid. Builds that already support the v1 category indexes can keep
+the ordinary booking index on rollback.
+
+Startup skips a uniqueness constraint when historical records conflict.
+Category checks also account for a possible merge reversal. Review
+duplicates in Settings before merging.
 The upgrade keeps every original ID, movement and close. A later startup
 can install a skipped index after conflicts are resolved.
 
-Older images cannot maintain the category indexes. For a return to the
-immediately preceding build with newer entries, stop writes and take a
+Images from before the v1 category indexes cannot maintain them. To return
+to one of those builds while keeping newer entries, stop writes and take a
 fresh offline snapshot. Rehearse on an **isolated copy** with the new
 image, no workers and no open database connections. One transaction
 removes only the recognized v1 indexes and an empty category choice table.
