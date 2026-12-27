@@ -18,6 +18,7 @@ export interface AccountDetail {
   recent: Transaction[];
   connection: Connection | null;
   bank_daily_reconciliation?: {
+    last_booking_date?: string | null;
     has_verified_closes: boolean;
     first_difference: {date: string; bank_balance: number; ledger_balance: number; difference: number} | null;
   } | null;

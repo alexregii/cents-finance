@@ -303,12 +303,17 @@ fn detail(
             include_actions,
         )?
         .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-        (
-            Some(bank),
-            Some(bank_daily_json(bank_daily_reconciliation(
-                connection, link.id, today,
-            )?)),
-        )
+        let mut daily = bank_daily_json(bank_daily_reconciliation(connection, link.id, today)?);
+        if include_actions {
+            // last_transaction_date is the checkpoint, including empty windows.
+            let booking: Option<String> = connection.query_row(
+                "SELECT MAX(booking_date) FROM ledger_banktransaction WHERE bank_account_id=?1",
+                [link.id],
+                |row| row.get(0),
+            )?;
+            daily["last_booking_date"] = json!(booking);
+        }
+        (Some(bank), Some(daily))
     } else {
         (None, None)
     };
@@ -532,9 +537,15 @@ struct ConnectionRow {
     authorized_until: Option<String>,
     last_synced_at: Option<String>,
     last_error: String,
+    last_attempt_at: Option<String>,
 }
 
-const CONNECTION_COLUMNS: &str = "id, bank_name, bank_country, status, sync_status, sync_started_at, authorized_until, last_synced_at, last_error";
+// One reverse lookup in the connection index, even with years of attempts.
+// The monotonic run ID also breaks ties when two claims have the same timestamp.
+const CONNECTION_COLUMNS: &str = "id, bank_name, bank_country, status, sync_status,
+    sync_started_at, authorized_until, last_synced_at, last_error,
+    (SELECT started_at FROM ledger_banksyncrun WHERE connection_id=ledger_bankconnection.id
+     ORDER BY id DESC LIMIT 1)";
 
 fn read_connection(row: &rusqlite::Row<'_>) -> rusqlite::Result<ConnectionRow> {
     Ok(ConnectionRow {
@@ -547,6 +558,7 @@ fn read_connection(row: &rusqlite::Row<'_>) -> rusqlite::Result<ConnectionRow> {
         authorized_until: row.get(6)?,
         last_synced_at: row.get(7)?,
         last_error: row.get(8)?,
+        last_attempt_at: row.get(9)?,
     })
 }
 
@@ -654,6 +666,12 @@ fn connection_json(
         "accounts": accounts,
     });
     if include_actions {
+        payload["last_attempt_at"] = json!(
+            row.last_attempt_at
+                .as_deref()
+                .map(localize_datetime)
+                .unwrap_or_default()
+        );
         payload["can_sync"] = json!(
             row.status == "authorized" && accounts.iter().any(|account| account["active"] == true)
         );

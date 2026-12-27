@@ -128,6 +128,7 @@ impl Panel {
         &self,
         db: &Connection,
         categories: &[CategorySummary],
+        include_overview: bool,
     ) -> Result<Value, DashboardError> {
         let metrics = &self.overview.metrics;
         let mut body = json!({ "accounts": self.catalog.active().map(|row| &row.payload).collect::<Vec<_>>() });
@@ -139,7 +140,7 @@ impl Panel {
             .recurring
             .next
             .as_ref()
-            .map(|item| reporting::recurring_payload(db, item))
+            .map(|item| reporting::recurring_payload(db, item, include_overview))
             .transpose()
             .map_err(DashboardError::Recurring)?;
         let subscriptions =
@@ -180,7 +181,7 @@ pub fn bootstrap_with_overview(
     )?;
     panel.select_budgets();
     let categories = CategoryList::Active(ParentName::RequireLinked).load(db)?;
-    let mut payload = panel.payload(db, &categories)?;
+    let mut payload = panel.payload(db, &categories, include_overview)?;
     let pending = crate::subscriptions::plan_pending_count(
         db,
         today,
@@ -259,7 +260,7 @@ pub fn capture_snapshot(
     let today = crate::ledger::calendar::madrid_date(now);
     preferences::write_snapshot(db, user_id, &month, &now_db, &now_api, |tx| {
         let panel = Panel::load(tx, today, &now_db, false, false)?;
-        let mut payload = panel.payload(tx, &[])?;
+        let mut payload = panel.payload(tx, &[], false)?;
         payload["month"] = Value::String(month.clone());
         if let Some(review) = payload["review"].as_object_mut() {
             review.remove("has_banking_configured");

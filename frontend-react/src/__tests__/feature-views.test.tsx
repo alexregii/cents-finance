@@ -1583,7 +1583,7 @@ describe("AccountDetailView reconciliation", () => {
     expect(screen.getByLabelText(/^Saldo informado por el banco:/)).toBeInTheDocument();
     expect(screen.getByText("Contable · cierre")).toBeInTheDocument();
     expect(screen.getByText("20/10/2026")).toBeInTheDocument();
-    expect(screen.getByText(new Intl.DateTimeFormat("es-ES", {dateStyle: "short", timeStyle: "short"}).format(new Date("2026-10-22T09:30:00+02:00")))).toBeInTheDocument();
+    expect(screen.getByText(new Intl.DateTimeFormat("es-ES", {dateStyle: "short", timeStyle: "short", timeZone: "Europe/Madrid"}).format(new Date("2026-10-22T09:30:00+02:00")))).toBeInTheDocument();
     expect(screen.getByText("Saldo actual")).toBeInTheDocument();
     expect(screen.getByText("Saldo según el extracto")).toBeInTheDocument();
 
@@ -1601,7 +1601,7 @@ describe("AccountDetailView reconciliation", () => {
     };
     apiMock.accountDetail.mockResolvedValue({...accountDetail, account: legacyNull});
     await renderAccountDetail();
-    expect(screen.getByText("No disponible con procedencia verificable.")).toBeInTheDocument();
+    expect(screen.getByText("Sin verificar")).toBeInTheDocument();
 
     resetAccountDetailScenario();
     const legacyZero: Account = {
@@ -1610,7 +1610,7 @@ describe("AccountDetailView reconciliation", () => {
     };
     apiMock.accountDetail.mockResolvedValue({...accountDetail, account: legacyZero});
     await renderAccountDetail();
-    expect(screen.getByText("No disponible con procedencia verificable.")).toBeInTheDocument();
+    expect(screen.getByText("Sin verificar")).toBeInTheDocument();
     expect(screen.queryByLabelText(/^Saldo informado por el banco:/)).not.toBeInTheDocument();
 
     resetAccountDetailScenario();

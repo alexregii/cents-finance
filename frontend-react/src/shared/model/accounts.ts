@@ -42,6 +42,7 @@ export interface Connection {
   sync_status_display: string;
   sync_started_at: string;
   sync_started_at_display: string;
+  last_attempt_at?: string;
   last_synced_at: string;
   last_synced_at_display: string;
   last_error: string;

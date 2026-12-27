@@ -24,7 +24,7 @@ export interface DashboardPreferences {
 export interface DashboardData {
   priority_tasks: Array<{id: string; label: string; count: number; severity: string; url: string}>;
   bank_errors: Connection[];
-  recurring_next: {name: string; date: string; amount: number; account: string; category: string; status: string; url: string} | null;
+  recurring_next: {account_id?: number; name: string; date: string; amount: number; account: string; category: string; status: string; url: string} | null;
   budget_risk: BudgetItem | null;
   category_rise: {category: string; current: number; previous: number; difference: number; percent: number | null} | null;
   refunds: Array<{description: string; amount: number; date: string; status: string; url: string}>;

@@ -1,10 +1,10 @@
-import {canSyncConnection} from "../../shared/adapters/bankConnection";
+import {balanceFromAttempt, bankGap, canSyncConnection, hasBankBalance} from "../../shared/adapters/bankConnection";
 import {useLatestRead} from "../../shared/hooks/useLatestRead";
 import {useAsyncAction} from "../../shared/hooks/useAsyncAction";
 import {type ComponentProps, type FormEvent, useCallback, useContext, useEffect, useId, useRef, useState} from "react";
 import {AnimatePresence, motion, useReducedMotion} from "motion/react";
 import {ArrowLeft, Pencil, RefreshCw} from "lucide-react";
-import {areAmountsPrivate, formatDate, formatDateTimeShort} from "../../format";
+import {areAmountsPrivate, formatBankTime, formatDate} from "../../format";
 import {errorMessage} from "../../shared/lib/errors";
 import {ErrorBanner, LoadingPanel, Panel, SectionHeader} from "../../shared/components/ui";
 import type {AccountDetail, ReconciliationSnapshot} from "./types";
@@ -26,13 +26,6 @@ const bankBalanceTypeKeys: Record<string, "accounts.bankBalanceType.CLBD" | "acc
   CLAV: "accounts.bankBalanceType.CLAV",
   ITAV: "accounts.bankBalanceType.ITAV",
 };
-const formatObservedAt = (value: string) => {
-  const observedAt = new Date(value);
-  return Number.isFinite(observedAt.getTime())
-    ? formatDateTimeShort(observedAt)
-    : t("common.unavailable");
-};
-
 export function AccountDetailView(props: ComponentProps<typeof AccountDetails>) {
   return <AccountDetails key={props.accountId} {...props} />;
 }
@@ -106,11 +99,8 @@ function AccountDetails({
   const connectionCanSync = connection && canSyncConnection(connection);
   const consentWarning = connectionConsentWarning(connection);
   const reconnectRequired = connectionNeedsReconnect(connection);
-  const hasVerifiableBankBalance = Boolean(bankLink
-    && bankLink.remote_balance !== null
-    && bankLink.remote_balance_type
-    && bankLink.remote_balance_currency
-    && bankLink.balance_updated_at);
+  const gap = connection && bankGap(account, connection);
+  const oldBalance = bankLink && connection && !balanceFromAttempt(bankLink, connection);
   const needsAttention = connectionNeedsAttention(connection) || reconnectRequired;
   const syncInProgress = syncing || connection?.sync_status === "syncing" || (bankPending && !reconnectRequired);
   const bankBusy = bankPending || syncInProgress;
@@ -188,6 +178,7 @@ function AccountDetails({
           <div>
             <p role="status">{syncNotice || (connection ? connectionSyncLabel(connection, syncInProgress) : tr("accounts.manualUpdate"))}</p>
             {(syncError || connection?.last_error) && <p role={syncError ? "alert" : undefined}>{syncError || connection?.last_error}</p>}
+            {gap === "accounts.checkMovements" && !syncInProgress && <p>{tr(gap)}</p>}
             {consentWarning ? <p role="status">{tr("accounts.consentWarning")}</p> : null}
             {reconnectRequired ? <>
               <p id={reconnectHintId}>{tr("accounts.reconnectHint")}</p>
@@ -196,12 +187,17 @@ function AccountDetails({
           </div>
         </div>
         {bankLink ? <dl className="account-detail-bank-balance" aria-label={tr("accounts.bankBalance")}>
-          {!hasVerifiableBankBalance ? <div><dt>{tr("accounts.bankBalance")}</dt><dd>{tr("accounts.bankBalanceUnverified")}</dd></div> : <>
-            {amount(tr("accounts.bankBalance"), bankLink.remote_balance!)}
+          {!hasBankBalance(bankLink) ? <div><dt>{tr("accounts.bankBalance")}</dt><dd>{tr("accounts.bankBalanceUnverified")}</dd></div> : <>
+            {oldBalance && <div><dt>{tr("accounts.bankBalance")}</dt><dd>{tr("accounts.unconfirmedBalance")}</dd></div>}
+            {amount(tr(oldBalance ? "accounts.previousBalance" : "accounts.bankBalance"), bankLink.remote_balance!)}
             <div><dt>{tr("accounts.balanceType")}</dt><dd>{bankBalanceTypeKeys[bankLink.remote_balance_type] ? tr(bankBalanceTypeKeys[bankLink.remote_balance_type]) : tr("accounts.notReported")}</dd></div>
             <div><dt>{tr("accounts.referenceDate")}</dt><dd>{bankLink.remote_balance_reference_date ? formatDate(bankLink.remote_balance_reference_date) : tr("accounts.notReportedFem")}</dd></div>
-            <div><dt>{tr("accounts.observedAt")}</dt><dd>{formatObservedAt(bankLink.balance_updated_at)}</dd></div>
+            <div><dt>{tr("accounts.observedAt")}</dt><dd>{formatBankTime(bankLink.balance_updated_at)}</dd></div>
           </>}
+          <div><dt>{tr("accounts.lastAttempt")}</dt><dd>{formatBankTime(connection?.last_attempt_at || connection?.sync_started_at || "") || tr("accounts.notReported")}</dd></div>
+          {connection?.sync_status !== "idle" && connection?.last_synced_at && <div><dt>{tr("accounts.synced")}</dt><dd>{formatBankTime(connection.last_synced_at) || tr("accounts.notReportedFem")}</dd></div>}
+          <div><dt>{tr("accounts.lastQuery")}</dt><dd>{bankLink.last_transaction_date ? formatDate(bankLink.last_transaction_date) : tr("accounts.notReportedFem")}</dd></div>
+          <div><dt>{tr("accounts.lastBooking")}</dt><dd>{bankReconciliation?.last_booking_date ? formatDate(bankReconciliation.last_booking_date) : tr("accounts.notReported")}</dd></div>
         </dl> : null}
         {bankReconciliation ? <section aria-label={tr("accounts.bankClosesCompare")}>
           {firstBankDifference ? <>

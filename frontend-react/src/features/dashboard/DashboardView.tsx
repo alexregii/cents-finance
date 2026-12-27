@@ -1,12 +1,12 @@
 import {lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, useTransition} from "react";
 import {motion, useReducedMotion} from "motion/react";
 import {ArrowLeft, ArrowRight, Banknote, Bell, Settings2} from "lucide-react";
-import {areAmountsPrivate} from "../../format";
+import {areAmountsPrivate, formatDate} from "../../format";
 import {SectionTools} from "../../shared/components/SectionTools";
 import {ErrorBanner} from "../../shared/components/ui";
 import type {BootstrapPayload} from "../../shared/model/bootstrap";
 import {motionEase} from "../../shared/lib/motion";
-import {Button, CardAction, IconButton, TextButton} from "../../ui/controls/Button";
+import {Button, CardAction, IconButton, TextButton, TextLink} from "../../ui/controls/Button";
 import {MoneyAmount, MoneyAmountPrivacy} from "../../ui/finance/MoneyAmount";
 import {AnimatedNumber} from "../../ui/finance/AnimatedNumber";
 import {BalanceCover} from "./components/BalanceCover";
@@ -16,6 +16,7 @@ import {useDashboardOverview} from "./useDashboardOverview";
 import {useDashboardPreferences} from "./useDashboardPreferences";
 import {dashboardWidgetDefinition, DashboardWidget} from "./widgets/dashboardWidgetRegistry";
 import {previewCount, RecentMovements} from "./widgets/RecentMovements";
+import {bankNotices} from "./dashboardModel";
 import {buildDashboardDecisionQueue, marginHref} from "./dashboardDecisionQueue";
 import {useI18n} from "../../shared/i18n/catalog";
 
@@ -76,7 +77,9 @@ export function DashboardView({data, isActive = true, validatingCache, onRefresh
   // The margin note already includes the amount, context and link to Plan.
   const agendaItems = showMargin ? decisions.filter((item) => item.id !== "priority-safe-spend") : decisions;
   const bankError = dashboard.bank_errors.length > 0 || data.review.bank_connections_needing_reconnect > 0 || Boolean(data.review.bank_connections_with_errors);
-  const hasAlerts = decisions.length > 0 || bankError || Boolean(data.review.bank_connections_stale);
+  const notices = bankNotices(data);
+  const due = notices.find(item => item.due);
+  const hasAlerts = notices.length > 0 || decisions.length > 0 || bankError || Boolean(data.review.bank_connections_stale);
   const alertLabel = bankError ? t("dashboard.alertBankError")
     : decisions.length === 1 ? t("dashboard.alertOne")
       : decisions.length ? t("dashboard.alertMany", {count: decisions.length})
@@ -106,7 +109,7 @@ export function DashboardView({data, isActive = true, validatingCache, onRefresh
   />;
   const agenda = <DashboardAgenda decisions={agendaItems} hidden={hidden} recurring={visible.includes("recurring_next") ? dashboard.recurring_next : null}
     onOpenAccounts={onOpenAccounts} onOpenTransactions={onOpenTransactions} onOpenPlanning={onOpenPlanning} onOpenReview={onOpenReview} />;
-  const coverage = <AccountCoverage review={data.review} active={active}
+  const coverage = <AccountCoverage review={data.review} active={active} notices={notices}
     bankError={bankError && !decisions.some((item) => item.action === "accounts")} />;
 
   return <MoneyAmountPrivacy value={privateAmounts}>
@@ -136,6 +139,9 @@ export function DashboardView({data, isActive = true, validatingCache, onRefresh
           <section className="dashboard-column" aria-label={t("dashboard.monthStatus")}>
             <BalanceCover total={data.metrics.total_balance} days={history.overview?.daily_balances}
               error={history.error} retry={retryOverview} privateAmounts={privateAmounts} hasAccounts={active > 0} onOpenAccounts={onOpenAccounts} />
+            {due && <TextLink className="dashboard-bank-due" href={due.href}>
+              {t("dashboard.bankBeforeDue", {name: due.name, reason: t(due.reason), date: formatDate(due.due)})}
+            </TextLink>}
             <MonthlyResults metrics={data.metrics} onOpenStatistics={openMonthReport} />
           </section>
           <motion.div className="dashboard-column dashboard-activity" layout={!reduceMotion}

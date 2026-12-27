@@ -1,6 +1,19 @@
+import {bankGap} from "../../shared/adapters/bankConnection";
 import type {BootstrapPayload} from "../../shared/model/bootstrap";
 import type {DashboardData, DashboardPreferences} from "../../shared/model/dashboard";
 import {DASHBOARD_WIDGET_IDS, dashboardWidgetDefinition} from "./widgets/dashboardWidgetRegistry";
+
+export function bankNotices(data: BootstrapPayload) {
+  const next = data.dashboard?.recurring_next;
+  const today = data.monthly_report?.date_to ?? data.metrics.projection?.as_of ?? "";
+  const untilDue = next ? Date.parse(next.date) - Date.parse(today) : NaN;
+  return (data.connections ?? []).flatMap(connection => connection.accounts.flatMap(account => {
+    const reason = bankGap(account, connection);
+    if (!reason) return [];
+    const due = next?.account_id === account.id && untilDue >= 0 && untilDue <= 7 * 86400000;
+    return [{name: account.name, reason, href: "/?tab=accounts&account=" + account.id, due: due ? next.date : ""} as const];
+  }));
+}
 
 export function defaultDashboardPreferences(): DashboardPreferences {
   return {

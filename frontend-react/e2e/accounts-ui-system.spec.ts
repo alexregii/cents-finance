@@ -759,7 +759,7 @@ addAccountStep("@webkit-only", "Detalle de cuenta conserva su workbench y usa ac
 
   await page.locator(".account-card").filter({hasText: "Cuenta diaria E2E"}).first().getByRole("button", {name: "Abrir detalle"}).click();
   await expect(page.locator(".account-detail-header h1")).toBeVisible();
-  await expect(page.getByText("No disponible con procedencia verificable.")).toBeVisible();
+  await expect(page.getByText("Sin verificar")).toBeVisible();
   const accountName = (await page.locator(".account-detail-header h1").textContent())?.trim();
   await expect(page.getByRole("button", {name: "Volver a cuentas"})).toHaveClass(/ui-text-button/);
   await expect(page.getByRole("button", {name: "Ver movimientos"})).toHaveClass(/ui-button--primary/);
@@ -840,7 +840,7 @@ addAccountStep("@webkit-only", "el detalle conserva estructura, borrador, foco y
   await openApp(page, "/?tab=accounts");
   await page.locator(".account-card").filter({hasText: "Cuenta diaria E2E"}).getByRole("button", {name: "Abrir detalle"}).click();
   await expect(page.getByRole("heading", {name: "Cuenta diaria E2E"})).toBeVisible();
-  await expect(page.getByText("No disponible con procedencia verificable.")).toBeVisible();
+  await expect(page.getByText("Sin verificar")).toBeVisible();
 
   await page.route("**/api/accounts/1/", async (route) => {
     if (route.request().method() !== "GET") return route.continue();
@@ -1125,3 +1125,37 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
     await expect(page.getByText("Cuenta eliminada.", {exact: true})).toBeVisible();
   });
 }
+
+test("Inicio conduce al saldo sin confirmar de la cuenta que vence sin forzar otra consulta", async ({page}) => {
+  await page.setViewportSize({width: 360, height: 800});
+  const requests: string[] = [];
+  page.on("request", request => {
+    if (request.method() === "POST" && request.url().includes("/api/bank-connections/")) requests.push(request.url());
+  });
+  await page.route("**/api/bootstrap/", async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const today = data.monthly_report.date_to;
+    const bank = data.connections.find((item: {id: number}) => item.id === 1);
+    const now = new Date().toISOString();
+    Object.assign(bank, {last_attempt_at: now, last_synced_at: now, sync_status: "idle", status: "authorized", last_error: ""});
+    const account = bank.accounts.find((item: {id: number}) => item.id === 1);
+    Object.assign(account.bank_link, {last_transaction_date: today, remote_balance: null});
+    data.dashboard.recurring_next = {account_id: account.id, account: account.name, date: today, amount: 25,
+      name: "Mensualidad", category: "Hogar", status: "Pendiente", url: "/?tab=planning"};
+    await route.fulfill({response, json: data});
+  });
+  await openApp(page, "/");
+  const notice = page.getByRole("link", {name: /Cuenta diaria E2E · Saldo sin confirmar · Vencimiento/});
+  await expect(notice).toBeVisible();
+  expect(await notice.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  await notice.click();
+  await expect(page).toHaveURL(/tab=accounts&account=1/);
+  const panel = page.locator(".account-detail-bank");
+  await expect(panel.getByText("Último intento de sincronización")).toBeVisible();
+  await expect(panel.getByText("Última consulta de movimientos")).toBeVisible();
+  await expect(panel.getByText("Último apunte recibido")).toBeVisible();
+  await expect(panel.getByText("Sin verificar")).toBeVisible();
+  expect(await panel.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  expect(requests).toEqual([]);
+});

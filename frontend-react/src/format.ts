@@ -22,6 +22,7 @@ type LocaleFormatters = {
   civilDate: Intl.DateTimeFormat;
   month: Intl.DateTimeFormat;
   shortDateTime: Intl.DateTimeFormat;
+  ledgerTime?: Intl.DateTimeFormat;
   dateTime: Intl.DateTimeFormat;
 };
 
@@ -136,8 +137,17 @@ export function supportedTimeZone(timeZone?: string | null) {
 }
 
 let ledgerCalendar = new Intl.DateTimeFormat("sv-SE", {timeZone: supportedTimeZone()});
+export function formatBankTime(value: string) {
+  const instant = Date.parse(value);
+  if (!Number.isFinite(instant)) return "";
+  const time = formatters().ledgerTime ??= new Intl.DateTimeFormat(getIntlLocale(), {
+    timeZone: ledgerCalendar.resolvedOptions().timeZone, dateStyle: "short", timeStyle: "short",
+  });
+  return time.format(instant);
+}
 export function setLedgerTimeZone(timeZone?: string | null) {
   ledgerCalendar = new Intl.DateTimeFormat("sv-SE", {timeZone: supportedTimeZone(timeZone)});
+  for (const cached of formatterCache.values()) cached.ledgerTime = undefined;
 }
 export const ledgerDate = (date = new Date()) => ledgerCalendar.format(date);
 export const todayInputValue = () => ledgerDate();

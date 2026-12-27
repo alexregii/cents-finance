@@ -193,7 +193,20 @@
 .dashboard-safe-spend-note strong { color: var(--ink); }
 .dashboard-safe-spend-note .negative { color: var(--danger); }
 .dashboard-safe-spend-note .positive { color: var(--positive); }
-.dashboard-coverage .ui-text-button { justify-self: start; padding-inline: 0; white-space: normal; text-align: start; }
+.ui-text-button.dashboard-bank-due {
+  line-height: 1.4;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dashboard-coverage .ui-text-button,
+.ui-text-button.dashboard-bank-due {
+  justify-self: start;
+  padding-inline: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
 
 .dashboard-agenda { display: grid; gap: var(--space-md); }
 .dashboard-agenda h2 { margin: 0 0 var(--space-xs); }

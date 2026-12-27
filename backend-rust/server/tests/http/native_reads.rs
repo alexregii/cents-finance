@@ -707,6 +707,58 @@ fn csv_http_distinguishes_invalid_rows_from_storage_errors_and_stale_edits() {
 }
 
 #[test]
+fn latest_bank_attempt_is_separate_from_success_booking_and_each_account_checkpoint() {
+    with_ledger(|server, db| {
+        seed_review_queues(db);
+        db.execute_batch(
+            "UPDATE ledger_bankconnection SET status='authorized', sync_status='error',
+               last_synced_at='2026-01-03 15:00:00',last_error='Synthetic error';
+             INSERT INTO ledger_banksyncrun(connection_id,status,imported_count,pending_count,error,started_at,finished_at)
+               VALUES (1,'completed',4,2,'','2026-01-03 14:59:00','2026-01-03 15:00:00'),
+                      (1,'failed',0,2,'Synthetic error','2026-01-04 23:01:00','2026-01-04 23:02:00');
+             UPDATE ledger_bankaccount SET last_transaction_date='2026-01-05';
+             INSERT INTO ledger_bankaccount
+               (remote_uid,display_name,currency,account_id,connection_id,
+                remote_balance_currency,remote_balance_type,identification_hash,verified_daily_closes)
+               VALUES ('sibling','Otra','EUR',2,1,'EUR','','','[]');",
+        ).unwrap();
+        let basic = get(server, "/api/accounts/1/", 200);
+        assert!(basic["connection"].get("last_attempt_at").is_none());
+        assert!(
+            basic["bank_daily_reconciliation"]
+                .get("last_booking_date")
+                .is_none()
+        );
+        let first = included(server, "/api/accounts/1/", "actions");
+        let second = included(server, "/api/accounts/2/", "actions");
+        let overview = included(server, "/api/bootstrap/", "overview");
+        for bank in [
+            &first["connection"],
+            &second["connection"],
+            &overview["connections"][0],
+        ] {
+            assert_eq!(bank["last_attempt_at"], "2026-01-05T00:01:00+01:00");
+            assert_eq!(bank["last_synced_at"], "2026-01-03T16:00:00+01:00");
+            assert_eq!(bank["sync_status"], "error");
+        }
+        assert_eq!(
+            first["account"]["bank_link"]["last_transaction_date"],
+            "2026-01-05"
+        );
+        assert_eq!(
+            first["bank_daily_reconciliation"]["last_booking_date"],
+            "2026-01-03"
+        );
+        assert_eq!(second["account"]["bank_link"]["last_transaction_date"], "");
+        assert_eq!(
+            second["bank_daily_reconciliation"].get("last_booking_date"),
+            Some(&Value::Null)
+        );
+        assert_eq!(overview["metrics"]["total_balance"], -7.17);
+    });
+}
+
+#[test]
 fn extended_reads_are_explicit_and_keep_the_same_financial_values() {
     with_ledger(|server, db| {
         seed_review_queues(db);

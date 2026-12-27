@@ -2,13 +2,14 @@ import {useCallback, useEffect, useState, type ReactNode} from "react";
 import {Activity, AlertTriangle, CheckCircle2, CircleHelp, Clock3} from "lucide-react";
 import {SectionHeader} from "../../shared/components/ui";
 import {useAsyncAction} from "../../shared/hooks/useAsyncAction";
+import {bankGap} from "../../shared/adapters/bankConnection";
 import type {Connection} from "../../shared/model/accounts";
 import {Button} from "../../ui/controls/Button";
 import {settingsApi} from "./api";
 import {t, useI18n} from "../../shared/i18n/catalog";
 
 import {getLocale} from "../../shared/i18n/locale";
-import {formatDateTimeShort} from "../../format";
+import {formatBankTime} from "../../format";
 
 const icons = {
   available: CheckCircle2, current: CheckCircle2, checking: Activity,
@@ -24,14 +25,15 @@ function bankingFreshness(connections: Connection[]): Signal {
   let lastTime = -Infinity;
   let attention = 0;
   for (const item of active) {
-    if (item.last_error || item.status === "needs_reconnect" || item.sync_status === "error") attention++;
+    if (item.last_error || item.status === "needs_reconnect" || item.sync_status === "error"
+      || item.accounts.some(account => bankGap(account, item))) attention++;
     const time = Date.parse(item.last_synced_at);
     if (time > lastTime) {
       latest = item;
       lastTime = time;
     }
   }
-  const lastSync = latest && getLocale() !== "es" ? formatDateTimeShort(new Date(lastTime)) : latest?.last_synced_at_display ?? "";
+  const lastSync = latest && getLocale() !== "es" ? formatBankTime(latest.last_synced_at) : latest?.last_synced_at_display ?? "";
   if (attention) return {
     state: "attention",
     title: attention === 1 ? t("settings.status.bankAttentionOne") : t("settings.status.bankAttentionMany", {count: attention}),

@@ -180,18 +180,19 @@ pub(super) fn displayed_subscriptions(
 pub(super) fn recurring_payload(
     connection: &Connection,
     occurrence: &DashboardRecurringOccurrence,
+    include_account_id: bool,
 ) -> rusqlite::Result<Value> {
-    let (name, account, category): (String, String, String) = connection.query_row(
-        "SELECT rule.name, account.name, COALESCE(parent.name || ' · ', '') || category.name
+    let (name, account, category, account_id): (String, String, String, i64) = connection.query_row(
+        "SELECT rule.name, account.name, COALESCE(parent.name || ' · ', '') || category.name, account.id
          FROM ledger_recurringrule AS rule
          JOIN ledger_account AS account ON account.id = rule.account_id
          JOIN ledger_category AS category ON category.id = rule.category_id
          LEFT JOIN ledger_category AS parent ON parent.id = category.parent_id
          WHERE rule.id = ?1",
         [occurrence.rule_id],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     )?;
-    Ok(json!({
+    let mut payload = json!({
         "name": name,
         "date": occurrence.date,
         "amount": money_json(occurrence.amount),
@@ -199,5 +200,9 @@ pub(super) fn recurring_payload(
         "category": category,
         "status": "Pendiente",
         "url": "/?tab=planning",
-    }))
+    });
+    if include_account_id {
+        payload["account_id"] = json!(account_id);
+    }
+    Ok(payload)
 }

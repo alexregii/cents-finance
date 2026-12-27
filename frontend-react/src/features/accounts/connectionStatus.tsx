@@ -1,7 +1,7 @@
 import {canSyncConnection} from "../../shared/adapters/bankConnection";
 import {AlertTriangle, Landmark, Loader2, RefreshCw, Trash2} from "lucide-react";
 import {getLocale} from "../../shared/i18n/locale";
-import {formatDateTimeShort, formatDate} from "../../format";
+import {formatBankTime, formatDate} from "../../format";
 import {t, useI18n} from "../../shared/i18n/catalog";
 import type {Connection} from "../../shared/model/accounts";
 import {Button} from "../../ui/controls/Button";
@@ -30,13 +30,9 @@ export function connectionSyncLabel(connection: Connection, syncing: boolean) {
   if (!connection.accounts.some((account) => account.active)) return t("accounts.allLinkedInactive");
   if (["needs_reconnect", "reconnect_required"].includes(connection.status)) return getLocale() === "es" && connection.status_display || t("accounts.needsReconnect");
   if (connection.sync_status === "idle" && !connection.last_synced_at) return t("accounts.noCompletedSyncs");
-  if (getLocale() !== "es") {
-    const status = connection.sync_status === "idle" ? t("accounts.synced")
-      : connection.sync_status === "syncing" ? t("accounts.syncing") : t("accounts.syncFailed");
-    const date = Date.parse(connection.last_synced_at);
-    return Number.isFinite(date) ? [status, formatDateTimeShort(new Date(date))].join(" · ") : status;
-  }
-  return [connection.sync_status_display, connection.last_synced_at && connection.last_synced_at_display].filter(Boolean).join(" · ");
+  if (connection.sync_status === "syncing") return t("accounts.syncing");
+  if (connection.sync_status !== "idle" || connection.last_error) return t("accounts.syncFailed");
+  return [t("accounts.synced"), formatBankTime(connection.last_synced_at)].filter(Boolean).join(" · ");
 }
 
 export function ConnectionsAttentionNotice({count}: {count: number}) {

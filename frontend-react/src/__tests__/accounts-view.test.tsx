@@ -81,6 +81,30 @@ describe("AccountsView", () => {
     expect(screen.getByLabelText("Saldo según el extracto")).toHaveValue("65.4");
   });
 
+  it("keeps the previous balance separate from a failed attempt and an older last booking", async () => {
+    const linked = {...account, bank_link: {
+      id: 21, connection_id: connection.id, display_name: account.name, remote_balance: 74.52,
+      remote_balance_currency: "EUR", remote_balance_type: "CLBD", remote_balance_reference_date: "2026-07-14",
+      balance_updated_at: "2026-07-15T20:00:00+02:00", last_transaction_date: "2026-07-16",
+    }};
+    const bank = {...connection, accounts: [linked], sync_status: "error", last_synced_at: "2026-07-15T20:05:00+02:00",
+      last_attempt_at: "2026-07-16T00:01:00+02:00"};
+    api.accountDetail.mockResolvedValueOnce({
+      ...detail, account: linked, connection: bank,
+      bank_daily_reconciliation: {last_booking_date: "2026-07-03", has_verified_closes: false, first_difference: null},
+    });
+    render(<AccountsView {...props} connections={[bank]} accounts={[linked]} routeKey="/?tab=accounts&account=1" />);
+    const table = await screen.findByLabelText("Saldo informado por el banco");
+    expect(table).toHaveTextContent("Saldo sin confirmar");
+    expect(table).toHaveTextContent("Saldo anterior");
+    expect(table).toHaveTextContent(/Último intento de sincronización.*0:01/);
+    expect(table).toHaveTextContent(/Última descarga completa.*20:05/);
+    expect(table).toHaveTextContent("Última consulta de movimientos16/07/2026");
+    expect(table).toHaveTextContent("Último apunte recibido03/07/2026");
+    expect(screen.getByText("Error de sincronización")).toBeVisible();
+    expect(api.syncBank).not.toHaveBeenCalled();
+  });
+
   it("presents the counts and available sync actions supplied by the server", () => {
     const current = {...account, transaction_count: 1};
     const other = {...account, id: 2, name: "Otra", transaction_count: 0};

@@ -122,6 +122,46 @@ async function openCustomizer() {
 describe("dashboard architecture", () => {
   beforeEach(resetScenario);
 
+  it("points at the exact account near a due date and distinguishes silence from missing evidence", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-07-14T13:00:00+02:00"));
+    try {
+      const current = {
+        ...data.accounts[0], bank_link: {
+          id: 1, connection_id: 3, display_name: "Principal", remote_balance: 0, remote_balance_currency: "EUR",
+          remote_balance_type: "CLBD", balance_updated_at: "2026-07-14T12:05:00+02:00",
+          remote_balance_reference_date: "2026-07-13", last_transaction_date: "2026-07-14",
+        },
+      };
+      const previous = {...current, id: 2, bank_link: {...current.bank_link, id: 2, balance_updated_at: "2026-07-14T05:30:00+02:00"}};
+      const next = {name: "Seguro", account: "Principal", account_id: 2, date: "2026-07-21", status: "Pendiente", amount: 5123.99, url: "", category: "Casa"};
+      const panel = (date: string) => <DashboardView {...callbacks} privateAmounts data={{
+        ...data,
+        monthly_report: {date_from: "2026-07-01", date_to: "2026-07-14", basis: "all", period: "custom"},
+        dashboard: {...data.dashboard, recurring_next: {...next, date}},
+        accounts: [current, previous],
+        connections: [{
+          id: 3, status: "authorized", status_display: "", bank_name: "Banco", bank_country: "ES",
+          last_attempt_at: "2026-07-14T12:00:00+02:00", last_synced_at: "2026-07-14T12:10:00+02:00",
+          sync_status: "idle", sync_status_display: "", last_error: "", last_synced_at_display: "",
+          sync_started_at: "", sync_started_at_display: "", authorized_until: "",
+          accounts: [current, previous, {...previous, id: 3, active: false}],
+        }],
+      }} />;
+      const view = render(panel("2026-07-22"));
+      expect(screen.queryByText(/Saldo sin confirmar/)).toBeNull();
+      view.rerender(panel("2026-07-21"));
+      const link = screen.getByRole("link", {name: "Principal · Saldo sin confirmar · Vencimiento el 21/07/2026"});
+      expect(link).toHaveAttribute("href", "/?tab=accounts&account=2");
+      expect(link).not.toHaveTextContent(/5123|5\.123/);
+      const more = await openMore();
+      const notices = within(more).getAllByRole("link", {name: /Saldo sin confirmar/});
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toHaveAttribute("href", "/?tab=accounts&account=2");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("does not steal focus on returning to an already open details panel", async () => {
     const renderTab = (isActive: boolean) => <><button>Other tab</button><DashboardView data={data} {...callbacks} isActive={isActive} /></>;
     const view = render(renderTab(true));
