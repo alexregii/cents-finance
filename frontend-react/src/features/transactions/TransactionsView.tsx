@@ -136,9 +136,9 @@ export function TransactionsView({
         loadError={loadError}
         onRetry={() => void loadPage()}
         onTransfer={() => setComposers({transfer: newIdempotencyKey()})}
-        onManual={(editing) => {
+        onManual={(draft) => {
           const key = newIdempotencyKey();
-          setComposers((current) => ({...current, manual: {editing, key}}));
+          setComposers((current) => ({...current, manual: {...draft, key}}));
         }}
         onAllocate={(movement) => setComposers({allocation: {movement, key: newIdempotencyKey()}})}
         onNewRule={onNewRule}

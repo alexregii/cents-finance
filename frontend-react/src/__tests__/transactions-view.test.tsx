@@ -1,6 +1,7 @@
 import {deferred} from "../test-fixtures/async";
 import {act, cleanup, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {todayInputValue} from "../format";
 import {ApiError} from "../shared/api/client";
 import {consumeCategoryRuleDraftHandoff} from "../shared/lib/categoryRuleDraftHandoff";
 import {TransactionsView} from "../features/transactions/TransactionsView";
@@ -12,6 +13,7 @@ const apiMock = vi.hoisted(() => ({
   archiveTransaction: vi.fn(),
   bulkCategory: vi.fn(),
   createTransfer: vi.fn(),
+  createTransaction: vi.fn(),
   reopenTransaction: vi.fn(),
   transactions: vi.fn(),
   updateTransaction: vi.fn(),
@@ -72,6 +74,7 @@ function resetScenario(url = "/?tab=transactions") {
   vi.clearAllMocks();
   window.history.replaceState({}, "", url);
   apiMock.transactions.mockReset().mockResolvedValue(listPayload);
+  apiMock.createTransaction.mockReset();
   apiMock.updateTransaction.mockReset().mockResolvedValue({ok: true, transaction: movement});
   apiMock.archiveTransaction.mockReset();
   apiMock.bulkCategory.mockReset();
@@ -751,6 +754,66 @@ describe("statistical transaction drill-down", () => {
     allocation_revision: 2,
   } as unknown as Transaction;
   const splitBootstrap = {...bootstrap, categories: [food, transport]} as unknown as BootstrapPayload;
+
+  const purchase = {...splitMovement, source: "manual", description: "Mercado", amount: 12, signed_amount: -12,
+    edit_revision: "source-only", notes: "private", attachments: [{id: 1, name: "original.pdf", url: "/original"}],
+    tags: ["fruta, verdura", "casa"], allocations: splitMovement.allocations!.map((part, i) => ({...part, amount: i ? 8 : 4}))};
+
+  async function repeatPurchase() {
+    fireEvent.click(await screen.findByRole("button", {name: "Acciones para Mercado"}));
+    fireEvent.click(screen.getByRole("button", {name: "Repetir Mercado"}));
+    return within(await screen.findByRole("dialog", {name: "Repetir gasto"}));
+  }
+
+  it("repeats a manual purchase with a fresh draft and retries the same create after a lost response", async () => {
+    apiMock.transactions.mockResolvedValue({...listPayload, results: [purchase]});
+    apiMock.createTransaction.mockRejectedValueOnce(new TypeError("lost")).mockResolvedValueOnce({ok: true});
+    render(<TransactionsView options={options} bootstrap={{...splitBootstrap, accounts: [purchase.account]}} onChanged={vi.fn()} />);
+    const form = await repeatPurchase();
+    expect(form.getByLabelText("Fecha")).toHaveValue(todayInputValue());
+    expect(form.getByLabelText("Notas")).toHaveValue("");
+    expect(form.getByLabelText("Etiquetas")).toHaveValue("fruta, verdura, casa");
+    expect(form.queryByText("original.pdf")).toBeNull();
+    fireEvent.change(form.getByRole("textbox", {name: "Importe"}), {target: {value: "14.00"}});
+    expect(form.getByRole("status")).toHaveTextContent(/Falta por repartir.*2,00/);
+    fireEvent.click(form.getByRole("button", {name: "Asignar resto a la partida 2"}));
+    expect(form.getByLabelText("Importe de la partida 1")).toHaveValue("4.00");
+    expect(form.getByLabelText("Importe de la partida 2")).toHaveValue("10.00");
+    const save = form.getByRole("button", {name: "Guardar movimiento"});
+    fireEvent.click(save);
+    await form.findByRole("alert");
+    fireEvent.click(save);
+    await waitFor(() => expect(apiMock.createTransaction).toHaveBeenCalledTimes(2));
+    const [first, retry] = apiMock.createTransaction.mock.calls.map(([input]) => input);
+    expect(retry).toEqual(first);
+    expect(first).toMatchObject({kind: "expense", description: "Mercado", account: "1", amount: "14.00",
+      idempotency_key: expect.stringMatching(/^[a-f0-9-]{36}$/), refund_for: "", notes: "", attachment: null,
+      allocations: [{category_id: 1, amount: "4.00"}, {category_id: 2, amount: "10.00"}], tag_list: purchase.tags});
+    expect(first.expected_revision).toBeUndefined();
+    expect(first.expected_allocation_revision).toBeUndefined();
+    expect(apiMock.updateTransaction).not.toHaveBeenCalled();
+    expect(purchase.allocations[1].amount).toBe(8);
+  });
+
+  it("protects the repeated amounts and requires replacements for inactive destinations", async () => {
+    apiMock.transactions.mockResolvedValue({...listPayload, results: [purchase]});
+    const current = {...splitBootstrap, accounts: [{...purchase.account, id: 2}], categories: splitBootstrap.categories.slice(1)};
+    render(<TransactionsView privateAmounts options={options} bootstrap={current} onChanged={vi.fn()} />);
+    const form = await repeatPurchase();
+    expect(form.queryByDisplayValue("12.00")).toBeNull();
+    fireEvent.click(form.getByRole("button", {name: "Mostrar los importes de este borrador"}));
+    expect(form.getByLabelText("Cuenta")).toHaveValue("");
+    fireEvent.change(form.getByLabelText("Cuenta"), {target: {value: "2"}});
+    fireEvent.change(form.getByRole("textbox", {name: "Importe"}), {target: {value: "11.99"}});
+    expect(form.getByRole("status")).not.toHaveTextContent("0,01");
+    fireEvent.click(form.getByRole("button", {name: "Asignar resto a la partida 1"}));
+    expect(form.getByLabelText("Importe de la partida 1")).toHaveValue("3.99");
+    fireEvent.click(form.getByRole("button", {name: "Guardar movimiento"}));
+    expect(form.getByRole("alert")).toHaveTextContent("Elige otra categoría activa");
+    fireEvent.click(form.getByRole("button", {name: "Cancelar"}));
+    expect(apiMock.createTransaction).not.toHaveBeenCalled();
+    expect(apiMock.updateTransaction).not.toHaveBeenCalled();
+  });
 
   it("keeps subcategories when filtering the family by purchase date", async () => {
     resetScenario("/?tab=transactions&date_from=2026-03-01&date_to=2026-03-31");

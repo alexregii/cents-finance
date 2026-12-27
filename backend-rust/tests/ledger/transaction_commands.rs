@@ -478,3 +478,25 @@ fn guarded_category_changes_fail_atomically_if_the_current_category_changed() {
     assert_eq!(current(&db, 11), None);
     assert_eq!(current(&db, 10), Some(2));
 }
+
+#[test]
+fn copied_tag_boundaries_survive_json_and_multipart_without_splitting_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = native::with_expense_categories();
+    let tags = json!(["Comida, casa", "Viaje"]);
+    let mut fields = json!({"kind":"expense","amount":"12.00","account":1,"date":"2026-03-11",
+        "description":"Compra","tag_names":"Comida, casa, Viaje"});
+    for list in [tags.clone(), json!(tags.to_string())] {
+        fields["tag_list"] = list;
+        let saved = create_transaction_json(&mut db, &fields, dir.path(), None).unwrap();
+        assert_eq!(saved.status, 201);
+        assert_eq!(saved.body["transaction"]["tags"], tags);
+    }
+    fields["tag_list"] = json!(["Otra"]);
+    assert_eq!(
+        create_transaction_json(&mut db, &fields, dir.path(), None)
+            .unwrap()
+            .status,
+        400
+    );
+}

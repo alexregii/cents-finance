@@ -109,6 +109,14 @@ export function transactionToInput(movement: Transaction): TransactionInput {
   };
 }
 
+export function repeatedExpense(movement: Transaction, accounts: {id: number; active: boolean}[]): TransactionInput {
+  const {account, amount, description, category, allocations, tag_names} = transactionToInput(movement);
+  return {
+    ...emptyTransaction(accounts.some(a => a.id === movement.account.id && a.active) ? account : ""),
+    amount, description, category, allocations, tag_names,
+  };
+}
+
 export function transactionFormData(input: Partial<TransactionInput> & {attachment?: File | null}) {
   const formData = new FormData();
   for (const [key, value] of Object.entries(input)) {

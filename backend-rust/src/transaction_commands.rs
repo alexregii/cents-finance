@@ -678,12 +678,29 @@ fn parse_fields(
         return Err(Error::Fields(errors));
     }
     let tags = string_field(fields, "tag_names").unwrap_or_default();
-    let tag_names = tags
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| s.chars().take(40).collect())
-        .collect();
+    let tag_names = if let Some(raw) = fields.get("tag_list") {
+        // Preserve commas inside existing labels when repeating a purchase, including multipart.
+        let invalid = || Error::invalid("Comprueba las etiquetas del movimiento.");
+        let names: Vec<String> = match raw.as_str() {
+            Some(encoded) => serde_json::from_str(encoded),
+            None => serde_json::from_value(raw.clone()),
+        }
+        .map_err(|_| invalid())?;
+        if names.join(", ") != tags
+            || names.iter().any(|name| {
+                name.trim().is_empty() || name.trim() != name || name.chars().count() > 40
+            })
+        {
+            return Err(invalid());
+        }
+        names.into_iter().collect()
+    } else {
+        tags.split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.chars().take(40).collect())
+            .collect()
+    };
     Ok(TransactionFields {
         kind,
         amount,

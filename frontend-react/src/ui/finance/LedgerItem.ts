@@ -28,4 +28,5 @@ export type LedgerItemCapabilities = Readonly<{
   archive: boolean;
   reopen: boolean;
   allocate?: boolean;
+  repeat?: boolean;
 }>;

@@ -954,3 +954,62 @@ addTransactionStep("webkit", "Movimientos aplica la categoría elegida y cierra 
   await expect(ledgerMenu(page)).toBeFocused();
   await expect(page.getByRole("checkbox", {name: "Seleccionar Compra con adjuntos E2E"})).toHaveCount(0);
 });
+
+test("Repetir conserva el reparto de la compra y reintentar crea un único gasto", appStep(60_000, async page => {
+  await page.setViewportSize({width: 375, height: 812});
+  await openApp(page, "/?tab=transactions");
+  await openCreation(page, "Añadir movimiento");
+  const dialog = page.getByRole("dialog");
+  const total = dialog.getByRole("textbox", {name: "Importe", exact: true});
+  const save = dialog.getByRole("button", {name: "Guardar movimiento"});
+  const name = "Compra de tres partidas";
+  await total.fill("12");
+  await dialog.getByLabel("Concepto").fill(name);
+  await dialog.getByRole("button", {name: "Distribuir categorías"}).click();
+  for (const [i, amount] of ["4", "3", "5"].entries()) {
+    if (i) await dialog.getByRole("button", {name: "Añadir partida"}).click();
+    await dialog.getByLabel(`Categoría de la partida ${i + 1}`).selectOption(String(i + 3));
+    await dialog.getByLabel(`Importe de la partida ${i + 1}`).fill(amount);
+  }
+  const created = waitForAppRefresh(page);
+  await save.click();
+  await created;
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", {name: "Buscar movimientos"}).click();
+  await replaceControlledInput(page.getByRole("searchbox", {name: "Búsqueda"}), name);
+  const rows = ledgerRows(page).filter({hasText: name});
+  await expect(rows).toHaveCount(1);
+  const repeat = async () => {
+    await openRowActions(rows.first());
+    await rows.first().getByRole("button", {name: "Repetir " + name}).click();
+    await expect(total).toHaveValue("12.00");
+    await total.fill("14");
+    await dialog.getByRole("button", {name: "Asignar resto a la partida 3"}).click();
+    await expect(dialog.getByLabel("Importe de la partida 3")).toHaveValue("7.00");
+  };
+  const writes: string[] = [];
+  await page.route("**/api/transactions/", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    writes.push(route.request().postDataJSON().idempotency_key);
+    if (writes.length > 1) return route.continue();
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    await route.fulfill({status: 200, contentType: "application/json", body: "{"});
+  });
+  await repeat();
+  await dialog.getByRole("button", {name: "Cancelar"}).click();
+  await expect(dialog).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await repeat();
+  await save.click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  const retried = waitForAppRefresh(page);
+  await save.click();
+  await retried;
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({hasText: /12,00/})).toHaveCount(1);
+  await expect(rows.filter({hasText: /14,00/})).toHaveCount(1);
+  expect(writes).toHaveLength(2);
+  expect(writes[0]).toMatch(/^[a-f0-9-]{36}$/);
+  expect(writes[1]).toBe(writes[0]);
+}));

@@ -102,11 +102,11 @@ describe("adapter de transacciones a Ledger UI", () => {
 
   it("enforces source, transfer, bank reopen, and partial/total actionPolicy capabilities", () => {
     for (const [source, expected] of [
-      ["manual", {edit: true, archive: true, reopen: false, allocate: true}],
-      ["csv", {edit: false, archive: true, reopen: true, allocate: true}],
-      ["enable_banking", {edit: false, archive: true, reopen: true, allocate: true}],
-      ["recurring", {edit: false, archive: true, reopen: false, allocate: true}],
-      ["unknown_future_source", {edit: false, archive: true, reopen: false, allocate: true}],
+      ["manual", {edit: true, archive: true, reopen: false, allocate: true, repeat: true}],
+      ["csv", {edit: false, repeat: false, archive: true, reopen: true, allocate: true}],
+      ["enable_banking", {edit: false, repeat: false, archive: true, reopen: true, allocate: true}],
+      ["recurring", {edit: false, repeat: false, archive: true, reopen: false, allocate: true}],
+      ["unknown_future_source", {edit: false, repeat: false, archive: true, reopen: false, allocate: true}],
     ] as const) {
       expect(toLedgerCapabilities(makeTransaction({source}))).toEqual(expected);
     }
@@ -114,15 +114,15 @@ describe("adapter de transacciones a Ledger UI", () => {
     for (const kind of ["transfer_in", "transfer_out"] as const) {
       const transaction = makeTransaction({kind, is_transfer: true, category: null, signed_amount: kind === "transfer_in" ? 300 : -300});
       expect(toLedgerItem(transaction)).toMatchObject({kind: "transfer", category: null});
-      expect(toLedgerCapabilities(transaction)).toEqual({edit: false, archive: true, reopen: false, allocate: false});
+      expect(toLedgerCapabilities(transaction)).toEqual({edit: false, repeat: false, archive: true, reopen: false, allocate: false});
     }
 
     expect(toLedgerCapabilities(makeTransaction({kind: "transfer_out", is_transfer: true, can_reopen: true}))).toEqual({
-      edit: false, archive: true, reopen: true, allocate: false,
+      edit: false, repeat: false, archive: true, reopen: true, allocate: false,
     });
 
-    expect(toLedgerCapabilities(makeTransaction({source: "manual"}), {actionPolicy: {edit: false}})).toEqual({edit: false, archive: true, reopen: false, allocate: true});
-    expect(toLedgerCapabilities(makeTransaction({source: "unknown_future_source"}), {actionPolicy: {reopen: true}})).toEqual({edit: false, archive: true, reopen: false, allocate: true});
-    expect(toLedgerCapabilities(makeTransaction(), {actionPolicy: {edit: false, archive: false, reopen: false}})).toEqual({edit: false, archive: false, reopen: false, allocate: true});
+    expect(toLedgerCapabilities(makeTransaction({source: "manual"}), {actionPolicy: {edit: false}})).toEqual({edit: false, repeat: false, archive: true, reopen: false, allocate: true});
+    expect(toLedgerCapabilities(makeTransaction({source: "unknown_future_source"}), {actionPolicy: {reopen: true}})).toEqual({edit: false, repeat: false, archive: true, reopen: false, allocate: true});
+    expect(toLedgerCapabilities(makeTransaction(), {actionPolicy: {edit: false, archive: false, reopen: false}})).toEqual({edit: false, repeat: false, archive: false, reopen: false, allocate: true});
   });
 });

@@ -21,8 +21,11 @@ export function toLedgerCapabilities(
   {actionPolicy}: {actionPolicy?: Partial<LedgerItemCapabilities>} = {},
 ): LedgerItemCapabilities {
   const actions = transaction.actions ?? legacyActions(transaction);
+  const edit = actions.edit === true && actionPolicy?.edit !== false;
   return {
-    edit: actions.edit === true && actionPolicy?.edit !== false,
+    edit,
+    repeat: edit && actionPolicy?.repeat !== false && transaction.source === "manual" && transaction.kind === "expense"
+      && !transaction.is_transfer && !transaction.is_refund,
     archive: actions.archive === true && actionPolicy?.archive !== false,
     reopen: actions.reopen === true && actionPolicy?.reopen !== false,
     allocate: actions.allocate === true && actionPolicy?.allocate !== false,

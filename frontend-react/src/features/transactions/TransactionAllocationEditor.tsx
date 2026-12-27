@@ -27,18 +27,26 @@ export function allocationDraftsFrom(transaction: {
   return [{category_id: categoryId, amount: typeof transaction.amount === "number" ? transaction.amount.toFixed(2) : transaction.amount}];
 }
 
-export function allocationSumError(total: string, allocations: AllocationDraft[]) {
-  const cents = (value: string) => {
-    if (!/^(?:\d+|\d*\.\d{1,2})$/.test(value)) return null;
-    const [whole, fraction = ""] = value.split(".");
-    return BigInt(whole || "0") * 100n + BigInt(fraction.padEnd(2, "0"));
-  };
+function cents(value: string) {
+  if (!/^(?:\d+|\d*\.\d{1,2})$/.test(value)) return null;
+  const [whole, fraction = ""] = value.split(".");
+  return BigInt(whole || "0") * 100n + BigInt(fraction.padEnd(2, "0"));
+}
+
+function distribution(total: string, allocations: AllocationDraft[]) {
   const totalCents = cents(total);
-  const partCents = allocations.map((item) => cents(item.amount));
+  const partCents = allocations.map(item => item.amount === "" ? 0n : cents(item.amount));
+  const sum = partCents.reduce<bigint>((sum, part) => sum + (part ?? 0n), 0n);
+  const remaining = totalCents && !partCents.includes(null) ? totalCents - sum : 0n;
+  return {totalCents, partCents, sum, remaining};
+}
+
+export function allocationSumError(total: string, allocations: AllocationDraft[]) {
+  const {totalCents, partCents, remaining} = distribution(total, allocations);
   if (totalCents === null || totalCents <= 0n) return t("tx.allocPositiveTotal");
   if (!allocations.length || partCents.some((part) => part === null || part <= 0n)) return t("tx.allocPositivePart");
   if (new Set(allocations.map((item) => item.category_id)).size !== allocations.length) return t("tx.allocDuplicateCat");
-  if (partCents.reduce<bigint>((sum, part) => sum + (part || 0n), 0n) !== totalCents) return t("tx.allocMismatch");
+  if (remaining !== 0n) return t("tx.allocMismatch");
   return "";
 }
 
@@ -58,6 +66,9 @@ export function TransactionAllocationEditor({kind, total, categories, allocation
   onChange: (allocations: AllocationDraft[]) => void;
 }) {
   const {t: tr} = useI18n();
+  const {partCents, sum, remaining} = distribution(total, allocations);
+  const changeAmount = (index: number, amount: string) =>
+    onChange(allocations.map((item, i) => i === index ? {...item, amount} : item));
   const categoryOptions = categories.filter((category) => category.kind === kind);
   const focusIndex = useRef<number | null>(autoFocus ? 0 : null);
   const addPart = () => {
@@ -70,14 +81,19 @@ export function TransactionAllocationEditor({kind, total, categories, allocation
   };
   return <section className="transaction-allocation-editor ui-transaction-editor__full full" aria-label={tr("tx.allocLabel")}>
     <div className="transaction-allocation-editor__heading">
-      <p>{tr(linkedRefund ? "tx.allocLinkedDesc" : "tx.allocDesc")}</p>
+      {(linkedRefund || remaining === 0n) && <p>{tr(linkedRefund ? "tx.allocLinkedDesc" : "tx.allocDesc")}</p>}
+      {remaining !== 0n && <p role="status">{tr(remaining > 0n ? "tx.allocLeft" : "tx.allocOver")}{" "}
+        <strong><MoneyAmount value={Math.abs(Number(remaining)) / 100} tone="inherit" animated={false} /></strong>
+      </p>}
     </div>
     <ol className="transaction-allocation-editor__list">
       {allocations.map((part, index) => {
+        const adjusted = (partCents[index] ?? 0n) + remaining;
+        const canAssign = remaining !== 0n && adjusted > 0n && partCents.every((value, i) => i === index || value !== 0n);
         const selectedCategoryIds = new Set(allocations.filter((_, otherIndex) => otherIndex !== index).map((item) => item.category_id));
         return <li className="transaction-allocation-editor__row" key={index}>
           <FormField label={tr("tx.categoryLabel")}>
-            <Select aria-label={tr("tx.allocCategoryPart", {index: index + 1})}  ref={(control) => {
+            <Select aria-label={tr("tx.allocCategoryPart", {index: index + 1})} ref={(control) => {
               if (!control || focusIndex.current !== index) return;
               focusIndex.current = null;
               control.focus();
@@ -89,9 +105,14 @@ export function TransactionAllocationEditor({kind, total, categories, allocation
             </Select>
           </FormField>
           <FormField label={tr("tx.allocAmount")}>
-            <DecimalInput aria-label={tr("tx.allocAmountPart", {index: index + 1})}  className="money-input" range="positive" value={part.amount} disabled={disabled} onChange={(event) => onChange(allocations.map((item, itemIndex) => itemIndex === index ? {...item, amount: event.target.value} : item))} />
+            <DecimalInput aria-label={tr("tx.allocAmountPart", {index: index + 1})} className="money-input" range="positive" value={part.amount} disabled={disabled} onChange={event => changeAmount(index, event.target.value)} />
           </FormField>
           {allocations.length > 1 ? <IconButton variant="subtle" aria-label={tr("tx.allocRemovePart", {index: index + 1})} disabled={disabled} onClick={() => removePart(index)}><X aria-hidden="true" /></IconButton> : null}
+          {canAssign && <TextButton disabled={disabled} className="full" aria-label={tr("tx.allocAssignTo", {index: index + 1})}
+            onClick={event => {
+              event.currentTarget.closest("li")?.querySelector("input")?.focus({preventScroll: true});
+              changeAmount(index, `${adjusted / 100n}.${String(adjusted % 100n).padStart(2, "0")}`);
+            }}>{tr("tx.allocAssign")}</TextButton>}
         </li>;
       })}
     </ol>
@@ -99,7 +120,7 @@ export function TransactionAllocationEditor({kind, total, categories, allocation
       <Button variant="secondary" disabled={disabled || allocations.length >= 20} onClick={addPart}>{tr("tx.allocAddPart")}</Button>
       {total && allocations.length ? <p className="transaction-allocation-editor__total">
         <span>{tr("tx.allocDistributed")}</span>
-        <strong className="money"><MoneyAmount value={allocations.reduce((sum, part) => sum + (Number(part.amount) || 0), 0)} tone="inherit" animated={false} /></strong>
+        <strong className="money"><MoneyAmount value={Number(sum) / 100} tone="inherit" animated={false} /></strong>
         <span>{tr("tx.allocOf")}</span>
         <strong className="money"><MoneyAmount value={Number(total) || 0} tone="inherit" animated={false} /></strong>
       </p> : null}

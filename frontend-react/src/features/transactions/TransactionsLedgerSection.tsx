@@ -41,7 +41,7 @@ export function TransactionsLedgerSection({
   isActive: boolean;
   updating: boolean;
   onTransfer: () => void;
-  onManual: (movement?: Transaction) => void;
+  onManual: (draft?: {editing: Transaction} | {repeat: Transaction}) => void;
   onAllocate: (movement: Transaction) => void;
   filterState: ReturnType<typeof useTransactionFilters>;
   refresh: () => Promise<void>;
@@ -72,7 +72,8 @@ export function TransactionsLedgerSection({
   const onAction = (id: string, action: TransactionRowAction) => {
     const movement = byId.get(id);
     if (!movement) return;
-    if (action === "edit") return onManual(movement);
+    if (action === "edit") return onManual({editing: movement});
+    if (action === "repeat") return onManual({repeat: movement});
     if (action === "allocate") return onAllocate(movement);
 
     void runRowAction(id, async () => {

@@ -173,6 +173,7 @@ export const uiMessages = {
   noDescription: {es: "Sin concepto", en: "No description", fr: "Sans libellé", de: "Kein Verwendungszweck"},
   edit: {es: "Editar", en: "Edit", fr: "Modifier", de: "Bearbeiten"},
   reopen: {es: "Reabrir", en: "Reopen", fr: "Rouvrir", de: "Wieder öffnen"},
+  repeatExpense: {es: "Repetir", en: "Repeat", fr: "Répéter", de: "Wiederholen"},
   splitCategories: {es: "Distribuir categorías", en: "Split categories", fr: "Répartir par catégorie", de: "Auf Kategorien aufteilen"},
   archive: {es: "Archivar", en: "Archive", fr: "Archiver", de: "Archivieren"},
   periodUnavailable: {es: "Periodo no disponible", en: "Period unavailable", fr: "Période indisponible", de: "Zeitraum nicht verfügbar"},

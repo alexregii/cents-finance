@@ -8,14 +8,14 @@ import {transactionsApi as api} from "./api";
 import {TransactionForm} from "./TransactionForm";
 import {TransactionAllocationForm} from "./TransactionAllocationEditor";
 import {TransferForm} from "./TransferForm";
-import {emptyTransaction, transactionFormData, transactionToInput} from "./transactionModel";
+import {emptyTransaction, repeatedExpense, transactionFormData, transactionToInput} from "./transactionModel";
 import {useI18n} from "../../shared/i18n/catalog";
 
 type Editor = "manual" | "transfer" | "allocation";
 
 export type Composers = {
   status?: string;
-  manual?: {editing?: Transaction; key: string};
+  manual?: {editing?: Transaction; repeat?: Transaction; key: string};
   transfer?: string;
   allocation?: {movement: Transaction; key: string};
 };
@@ -57,7 +57,7 @@ export function TransactionComposers({
     }
   };
   if (!manual && !transfer && !allocation) return null;
-  const current = editing ?? allocation?.movement;
+  const current = editing ?? manual?.repeat ?? allocation?.movement;
   const categories = [...bootstrap.categories];
   for (const part of current?.allocations?.length ? current.allocations : [current]) {
     const category = part?.category;
@@ -65,7 +65,9 @@ export function TransactionComposers({
       categories.push({...category, active: false, display_name: `${category.display_name}${t("tx.inactiveSuffix")}`});
     }
   }
-  const initial = editing ? transactionToInput(editing) : emptyTransaction(String(accounts[0]?.id || ""));
+  const initial = editing ? transactionToInput(editing) : manual?.repeat
+    ? repeatedExpense(manual.repeat, accounts)
+    : emptyTransaction(String(accounts[0]?.id || ""));
 
   return (
     <>
@@ -86,7 +88,7 @@ export function TransactionComposers({
         />
       </ActionSheet> : null}
 
-      {manual ? <ActionSheet className="composer-panel transaction-composer-open" title={t(editing ? "tx.editMovement" : "tx.manualMovement")}
+      {manual ? <ActionSheet className="composer-panel transaction-composer-open" title={t(editing ? "tx.editMovement" : manual.repeat ? "tx.repeatExpense" : "tx.manualMovement")}
         icon={editing && <MovementIllustration kind={toLedgerItem(editing).illustration} />} onClose={() => close("manual")}>
         <TransactionForm
           key={manual.key}
@@ -97,6 +99,7 @@ export function TransactionComposers({
           categories={categories}
           refundCandidates={options.refund_candidates}
           initial={initial}
+          repeating={Boolean(manual.repeat)}
           onSubmit={async (input) => {
             const data = {...input, idempotency_key: manual.key};
             if (editing) {
@@ -106,7 +109,11 @@ export function TransactionComposers({
               const result = await confirm(api.updateTransaction(editing.id, input.attachment ? transactionFormData(patch) : patch));
               await saved("manual", t(result.occurrence_reopened ? "tx.occurrenceReopened" : "tx.updated"));
             } else {
-              await confirm(input.attachment ? api.createTransactionWithAttachment(transactionFormData(data)) : api.createTransaction(data));
+              const tags = manual.repeat?.tags;
+              // An unchanged tag such as “bread, milk” cannot round-trip through comma splitting.
+              const create = tags?.some(tag => tag.includes(",")) && data.tag_names === initial.tag_names
+                ? {...data, tag_list: tags} : data;
+              await confirm(input.attachment ? api.createTransactionWithAttachment(transactionFormData(create)) : api.createTransaction(create));
               await saved("manual", t("tx.created"));
             }
           }}

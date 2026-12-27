@@ -24,13 +24,15 @@ type TransactionFormProps = {
   categories: Category[];
   refundCandidates: RefundCandidate[];
   initial: TransactionInput;
+  repeating?: boolean;
   onCancel?: () => void;
   onSubmit: (input: TransactionInput & {attachment?: File | null}) => Promise<void>;
 };
 
-export function TransactionForm({title, submitLabel, accounts, categories, refundCandidates, initial, onSubmit, onCancel}: TransactionFormProps) {
+export function TransactionForm({title, submitLabel, accounts, categories, refundCandidates, initial, repeating, onSubmit, onCancel}: TransactionFormProps) {
   const {t} = useI18n();
   const [input, setInput] = useState(initial);
+  const [revealDraft, setRevealDraft] = useState(false);
   const [attachment, setAttachment] = useState<File | null>(null);
   const [saving, save] = useAsyncAction();
   const [feedback, setFeedback] = useState<{message?: string; fields?: TransactionEditorErrors; current?: Transaction}>({});
@@ -38,12 +40,14 @@ export function TransactionForm({title, submitLabel, accounts, categories, refun
   const [parts, setParts] = useState<AllocationDraft[] | null>(() => initial.allocations?.length ? allocationDraftsFrom(initial) : null);
   const [touched, setTouched] = useState(false);
   const allocations = parts ?? [{category_id: input.category, amount: input.amount}];
-  const problem = allocationSumError(input.amount, allocations);
+  const staleCategory = repeating && allocations.some(part => part.category_id &&
+    !categories.some(c => c.active && c.kind === input.kind && String(c.id) === part.category_id));
+  const problem = staleCategory ? t("tx.replaceCategory") : allocationSumError(input.amount, allocations);
   const editorAccounts = prepareEditorAccounts(accounts, Number(input.account) || undefined);
   const privateAmounts = useContext(MoneyAmountPrivacy) || areAmountsPrivate();
   const editorCategories = prepareEditorCategories(categories);
   const categoryErrorId = useId();
-  const categoryError = feedback.fields?.category?.join(" ");
+  const categoryError = staleCategory ? problem : feedback.fields?.category?.join(" ");
 
   const changeField = (field: keyof TransactionEditorInput, value: string) => {
     if (field === "kind") {
@@ -59,7 +63,11 @@ export function TransactionForm({title, submitLabel, accounts, categories, refun
 
   const handleSubmit = async () => {
     const fields = validateTransactionDraft(input);
-    if (!parts && problem && !fields.amount) fields.amount = [problem];
+    if (repeating && !accounts.some(account => account.active && String(account.id) === input.account)) {
+      fields.account = [t("tx.valid.accountRequired")];
+    }
+    if (staleCategory && !parts) fields.category = [problem];
+    else if (!parts && problem && !fields.amount) fields.amount = [problem];
     setFeedback({fields});
     if (Object.keys(fields).length) return;
     if (problem) {
@@ -100,6 +108,9 @@ export function TransactionForm({title, submitLabel, accounts, categories, refun
       .filter(Boolean).join(" · ");
   }
 
+  if (repeating && privateAmounts && !revealDraft) {
+    return <TextButton data-initial-focus onClick={() => setRevealDraft(true)}>{t("tx.showDraft")}</TextButton>;
+  }
   return <TransactionEditor
     title={title}
     onCancel={onCancel}
@@ -134,7 +145,7 @@ export function TransactionForm({title, submitLabel, accounts, categories, refun
       allocations={allocations}
       linkedRefund={Boolean(input.refund_for)}
       disabled={saving}
-      feedback={touched ? problem : ""}
+      feedback={staleCategory || touched ? problem : ""}
       onChange={(next) => {setParts(next); setTouched(true);}}
     />}
     onChange={changeField}
