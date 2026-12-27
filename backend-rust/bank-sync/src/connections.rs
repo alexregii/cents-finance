@@ -37,7 +37,7 @@ fn text(value: &Value) -> &str {
 }
 
 fn nonempty(value: &Value) -> Option<&str> {
-    value.as_str().filter(|value| !value.is_empty())
+    value.as_str().filter(|value| !value.trim().is_empty())
 }
 
 pub(super) fn normalize_description(value: &str) -> String {
@@ -114,18 +114,13 @@ fn authorized_accounts(
         }
         let mut name = nonempty(&remote["name"])
             .or_else(|| nonempty(&remote["details"]))
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                let suffix = uid
-                    .char_indices()
-                    .rev()
-                    .nth(3)
-                    .map_or(0, |(start, _)| start);
-                format!("{bank} {}", &uid[suffix..])
-            });
-        let iban = text(&remote["account_id"]["iban"]).replace(' ', "");
+            .unwrap_or(bank)
+            .to_owned();
+        let iban = text(&remote["account_id"]["iban"])
+            .split_whitespace()
+            .collect::<String>();
         let compact = name.split_whitespace().collect::<String>().to_uppercase();
-        if (!iban.is_empty() && compact.contains(&iban.to_uppercase())) || name == uid {
+        if (!iban.is_empty() && compact.contains(&iban.to_uppercase())) || name.trim() == uid {
             name = bank.to_owned();
         }
         let ending = if iban.len() > 4 && iban.is_ascii() {

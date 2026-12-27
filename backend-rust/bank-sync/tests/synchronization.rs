@@ -20,7 +20,7 @@ fn seed(mut db: Connection) -> Connection {
     install_schema(&db);
     let session = json!({
         "session_id":"synthetic",
-        "accounts":[{"uid":"bank", "currency":"EUR"}, {"uid":"skip", "currency":"USD"}]
+        "accounts":[{"uid":"bank", "name":"Test bank", "currency":"EUR"}, {"uid":"skip", "currency":"USD"}]
     });
     assert_eq!(
         create_connection(&mut db, &session, "Test", "ES").unwrap(),

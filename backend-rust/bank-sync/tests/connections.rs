@@ -1260,6 +1260,33 @@ fn changed_or_taken_destinations_abort_the_whole_consent() {
 }
 
 #[test]
+fn unnamed_accounts_do_not_expose_transport_ids_or_guess_a_destination_from_them() {
+    let mut db = manual_ledger();
+    let choice = start_choice(
+        &mut db,
+        json!({"session_id":"anonymous","accounts":[
+            {"uid":"A12","currency":"EUR"},
+            {"uid":"B34","currency":"EUR","name":"  B34 "},
+            {"uid":"C56","currency":"EUR","name":"   ","account_id":{"iban":"ES12 0000 4567"}}
+        ]}),
+    );
+    let preview = choice.preview();
+    assert_eq!(
+        preview["remote"],
+        json!([
+            {"name":"Banco","ending":"","can_link":false},
+            {"name":"Banco","ending":"","can_link":false},
+            {"name":"Banco","ending":"4567","can_link":true}
+        ])
+    );
+    assert!(!choice.accepts(&[Some(10), None, None]));
+    assert!(choice.accepts(&[None, None, Some(10)]));
+    let mut api = Sessions::default();
+    assert!(choice.cancel(&mut &mut api));
+    assert_eq!(api.revoked, ["anonymous"]);
+}
+
+#[test]
 fn indistinguishable_destinations_cannot_be_guessed_and_expired_consent_is_revoked() {
     let mut db = manual_ledger();
     let choice = start_choice(

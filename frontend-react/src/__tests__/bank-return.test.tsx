@@ -270,9 +270,12 @@ describe("A new bank consent with manual accounts", () => {
 
   it("can cancel before selecting anything and reports an unconfirmed revocation", async () => {
     const confirm = vi.spyOn(accountsApi, "chooseBankAccounts").mockResolvedValue({ok: true, revoked: false});
-    render(<AccountsView {...props} bankChoice={choice} />);
+    const refresh = vi.fn().mockRejectedValue(new Error("offline"));
+    render(<AccountsView {...props} bankChoice={choice} refresh={refresh} />);
     fireEvent.click(screen.getByRole("button", {name: "Cancelar"}));
     expect(await screen.findByRole("alert")).toHaveTextContent("Comprueba en tu banco");
     expect(confirm).toHaveBeenCalledExactlyOnceWith("one-off", {cancel: true});
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(screen.getByRole("alert")).toHaveTextContent("Comprueba en tu banco");
   });
 });

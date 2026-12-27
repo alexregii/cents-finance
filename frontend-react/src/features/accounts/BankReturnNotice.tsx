@@ -84,7 +84,9 @@ export function BankReturnNotice({connections, bank, onReview, onImport, onAddAc
   if (active) return <ChooseAccounts key={choice.token} choice={choice} onFinish={result => {
     setConsumed(choice.token);
     setOutcome(result);
-    void refresh().catch(() => setOutcome({result: "closed"}));
+    void refresh().catch(() => {
+      if (result.result === "connected") setOutcome({result: "closed"});
+    });
   }} />;
   if (!outcome) return null;
   const {result, counts} = outcome;
