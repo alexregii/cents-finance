@@ -70,6 +70,7 @@ type TransactionEditorProps = {
   showAttachment?: boolean;
   /** Review uses this mode after the visible fields have become inline controls. */
   secondaryOnly?: boolean;
+  autoFocusAmount?: boolean;
 };
 
 export function TransactionEditor(props: TransactionEditorProps) {
@@ -224,7 +225,7 @@ export function TransactionEditor(props: TransactionEditorProps) {
         </label>
         <label>
           {uiText("amount", locale)}
-          <DecimalInput {...field("amount")} data-initial-focus={inSheet || undefined} range="positive" required />
+          <DecimalInput {...field("amount")} autoFocus={props.autoFocusAmount} data-initial-focus={inSheet || undefined} range="positive" required />
           {error("amount")}
         </label>
         <label>

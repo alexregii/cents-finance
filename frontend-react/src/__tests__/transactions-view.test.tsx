@@ -802,6 +802,7 @@ describe("statistical transaction drill-down", () => {
     const form = await repeatPurchase();
     expect(form.queryByDisplayValue("12.00")).toBeNull();
     fireEvent.click(form.getByRole("button", {name: "Mostrar los importes de este borrador"}));
+    expect(form.getByRole("textbox", {name: "Importe"})).toHaveFocus();
     expect(form.getByLabelText("Cuenta")).toHaveValue("");
     fireEvent.change(form.getByLabelText("Cuenta"), {target: {value: "2"}});
     fireEvent.change(form.getByRole("textbox", {name: "Importe"}), {target: {value: "11.99"}});

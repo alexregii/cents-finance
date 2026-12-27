@@ -112,6 +112,7 @@ export function TransactionForm({title, submitLabel, accounts, categories, refun
     return <TextButton data-initial-focus onClick={() => setRevealDraft(true)}>{t("tx.showDraft")}</TextButton>;
   }
   return <TransactionEditor
+    autoFocusAmount={revealDraft}
     title={title}
     onCancel={onCancel}
     submitLabel={submitLabel}
