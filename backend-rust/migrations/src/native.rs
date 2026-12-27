@@ -60,11 +60,12 @@ const COVERING: [Index; 2] = [
         on: "ledger_transaction(archived,account_id,date,kind,amount)",
     },
 ];
-// Added after the original pair. Older v1 snapshots can lack this index.
-const BANK_BOOKING: Index = Index {
-    name: "cents_v1_bank_booking",
+// Date comes first within an account for MAX. Cover status to count pending rows
+// without fetching each transaction in booking-date order.
+const BANK_ACTIVITY: Index = Index {
+    name: "cents_v1_bank_activity",
     unique: false,
-    on: "ledger_banktransaction(bank_account_id,booking_date)",
+    on: "ledger_banktransaction(bank_account_id,booking_date,status)",
 };
 const ROOT: Index = Index {
     name: "cents_v1_active_root",
@@ -90,7 +91,7 @@ const SNAPSHOTS: Index = Index {
 pub(super) fn indexes() -> impl Iterator<Item = &'static Index> {
     COVERING
         .iter()
-        .chain([&BANK_BOOKING, &ROOT, &CHILD, &PREFERENCES, &SNAPSHOTS])
+        .chain([&BANK_ACTIVITY, &ROOT, &CHILD, &PREFERENCES, &SNAPSHOTS])
 }
 
 #[derive(Default, Debug, PartialEq, Eq)]
@@ -125,7 +126,7 @@ pub(super) fn install(tx: &Transaction<'_>) -> Result<(), String> {
     for index in &COVERING {
         index.install(tx)?;
     }
-    BANK_BOOKING.install(tx)?;
+    BANK_ACTIVITY.install(tx)?;
     let collisions = inventory(tx)?;
     if collisions.shared_preferences == 0 {
         PREFERENCES.install(tx)?;
@@ -157,7 +158,7 @@ pub(super) fn verify(db: &Connection) -> Result<(), String> {
     {
         return Err("Migración de índices Cents v1 incompleta.".into());
     }
-    BANK_BOOKING.installed(db)?;
+    BANK_ACTIVITY.installed(db)?;
     PREFERENCES.installed(db)?;
     SNAPSHOTS.installed(db)?;
     Ok(())

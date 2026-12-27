@@ -296,10 +296,10 @@ below. It reports counts and works on the previous schema after migration
 docker compose exec -T app ledger-sqlite-migrations --inventory /app/state/data/db.sqlite3
 ```
 
-Startup adds two transaction indexes and a separate index on bank account
-and booking date for the last downloaded entry. Backups without that index
-remain valid. Builds that already support the v1 category indexes can keep
-the ordinary booking index on rollback.
+Startup adds two transaction indexes and one index on bank account, booking
+date and status. It covers the last downloaded entry and pending counts.
+Backups without it remain valid. Builds that already support the v1 category
+indexes can keep the bank activity index on rollback.
 
 Startup skips a uniqueness constraint when historical records conflict.
 Category checks also account for a possible merge reversal. Review

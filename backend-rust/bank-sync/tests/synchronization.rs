@@ -803,6 +803,33 @@ fn matching_keeps_account_ownership_and_previous_review_decisions() {
 }
 
 #[test]
+fn transfer_hint_requires_another_account_within_two_days() {
+    let mut db = database();
+    let mut debit = movement("first", "3.45", "100");
+    debit["credit_debit_indicator"] = json!("DBIT");
+    run(&mut db, vec![page(&[debit])]);
+    let other = json!({"session_id":"other","accounts":[{"uid":"other","currency":"EUR"}]});
+    create_connection(&mut db, &other, "Other", "ES").unwrap();
+    for (account, day, expected) in [(1, 10, false), (2, 7, false), (2, 12, true), (2, 13, false)] {
+        db.execute(
+            "UPDATE ledger_banktransaction SET bank_account_id=?1, booking_date=?2 WHERE id=1",
+            rusqlite::params![account, format!("2024-06-{day:02}")],
+        )
+        .unwrap();
+        let credit = movement(&format!("credit-{day}"), "3.45", "103.45");
+        let report = run(&mut db, vec![page(&[credit])]);
+        assert_eq!(report.imported_count, 1);
+        assert_eq!(
+            scalar::<bool>(
+                &db,
+                "SELECT possible_transfer FROM ledger_banktransaction ORDER BY id DESC LIMIT 1"
+            ),
+            expected
+        );
+    }
+}
+
+#[test]
 fn unidentified_history_waits_for_a_legacy_id_instead_of_duplicating_a_row() {
     let mut db = database();
     let mut entry = movement("", "3.45", "12");

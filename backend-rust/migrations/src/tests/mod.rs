@@ -482,24 +482,24 @@ fn active_identity_and_null_defaults_are_unique_and_reversible_without_replaying
 }
 
 #[test]
-fn booking_dates_are_indexed_on_upgrade_without_requiring_the_index_in_older_backups() {
+fn bank_activity_index_preserves_older_backups_and_rejects_mismatched_definitions() {
     let TempDb(ref path) = temp_db();
     let mut db = cents_storage::open(path).unwrap();
     migrate(&mut db).unwrap();
-    db.execute("DROP INDEX cents_v1_bank_booking", []).unwrap();
+    db.execute("DROP INDEX cents_v1_bank_activity", []).unwrap();
     let previous = schema_signature(path);
     assert_eq!(verify_snapshot(&db), Ok(39));
     assert_eq!(schema_signature(path), previous);
     migrate(&mut db).unwrap();
     let mut current = schema_signature(path);
     assert_eq!(
-        current.remove(&("index".into(), "cents_v1_bank_booking".into())),
+        current.remove(&("index".into(), "cents_v1_bank_activity".into())),
         Some(normalize_sql(
-            "CREATE INDEX cents_v1_bank_booking ON ledger_banktransaction(bank_account_id,booking_date)"
+            "CREATE INDEX cents_v1_bank_activity ON ledger_banktransaction(bank_account_id,booking_date,status)"
         ))
     );
     assert_eq!(current, previous);
-    db.execute_batch("DROP INDEX cents_v1_bank_booking; CREATE INDEX cents_v1_bank_booking ON ledger_banktransaction(created_at)").unwrap();
+    db.execute_batch("DROP INDEX cents_v1_bank_activity; CREATE INDEX cents_v1_bank_activity ON ledger_banktransaction(created_at)").unwrap();
     assert!(verify_snapshot(&db).is_err());
     assert!(migrate(&mut db).is_err());
     assert!(drop_native_indexes(&mut db).is_err());

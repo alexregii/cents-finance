@@ -207,6 +207,7 @@ impl<'bank> AccountImport<'bank> {
         let mut occupied = tx.prepare(
             "SELECT 1 FROM ledger_banktransaction WHERE bank_account_id=?1 AND remote_id=?2",
         )?;
+        // CROSS JOIN keeps the other accounts in the outer loop, skipping this account's history.
         let mut insert = tx.prepare(
             "INSERT INTO ledger_banktransaction (
                 bank_account_id, remote_id, booking_date, description, amount, kind, currency,
@@ -219,8 +220,8 @@ impl<'bank> AccountImport<'bank> {
                     SELECT 1 FROM ledger_transaction WHERE NOT archived AND fingerprint=:fingerprint
                 ),
                 EXISTS(
-                    SELECT 1 FROM ledger_banktransaction bt
-                    JOIN ledger_bankaccount ba ON ba.id=bt.bank_account_id
+                    SELECT 1 FROM ledger_bankaccount ba
+                    CROSS JOIN ledger_banktransaction bt ON bt.bank_account_id=ba.id
                     WHERE ba.id<>:account AND bt.kind=:opposite AND bt.amount=:amount
                       AND julianday(bt.booking_date) BETWEEN julianday(:day)-2 AND julianday(:day)+2
                 ),
