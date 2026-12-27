@@ -373,6 +373,18 @@ describe("European CSV preview", () => {
     expect(screen.getByText(t("review.eu.unverified"))).toBeVisible();
     fireEvent.click(screen.getByLabelText(t("review.eu.complete")));
     expect(screen.getByText(t("review.eu.balanced"))).toBeVisible();
+    for (const [before, after] of [
+      ["+1.046,63 €", "1.000,00"], ["1 046,63", "1,000.00"], ["1 046,63", "1 000"], ["46,63", " 0 "],
+    ]) {
+      fireEvent.change(opening, {target: {value: before}});
+      fireEvent.change(closing, {target: {value: after}});
+      expect(screen.getByText(t("review.eu.balanced"))).toBeVisible();
+    }
+    for (const invalid of ["1.230", "1,230", "1 10", "1.234.50", "€ 10 €"]) {
+      fireEvent.change(closing, {target: {value: invalid}});
+      expect(screen.getByText(t("review.eu.invalidBalance"))).toBeVisible();
+      expect(screen.queryByText(t("review.eu.balanced"))).toBeNull();
+    }
     fireEvent.change(closing, {target: {value: "0.01"}});
     expect(screen.getByText(t("review.eu.difference"))).toBeVisible();
     fireEvent.change(closing, {target: {value: ""}});

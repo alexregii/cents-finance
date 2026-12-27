@@ -5,7 +5,7 @@ use super::{
     check_record, empty, indexed, invalid_headers, records, unique_column,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
@@ -156,15 +156,25 @@ fn prepare<'a>(
         .unwrap_or_else(|| profile.map_or(";", |p| &p.delimiter).to_owned());
     let mut records = records(name, content, &delimiter, Some(&mut lines))?;
     let header = layout.header.unwrap_or(1);
-    let at = lines.starts.binary_search(&header).map_err(|_| {
-        if lines.starts.is_empty() {
-            empty()
-        } else {
-            invalid_headers()
-        }
-    })?;
-    let headers = check_record(records.nth(at).ok_or_else(empty)?, header as usize)?;
-    let (index, currency) = indexed(&headers)?;
+    if lines.starts.is_empty() {
+        return Err(empty());
+    }
+    let initial = layout.header.is_none() && layout.fields.is_none();
+    // An introductory line is not necessarily a header. Only an explicit
+    // choice may skip rows, including a blank first line.
+    let (headers, remaining) = match lines.starts.binary_search(&header) {
+        Ok(at) => (
+            check_record(records.nth(at).ok_or_else(empty)?, header as usize)?,
+            at + 1,
+        ),
+        Err(_) if initial => (csv::StringRecord::new(), 0),
+        Err(_) => return Err(invalid_headers()),
+    };
+    let (index, currency) = match indexed(&headers) {
+        Ok(found) => found,
+        Err(_) if initial => (Headers::new(), None),
+        Err(error) => return Err(error),
+    };
     let detect = Columns::detect(&index).ok().and_then(|c| c.template);
     let auto = layout.fields.is_none();
     let format = match (profile, layout.format.as_deref()) {
@@ -182,13 +192,17 @@ fn prepare<'a>(
         }
         fields.currency = Some(i);
     }
-    let mapped = columns(&fields, profile, format, &headers, &index);
+    let mapped = if index.is_empty() {
+        None
+    } else {
+        columns(&fields, profile, format, &headers, &index)
+    };
     let mut inspection = Inspection {
         headers: headers
             .iter()
             .map(|h| h.chars().take(80).collect())
             .collect(),
-        row_count: lines.starts.len() - at - 1,
+        row_count: lines.starts.len() - remaining,
         currency_locked: currency.is_some(),
         mapped: mapped.is_some(),
         fees: unique_column(&index, &["comisión", "frais", "gebühr", "fees"])?.is_some(),
@@ -205,7 +219,7 @@ fn prepare<'a>(
     inspection.blank_lines = ranges(blanks);
     let Some(columns) = mapped else {
         if auto {
-            for (record, &line) in records.take(16).zip(&lines.starts[at + 1..]) {
+            for (record, &line) in records.take(16).zip(&lines.starts[remaining..]) {
                 let Ok(record) = record else { break };
                 let Ok((index, _)) = indexed(&record) else {
                     continue;
@@ -229,13 +243,16 @@ fn prepare<'a>(
                 }
             }
         }
+        if index.is_empty() && inspection.suggested_header.is_none() {
+            return Err(invalid_headers());
+        }
         return Ok((inspection, None));
     };
     if records.peek().is_none() {
         return Err(empty());
     }
     let mut starts = lines.starts.into_iter();
-    starts.nth(at);
+    starts.nth(remaining - 1);
     let currency = inspection.layout.fields.as_ref().and_then(|f| f.currency);
     Ok((
         inspection,
@@ -309,13 +326,14 @@ fn columns<'a>(
 pub fn inspect_statement(
     name: &str,
     content: &[u8],
-    profile: Option<&ImportProfile>,
+    profile: Option<(&ImportProfile, &rusqlite::Transaction<'_>)>,
     layout: Layout,
 ) -> Result<Inspection, ImportError> {
-    let (mut scan, reader) = prepare(name, content, profile, layout)?;
+    let (mut scan, reader) = prepare(name, content, profile.map(|(p, _)| p), layout)?;
     let Some(reader) = reader else {
         return Ok(scan);
     };
+    let mut paths = HashMap::new();
     let mut failures = BTreeMap::<_, Vec<u32>>::new();
     let (mut debits, mut credits) = (0i128, 0i128);
     let mut count = 0;
@@ -334,6 +352,40 @@ pub fn inspect_statement(
             }
             Err(error) => return Err(error),
         };
+        if let (Some((_, tx)), Some((parent, child))) = (profile, row.categories) {
+            let kind = if row.data.amount_cents < 0 {
+                "expense"
+            } else {
+                "income"
+            };
+            let path = (kind, parent, child);
+            let valid = match paths.get(&path) {
+                Some(valid) => *valid,
+                None => {
+                    let valid = match crate::resolve(
+                        tx,
+                        kind,
+                        &path.1,
+                        &path.2,
+                        crate::CategoryMode::Inspect,
+                    ) {
+                        Ok(_) => true,
+                        Err(ImportError::Invalid(_)) => false,
+                        Err(error) => return Err(error),
+                    };
+                    paths.insert(path, valid);
+                    valid
+                }
+            };
+            if !valid {
+                scan.blocked += 1;
+                failures
+                    .entry("category")
+                    .or_default()
+                    .push(row.data.row as u32);
+                continue;
+            }
+        }
         scan.ambiguous_dates |= row.ambiguous_date;
         let amount = row.data.amount_cents;
         if amount < 0 {

@@ -630,3 +630,76 @@ fn csv_layout_maps_custom_columns_revalidates_saved_profiles_and_explains_blocke
         assert_eq!(db.query_row("SELECT SUM(CASE WHEN kind='expense' THEN -round(amount*100) ELSE round(amount*100) END) FROM ledger_importrow",[],|r|r.get::<_,f64>(0)).unwrap(),-111.0);
     });
 }
+
+#[test]
+fn csv_layout_suggests_headers_after_blank_or_padded_statement_lines_without_auto_confirming() {
+    with_ledger(|server, _| {
+        let table = "Fecha;Concepto;Importe;Divisa\r\n31/03/2026;Compra;-4,32;EUR";
+        for first in ["", "Cuenta;ES12;;", "Banco;Banco;EUR;EUR"] {
+            let csv = format!("{first}\r\n{table}");
+            let inspect = |layout: &str| {
+                post(
+                    server,
+                    PREVIEW,
+                    csv.as_bytes(),
+                    &[("account", "1"), ("layout", layout)],
+                )
+                .json()
+            };
+            let proposal = inspect("{}");
+            assert_eq!(proposal["inspection"]["suggested_header"], 2, "{proposal}");
+            assert_eq!(proposal["inspection"]["mapped"], false);
+            assert!(proposal["preview_id"].is_null());
+            assert_eq!(inspect(r#"{"header":1}"#)["csv_issue"]["reason"], "headers");
+            let accepted = inspect(r#"{"header":2}"#);
+            assert_eq!(accepted["inspection"]["rows"][0]["row"], 3);
+            assert_eq!(accepted["inspection"]["debits"], "432");
+            assert!(accepted["preview_id"].is_string());
+        }
+    });
+}
+
+#[test]
+fn csv_layout_reports_inactive_categories_beyond_sample_without_creating_new_ones() {
+    with_ledger(|server, db| {
+        let profile = submit(
+            server,
+            "POST",
+            "/api/import-profiles/",
+            &json!({"name":"Categorías","delimiter":";","date_format":"%Y-%m-%d"}),
+        );
+        let id = profile.json()["profile"]["id"].to_string();
+        let fields = [("account", "1"), ("layout", "{}"), ("profile", id.as_str())];
+        let csv = b"date;description;amount;category;subcategory\n\
+            2026-03-01;A;-1;Nueva;Otro\n2026-03-02;B;-2;Comida;Pan\n2026-03-03;C;3;Ocio;\n\
+            2026-03-04;D;-4;Comida;Pasta\n2026-03-05;E;-5;Ocio;\n2026-03-06;F;-6;Ocio;";
+        db.execute("UPDATE ledger_category SET active=0 WHERE id=4", [])
+            .unwrap();
+        let initial = version(db);
+        let before = count(db, "ledger_category");
+        let preview = post(server, PREVIEW, csv, &fields).json();
+        assert_eq!(
+            preview["inspection"]["issues"]["category"], "5–7",
+            "{preview}"
+        );
+        assert_eq!(preview["inspection"]["blocked"], 3);
+        assert!(preview["preview_id"].is_null());
+        assert_eq!(count(db, "ledger_category"), before);
+        assert_eq!(version(db), initial);
+        db.execute("UPDATE ledger_category SET active=1 WHERE id IN (3,4)", [])
+            .unwrap();
+        let accepted = post(server, PREVIEW, csv, &fields).json();
+        assert!(accepted["preview_id"].is_string());
+        assert_eq!(count(db, "ledger_category"), before);
+        db.execute("UPDATE ledger_category SET active=0 WHERE id=4", [])
+            .unwrap();
+        let mut upload = fields.to_vec();
+        upload.extend([
+            ("confirmed", "true"),
+            ("preview_id", accepted["preview_id"].as_str().unwrap()),
+        ]);
+        assert_eq!(post(server, UPLOAD, csv, &upload).status, 400);
+        assert_eq!(count(db, "ledger_category"), before);
+        assert_eq!(count(db, "ledger_importrow"), 0);
+    });
+}

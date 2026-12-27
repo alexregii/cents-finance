@@ -186,13 +186,14 @@ fn insert_batch(
             let resolution = match paths.get(&path) {
                 Some(found) => *found,
                 None => {
-                    let found =
-                        resolve(tx, kind, &path.1, &path.2).map_err(|error| match error {
+                    let found = resolve(tx, kind, &path.1, &path.2, CategoryMode::Import).map_err(
+                        |error| match error {
                             ImportError::Invalid(message) => {
                                 fail(format!("Fila {row_number}: {message}"))
                             }
                             database => database,
-                        })?;
+                        },
+                    )?;
                     paths.insert(path.clone(), found);
                     found
                 }
@@ -403,7 +404,7 @@ pub fn get_or_create_import_category(
     parent_name: &str,
     child_name: &str,
 ) -> Result<Option<i64>, ImportError> {
-    match resolve(tx, kind, parent_name, child_name)? {
+    match resolve(tx, kind, parent_name, child_name, CategoryMode::Import)? {
         Resolution::Category(id) => Ok(id),
         Resolution::Ambiguous => Err(fail(
             "Hay varias categorías con ese nombre. Elige una de la lista.",
@@ -428,17 +429,24 @@ fn category_names(parent_name: &str, child_name: &str) -> Result<(String, String
     Ok((parent_name, child_name))
 }
 
+#[derive(Clone, Copy)]
+enum CategoryMode {
+    Inspect,
+    Import,
+}
+
 fn resolve(
     tx: &rusqlite::Transaction<'_>,
     kind: &str,
     parent_name: &str,
     child_name: &str,
+    mode: CategoryMode,
 ) -> Result<Resolution, ImportError> {
     let (parent_name, child_name) = category_names(parent_name, child_name)?;
-    let parent = category_id(tx, &parent_name, kind, None)?;
+    let parent = category_id(tx, &parent_name, kind, None, mode)?;
     match parent {
         Resolution::Category(Some(id)) if !child_name.is_empty() => {
-            category_id(tx, &child_name, kind, Some(id))
+            category_id(tx, &child_name, kind, Some(id), mode)
         }
         _ => Ok(parent),
     }
@@ -449,6 +457,7 @@ fn category_id(
     name: &str,
     kind: &str,
     parent: Option<i64>,
+    mode: CategoryMode,
 ) -> Result<Resolution, ImportError> {
     if name.is_empty() {
         return Ok(Resolution::Category(None));
@@ -461,6 +470,7 @@ fn category_id(
                 "La categoría seleccionada no está disponible para esta fila.",
             ));
         }
+        [] if matches!(mode, CategoryMode::Inspect) => return Ok(Resolution::Category(None)),
         [] => {}
         _ => return Ok(Resolution::Ambiguous),
     }

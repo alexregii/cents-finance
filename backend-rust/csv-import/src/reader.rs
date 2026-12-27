@@ -469,10 +469,6 @@ impl<'a> Columns<'a> {
         };
         let categories = (self.category.is_some() || self.subcategory.is_some())
             .then(|| (optional(self.category), optional(self.subcategory)));
-        if inspected && let Some((parent, child)) = &categories {
-            crate::category_names(parent, child)
-                .map_err(|e| issue("category", Some(row), e.to_string()))?;
-        }
         Ok(Row {
             data: PreviewRow {
                 row,

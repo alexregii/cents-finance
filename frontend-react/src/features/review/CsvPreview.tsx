@@ -30,9 +30,19 @@ export function validPreview(preview: CsvImportPreview) {
 }
 
 function balance(raw: string) {
-  if (!/^-?(?:\d+|\d*[.,]\d{1,2})$/.test(raw)) return null;
-  const [whole, fraction = ""] = raw.replace("-", "").split(/[.,]/);
-  return BigInt(whole + fraction.padEnd(2, "0")) * (raw.startsWith("-") ? -1n : 1n);
+  const value = raw.trim().replace(/[\u00a0\u202f]/g, " ").replace(/^(?:€\s*)|(?:\s*€)$/u, "");
+  const sign = value.startsWith("-") ? -1n : 1n;
+  const number = value.replace(/^[+-]\s*/, "");
+  // A single punctuation mark with three trailing digits is ambiguous.
+  const parts = /^(.*?)(?:([.,])(\d{1,2}))?$/.exec(number);
+  if (!parts) return null;
+  const [, whole, decimal, fraction = ""] = parts;
+  if (!whole && !decimal) return null;
+  if (!/^\d*$/.test(whole)) {
+    const group = /^\d{1,3}([., ])\d{3}(?:\1\d{3})*$/.exec(whole)?.[1];
+    if (!group || group === decimal || (!decimal && group !== " " && whole.indexOf(group) === whole.lastIndexOf(group))) return null;
+  }
+  return sign * BigInt(whole.replace(/[., ]/g, "") + fraction.padEnd(2, "0"));
 }
 
 function BalanceCheck({net, clear, editing, onEdit, disabled}: {net: bigint; clear: boolean; editing: boolean; onEdit?: () => void; disabled: boolean}) {
@@ -42,9 +52,10 @@ function BalanceCheck({net, clear, editing, onEdit, disabled}: {net: bigint; cle
   const [complete, setComplete] = useState(false);
   const start = balance(opening);
   const end = balance(closing);
+  const invalid = (opening.trim() && start === null) || (closing.trim() && end === null);
   const checked = clear && complete && start !== null && end !== null;
   if (!clear) return <p>{t("review.eu.overlap")}</p>;
-  const status = <p aria-live="polite">{t(!checked ? "review.eu.unverified"
+  const status = <p aria-live="polite">{t(invalid ? "review.eu.invalidBalance" : !checked ? "review.eu.unverified"
     : start + net === end ? "review.eu.balanced" : "review.eu.difference")}</p>;
   if (!editing) return onEdit ? <>
     {(opening || closing) && status}

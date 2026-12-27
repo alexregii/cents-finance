@@ -68,7 +68,7 @@ pub fn statement(
     digest.update(bytes);
     let key = format!("{:x}", digest.finalize());
     if preview {
-        let scan = inspect_statement(name, bytes, profile.as_ref(), layout)?;
+        let scan = inspect_statement(name, bytes, profile.as_ref().map(|p| (p, &tx)), layout)?;
         let clear_period = scan.ready() && tx.query_row(
             "SELECT NOT EXISTS(
                 SELECT 1 FROM ledger_transaction WHERE account_id=?1 AND NOT archived AND date BETWEEN ?2 AND ?3
