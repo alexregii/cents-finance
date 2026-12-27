@@ -51,9 +51,22 @@ y 12,45 €. **Los cinco movimientos únicos dejan un saldo de 1.134,73 €.**
 Si vuelves a subir enero, todas las filas deberían aparecer como posibles
 duplicados. Los ejemplos no acreditan compatibilidad con un banco concreto.
 
-Si hay un error, localiza el registro contando la cabecera como fila 1.
-Corrige el archivo y vuelve a comprobarlo. Para otras cabeceras o separadores,
-pulsa **Elegir otro perfil**. Importa únicamente movimientos en euros.
+**Ajustar cabecera y columnas** permite saltar las líneas de presentación y
+elegir separador, fecha de operación, concepto, divisa y signo. La fecha
+valor sirve de referencia. El libro usa la fecha de operación. Los cambios
+se aplican solo a este archivo. Con un perfil guardado también puedes pulsar
+**Ver vista previa** antes de subirlo. Si ya conoces su formato, **Subir CSV**
+conserva el envío directo a Revisión.
+
+Los números indican la línea del archivo donde empieza cada registro.
+Corrige todas las filas bloqueadas antes de confirmar. Los totales incluyen
+incluso las filas que no caben en la muestra y los posibles duplicados que
+se revisarán después. El neto del archivo es la suma de abonos menos cargos.
+
+Con el periodo completo y sin solapes ni pendientes, puedes comprobar los
+saldos del extracto. Por ejemplo, 25 € iniciales, 30 € en cargos y 5 € en
+abonos dan un saldo final de 0 €. La comprobación se hace en tu navegador.
+Los dos saldos que escribas aquí no se guardan ni modifican la cuenta.
 
 ### Adaptar el perfil a tu extracto
 

@@ -7,9 +7,7 @@ export function csvParams({page = 1, filter = "pending"}: {page?: number; filter
   return params;
 }
 
-export function previewImport(file: File, signal: AbortSignal) {
-  const body = new FormData();
-  body.set("file", file);
+export function previewImport(body: FormData, signal: AbortSignal) {
   return request<CsvImportPreview>("/api/imports/preview/", {method: "POST", body, signal, cache: "no-store"});
 }
 

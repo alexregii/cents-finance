@@ -6,7 +6,7 @@ import {dataLifetime, hasPendingWrites} from "../shared/api/client";
 import {importsApi} from "../shared/api/imports";
 import {loadCatalog, t} from "../shared/i18n/catalog";
 import {setLocale} from "../shared/i18n/locale";
-import type {CsvImportPreview, ImportPayload, ImportRowsPayload} from "../shared/model/imports";
+import type {CsvImportPreview, CsvInspection, ImportPayload, ImportRowsPayload} from "../shared/model/imports";
 import {deferred, expectPendingButton} from "../test-fixtures/async";
 import {createAccountAndCategory} from "../test-fixtures/catalog";
 
@@ -23,14 +23,20 @@ const statement = () => new File([
   "Fecha;Concepto;Cargo;Abono;Divisa;Comisión\n31/12/2025;Devolución del mercado;;7,62;EUR;\n" +
   "02/01/2026;Tren;41,80;;EUR;0,80\n06/01/2026;Farmacia;12,45;;EUR;\n",
 ], "extracto.csv", {type: "text/csv"});
-const sample: CsvImportPreview = {
-  ok: true, template: "es-v1", row_count: 3, ambiguous_dates: true, split_amounts: true, fees: true, currency_column: true,
+const scan: CsvInspection = {
+  layout: {format: "es-v1", header: 1, delimiter: ";",
+    fields: {date: 0, description: 1, debit: 2, credit: 3, amount: null, value_date: null, currency: 4, invert: false}},
+  headers: ["Fecha", "Concepto", "Cargo", "Abono", "Divisa", "Comisión"],
+  mapped: true, suggested_header: null, currency_locked: true, row_count: 3, ambiguous_dates: true, fees: true,
+  blank_lines: "", blanks: 0, issues: {}, blocked: 0, debits: "5425", credits: "762",
   rows: [
-    {row: 2, date: "2025-12-31", description: "Devolución del mercado", amount_cents: 762},
-    {row: 3, date: "2026-01-02", description: "Tren", amount_cents: -4180},
-    {row: 4, date: "2026-01-06", description: "Farmacia", amount_cents: -1245},
+    {row: 2, date: "2025-12-31", value_date: null, description: "Devolución del mercado", amount_cents: 762},
+    {row: 3, date: "2026-01-02", value_date: null, description: "Tren", amount_cents: -4180},
+    {row: 4, date: "2026-01-06", value_date: null, description: "Farmacia", amount_cents: -1245},
   ],
 };
+const sample: CsvImportPreview = {ok: true, inspection: scan, preview_id: "c".repeat(64), clear_period: true, destination: "Ahorros"};
+const signed = {...scan.layout.fields, amount: 2, debit: null, credit: null, currency: null};
 const problem = (reason: string, row?: number) => Response.json({
   ok: false, code: "csv_upload", errors: {file: ["Private server detail"]}, csv_issue: {reason, row},
 }, {status: 400});
@@ -95,7 +101,7 @@ describe("European CSV preview", () => {
     submit();
     expect(transport).toHaveBeenCalledOnce();
     expect(transport).toHaveBeenCalledWith("/api/imports/preview/", expect.objectContaining({method: "POST", cache: "no-store"}));
-    expect([...body(0).keys()]).toEqual(["file"]);
+    expect(Object.fromEntries(body(0))).toEqual({file, account: "2", layout: "{}"});
     expect(body(0).get("file")).toBe(file);
     expect(hasPendingWrites()).toBe(false);
     await act(async () => read.resolve(Response.json(sample)));
@@ -130,7 +136,7 @@ describe("European CSV preview", () => {
     expect(screen.getByRole("dialog")).toBeVisible();
     expect(transport).toHaveBeenCalledTimes(2);
     expect(transport.mock.calls[1][0]).toBe("/api/imports/upload/");
-    expect(Object.fromEntries(body(1))).toEqual({file, account: "2", template: "es-v1", confirmed: "true"});
+    expect(Object.fromEntries(body(1))).toEqual({file, account: "2", layout: "{}", preview_id: sample.preview_id, confirmed: "true"});
     expect(body(1).get("file")).toBe(file);
     await act(async () => upload.resolve(Response.json({ok: true, batch: {id: 42}}, {status: 201})));
     expect(screen.getByRole("status")).toHaveTextContent(t("review.csvUploaded"));
@@ -148,8 +154,9 @@ describe("European CSV preview", () => {
     const {rerender} = await open({...catalog, profiles: [], default_profile_id: null});
     fireEvent.click(button("Detect European format"));
     choose(new File(["Buchungstag;Verwendungszweck;Betrag\n29.12.2025;Gehalt;1.234,56"], "de.csv"));
-    await preview({...sample, template: "de-v1", row_count: 1, ambiguous_dates: false, split_amounts: false, fees: false,
-      currency_column: false, rows: [{row: 2, date: "2025-12-29", description: "Gehalt", amount_cents: 123456}]});
+    await preview({...sample, inspection: {...scan, layout: {...scan.layout, format: "de-v1", fields: signed},
+      headers: ["Buchungstag", "Verwendungszweck", "Betrag"], row_count: 1, ambiguous_dates: false, fees: false, currency_locked: false,
+      credits: "123456", debits: "0", rows: [{row: 2, date: "2025-12-29", value_date: null, description: "Gehalt", amount_cents: 123456}]}});
     const region = screen.getByRole("region", {name: t("review.eu.de")});
     expect(region).toHaveTextContent("Buchungstag · Verwendungszweck · Betrag");
     expect(region).toHaveTextContent("December 29, 2025");
@@ -174,8 +181,9 @@ describe("European CSV preview", () => {
     const replacement = new File(["Date;Libellé;Montant\n30/12/2025;Marché;-53,20"], "extracto.csv");
     choose(replacement);
     expect(transport.mock.calls[0][1]?.signal?.aborted).toBe(true);
-    await preview({...sample, template: "fr-v1", split_amounts: false, row_count: 1,
-      rows: [{row: 2, date: "2025-12-30", description: "Marché", amount_cents: -5320}]});
+    await preview({...sample, inspection: {...scan, layout: {...scan.layout, format: "fr-v1", fields: signed},
+      headers: ["Date", "Libellé", "Montant"], row_count: 1, currency_locked: false, credits: "0", debits: "5320",
+      rows: [{row: 2, date: "2025-12-30", value_date: null, description: "Marché", amount_cents: -5320}]}});
     fireEvent.click(check());
     await act(async () => late.resolve(Response.json(sample)));
     expect(screen.getByText("Date · Libellé · Montant")).toBeVisible();
@@ -259,9 +267,9 @@ describe("European CSV preview", () => {
     reopen();
     await act(async () => late.resolve(Response.json(sample)));
     expect(screen.queryByRole("checkbox")).toBeNull();
-    for (const invalid of [{template: "other-v1"}, {rows: []}, {fees: undefined}, {rows: [{...sample.rows[0], date: "?"}]},
-      {rows: [{...sample.rows[0], date: "2025-02-29"}]}, {rows: [{...sample.rows[0], date: "02/03/2025"}]}]) {
-      transport.mockResolvedValueOnce(Response.json({...sample, ...invalid}));
+    for (const invalid of [{layout: {...scan.layout, format: "other-v1"}}, {rows: []}, {fees: undefined}, {rows: [{...scan.rows[0], date: "?"}]},
+      {rows: [{...scan.rows[0], date: "2025-02-29"}]}, {rows: [{...scan.rows[0], date: "02/03/2025"}]}]) {
+      transport.mockResolvedValueOnce(Response.json({...sample, inspection: {...scan, ...invalid}}));
       submit();
       expect(await screen.findByRole("alert")).toHaveTextContent(t("review.eu.previewError"));
       expect(screen.queryByRole("checkbox")).toBeNull();
@@ -281,7 +289,7 @@ describe("European CSV preview", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(button("Subir CSV")).toBeEnabled();
     fireEvent.click(button("Detectar formato europeo"));
-    await preview({...sample, row_count: 21, rows: [...sample.rows, {...sample.rows[0], row: 5, description: "Cuarta fila"}]});
+    await preview({...sample, inspection: {...scan, row_count: 21, rows: [...scan.rows, {...scan.rows[0], row: 5, description: "Cuarta fila"}]}});
     expect(screen.getByRole("status")).toHaveTextContent("Vista previa de 3 de 21");
     expect(screen.queryByText("Cuarta fila")).toBeNull();
     expect(transport).toHaveBeenCalledTimes(2);
@@ -349,5 +357,70 @@ describe("European CSV preview", () => {
     submit();
     expect(screen.getByText(t("review.noActiveAccountsImport"))).toBeVisible();
     expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("checks a zero closing balance only after both cuts and the full period are known", async () => {
+    await open();
+    choose(statement());
+    fireEvent.click(button("Detectar formato europeo"));
+    await preview();
+    expect(screen.getByText("Neto del archivo").nextElementSibling).toHaveTextContent("-46,63 €");
+    fireEvent.click(screen.getByText(t("review.eu.check")));
+    const opening = screen.getByLabelText(t("accounts.openingBalance"));
+    const closing = screen.getByLabelText(t("review.eu.closing"));
+    fireEvent.change(opening, {target: {value: "46,63"}});
+    fireEvent.change(closing, {target: {value: "0"}});
+    expect(screen.getByText(t("review.eu.unverified"))).toBeVisible();
+    fireEvent.click(screen.getByLabelText(t("review.eu.complete")));
+    expect(screen.getByText(t("review.eu.balanced"))).toBeVisible();
+    fireEvent.change(closing, {target: {value: "0.01"}});
+    expect(screen.getByText(t("review.eu.difference"))).toBeVisible();
+    fireEvent.change(closing, {target: {value: ""}});
+    expect(screen.getByText(t("review.eu.unverified"))).toBeVisible();
+    expect(transport).toHaveBeenCalledOnce();
+  });
+
+  it("inspects saved profiles on demand and drops confirmation on each remap", async () => {
+    await open();
+    const file = statement();
+    choose(file);
+    const profileLayout = {...scan.layout, format: "profile"};
+    transport.mockResolvedValueOnce(Response.json({...sample, inspection: {...scan, layout: profileLayout}}));
+    fireEvent.click(button("Ver vista previa"));
+    fireEvent.click(await screen.findByRole("checkbox", {name: t("review.eu.confirm")}));
+    expect(Object.fromEntries(body(0))).toEqual({file, account: String(account.id), profile: "17", layout: "{}"});
+    const pending = deferred<Response>();
+    transport.mockReturnValueOnce(pending.promise);
+    fireEvent.click(screen.getByText(t("review.eu.columns")));
+    fireEvent.change(screen.getByLabelText(t("review.eu.operation")), {target: {value: "1"}});
+    expect(screen.queryByText("Farmacia")).toBeNull();
+    expect(JSON.parse(String(body(1).get("layout"))).fields.date).toBe(1);
+    expect(screen.getByLabelText(t("review.eu.currency"))).toBeDisabled();
+    transport.mockResolvedValueOnce(Response.json({...sample, clear_period: false, inspection: {...scan, layout: profileLayout}}));
+    fireEvent.change(screen.getByLabelText(t("review.eu.operation")), {target: {value: "0"}});
+    expect(transport.mock.calls[1][1]?.signal?.aborted).toBe(true);
+    expect(await screen.findByText(t("review.eu.overlap"))).toBeVisible();
+    await act(async () => pending.resolve(Response.json({...sample, preview_id: null})));
+    fireEvent.click(button("Volver"));
+    expect(check()).not.toBeChecked();
+    expect(button(t("review.eu.save"))).toBeDisabled();
+    submit();
+    expect(transport).toHaveBeenCalledTimes(3);
+  });
+
+  it("shows all blocking row ranges and never treats the partial sums as file totals", async () => {
+    await open();
+    choose(statement());
+    fireEvent.click(button("Detectar formato europeo"));
+    transport.mockResolvedValueOnce(Response.json({...sample, preview_id: null,
+      inspection: {...scan, blocked: 4, row_count: 7, issues: {amount: "5, 7", currency: "6, 8"}}}));
+    submit();
+    const issue = await screen.findByRole("alert");
+    expect(issue).toHaveTextContent("5, 7");
+    expect(issue).toHaveTextContent("6, 8");
+    expect(screen.queryByText(t("review.eu.net"))).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    submit();
+    expect(transport).toHaveBeenCalledOnce();
   });
 });

@@ -1,4 +1,5 @@
 //! Statement validation shared by previews and review batches. No database access.
+pub mod statement;
 use super::{
     ImportError, ImportProfile, MALFORMED, MAX_CSV_FIELD_CHARS, MAX_UPLOAD_BYTES,
     is_python_whitespace, issue, normalize_header, parse_amount, parse_date, prepare_csv,
@@ -18,7 +19,7 @@ pub struct Preview {
     pub rows: Vec<PreviewRow>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub struct PreviewRow {
     pub row: usize,
     pub date: String,
@@ -48,8 +49,28 @@ pub fn preview_csv(filename: &str, content: &[u8]) -> Result<Preview, ImportErro
     Ok(preview)
 }
 
+// Only the interactive reader needs physical line numbers. An embedded
+// newline belongs to its quoted cell, while a blank line is an omission.
+#[derive(Default)]
+pub(super) struct Lines {
+    starts: Vec<u32>,
+    blanks: Vec<u32>,
+}
+impl Lines {
+    pub(super) fn record(&mut self, line: u32, blank: bool) {
+        if blank {
+            self.blanks.push(line);
+        } else {
+            self.starts.push(line);
+        }
+    }
+}
+
+type Records = Peekable<StringRecordsIntoIter<Cursor<Vec<u8>>>>;
+
 pub(super) struct CsvReader<'a> {
-    records: Peekable<StringRecordsIntoIter<Cursor<Vec<u8>>>>,
+    records: Records,
+    lines: Option<std::vec::IntoIter<u32>>,
     width: usize,
     currency: Option<usize>,
     columns: Columns<'a>,
@@ -60,6 +81,7 @@ pub(super) struct Row {
     pub amount_text: String,
     pub categories: Option<(String, String)>,
     ambiguous_date: bool,
+    value_date: Option<String>,
 }
 
 enum Amount {
@@ -71,6 +93,8 @@ struct Columns<'a> {
     template: Option<&'static str>,
     date_format: &'a str,
     date: usize,
+    value_date: Option<usize>,
+    invert: bool,
     description: usize,
     amount: Amount,
     category: Option<usize>,
@@ -121,58 +145,77 @@ fn unique_column(headers: &Headers, aliases: &[&str]) -> Result<Option<usize>, I
     Ok(first)
 }
 
+fn records(
+    filename: &str,
+    content: &[u8],
+    delimiter: &str,
+    lines: Option<&mut Lines>,
+) -> Result<Records, ImportError> {
+    if !filename.to_lowercase().ends_with(".csv") {
+        return Err(issue("malformed", None, "Selecciona un archivo CSV."));
+    }
+    if content.len() > MAX_UPLOAD_BYTES {
+        return Err(issue("size", None, "El CSV no puede superar 5 MB."));
+    }
+    let text = std::str::from_utf8(content)
+        .map_err(|_| {
+            issue(
+                "encoding",
+                None,
+                "El archivo debe estar codificado en UTF-8.",
+            )
+        })?
+        .trim_start_matches('\u{feff}');
+    let (bytes, delimiter) = prepare_csv(text, delimiter, lines)?;
+    Ok(ReaderBuilder::new()
+        .delimiter(delimiter)
+        .has_headers(false)
+        .flexible(true)
+        .from_reader(Cursor::new(bytes))
+        .into_records()
+        .peekable())
+}
+
+fn indexed(headers: &StringRecord) -> Result<(Headers, Option<usize>), ImportError> {
+    let mut index = Headers::new();
+    for (i, header) in headers.iter().enumerate() {
+        let name = normalize_header(header);
+        if name.is_empty() {
+            return Err(issue(
+                "headers",
+                None,
+                "El CSV debe incluir una fila de encabezados no vacía.",
+            ));
+        }
+        if index.insert(name, i).is_some() {
+            return Err(issue(
+                "headers",
+                None,
+                "El CSV contiene encabezados repetidos; renómbralos para que cada columna sea inequívoca.",
+            ));
+        }
+    }
+    let currency = unique_column(
+        &index,
+        &["divisa", "moneda", "devise", "währung", "currency"],
+    )?;
+    Ok((index, currency))
+}
+
 impl<'a> CsvReader<'a> {
     pub fn open(
         filename: &str,
         content: &[u8],
         profile: Option<&'a ImportProfile>,
     ) -> Result<Self, ImportError> {
-        if !filename.to_lowercase().ends_with(".csv") {
-            return Err(issue("malformed", None, "Selecciona un archivo CSV."));
-        }
-        if content.len() > MAX_UPLOAD_BYTES {
-            return Err(issue("size", None, "El CSV no puede superar 5 MB."));
-        }
-        let text = std::str::from_utf8(content)
-            .map_err(|_| {
-                issue(
-                    "encoding",
-                    None,
-                    "El archivo debe estar codificado en UTF-8.",
-                )
-            })?
-            .trim_start_matches('\u{feff}');
-        let (bytes, delimiter) = prepare_csv(text, profile.map_or(";", |p| &p.delimiter))?;
-        let mut records = ReaderBuilder::new()
-            .delimiter(delimiter)
-            .has_headers(false)
-            .flexible(true)
-            .from_reader(Cursor::new(bytes))
-            .into_records()
-            .peekable();
-        let headers = check_record(records.next().ok_or_else(empty)?, 1)?;
-        let mut index = Headers::new();
-        for (i, header) in headers.iter().enumerate() {
-            let name = normalize_header(header);
-            if name.is_empty() {
-                return Err(issue(
-                    "headers",
-                    None,
-                    "El CSV debe incluir una fila de encabezados no vacía.",
-                ));
-            }
-            if index.insert(name, i).is_some() {
-                return Err(issue(
-                    "headers",
-                    None,
-                    "El CSV contiene encabezados repetidos; renómbralos para que cada columna sea inequívoca.",
-                ));
-            }
-        }
-        let currency = unique_column(
-            &index,
-            &["divisa", "moneda", "devise", "währung", "currency"],
+        let mut records = records(
+            filename,
+            content,
+            profile.map_or(";", |p| &p.delimiter),
+            None,
         )?;
+        let headers = check_record(records.next().ok_or_else(empty)?, 1)?;
+        let (index, currency) = indexed(&headers)?;
         let columns = match profile {
             Some(profile) => Columns::manual(&headers, profile)?,
             None => Columns::detect(&index)?,
@@ -182,6 +225,7 @@ impl<'a> CsvReader<'a> {
         }
         Ok(Self {
             records,
+            lines: None,
             width: headers.len(),
             currency,
             columns,
@@ -193,8 +237,12 @@ impl<'a> CsvReader<'a> {
     }
 
     pub fn rows(self) -> impl Iterator<Item = Result<Row, ImportError>> {
+        let mut lines = self.lines;
         self.records.enumerate().map(move |(i, record)| {
-            let row = i + 2;
+            let row = match &mut lines {
+                Some(l) => l.next().ok_or_else(invalid_headers)? as usize,
+                None => i + 2,
+            };
             let record = check_record(record, row)?;
             if record.len() > self.width {
                 return Err(issue(
@@ -212,13 +260,31 @@ impl<'a> CsvReader<'a> {
                     format!("La fila {row} debe indicar euros."),
                 ));
             }
-            if self.columns.template.is_some() && record.len() != self.width {
+            if (self.columns.template.is_some() || lines.is_some()) && record.len() != self.width {
                 return Err(issue("malformed", Some(row), MALFORMED));
             }
-            self.columns.read(&record, row)
+            self.columns.read(&record, row, lines.is_some())
         })
     }
 }
+
+const FORMATS: [(&str, &str, [&str; 5]); 3] = [
+    (
+        "es-v1",
+        "%d/%m/%Y",
+        ["fecha", "concepto", "importe", "cargo", "abono"],
+    ),
+    (
+        "fr-v1",
+        "%d/%m/%Y",
+        ["date", "libellé", "montant", "débit", "crédit"],
+    ),
+    (
+        "de-v1",
+        "%d.%m.%Y",
+        ["buchungstag", "verwendungszweck", "betrag", "soll", "haben"],
+    ),
+];
 
 impl<'a> Columns<'a> {
     fn manual(headers: &StringRecord, profile: &'a ImportProfile) -> Result<Self, ImportError> {
@@ -246,6 +312,8 @@ impl<'a> Columns<'a> {
             template: None,
             date_format: &profile.date_format,
             date,
+            value_date: None,
+            invert: false,
             description,
             amount: Amount::Signed(amount),
             category: find(&profile.category_column),
@@ -255,23 +323,6 @@ impl<'a> Columns<'a> {
     }
 
     fn detect(headers: &Headers) -> Result<Self, ImportError> {
-        const FORMATS: [(&str, &str, [&str; 5]); 3] = [
-            (
-                "es-v1",
-                "%d/%m/%Y",
-                ["fecha", "concepto", "importe", "cargo", "abono"],
-            ),
-            (
-                "fr-v1",
-                "%d/%m/%Y",
-                ["date", "libellé", "montant", "débit", "crédit"],
-            ),
-            (
-                "de-v1",
-                "%d.%m.%Y",
-                ["buchungstag", "verwendungszweck", "betrag", "soll", "haben"],
-            ),
-        ];
         // Even a second known amount column would require guessing which to use.
         let mut candidates = FORMATS
             .into_iter()
@@ -291,6 +342,8 @@ impl<'a> Columns<'a> {
             template: Some(template),
             date_format,
             date: column(date).ok_or_else(invalid_headers)?,
+            value_date: None,
+            invert: false,
             description: column(description).ok_or_else(invalid_headers)?,
             amount,
             category: None,
@@ -299,7 +352,7 @@ impl<'a> Columns<'a> {
         })
     }
 
-    fn read(&self, record: &StringRecord, row: usize) -> Result<Row, ImportError> {
+    fn read(&self, record: &StringRecord, row: usize, inspected: bool) -> Result<Row, ImportError> {
         let cell = |i| {
             record
                 .get(i)
@@ -318,7 +371,7 @@ impl<'a> Columns<'a> {
                 .map_err(|error| issue("amount", Some(row), error.to_string()))?;
             // The manual parser accepts trailing fractional zeros. For a detected
             // statement, "1.230" could mean either 1.23 or 1230. Never guess.
-            if self.template.is_some()
+            if (self.template.is_some() || inspected)
                 && text
                     .split_once('.')
                     .is_some_and(|(_, digits)| digits.len() > 2)
@@ -365,34 +418,43 @@ impl<'a> Columns<'a> {
                 format!("La fila {row} tiene un importe cero."),
             ));
         }
-        let raw_date = cell(self.date)?;
-        let invalid_date = || {
-            issue(
-                "date",
-                Some(row),
-                format!("La fecha de la fila {row} no es válida."),
-            )
+        let read_date = |raw_date: &str| -> Result<(String, bool), ImportError> {
+            let invalid_date = || {
+                issue(
+                    "date",
+                    Some(row),
+                    format!("La fecha de la fila {row} no es válida."),
+                )
+            };
+            Ok(if self.template.is_some() {
+                let date = NaiveDate::parse_from_str(raw_date, self.date_format)
+                    .ok()
+                    .filter(|date| {
+                        (1..=9999).contains(&date.year())
+                            && date.format(self.date_format).to_string() == raw_date
+                    })
+                    .ok_or_else(invalid_date)?;
+                (
+                    date.to_string(),
+                    date.day() <= 12 && date.day() != date.month(),
+                )
+            } else {
+                (
+                    parse_date(raw_date, self.date_format).map_err(|_| invalid_date())?,
+                    false,
+                )
+            })
         };
-        let (date, ambiguous_date) = if self.template.is_some() {
-            let date = NaiveDate::parse_from_str(raw_date, self.date_format)
-                .ok()
-                .filter(|date| {
-                    (1..=9999).contains(&date.year())
-                        && date.format(self.date_format).to_string() == raw_date
-                })
-                .ok_or_else(invalid_date)?;
-            (
-                date.to_string(),
-                date.day() <= 12 && date.day() != date.month(),
-            )
-        } else {
-            (
-                parse_date(raw_date, self.date_format).map_err(|_| invalid_date())?,
-                false,
-            )
+        let (date, ambiguous_date) = read_date(cell(self.date)?)?;
+        let (value_date, value_ambiguous) = match self.value_date.map(cell).transpose()? {
+            Some(value) if !value.is_empty() => {
+                let (date, ambiguous) = read_date(value)?;
+                (Some(date), ambiguous)
+            }
+            _ => (None, false),
         };
         let description: String = cell(self.description)?.chars().take(180).collect();
-        if self.template.is_some() && description.is_empty() {
+        if (self.template.is_some() || inspected) && description.is_empty() {
             return Err(issue(
                 "description",
                 Some(row),
@@ -407,16 +469,25 @@ impl<'a> Columns<'a> {
         };
         let categories = (self.category.is_some() || self.subcategory.is_some())
             .then(|| (optional(self.category), optional(self.subcategory)));
+        if inspected && let Some((parent, child)) = &categories {
+            crate::category_names(parent, child)
+                .map_err(|e| issue("category", Some(row), e.to_string()))?;
+        }
         Ok(Row {
             data: PreviewRow {
                 row,
                 date,
                 description,
-                amount_cents,
+                amount_cents: if self.invert {
+                    -amount_cents
+                } else {
+                    amount_cents
+                },
             },
             amount_text,
             categories,
-            ambiguous_date,
+            ambiguous_date: ambiguous_date || value_ambiguous,
+            value_date,
         })
     }
 }

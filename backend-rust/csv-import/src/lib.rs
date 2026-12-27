@@ -2,6 +2,7 @@
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
 mod reader;
 use reader::CsvReader;
+pub use reader::statement::{Layout, inspect_statement, queue_statement};
 pub use reader::{Preview, PreviewRow, preview_csv};
 use rusqlite::{Connection, TransactionBehavior, params};
 #[path = "../../src/legacy_duplicates.rs"]
@@ -12,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use transaction_fingerprint::{is_python_whitespace, transaction_fingerprint};
 use unicode_casefold::UnicodeCaseFold;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct ImportProfile {
     pub id: i64,
     pub delimiter: String,
@@ -135,6 +136,18 @@ fn persist(
     reader: CsvReader<'_>,
 ) -> Result<ImportedBatch, ImportError> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let batch = insert_batch(&tx, account_id, profile_id, filename, reader)?;
+    tx.commit()?;
+    Ok(batch)
+}
+
+fn insert_batch(
+    tx: &rusqlite::Transaction<'_>,
+    account_id: i64,
+    profile_id: Option<i64>,
+    filename: &str,
+    reader: CsvReader<'_>,
+) -> Result<ImportedBatch, ImportError> {
     let account_exists: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM ledger_account WHERE id=?1 AND active=1)",
         [account_id],
@@ -154,7 +167,7 @@ fn persist(
     let mut seen = HashSet::new();
     let mut paths = HashMap::new();
     let mut choices_started = false;
-    let legacy = legacy_duplicates::by_account(&tx, account_id, |s| {
+    let legacy = legacy_duplicates::by_account(tx, account_id, |s| {
         parse_amount(s, 0).ok().map(|(value, _)| value)
     })?;
     for row in reader.rows() {
@@ -174,7 +187,7 @@ fn persist(
                 Some(found) => *found,
                 None => {
                     let found =
-                        resolve(&tx, kind, &path.1, &path.2).map_err(|error| match error {
+                        resolve(tx, kind, &path.1, &path.2).map_err(|error| match error {
                             ImportError::Invalid(message) => {
                                 fail(format!("Fila {row_number}: {message}"))
                             }
@@ -230,7 +243,6 @@ fn persist(
             possible_duplicate: duplicate,
         });
     }
-    tx.commit()?;
     Ok(ImportedBatch {
         id: batch_id,
         filename,
@@ -260,7 +272,11 @@ fn normalize_header(s: &str) -> String {
     }
 }
 
-fn prepare_csv(text: &str, delimiter: &str) -> Result<(Vec<u8>, u8), ImportError> {
+fn prepare_csv(
+    text: &str,
+    delimiter: &str,
+    mut lines: Option<&mut reader::Lines>,
+) -> Result<(Vec<u8>, u8), ImportError> {
     let mut chars = delimiter.chars();
     let delimiter = chars
         .next()
@@ -278,12 +294,19 @@ fn prepare_csv(text: &str, delimiter: &str) -> Result<(Vec<u8>, u8), ImportError
     let mut output = Vec::with_capacity(text.len());
     let mut index = 0;
     let mut row = 1;
+    let mut line = 1;
+    let mut record_line = 1;
     let mut record_start = 0;
     let mut field_start = true;
     let mut quoted = false;
     let mut after_quote = false;
     while index < text.len() {
         let rest = &text[index..];
+        let newline =
+            rest.starts_with('\n') || (rest.starts_with('\r') && !rest.starts_with("\r\n"));
+        if newline {
+            line += 1;
+        }
         if quoted {
             if rest.starts_with("\"\"") {
                 output.extend_from_slice(b"\"\"");
@@ -313,23 +336,52 @@ fn prepare_csv(text: &str, delimiter: &str) -> Result<(Vec<u8>, u8), ImportError
             output.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
             index += ch.len_utf8();
             if ch == '\r' || ch == '\n' {
-                // Like the CSV reader, skip blank lines and count a CRLF only once.
-                if index > record_start + 1 {
-                    row += 1;
+                if newline {
+                    let blank = text[record_start..index]
+                        .trim_end_matches(['\r', '\n'])
+                        .is_empty();
+                    if let Some(lines) = lines.as_deref_mut() {
+                        lines.record(record_line, blank);
+                    }
+                    if !blank {
+                        row += 1;
+                    }
+                    record_start = index;
+                    record_line = line;
                 }
-                record_start = index;
                 field_start = true;
                 after_quote = false;
             } else {
                 field_start = false;
                 if after_quote {
-                    return Err(issue("malformed", Some(row), MALFORMED));
+                    return Err(issue(
+                        "malformed",
+                        Some(if lines.is_some() {
+                            record_line as usize
+                        } else {
+                            row
+                        }),
+                        MALFORMED,
+                    ));
                 }
             }
         }
     }
     if quoted {
-        return Err(issue("malformed", Some(row), MALFORMED));
+        return Err(issue(
+            "malformed",
+            Some(if lines.is_some() {
+                record_line as usize
+            } else {
+                row
+            }),
+            MALFORMED,
+        ));
+    }
+    if record_start < text.len()
+        && let Some(lines) = lines
+    {
+        lines.record(record_line, false);
     }
     Ok((output, marker))
 }
@@ -365,12 +417,7 @@ enum Resolution {
     Ambiguous,
 }
 
-fn resolve(
-    tx: &rusqlite::Transaction<'_>,
-    kind: &str,
-    parent_name: &str,
-    child_name: &str,
-) -> Result<Resolution, ImportError> {
+fn category_names(parent_name: &str, child_name: &str) -> Result<(String, String), ImportError> {
     let parent_name = normalized_name(parent_name)?;
     let child_name = normalized_name(child_name)?;
     if !child_name.is_empty() && parent_name.is_empty() {
@@ -378,6 +425,16 @@ fn resolve(
             "hay una subcategoría pero falta su categoría principal.",
         ));
     }
+    Ok((parent_name, child_name))
+}
+
+fn resolve(
+    tx: &rusqlite::Transaction<'_>,
+    kind: &str,
+    parent_name: &str,
+    child_name: &str,
+) -> Result<Resolution, ImportError> {
+    let (parent_name, child_name) = category_names(parent_name, child_name)?;
     let parent = category_id(tx, &parent_name, kind, None)?;
     match parent {
         Resolution::Category(Some(id)) if !child_name.is_empty() => {
@@ -766,7 +823,7 @@ mod tests {
     #[test]
     fn unicode_delimiter_rewrite_preserves_quoted_newlines_and_strict_errors() {
         let text = "FechaéConceptoéImporte\n2026-06-10é\"línea uno\nlínea dos\"é-10\n";
-        let (rewritten, delimiter) = prepare_csv(text, "é").unwrap();
+        let (rewritten, delimiter) = prepare_csv(text, "é", None).unwrap();
         let mut reader = ReaderBuilder::new()
             .delimiter(delimiter)
             .has_headers(true)
@@ -779,7 +836,7 @@ mod tests {
 
         let text = "dateédescriptionéamount\n2026-06-10é\"ok\"trailingé-10\n";
         assert!(
-            prepare_csv(text, "é")
+            prepare_csv(text, "é", None)
                 .unwrap_err()
                 .to_string()
                 .contains("fila mal formada")

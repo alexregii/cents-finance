@@ -64,6 +64,14 @@ export const euroSuffix = " €";
 export const maskedEuro = `••••${euroSuffix}`;
 /** Shared visible-money formatter for surfaces that receive privacy explicitly. */
 export const displayEuro = (value: number, privateAmounts: boolean) => privateAmounts ? "••••••" : visibleEuro(value);
+/** File totals can exceed Number.MAX_SAFE_INTEGER even when each entry fits. */
+export function displayEuroCents(cents: bigint, privateAmounts: boolean) {
+  if (privateAmounts || areAmountsPrivate()) return maskedEuro;
+  if (cents > -100n && cents < 100n) return visibleEuro(Number(cents) / 100);
+  const fraction = String((cents < 0n ? -cents : cents) % 100n).padStart(2, "0");
+  return formatters().euro.formatToParts(cents / 100n).map(p => p.type === "fraction" ? fraction : p.value).join("");
+}
+
 export const parseMoneyInput = (raw: string): number | null => {
   const value = raw.trim().replace(/\s/g, "");
   if (!value) return null;

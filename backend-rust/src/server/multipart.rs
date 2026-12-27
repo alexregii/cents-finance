@@ -120,6 +120,15 @@ fn read_form(
         let name = header_parameter(disposition, "name").ok_or_else(invalid)?;
         let Some(filename) = header_parameter(disposition, "filename") else {
             if matches!(form, FormKind::Csv { .. }) {
+                if matches!(name, "layout" | "preview_id") {
+                    let (bytes, end) = part.collect(2049)?;
+                    if bytes.len() > 2048 || fields.contains_key(name) {
+                        return Err(invalid());
+                    }
+                    let value = String::from_utf8(bytes).map_err(|_| invalid())?;
+                    fields.insert(name.to_owned(), Value::String(value));
+                    return Ok(end);
+                }
                 let (text, end) = part.csv_text()?;
                 if matches!(name, "account" | "profile" | "template" | "confirmed") {
                     repeated_csv_part |= fields
@@ -165,6 +174,8 @@ fn read_form(
     // even if the template fields appeared at the end of the form.
     if repeated_csv_part
         && (matches!(form, FormKind::Csv { preview: true })
+            || fields.contains_key("layout")
+            || fields.contains_key("preview_id")
             || fields.contains_key("template")
             || fields.contains_key("confirmed"))
     {

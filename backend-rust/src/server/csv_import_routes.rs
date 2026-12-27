@@ -77,7 +77,9 @@ fn handle_csv(input: RouteInput<'_>, preview: bool) -> HttpResponse {
         .map_err(|message| csv::file_error("malformed", message))
         .and_then(|(fields, file)| {
             let file = file.as_ref().map(|f| (f.name.as_str(), f.bytes.as_slice()));
-            if preview {
+            if fields.contains_key("layout") || fields.contains_key("preview_id") {
+                csv::statement(input.connection, &fields, file, preview)
+            } else if preview {
                 csv::preview(file)
             } else {
                 csv::upload(input.connection, &fields, file)

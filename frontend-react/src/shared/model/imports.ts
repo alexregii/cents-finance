@@ -18,15 +18,38 @@ export type CsvImportBulkRequest =
   | Readonly<{action: "confirm"; rows: readonly number[]; categories: Readonly<Record<string, string>>}>
   | Readonly<{action: "skip"; rows: readonly number[]}>;
 
+export type CsvColumn = "date" | "description" | "amount" | "debit" | "credit" | "currency" | "value_date";
+export interface CsvLayout {
+  header: number;
+  delimiter: string;
+  format: "es-v1" | "fr-v1" | "de-v1" | "profile";
+  fields: Record<CsvColumn, number | null> & {invert: boolean};
+}
+
+export interface CsvInspection {
+  headers: string[];
+  layout: CsvLayout;
+  suggested_header: number | null;
+  currency_locked: boolean;
+  mapped: boolean;
+  row_count: number;
+  blocked: number;
+  blanks: number;
+  blank_lines: string;
+  issues: Record<string, string>;
+  debits: string;
+  credits: string;
+  ambiguous_dates: boolean;
+  fees: boolean;
+  rows: {row: number; date: string; value_date: string | null; description: string; amount_cents: number}[];
+}
+
 export interface CsvImportPreview {
   ok: true;
-  template: "es-v1" | "fr-v1" | "de-v1";
-  row_count: number;
-  ambiguous_dates: boolean;
-  split_amounts: boolean;
-  fees: boolean;
-  currency_column: boolean;
-  rows: {row: number; date: string; description: string; amount_cents: number}[];
+  destination: string;
+  preview_id: string | null;
+  clear_period: boolean;
+  inspection: CsvInspection;
 }
 
 export interface ImportProfile {

@@ -452,3 +452,181 @@ fn csv_manual_profiles_reject_non_euro_rows_and_rollback_categories() {
         assert_eq!(ok.json()["batch"]["profile"]["name"], "Other");
     });
 }
+
+#[test]
+fn csv_layout_ties_preview_to_physical_lines_account_and_file() {
+    with_ledger(|server, db| {
+        let csv =
+            "Información general\r\n\r\nFecha valor;Concepto;Divisa;Fecha operación;Importe\r\n\
+        01/04/2026;\"Tienda\r\nuno\";EUR;31/03/2026;-10,00\r\n\r\n\
+        ;Comida;EUR;01/04/2026;-10.00\r\n;Metro;EUR;02/04/2026;-10\r\n;Abono;EUR;03/04/2026;+5,00"
+                .as_bytes();
+        let initial = version(db);
+        let guess = post(server, PREVIEW, csv, &[("account", "1"), ("layout", "{}")]).json();
+        assert_eq!(guess["inspection"]["suggested_header"], 3, "{guess}");
+        assert!(guess["preview_id"].is_null());
+        let layout = r#"{"header":3}"#;
+        let fields = [("account", "1"), ("layout", layout)];
+        db.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let proposal = post(server, PREVIEW, csv, &fields).json();
+        db.execute_batch("ROLLBACK").unwrap();
+        let scan = &proposal["inspection"];
+        assert_eq!(scan["row_count"], 4, "{proposal}");
+        assert_eq!(scan["blank_lines"], "6");
+        assert_eq!(scan["ambiguous_dates"], true);
+        assert_eq!(scan["debits"], "3000");
+        assert_eq!(scan["credits"], "500");
+        assert_eq!(scan["first"], "2026-03-31");
+        assert_eq!(scan["last"], "2026-04-03");
+        assert_eq!(scan["rows"][0]["value_date"], "2026-04-01");
+        assert_eq!(scan["rows"][1]["row"], 7);
+        assert_eq!(scan["rows"].as_array().unwrap().len(), 3);
+        assert_eq!(proposal["clear_period"], true);
+        let token = proposal["preview_id"].as_str().unwrap();
+        let confirm = [
+            fields[0],
+            fields[1],
+            ("preview_id", token),
+            ("confirmed", "true"),
+        ];
+        issue(post(server, UPLOAD, csv, &fields), "confirmation", None);
+        issue(
+            post(server, UPLOAD, &csv[..csv.len() - 1], &confirm),
+            "confirmation",
+            None,
+        );
+        let mut changed = confirm;
+        changed[1] = ("layout", r#"{"header":4}"#);
+        issue(post(server, UPLOAD, csv, &changed), "confirmation", None);
+        assert_eq!(version(db), initial);
+        db.execute_batch("UPDATE ledger_account SET active=1 WHERE id=2")
+            .unwrap();
+        changed = confirm;
+        changed[0] = ("account", "2");
+        issue(post(server, UPLOAD, csv, &changed), "confirmation", None);
+        db.execute_batch("UPDATE ledger_account SET name='Otra' WHERE id=1")
+            .unwrap();
+        issue(post(server, UPLOAD, csv, &confirm), "confirmation", None);
+        assert_eq!(count(db, "ledger_importbatch"), 0);
+        db.execute_batch("UPDATE ledger_account SET name='Uno' WHERE id=1")
+            .unwrap();
+        let saved = post(server, UPLOAD, csv, &confirm);
+        assert_eq!(saved.status, 201, "{}", saved.json());
+        let actual: Vec<_> = db
+            .prepare("SELECT row_number,date,kind,amount FROM ledger_importrow ORDER BY row_number")
+            .unwrap()
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, u32>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?,
+                ))
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            actual,
+            vec![
+                (4, "2026-03-31".to_owned(), "expense".to_owned(), 10),
+                (7, "2026-04-01".to_owned(), "expense".to_owned(), 10),
+                (8, "2026-04-02".to_owned(), "expense".to_owned(), 10),
+                (9, "2026-04-03".to_owned(), "income".to_owned(), 5)
+            ]
+        );
+        assert_eq!(count(db, "ledger_transaction"), 0);
+        assert_eq!(
+            post(server, PREVIEW, csv, &fields).json()["clear_period"],
+            false
+        );
+    });
+}
+
+#[test]
+fn csv_layout_maps_custom_columns_revalidates_saved_profiles_and_explains_blocked_rows() {
+    with_ledger(|server, db| {
+        let a=b"Fecha;Concepto;Importe;Moneda\n31/03/2026;Compra;-4,32;EUR\n01/04/2026;Venta;3.21;EUR";
+        let b =
+            b"Signo|Texto|Fecha op|Moneda\n4,32|Compra|31/03/2026|EUR\n-3.21|Venta|01/04/2026|EUR";
+        let layout =
+            r#"{"delimiter":"|","fields":{"amount":0,"description":1,"date":2,"invert":true}}"#;
+        let scan = |csv: &[u8], layout: &str| {
+            post(
+                server,
+                PREVIEW,
+                csv,
+                &[("account", "1"), ("layout", layout)],
+            )
+            .json()
+        };
+        let original = scan(a, "{}");
+        let mapped = scan(b, layout);
+        assert_eq!(original["inspection"]["debits"], "432", "{original}");
+        assert_eq!(original["inspection"]["credits"], "321");
+        assert_eq!(original["inspection"]["rows"], mapped["inspection"]["rows"]);
+        assert_eq!(mapped["inspection"]["layout"]["fields"]["currency"], 3);
+        let mut bad = b.to_vec();
+        bad.extend_from_slice(b"\n10|Ok|01/04/2026|EUR\n11|X|01/04/2026|USD\n1|X|01/04/2026|GBP\n1.230|X|01/04/2026|EUR\n3|X|31/04/2026|EUR");
+        let issues = scan(&bad, layout);
+        assert_eq!(
+            issues["inspection"]["issues"],
+            json!({"amount":"7","currency":"5–6","date":"8"})
+        );
+        assert_eq!(issues["inspection"]["blocked"], 4);
+        assert_eq!(issues["inspection"]["row_count"], 7);
+        assert!(issues["preview_id"].is_null());
+        let dup = scan(a, r#"{"fields":{"date":0,"amount":2,"description":0}}"#);
+        assert_eq!(dup["inspection"]["mapped"], false);
+        assert!(dup["preview_id"].is_null());
+        let forced = scan(
+            a,
+            r#"{"fields":{"date":0,"amount":2,"description":1,"currency":2}}"#,
+        );
+        assert_eq!(forced["csv_issue"]["reason"], "headers");
+        let profile = submit(
+            server,
+            "POST",
+            "/api/import-profiles/",
+            &json!({
+                "name":"Detalle","delimiter":"|","amount_column":"Signo","date_column":"Fecha op",
+                "description_column":"Texto","date_format":"%d/%m/%Y"
+            }),
+        );
+        let id = profile.json()["profile"]["id"]
+            .as_i64()
+            .unwrap()
+            .to_string();
+        let profile_fields = [("account", "1"), ("layout", "{}"), ("profile", id.as_str())];
+        let saved = post(server, PREVIEW, b, &profile_fields).json();
+        assert_eq!(saved["inspection"]["credits"], "432", "{saved}");
+        db.execute(
+            "UPDATE ledger_importprofile SET date_format='%m/%d/%Y' WHERE id=?1",
+            [&id],
+        )
+        .unwrap();
+        let mut upload = profile_fields.to_vec();
+        upload.extend([
+            ("confirmed", "true"),
+            ("preview_id", saved["preview_id"].as_str().unwrap()),
+        ]);
+        issue(post(server, UPLOAD, b, &upload), "confirmation", None);
+        assert_eq!(count(db, "ledger_importrow"), 0);
+        assert_eq!(
+            post(
+                server,
+                UPLOAD,
+                b,
+                &[
+                    ("account", "1"),
+                    ("layout", layout),
+                    ("confirmed", "true"),
+                    ("preview_id", mapped["preview_id"].as_str().unwrap())
+                ]
+            )
+            .status,
+            201
+        );
+        assert_eq!(db.query_row("SELECT SUM(CASE WHEN kind='expense' THEN -round(amount*100) ELSE round(amount*100) END) FROM ledger_importrow",[],|r|r.get::<_,f64>(0)).unwrap(),-111.0);
+    });
+}

@@ -9,5 +9,6 @@ cents-storage.workspace = true
 chrono = { workspace = true, features = ["std"] }
 csv = "=1.4.0"
 rusqlite.workspace = true
+serde.workspace = true
 sha2.workspace = true
 unicode-casefold.workspace = true

@@ -66,9 +66,21 @@ transactions leave €1,134.73.** Sending January again should offer only
 possible duplicates. These samples describe formats without claiming support
 for a particular bank.
 
-If a record fails, check its number with the header counted as record 1.
-Correct the source and preview again. For other headers or separators choose
-**Choose another profile**. Keep non-euro amounts out of the ledger.
+Use **Adjust header and columns** to skip title lines and choose the
+separator, transaction date, description, currency and sign. The value
+date is for reference. The transaction date determines the ledger entry.
+These choices apply only to this file. You can also use **Preview CSV**
+with a saved profile or keep the direct upload to Review for familiar files.
+
+Row numbers indicate the first physical line of each record. Fix every
+blocked row before confirming. Totals include all rows beyond the sample,
+including possible duplicates that will need review. The file net is the
+sum of credits less debits.
+
+For a complete period without overlaps or pending transactions, you can
+check the statement balances. An opening balance of €25, €30 in debits and
+€5 in credits gives a closing balance of €0. The browser checks this sum
+locally. Neither balance is stored or applied to your account.
 
 ### Match your statement
 

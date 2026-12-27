@@ -162,6 +162,9 @@ pub fn preview(file: Option<(&str, &[u8])>) -> Result<Value, FormError> {
     }))
 }
 
+mod statement;
+pub use statement::statement;
+
 pub fn upload(
     db: &mut Connection,
     fields: &Map<String, Value>,

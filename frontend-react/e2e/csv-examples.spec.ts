@@ -137,7 +137,7 @@ for (const [locale, text, template, duplicate] of [
       const preview = await response;
       expect(preview.status()).toBe(200);
       expect(preview.headers()["cache-control"]).toContain("no-store");
-      expect((await preview.json()).template).toBe(template + "-v1");
+      expect((await preview.json()).inspection.layout.format).toBe(template + "-v1");
       const heading = dialog.getByRole("heading", {name: text[`review.eu.${template}`]});
       await expect(heading).toBeFocused();
       const sample = dialog.getByRole("region", {name: text[`review.eu.${template}`]});
@@ -249,4 +249,53 @@ test("a late currency error, cancellation and private preview save no CSV batch"
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   expect(await importState(page)).toEqual(before);
+});
+
+test("ajusta la cabecera y comprueba todo el extracto sin cambiar el saldo", async ({page}) => {
+  await page.setViewportSize({width: 360, height: 800});
+  const account = await createDestination(page, es, "Cuenta del extracto");
+  const dialog = await openUpload(page, es, true);
+  await dialog.locator('select[name="account"]').selectOption(String(account.id));
+  await dialog.getByRole("button", {name: es["review.eu.detect"]}).click();
+  const csv = [
+    "Extracto mensual", "Cuenta en euros", "Fecha valor;Importe;Concepto;Divisa;Fecha operación",
+    "01/04/2026;10,00;Compra;EUR;31/03/2026", "01/04/2026;10;Billete;EUR;01/04/2026", "",
+    "02/04/2026;10.00;Mercado;EUR;02/04/2026", "03/04/2026;-5;Reembolso;EUR;03/04/2026",
+  ].join("\r\n");
+  await dialog.locator('input[type="file"]').setInputFiles({name: "marzo.csv", mimeType: "text/csv", buffer: Buffer.from(csv)});
+  await dialog.getByRole("button", {name: es["review.eu.preview"]}).click();
+  await dialog.getByRole("button", {name: "Usar la fila 3 como cabecera"}).click();
+  const consent = dialog.getByRole("checkbox", {name: es["review.eu.confirm"]});
+  await consent.check();
+  await dialog.getByRole("button", {name: es["review.eu.columns"]}).click();
+  const columns = page.getByRole("dialog", {name: es["review.eu.columns"]});
+  await expect(columns.getByLabel(es["review.eu.header"])).toHaveValue("3");
+  await columns.getByRole("combobox", {name: es["review.eu.sign"], exact: true}).selectOption("invert");
+  await expect(columns.getByText("Neto del archivo").locator("..")).toContainText("-25,00");
+  await columns.getByRole("button", {name: es["review.eu.preview"]}).click();
+  await expect(consent).not.toBeChecked();
+  const region = dialog.getByRole("region", {name: es["review.eu.es"]});
+  await expect(region).toContainText("4 válidas · 0 bloqueadas · 3 omitidas");
+  await expect(region).toContainText("Líneas en blanco omitidas · 6");
+  await expect(region.locator("time").first()).toHaveAttribute("datetime", "2026-03-31");
+  await expect(region.locator("time").nth(1)).toHaveAttribute("datetime", "2026-04-01");
+  await region.getByRole("button", {name: es["review.eu.check"]}).click();
+  const check = page.getByRole("dialog", {name: es["review.eu.check"]});
+  await check.getByLabel("Saldo inicial").fill("25");
+  await check.getByLabel("Saldo final").fill("0");
+  await check.getByLabel(es["review.eu.complete"]).check();
+  await expect(check).toContainText(es["review.eu.balanced"]);
+  expect(await check.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await check.getByRole("button", {name: es["review.eu.preview"]}).click();
+  await expect(region).toContainText(es["review.eu.balanced"]);
+  await consent.check();
+  const saved = page.waitForResponse(response => response.url().endsWith("/api/imports/upload/"));
+  await dialog.getByRole("button", {name: es["review.eu.save"]}).click();
+  const {batch} = await (await saved).json();
+  expect(batch).toMatchObject({account: {id: account.id}, profile: null, pending_count: 4});
+  const rows = await page.request.get("/api/imports/" + batch.id + "/rows/?status=pending");
+  expect((await rows.json()).results.map((r: {row_number: number; kind: string; amount: number}) =>
+    [r.row_number, r.kind, r.amount])).toEqual([[4, "expense", 10], [5, "expense", 10], [7, "expense", 10], [8, "income", 5]]);
+  const accounts = await page.request.get("/api/bootstrap/", {headers: {Prefer: 'include="overview"'}});
+  expect((await accounts.json()).accounts.find((a: {id: number}) => a.id === account.id)).toMatchObject({balance: 0});
 });
