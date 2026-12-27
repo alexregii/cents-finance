@@ -149,6 +149,8 @@ describe("dashboard architecture", () => {
       }} />;
       const view = render(panel("2026-07-22"));
       expect(screen.queryByText(/Saldo sin confirmar/)).toBeNull();
+      // Two seconds behind the bank sync clock still means today's movements arrived.
+      clock.mockReturnValue(Date.parse("2026-07-14T12:09:58+02:00"));
       view.rerender(panel("2026-07-21"));
       const link = screen.getByRole("link", {name: "Principal · Saldo sin confirmar · Vencimiento el 21/07/2026"});
       expect(link).toHaveAttribute("href", "/?tab=accounts&account=2");

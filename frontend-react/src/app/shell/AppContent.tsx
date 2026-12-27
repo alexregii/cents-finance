@@ -35,14 +35,20 @@ export function AppContent({bootstrapState, runtime}: {
   const {t: tr} = useI18n();
   const {bootstrap, error, reload, reportError, clearError} = bootstrapState;
   const cachedTabs = runtime?.cachedTabs ?? [];
-  const handleTransactionIntent = (event: MouseEvent<HTMLElement>) => {
+  const handleAppLink = (event: MouseEvent<HTMLElement>) => {
     if (!runtime || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
     const link = target.closest<HTMLAnchorElement>("a[href]");
-    if (!link || link.target || link.hasAttribute("download") || !isTransactionIntentHref(link.href)) return;
-    event.preventDefault();
-    runtime.openTransactionIntent(link.href);
+    if (!link || link.target || link.hasAttribute("download")) return;
+    const search = new URLSearchParams(link.search);
+    if (link.origin === location.origin && link.pathname === "/" && search.get("tab") === "accounts") {
+      event.preventDefault();
+      runtime.navigate("accounts", {search, hash: link.hash});
+    } else if (isTransactionIntentHref(link.href)) {
+      event.preventDefault();
+      runtime.openTransactionIntent(link.href);
+    }
   };
   const refresh = async (): Promise<void> => {
     clearError();
@@ -54,7 +60,7 @@ export function AppContent({bootstrapState, runtime}: {
     }
   };
   return (
-    <main id="main-content" className="app-shell" tabIndex={-1} onClickCapture={handleTransactionIntent}>
+    <main id="main-content" className="app-shell" tabIndex={-1} onClickCapture={handleAppLink}>
       {error && !bootstrap ? <ErrorBanner message={error} /> : null}
       {!bootstrap ? (
         error ? (

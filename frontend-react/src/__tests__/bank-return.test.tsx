@@ -268,6 +268,22 @@ describe("A new bank consent with manual accounts", () => {
     expect(props.refresh).toHaveBeenCalledOnce();
   });
 
+  it("keeps the cancellation result after creating an account and refreshing the choice", async () => {
+    vi.spyOn(accountsApi, "createAccount").mockResolvedValue({ok: true, account: {...account, id: 8}});
+    vi.spyOn(accountsApi, "chooseBankAccounts").mockResolvedValue({ok: true, revoked: false});
+    const view = render(<AccountsView {...props} bankChoice={choice} />);
+    fireEvent.click(screen.getByRole("button", {name: "Añadir cuenta"}));
+    const input = await screen.findByLabelText("Nombre");
+    fireEvent.change(input, {target: {value: "Nueva"}});
+    fireEvent.submit(input.closest("form")!);
+    expect(await screen.findByText("Cuenta creada.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", {name: "Cancelar"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Comprueba en tu banco");
+    view.rerender(<AccountsView {...props} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Comprueba en tu banco");
+    expect(screen.queryByText("Cuenta creada.")).toBeNull();
+  });
+
   it("can cancel before selecting anything and reports an unconfirmed revocation", async () => {
     const confirm = vi.spyOn(accountsApi, "chooseBankAccounts").mockResolvedValue({ok: true, revoked: false});
     const refresh = vi.fn().mockRejectedValue(new Error("offline"));

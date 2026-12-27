@@ -1149,8 +1149,11 @@ test("Inicio conduce al saldo sin confirmar de la cuenta que vence sin forzar ot
   const notice = page.getByRole("link", {name: /Cuenta diaria E2E · Saldo sin confirmar · Vencimiento/});
   await expect(notice).toBeVisible();
   expect(await notice.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  page.on("request", request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) requests.push(request.url());
+  });
   await notice.click();
-  await expect(page).toHaveURL(/tab=accounts&account=1/);
+  await expect(page).toHaveURL(url => url.searchParams.get("tab") === "accounts" && url.searchParams.get("account") === "1");
   const panel = page.locator(".account-detail-bank");
   await expect(panel.getByText("Último intento de sincronización")).toBeVisible();
   await expect(panel.getByText("Última consulta de movimientos")).toBeVisible();

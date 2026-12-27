@@ -23,7 +23,7 @@ export function bankGap(account: Account, connection: Connection, now = Date.now
   if (connection.status === "needs_reconnect") return "accounts.needsReconnect";
   if (connection.last_error || connection.sync_status !== "idle") return "accounts.syncFailed";
   const age = now - Date.parse(connection.last_synced_at);
-  if (!(age >= 0 && age < 23 * 3600000) || !link.last_transaction_date
+  if (!(age >= -5 * 60_000 && age < 23 * 3600000) || !link.last_transaction_date
     || link.last_transaction_date < (connection.last_attempt_at ?? "").slice(0, 10)) return "accounts.checkMovements";
   if (!balanceFromAttempt(link, connection)) return "accounts.unconfirmedBalance";
 }

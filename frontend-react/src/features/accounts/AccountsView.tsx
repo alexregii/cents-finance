@@ -102,7 +102,8 @@ export function AccountsView({
   const hasCsvReview = Boolean(pendingCsvReviewCount);
   const openCsvImport = () => onOpenReview(new URLSearchParams({focus: "csv-import"}));
   const addAccount = (event: MouseEvent<HTMLButtonElement>) => {event.currentTarget.focus({preventScroll: true}); editor.open();};
-  const bankReturn = (!notice.message || bankChoice) && <BankReturnNotice bank={bank} choice={bankChoice} refresh={refresh}
+  const bankReturn = (!notice.message || bankChoice) && <BankReturnNotice bank={bank} choice={bankChoice}
+    refresh={() => {setStatus(""); return refresh();}}
     onAddAccount={!activeAccounts.length && !selectedAccountId ? addAccount : undefined}
     connections={selectedAccountId ? [] : connections} onImport={openCsvImport} onReview={() => {
       if (!selectedAccountId) return focusConnections();
