@@ -1,5 +1,5 @@
 import {useLayoutEffect, useRef, useState} from "react";
-import {areAmountsPrivate, displayEuroCents} from "../../format";
+import {areAmountsPrivate, displayEuroCents, euroSuffix} from "../../format";
 import {useI18n, type MessageKey} from "../../shared/i18n/catalog";
 import type {CsvImportPreview, ImportProfile} from "../../shared/model/imports";
 import {TextButton} from "../../ui/controls/Button";
@@ -30,7 +30,10 @@ export function validPreview(preview: CsvImportPreview) {
 }
 
 function balance(raw: string) {
-  const value = raw.trim().replace(/[\u00a0\u202f]/g, " ").replace(/^(?:€\s*)|(?:\s*€)$/u, "");
+  const currency = euroSuffix.trim();
+  const text = raw.trim().replace(/[\u00a0\u202f]/g, " ");
+  const value = text.startsWith(currency) ? text.slice(currency.length).trimStart()
+    : text.endsWith(currency) ? text.slice(0, -currency.length).trimEnd() : text;
   const sign = value.startsWith("-") ? -1n : 1n;
   const number = value.replace(/^[+-]\s*/, "");
   // A single punctuation mark with three trailing digits is ambiguous.
