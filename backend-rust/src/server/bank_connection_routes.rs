@@ -97,7 +97,7 @@ fn reconnect(input: RouteInput<'_>) -> HttpResponse {
             Ok(value) => value,
             Err(message) => return failure(400, message),
         };
-        match authorization_url(bank, &payload, host.as_deref()) {
+        match authorization_url(bank, &payload, host.as_deref(), None) {
             Ok(url) => bank_response(db, connection, 200, json!({"ok":true,"url":url})),
             Err(response) => response,
         }

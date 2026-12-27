@@ -1,8 +1,12 @@
-import {type MouseEventHandler, useLayoutEffect, useRef, useState} from "react";
+import {type MouseEventHandler, useEffect, useEffectEvent, useLayoutEffect, useRef, useState} from "react";
 import {FileUp, Loader2, RefreshCw} from "lucide-react";
 import {canSyncConnection} from "../../shared/adapters/bankConnection";
 import {useI18n} from "../../shared/i18n/catalog";
-import type {Connection} from "../../shared/model/accounts";
+import type {BankChoice, Connection} from "../../shared/model/accounts";
+import {ApiError} from "../../shared/api/client";
+import {useAsyncAction} from "../../shared/hooks/useAsyncAction";
+import {FormField, Select} from "../../ui/controls/FormField";
+import {accountsApi} from "./api";
 import {Button, TextButton} from "../../ui/controls/Button";
 import {connectionNeedsReconnect} from "./connectionStatus";
 import type {useBankConnectionSync} from "./useBankConnectionSync";
@@ -28,7 +32,7 @@ function readCounts(params: URLSearchParams) {
 }
 
 type BankReturn = {
-  result: "connected" | "reconnected" | typeof failures[number];
+  result: "connected" | "reconnected" | "closed" | "checkPermission" | typeof failures[number];
   counts?: ReturnType<typeof readCounts>;
 };
 
@@ -43,6 +47,7 @@ function readBankReturn(): BankReturn | undefined {
   if ((notice === "connected" || notice === "reconnected") && (legacy || result === notice)) {
     return {result: notice, counts: legacy ? undefined : readCounts(params)};
   }
+  if (notice === "choose" && result === notice) return {result: "closed"};
   if (notice === "error") {
     if (legacy && single(params, "bank_message") === legacyQueueFailure) return {result: "queue_failed"};
     return {result: failures.find(code => code === result) ?? "failed"};
@@ -58,7 +63,9 @@ function clearBankReturn() {
   window.history.replaceState(window.history.state, "", url);
 }
 
-export function BankReturnNotice({connections, bank, onReview, onImport, onAddAccount}: {
+export function BankReturnNotice({connections, bank, onReview, onImport, onAddAccount, choice, refresh}: {
+  choice?: BankChoice;
+  refresh: () => Promise<void>;
   connections: Connection[];
   bank: ReturnType<typeof useBankConnectionSync>;
   onReview: () => void;
@@ -66,12 +73,19 @@ export function BankReturnNotice({connections, bank, onReview, onImport, onAddAc
   onAddAccount?: MouseEventHandler<HTMLButtonElement>;
 }) {
   const {t} = useI18n();
-  const [outcome] = useState(readBankReturn);
+  const [outcome, setOutcome] = useState(readBankReturn);
+  const [consumed, setConsumed] = useState("");
+  const active = choice && consumed !== choice.token;
   const message = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     clearBankReturn();
     message.current?.focus();
-  }, []);
+  }, [outcome, active]);
+  if (active) return <ChooseAccounts key={choice.token} choice={choice} onFinish={result => {
+    setConsumed(choice.token);
+    setOutcome(result);
+    void refresh().catch(() => setOutcome({result: "closed"}));
+  }} />;
   if (!outcome) return null;
   const {result, counts} = outcome;
   const success = result === "connected" || result === "reconnected";
@@ -105,4 +119,67 @@ export function BankReturnNotice({connections, bank, onReview, onImport, onAddAc
       {missing && <Button variant="secondary" onClick={onImport}><FileUp aria-hidden="true" />{t("accounts.return.csv")}</Button>}
     </div>
   </div>;
+}
+
+function ChooseAccounts({choice, onFinish}: {choice: BankChoice; onFinish: (result: BankReturn) => void}) {
+  const {t} = useI18n();
+  const [selected, setSelected] = useState(() => choice.remote.map(() => ""));
+  const [pending, run, isPending] = useAsyncAction();
+  const [uncertain, setUncertain] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  const expire = useEffectEvent(() => {
+    if (!isPending()) onFinish({result: "closed"});
+  });
+  useLayoutEffect(() => title.current?.focus(), []);
+  useEffect(() => {
+    const timer = window.setTimeout(expire, (choice.expires_in + 1) * 1000);
+    return () => clearTimeout(timer);
+  }, [choice.expires_in]);
+  const ready = selected.every(Boolean);
+  const submit = (cancel: boolean) => run(async () => {
+    if (!cancel && !ready) return;
+    try {
+      const result = await accountsApi.chooseBankAccounts(choice.token, cancel
+        ? {cancel: true} : {targets: selected.map(value => value === "new" ? null : Number(value))});
+      if (result?.ok !== true) throw new Error();
+      if (cancel) return onFinish({result: result.revoked ? "cancelled" : "checkPermission"});
+      const {skipped_currency: currency, skipped_other: other} = choice;
+      const linked = choice.remote.length;
+      if (result.linked !== linked) throw new Error();
+      onFinish({result: "connected", counts: {linked, currency, other, total: linked + currency + other}});
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.code === "bank_queue_failed") return onFinish({result: "queue_failed"});
+      if (reason instanceof ApiError && reason.status === 409) return onFinish({result: "closed"});
+      setUncertain(true);
+    }
+  });
+
+  return <section className="panel accounts-return" aria-labelledby="bank-choice-title">
+    <h2 tabIndex={-1} ref={title} id="bank-choice-title">{t("accounts.choice.title", {bank: choice.bank})}</h2>
+    <p>{t("accounts.choice.hint")}</p>
+    {choice.skipped_currency > 0 && <p>{t("accounts.return.skippedCurrency", {count: choice.skipped_currency})}</p>}
+    {choice.skipped_other > 0 && <p>{t("accounts.return.skippedOther", {count: choice.skipped_other})}</p>}
+    {choice.remote.some(a => !a.can_link) && <p>{t("accounts.choice.ambiguous")}</p>}
+    <form className="entry-form top-gap" onSubmit={event => {event.preventDefault(); void submit(false);}}>
+      {choice.remote.map(({name, ending, can_link}, i) =>
+        <FormField key={i} label={ending ? `${name} · •••• ${ending}` : name} fullWidth>
+          <Select required disabled={pending} value={selected[i]} onChange={event => {
+            const next = event.target.value;
+            setSelected(values => values.map((value, j) => i === j ? next : value));
+          }}>
+            <option value="">{t("accounts.choice.select")}</option>
+            <option value="new">{t("accounts.choice.new")}</option>
+            {can_link && choice.local.map(({id, name}) =>
+              <option key={id} value={id} disabled={selected[i] !== String(id) && selected.includes(String(id))}>{name}</option>)}
+          </Select>
+        </FormField>)}
+      {uncertain && <p className="full" role="alert">{t("accounts.choice.uncertain")}</p>}
+      <div className="inline-actions full">
+        <Button type="submit" variant="primary" disabled={!ready} aria-disabled={pending || undefined} aria-busy={pending || undefined}>
+          {t("accounts.choice.confirm")}
+        </Button>
+        <TextButton type="button" aria-disabled={pending || undefined} onClick={() => void submit(true)}>{t("common.cancel")}</TextButton>
+      </div>
+    </form>
+  </section>;
 }

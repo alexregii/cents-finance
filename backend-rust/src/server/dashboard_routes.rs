@@ -53,17 +53,23 @@ fn bootstrap(input: RouteInput<'_>) -> HttpResponse {
     }
     let context = input.context;
     let configured = bank_sync::BankingConfig::configured();
+    let banking = configured && bank_sync::personal::permitted(input.connection);
     let result = dashboard::bootstrap_with_overview(
         input.connection,
         user_id(context),
         Utc::now(),
-        configured && bank_sync::personal::permitted(input.connection),
+        banking,
         super::http::prefers(input.request, r#"include="overview""#),
     );
     respond(
         context,
         result.map(|mut payload| {
             payload["csrf_token"] = json!(context.csrf_form_token);
+            if banking
+                && let Some(choice) = super::bank_connect_routes::pending_choice(user_id(context))
+            {
+                payload["bank_choice"] = choice;
+            }
             if !configured
                 && bank_sync::personal::directory().is_some()
                 && super::auth_routes::owner_password(&input).is_some()

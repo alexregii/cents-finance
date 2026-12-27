@@ -78,6 +78,11 @@ export function discardPayload(path: string) {
 
 export function savePayload(path: string, payload: unknown) {
   responses.delete(path);
+  // A consent is single-use. An offline copy must never offer it again.
+  if (path === "/api/bootstrap/" && payload && typeof payload === "object" && "bank_choice" in payload) {
+    const {bank_choice: _choice, ...snapshot} = payload;
+    payload = snapshot;
+  }
   const raw = JSON.stringify({payload, cachedAt: new Date().toISOString()});
   if (raw.length > 1_000_000) return;
   if (responses.size >= maxEntries) responses.delete(responses.keys().next().value!);

@@ -12,6 +12,10 @@ export const accountsApi = {
     request<{ok: true}>(setupPath, {method: "POST", body: jsonBody({action: "activate", ...input})}),
   bankConnectOptions: (country: string, signal: AbortSignal) =>
     request<BankDirectory>(`/api/bank-connect/${country ? `?country=${encodeURIComponent(country)}` : ""}`, {signal, cache: "no-store"}),
+  chooseBankAccounts: (token: string, action: {targets: (number | null)[]} | {cancel: true}) =>
+    request<{ok: true; revoked?: boolean; linked?: number}>("/api/bank-connections/choose/", {
+      method: "POST", body: jsonBody({token, ...action}), invalidateOnFailure: true,
+    }),
   startBankConnect: (input: {bank_name: string; bank_country: string; return_to?: string}) =>
     request<{ok: true; url: string}>("/api/bank-connect/", {method: "POST", body: jsonBody(input)}),
   reconnectBank: (id: number, return_to?: string) =>

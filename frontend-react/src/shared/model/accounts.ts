@@ -1,3 +1,13 @@
+export interface BankChoice {
+  token: string;
+  bank: string;
+  expires_in: number;
+  remote: {name: string; ending: string; can_link: boolean}[];
+  local: {id: number; name: string}[];
+  skipped_currency: number;
+  skipped_other: number;
+}
+
 export interface Account {
   id: number;
   name: string;

@@ -729,3 +729,115 @@ fn live_directory_and_consent_are_checked_on_connect_and_renewal() {
         mock.join().unwrap();
     });
 }
+
+#[test]
+fn pending_links_are_private_single_use_and_never_enqueued_on_cancel() {
+    with_connection(|database, db| {
+        db.execute_batch(
+            "INSERT INTO ledger_account (id,name,kind,opening_balance,active,color,created_at)
+            VALUES (2,'Banco diaria','checking',150,1,'#111111','2020-01-01')",
+        )
+        .unwrap();
+        let (browser, provider) = simulated_provider(database);
+        let mock = std::thread::spawn(move || {
+            let request = || {
+                provider
+                    .recv_timeout(std::time::Duration::from_secs(8))
+                    .unwrap()
+                    .unwrap()
+            };
+            for id in ["cancelled", "accepted"] {
+                let exchange = request();
+                assert_eq!(exchange.url(), "/sessions");
+                let issued = json!({"session_id":format!("sensitive-{id}"),"accounts":[
+                    {"uid":"sensitive-checking","currency":"EUR","name":"Diaria","account_id":{"iban":"ES00 0000 1234"}},
+                    {"uid":"sensitive-savings","currency":"EUR","name":"Ahorro","identification_hash":"sensitive-hash"}]});
+                exchange
+                    .respond(tiny_http::Response::from_string(issued.to_string()))
+                    .unwrap();
+                if id == "cancelled" {
+                    let revoke = request();
+                    assert_eq!(revoke.method(), &tiny_http::Method::Delete);
+                    assert_eq!(revoke.url(), "/sessions/sensitive-cancelled");
+                    revoke
+                        .respond(tiny_http::Response::from_string("{}"))
+                        .unwrap();
+                }
+            }
+        });
+        let preview = || {
+            let response = browser
+                .server
+                .exchange("GET", "/api/bootstrap/", None, &[], None, None);
+            assert_eq!(response.status, 200);
+            response.json()["bank_choice"].clone()
+        };
+        let open = || {
+            let url = browser.callback(
+                &json!({"name":"Banco","country":"ES","next_url":RETURN_TO}),
+                "&code=code",
+            );
+            assert!(url.contains("bank_notice=choose") && !url.contains("bank_linked"));
+            let offer = preview();
+            assert!(offer["token"].is_string());
+            assert!(!url.contains(offer["token"].as_str().unwrap()));
+            assert!(
+                !offer.to_string().contains("sensitive") && !offer.to_string().contains("ES00")
+            );
+            assert_eq!(offer["local"], json!([{"id":2,"name":"Banco diaria"}]));
+            assert_eq!(offer["remote"][0]["name"], "Ahorro");
+            assert_eq!(offer["remote"][1]["ending"], "1234");
+            assert!(db.query_row("SELECT (SELECT count(*) FROM ledger_account)=2
+                AND (SELECT count(*) FROM ledger_bankconnection)=1 AND (SELECT count(*) FROM ledger_banksyncrun)=0",[],|row| row.get::<_,bool>(0)).unwrap());
+            offer["token"].clone()
+        };
+        let path = "/api/bank-connections/choose/";
+        let post = |body: Value| browser.post(path, body.to_string().as_bytes());
+        let first = open();
+        let cancel = post(json!({"token":first,"cancel":true}));
+        assert_eq!(cancel.json(), json!({"ok":true,"revoked":true}));
+        assert!(preview().is_null());
+        let token = open();
+        assert_ne!(token, first);
+        assert_eq!(post(json!({"token":first,"targets":[null,2]})).status, 409);
+        for targets in [
+            json!([2]),
+            json!([2, 2]),
+            json!([1, 2]),
+            json!(["2", null]),
+            json!([true, 2]),
+        ] {
+            assert_eq!(post(json!({"token":token,"targets":targets})).status, 400);
+        }
+        let confirm = json!({"token":token,"targets":[null,2]});
+        assert_eq!(
+            browser
+                .server
+                .exchange(
+                    "POST",
+                    path,
+                    Some("application/json"),
+                    confirm.to_string().as_bytes(),
+                    None,
+                    None
+                )
+                .status,
+            403
+        );
+        assert_eq!(preview()["token"], token);
+        assert_eq!(post(confirm.clone()).json()["linked"], 2);
+        assert_eq!(post(confirm).status, 409);
+        assert!(preview().is_null());
+        assert!(
+            db.query_row(
+                "SELECT a.opening_balance=150 AND b.remote_uid='sensitive-checking'
+            AND (SELECT count(*) FROM ledger_banksyncrun)=1
+            FROM ledger_account a JOIN ledger_bankaccount b ON b.account_id=a.id WHERE a.id=2",
+                [],
+                |row| row.get::<_, bool>(0)
+            )
+            .unwrap()
+        );
+        mock.join().unwrap();
+    })
+}

@@ -1126,3 +1126,160 @@ fn only_a_worker_eligible_to_take_a_queued_job_can_delay_disconnection() {
     assert_eq!(retired.status, "failed");
     assert_eq!(retired.error, bank_sync::CANCELLED_ERROR);
 }
+
+fn manual_ledger() -> Connection {
+    let mut db = Connection::open_in_memory().unwrap();
+    setup(&mut db);
+    db.execute_batch(
+        "INSERT INTO ledger_account (id,name,kind,opening_balance,active,color,created_at)
+        VALUES (10,'Banco diaria','checking',150,1,'#111111','2020-01-01'),
+               (11,'Reserva','savings',30,1,'#111111','2020-01-01'),
+               (12,'Banco antigua','checking',42,0,'#111111','2020-01-01')",
+    )
+    .unwrap();
+    db
+}
+
+fn start_choice(db: &mut Connection, issued: Value) -> authorization::AccountChoice {
+    let mut api = Sessions {
+        issued: Some(issued),
+        ..Default::default()
+    };
+    let mut pending = None;
+    let (result, _) = authorization::complete_or_choose(
+        db,
+        &json!({"name":"Banco","country":"ES"}),
+        Some("confirmation"),
+        || Ok(&mut api),
+        |_, _, choice| {
+            let counts = choice.counts();
+            pending = Some(choice);
+            Ok((Authorized::Choosing, counts))
+        },
+    )
+    .unwrap();
+    assert_eq!(result, Authorized::Choosing);
+    assert!(api.revoked.is_empty());
+    assert_eq!(
+        scalar::<i64>(db, "SELECT count(*) FROM ledger_bankconnection"),
+        1
+    );
+    assert_eq!(
+        scalar::<i64>(db, "SELECT count(*) FROM ledger_banksyncrun"),
+        0
+    );
+    pending.unwrap()
+}
+
+#[test]
+fn explicit_link_is_order_independent_and_preserves_the_manual_balance() {
+    let mut rows = vec![
+        json!({"uid":"remote-a","currency":"EUR","name":"Diaria","account_id":{"iban":"ES12 0000 1234"}}),
+        json!({"uid":"remote-b","currency":"EUR","name":"Ahorro","identification_hash":"opaque"}),
+        json!({"uid":"ignored","currency":"USD"}),
+    ];
+    for targets in [[None, Some(10)], [Some(11), Some(10)]] {
+        for _ in 0..2 {
+            rows.reverse();
+            let mut db = manual_ledger();
+            let choice = start_choice(&mut db, json!({"session_id":"sorted", "accounts":rows}));
+            assert_eq!(
+                choice.preview(),
+                json!({
+                    "bank":"Banco",
+                    "remote":[{"name":"Ahorro","ending":"","can_link":true},{"name":"Diaria","ending":"1234","can_link":true}],
+                    "local":[{"id":10,"name":"Banco diaria"},{"id":11,"name":"Reserva"}],
+                    "skipped_currency":1, "skipped_other":0
+                })
+            );
+            assert!(!choice.accepts(&[Some(10)]));
+            for invalid in [10, 1, 12, 1000] {
+                assert!(!choice.accepts(&[Some(invalid), Some(10)]));
+            }
+            let mut api = Sessions::default();
+            let (outcome, counts) = choice.confirm(&mut db, &mut &mut api, &targets).unwrap();
+            assert_eq!((outcome, counts.linked), (Authorized::Connected, 2));
+            assert!(scalar::<bool>(
+                &db,
+                "SELECT a.id=10 AND a.opening_balance=150 FROM ledger_account a
+                JOIN ledger_bankaccount b ON b.account_id=a.id WHERE b.remote_uid='remote-a'"
+            ));
+            assert_eq!(
+                scalar::<i64>(
+                    &db,
+                    "SELECT account_id FROM ledger_bankaccount WHERE remote_uid='remote-b'"
+                ),
+                targets[0].unwrap_or(13)
+            );
+            assert_eq!(
+                scalar::<i64>(
+                    &db,
+                    "SELECT count(*) FROM ledger_banksyncrun WHERE status='queued'"
+                ),
+                1
+            );
+            assert!(api.revoked.is_empty());
+        }
+    }
+}
+
+#[test]
+fn changed_or_taken_destinations_abort_the_whole_consent() {
+    for change in [
+        "UPDATE ledger_account SET active=0 WHERE id=10",
+        "UPDATE ledger_account SET name='Otra' WHERE id=10",
+        "UPDATE ledger_account SET created_at='2024-06-07' WHERE id=10",
+        "UPDATE ledger_bankaccount SET account_id=10 WHERE account_id=1",
+    ] {
+        let mut db = manual_ledger();
+        let choice = start_choice(
+            &mut db,
+            json!({"session_id":"stale-selector","accounts":[
+            {"uid":"x1","currency":"EUR","name":"Primera"},{"uid":"x2","currency":"EUR","name":"Segunda"}]}),
+        );
+        db.execute_batch(change).unwrap();
+        let mut api = Sessions::default();
+        assert_eq!(
+            choice
+                .confirm(&mut db, &mut &mut api, &[None, Some(10)])
+                .unwrap_err()
+                .0,
+            Reason::Changed
+        );
+        assert_eq!(api.revoked, ["stale-selector"]);
+        assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM ledger_account"), 4);
+        assert_eq!(
+            scalar::<i64>(&db, "SELECT count(*) FROM ledger_bankconnection"),
+            1
+        );
+        assert_eq!(
+            scalar::<i64>(&db, "SELECT count(*) FROM ledger_banksyncrun"),
+            0
+        );
+    }
+}
+
+#[test]
+fn indistinguishable_destinations_cannot_be_guessed_and_expired_consent_is_revoked() {
+    let mut db = manual_ledger();
+    let choice = start_choice(
+        &mut db,
+        json!({"session_id":"ambiguous","access":{"valid_until":"2001-02-03T10:00:00Z"},
+        "accounts":[{"uid":"r1","currency":"EUR","name":"Cuenta"},{"uid":"r2","currency":"EUR","name":" cuenta "}]}),
+    );
+    assert!(!choice.accepts(&[None, Some(10)]));
+    assert!(choice.accepts(&[None, None]));
+    let mut api = Sessions::default();
+    assert_eq!(
+        choice
+            .confirm(&mut db, &mut &mut api, &[None, None])
+            .unwrap_err()
+            .0,
+        Reason::Changed
+    );
+    assert_eq!(api.revoked, ["ambiguous"]);
+    assert_eq!(
+        scalar::<i64>(&db, "SELECT count(*) FROM ledger_banksyncrun"),
+        0
+    );
+}

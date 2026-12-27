@@ -10,6 +10,7 @@
 /api/auth/setup/	json:public@1048576	POST:public+csrf@1048576	POST
 /api/bank-connect/	html:auth+csrf@1048576	GET:auth+csrf@1048576	POST:auth+csrf@1048576	GET, POST
 /api/bank-connect/setup/	json:public@1048576	GET:auth+csrf@1048576	POST:auth+csrf@1048576	GET, POST
+/api/bank-connections/choose/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
 /api/bank-connections/sync/auto/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
 /api/bank-connections/{pk}/disconnect/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
 /api/bank-connections/{pk}/reconnect/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST

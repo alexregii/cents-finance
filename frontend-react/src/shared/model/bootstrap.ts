@@ -1,4 +1,4 @@
-import type {Account, Connection} from "./accounts";
+import type {Account, BankChoice, Connection} from "./accounts";
 import type {Category} from "./categories";
 import type {Choice} from "./common";
 import type {DashboardData, DashboardPreferences} from "./dashboard";
@@ -26,6 +26,7 @@ export interface DashboardActivation {
 
 export interface BootstrapPayload {
   can_setup_bank?: boolean;
+  bank_choice?: BankChoice;
   csrf_token: string;
   metrics: Metrics;
   monthly_report?: {period: "custom"; basis: "all"; date_from: string; date_to: string};

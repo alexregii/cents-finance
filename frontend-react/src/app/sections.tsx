@@ -99,6 +99,7 @@ export const sectionDefinitions: readonly SectionDefinition[] = [
         connections={bootstrap.connections}
         bankingConfigured={bootstrap.review.has_banking_configured}
         canSetupBank={bootstrap.can_setup_bank}
+        bankChoice={bootstrap.bank_choice}
         totalBalance={bootstrap.metrics.total_balance}
         pendingBankReviewCount={bootstrap.review.bank_pending_count}
         pendingCsvReviewCount={bootstrap.review.csv_pending_count}

@@ -2,7 +2,7 @@
 //! The caller owns the signature, callback parameters and return URL.
 
 use super::{
-    CHANGED, ConnectionError, SessionApi, StoredSession, create_with_counts, same_name,
+    CHANGED, ConnectionError, NewConnection, SessionApi, StoredSession, same_name,
     session_assigned, sqlite_timestamp,
 };
 use crate::{ClientError, QueueError, Start, retry_write, start_sync};
@@ -126,6 +126,7 @@ impl<'a> Authorization<'a> {
 pub enum Authorized {
     Connected,
     Reconnected,
+    Choosing,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,7 +149,7 @@ pub enum Reason {
     QueueFailed,
 }
 
-/// Only a committed authorization with a queued sync carries account counts.
+/// While choosing, counts describe the offer. No account is linked or queued yet.
 pub type Completion = Result<(Authorized, AccountCounts), (Reason, &'static str)>;
 
 // The HTTP server is the sole callback receiver for this ledger. Track each
@@ -239,6 +240,20 @@ pub fn complete_detailed<A: SessionApi>(
     code: Option<&str>,
     client: impl FnOnce() -> Result<A, ClientError>,
 ) -> Completion {
+    complete_or_choose(db, state, code, client, |db, client, choice| {
+        // Noninteractive callers can only create separate accounts.
+        let targets = vec![None; choice.connection.accounts.len()];
+        choice.confirm(db, client, &targets)
+    })
+}
+
+pub fn complete_or_choose<A: SessionApi>(
+    db: &mut Connection,
+    state: &Value,
+    code: Option<&str>,
+    client: impl FnOnce() -> Result<A, ClientError>,
+    choose: impl FnOnce(&mut Connection, &mut A, AccountChoice) -> Completion,
+) -> Completion {
     let failed = (Reason::Failed, CONNECTION_FAILURE);
     let code = code.filter(|code| !code.trim().is_empty()).ok_or(failed)?;
     // A legacy renewal without a revision cannot prove which session it replaces.
@@ -293,13 +308,119 @@ pub fn complete_detailed<A: SessionApi>(
             ));
         }
         Some((id, previous)) => previous.replace(db, id, &session, |id| client.history(id).ok()),
-        None => create_with_counts(
-            db,
-            &session,
-            state["name"].as_str().unwrap_or("Banco"),
-            state["country"].as_str().unwrap_or(DEFAULT_COUNTRY),
-        ),
+        None => {
+            let new = NewConnection::prepare(
+                db,
+                &session,
+                state["name"].as_str().unwrap_or("Banco"),
+                state["country"].as_str().unwrap_or(DEFAULT_COUNTRY),
+            );
+            match new {
+                Ok(new) if new.candidates.is_empty() => {
+                    new.save(db, &vec![None; new.accounts.len()])
+                }
+                Ok(mut connection) => match connection.check(db) {
+                    Ok(()) => {
+                        let mut labels = BTreeSet::new();
+                        let mut ambiguous = BTreeSet::new();
+                        for a in &mut connection.accounts {
+                            a.name = super::normalize_description(&a.name);
+                            let label = (a.name.to_lowercase(), a.ending.clone());
+                            if !labels.insert(label.clone()) {
+                                ambiguous.insert(label);
+                            }
+                        }
+                        for a in &mut connection.accounts {
+                            a.can_link =
+                                !ambiguous.contains(&(a.name.to_lowercase(), a.ending.clone()));
+                        }
+                        // Freeze one stable order until the choice is consumed.
+                        connection.accounts.sort_by(|x, y| {
+                            (&x.name, &x.ending, &x.uid).cmp(&(&y.name, &y.ending, &y.uid))
+                        });
+                        return choose(db, &mut client, AccountChoice { connection, claim });
+                    }
+                    Err(e) => Err(e),
+                },
+                Err(e) => Err(e),
+            }
+        }
     };
+    let outcome = if reconnect.is_some() {
+        Authorized::Reconnected
+    } else {
+        Authorized::Connected
+    };
+    finish(db, &mut client, &mut claim, session_id, saved, outcome)
+}
+
+/// Held only by the callback receiver. Never serialize the provider session or account IDs.
+pub struct AccountChoice {
+    connection: NewConnection,
+    claim: SessionClaim,
+}
+
+impl AccountChoice {
+    pub fn counts(&self) -> AccountCounts {
+        self.connection.counts
+    }
+
+    pub fn accepts(&self, targets: &[Option<i64>]) -> bool {
+        self.connection.accepts(targets)
+    }
+
+    pub fn preview(&self) -> Value {
+        let c = &self.connection;
+        json!({
+            "bank":c.name,
+            "remote":c.accounts.iter().map(|a| json!({"name":a.name, "ending":a.ending, "can_link":a.can_link})).collect::<Vec<_>>(),
+            "local":c.candidates.iter().map(|a| json!({"id":a.id,"name":a.name})).collect::<Vec<_>>(),
+            "skipped_currency":c.counts.skipped_currency,
+            "skipped_other":c.counts.skipped_other
+        })
+    }
+
+    pub fn confirm(
+        mut self,
+        db: &mut Connection,
+        client: &mut impl SessionApi,
+        targets: &[Option<i64>],
+    ) -> Completion {
+        if self
+            .connection
+            .until
+            .as_ref()
+            .is_some_and(|until| *until <= sqlite_timestamp(Utc::now()))
+        {
+            self.cancel(client);
+            return Err((Reason::Changed, CHANGED));
+        }
+        let saved = self.connection.save(db, targets);
+        finish(
+            db,
+            client,
+            &mut self.claim,
+            &self.connection.session_id,
+            saved,
+            Authorized::Connected,
+        )
+    }
+
+    pub fn cancel(mut self, client: &mut impl SessionApi) -> bool {
+        // The claim has excluded all other exchanges since the absence check.
+        self.claim.revoking = true;
+        client.revoke(&self.connection.session_id).is_ok()
+    }
+}
+
+fn finish(
+    db: &mut Connection,
+    client: &mut impl SessionApi,
+    claim: &mut SessionClaim,
+    session_id: &str,
+    saved: Result<(i64, AccountCounts), ConnectionError>,
+    outcome: Authorized,
+) -> Completion {
     let (id, counts) = saved.map_err(|error| {
         // A rejected exchange may reference another connection. Require proof of absence.
         if matches!(session_assigned(db, session_id), Ok(false)) {
@@ -309,7 +430,7 @@ pub fn complete_detailed<A: SessionApi>(
         match error {
             ConnectionError::Invalid(message) => (Reason::Failed, message),
             ConnectionError::Rejected(reason, message) => (reason, message),
-            ConnectionError::Sqlite(_) => failed,
+            ConnectionError::Sqlite(_) => (Reason::Failed, CONNECTION_FAILURE),
         }
     })?;
 
@@ -327,10 +448,5 @@ pub fn complete_detailed<A: SessionApi>(
         QueueError::Unavailable => (Reason::Changed, CHANGED),
         _ => (Reason::QueueFailed, QUEUE_FAILURE),
     })?;
-    let outcome = if reconnect.is_some() {
-        Authorized::Reconnected
-    } else {
-        Authorized::Connected
-    };
     Ok((outcome, counts))
 }

@@ -17,7 +17,7 @@ import {MoneyAmount, MoneyAmountPrivacy} from "../../ui/finance/MoneyAmount";
 import {ActionSheet} from "../../ui/layout/ActionSheet";
 import {ConfirmDialog} from "../../shared/components/ConfirmDialog";
 import {ErrorBanner, StatusBanner} from "../../shared/components/ui";
-import type {Account, Connection} from "../../shared/model/accounts";
+import type {Account, BankChoice, Connection} from "../../shared/model/accounts";
 import {Button, IconButton, TextButton} from "../../ui/controls/Button";
 import {DecimalInput, FormField, Input, Select} from "../../ui/controls/FormField";
 import {BankConnectionRow, ConnectionsAttentionNotice, connectionNeedsAttention} from "./connectionStatus";
@@ -38,6 +38,7 @@ export function AccountsView({
   connections,
   bankingConfigured,
   canSetupBank = false,
+  bankChoice,
   pendingBankReviewCount,
   pendingCsvReviewCount,
   totalBalance,
@@ -52,6 +53,7 @@ export function AccountsView({
   connections: Connection[];
   bankingConfigured: boolean;
   canSetupBank?: boolean;
+  bankChoice?: BankChoice;
   pendingBankReviewCount: number;
   pendingCsvReviewCount?: number;
   totalBalance?: number;
@@ -100,7 +102,7 @@ export function AccountsView({
   const hasCsvReview = Boolean(pendingCsvReviewCount);
   const openCsvImport = () => onOpenReview(new URLSearchParams({focus: "csv-import"}));
   const addAccount = (event: MouseEvent<HTMLButtonElement>) => {event.currentTarget.focus({preventScroll: true}); editor.open();};
-  const bankReturn = !notice.message && <BankReturnNotice bank={bank}
+  const bankReturn = (!notice.message || bankChoice) && <BankReturnNotice bank={bank} choice={bankChoice} refresh={refresh}
     onAddAccount={!activeAccounts.length && !selectedAccountId ? addAccount : undefined}
     connections={selectedAccountId ? [] : connections} onImport={openCsvImport} onReview={() => {
       if (!selectedAccountId) return focusConnections();
@@ -211,7 +213,7 @@ export function AccountsView({
             <div className="accounts-section-heading">
               <h2 id="bank-connections-title">{tr("accounts.bankConnected")}</h2>
               {pendingBankReviewCount > 0 && <TextButton onClick={openBankReview} aria-describedby="bank-review-caption">{tr("accounts.reviewCount", {count: pendingBankReviewCount})}</TextButton>}
-              {bankingConfigured && connections.length > 0 && <IconButton variant="subtle" aria-label={tr("accounts.connectAnotherBank")} title={tr("accounts.connectAnotherBank")} aria-haspopup="dialog"
+              {!bankChoice && bankingConfigured && connections.length > 0 && <IconButton variant="subtle" aria-label={tr("accounts.connectAnotherBank")} title={tr("accounts.connectAnotherBank")} aria-haspopup="dialog"
                 onClick={(event) => {
                   event.currentTarget.focus({preventScroll: true});
                   setShowBankConnect(true);
@@ -220,7 +222,7 @@ export function AccountsView({
             {pendingBankReviewCount > 0 && <span className="sr-only" id="bank-review-caption">{tr("accounts.bankReviewCaption")}</span>}
             <ConnectionsAttentionNotice count={attentionConnections.length} />
             {!bankingConfigured && !canSetupBank && !connections.length ? <div className="empty-state empty-state--plain">{tr("accounts.bankNotConfigured")}</div> : null}
-            {(bankingConfigured ? !connections.length : canSetupBank) && <Button variant="secondary" aria-haspopup="dialog" onClick={(event) => {
+            {!bankChoice && (bankingConfigured ? !connections.length : canSetupBank) && <Button variant="secondary" aria-haspopup="dialog" onClick={(event) => {
               event.currentTarget.focus({preventScroll: true});
               setShowBankConnect(true);
             }}><Building2 aria-hidden="true" />{tr(bankingConfigured ? "accounts.connectBank" : "bankSetup.begin")}</Button>}

@@ -698,7 +698,7 @@ fn rejected_state_transitions_never_report_success_or_leave_a_half_written_queue
 }
 
 #[test]
-fn creation_reuses_a_single_literal_bank_match_and_rolls_back_rejected_links() {
+fn creation_never_infers_links_from_names_and_rolls_back_rejected_links() {
     let mut db = database();
     db.execute_batch(
         "INSERT INTO ledger_account (name,kind,opening_balance,active,color,created_at)
@@ -716,10 +716,10 @@ fn creation_reuses_a_single_literal_bank_match_and_rolls_back_rejected_links() {
             &db,
             "SELECT account_id FROM ledger_bankaccount WHERE remote_uid='new-1'"
         ),
-        2
+        4
     );
     assert_eq!(
-        scalar::<String>(&db, "SELECT name FROM ledger_account WHERE id=4"),
+        scalar::<String>(&db, "SELECT name FROM ledger_account WHERE id=5"),
         "Test bank 2"
     );
     assert_eq!(
@@ -750,7 +750,7 @@ fn creation_reuses_a_single_literal_bank_match_and_rolls_back_rejected_links() {
             scalar::<i64>(&db, "SELECT count(*) FROM ledger_bankaccount"),
             3
         );
-        assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM ledger_account"), 4);
+        assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM ledger_account"), 5);
     }
 }
 

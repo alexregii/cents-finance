@@ -91,7 +91,7 @@ describe("API client contract", () => {
     ];
     const methods = modules.flatMap((module) => Object.keys(module));
     expect(methods.sort()).toEqual([
-      "accountDetail", "applyCategoryRule", "applyReviewRule", "archiveTransaction", "autoSyncBanks", "bankConnectOptions", "bulkCategory", "createMonthlyClose", "reconnectBank",
+      "accountDetail", "applyCategoryRule", "applyReviewRule", "archiveTransaction", "autoSyncBanks", "bankConnectOptions", "chooseBankAccounts", "bulkCategory", "createMonthlyClose", "reconnectBank",
       "bankReview", "bankReviewAction", "bankReviewBulk", "bankTransferOptions", "bootstrap", "categories",
       "categoryDuplicates", "categoryFavorites", "categoryOrder", "categoryRuleApplications", "categoryRuleConflicts", "categoryRuleOrder",
       "categoryRules", "categoryUnused", "confirmImportBatch", "createAccount", "createBudget", "createCategory",

@@ -237,3 +237,42 @@ describe("Bank return to Accounts", () => {
     expect(screen.getByRole("button", {name: "Subir CSV"})).toBeEnabled();
   });
 });
+
+describe("A new bank consent with manual accounts", () => {
+  const choice = {
+    bank: "Banco Norte", token: "one-off", expires_in: 600, skipped_currency: 0, skipped_other: 0,
+    local: [{id: 42, name: "Mi cuenta"}],
+    remote: [{name: "Diaria", ending: "4820", can_link: true}, {name: "Ahorro", ending: "", can_link: true}],
+  };
+
+  it("uses only the selected account once, even with repeated submits", async () => {
+    visit("bank_notice=choose&bank_result=choose");
+    const result = deferred<{ok: true; linked: number}>();
+    const confirm = vi.spyOn(accountsApi, "chooseBankAccounts").mockReturnValue(result.promise);
+    render(<StrictMode><AccountsView {...props} bankChoice={choice} /></StrictMode>);
+    expect(location.search).toBe("?tab=accounts");
+    expect(screen.getByRole("heading", {name: /Banco Norte/})).toHaveFocus();
+    const [first, second] = screen.getAllByRole("combobox");
+    const submit = screen.getByRole("button", {name: "Vincular y sincronizar"});
+    expect(first).toHaveAccessibleName(/4820/);
+    expect(submit).toBeDisabled();
+    fireEvent.change(first, {target: {value: "42"}});
+    expect(within(second).getByRole("option", {name: "Mi cuenta"})).toBeDisabled();
+    fireEvent.change(second, {target: {value: "new"}});
+    fireEvent.click(submit);
+    fireEvent.submit(first.closest("form")!);
+    expect(confirm).toHaveBeenCalledExactlyOnceWith("one-off", {targets: [42, null]});
+    await act(async () => result.resolve({ok: true, linked: 2}));
+    expect(screen.getByRole("status")).toHaveTextContent("2 de 2");
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(props.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("can cancel before selecting anything and reports an unconfirmed revocation", async () => {
+    const confirm = vi.spyOn(accountsApi, "chooseBankAccounts").mockResolvedValue({ok: true, revoked: false});
+    render(<AccountsView {...props} bankChoice={choice} />);
+    fireEvent.click(screen.getByRole("button", {name: "Cancelar"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Comprueba en tu banco");
+    expect(confirm).toHaveBeenCalledExactlyOnceWith("one-off", {cancel: true});
+  });
+});

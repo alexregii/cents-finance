@@ -104,6 +104,17 @@ test("authorization, cancellation and repeated renewal preserve the right accoun
       await approve("code=fixture-new");
       await expect(notice).toHaveCount(0);
       await signIn();
+      const destination = notice.getByRole("combobox", {name: "Cuenta adicional"});
+      const confirm = notice.getByRole("button", {name: es["accounts.choice.confirm"]});
+      await expect(destination).toHaveValue("");
+      await expect(confirm).toBeDisabled();
+      await expect(page).toHaveURL(origin + "/?tab=accounts");
+      expect(await connections()).toHaveLength(1);
+      await page.reload();
+      await expect(destination).toHaveValue("");
+      await expect(destination.locator("option")).toHaveText([es["accounts.choice.select"], es["accounts.choice.new"], "Ahorro E2E"]);
+      await destination.selectOption({label: "Ahorro E2E"});
+      await confirm.click();
       await expect(notice).toContainText(es["accounts.return.connected"]);
       await expect(notice).toContainText("1 de 3");
       await expect(notice).toContainText(es["accounts.return.skippedOther"].replace("{count}", "1"));
@@ -115,7 +126,7 @@ test("authorization, cancellation and repeated renewal preserve the right accoun
       const final = await connections();
       expect(final).toHaveLength(2);
       expect(final.find(bank => bank.id === before[0].id)?.accounts.map(({id}) => id)).toEqual([account]);
-      expect(final.find(bank => bank.bank_name === another.name)?.accounts).toHaveLength(1);
+      expect(final.find(bank => bank.bank_name === another.name)?.accounts.map(({id}) => id)).toEqual([2]);
       expect(exchange).toEqual(["fixture-renewal", "fixture-new"]);
       expect(unexpected).toEqual([]);
     });

@@ -11,6 +11,9 @@ use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode
 use serde_json::{Value, json};
 use std::{borrow::Cow, env};
 
+mod choice;
+pub(super) use choice::pending_choice;
+
 pub(super) const CALLBACK: &str = "/bancos/enable-banking/callback/";
 const DEFAULT_RETURN: &str = "/?tab=accounts";
 
@@ -26,6 +29,12 @@ pub(super) const ROUTES: &[Route] = &[
             ("POST", WRITE, |input| when_configured(input, bank_connect)),
         ],
     ),
+    api(
+        "/api/bank-connections/choose/",
+        &[("POST", WRITE, |input| {
+            when_configured(input, choice::submit)
+        })],
+    ),
     api(CALLBACK, &[("GET", CALLBACK_POLICY, bank_callback)]).fallback(Some(CALLBACK_POLICY)),
 ];
 
@@ -40,7 +49,14 @@ pub(super) fn when_configured(input: RouteInput<'_>, handler: RegisteredHandler)
     }
 }
 
-fn bank_connect(RouteInput { body, request, .. }: RouteInput<'_>) -> HttpResponse {
+fn bank_connect(
+    RouteInput {
+        body,
+        request,
+        context,
+        ..
+    }: RouteInput<'_>,
+) -> HttpResponse {
     let payload = match body_json(body) {
         Ok(value) => value,
         Err(message) => return coded_failure(400, "invalid_request", message),
@@ -53,7 +69,12 @@ fn bank_connect(RouteInput { body, request, .. }: RouteInput<'_>) -> HttpRespons
             json!({"ok":false,"code":"bank_required","errors":{"bank_name":["Selecciona un banco."]}}),
         );
     };
-    match authorization_url(bank, &payload, super::request_header(request, "Host")) {
+    match authorization_url(
+        bank,
+        &payload,
+        super::request_header(request, "Host"),
+        context.authenticated_user.as_ref().map(|u| u.user_id),
+    ) {
         Ok(url) => reply(200, json!({"ok":true,"url":url})),
         Err(response) => response,
     }
@@ -128,6 +149,7 @@ pub(super) fn authorization_url(
     bank: Authorization<'_>,
     payload: &Value,
     host: Option<&str>,
+    owner: Option<i64>,
 ) -> Result<String, HttpResponse> {
     let failed = |error: BankApiError| {
         if error.clock_skew {
@@ -161,6 +183,9 @@ pub(super) fn authorization_url(
     };
     let mut state = bank.state(&target);
     state["country"] = json!(country);
+    if let Some(owner) = owner {
+        state["owner"] = json!(owner);
+    }
     let signed = sign_state(&state).ok_or_else(|| failed(BankApiError::transport()))?;
     client
         .start_authorization(bank.name, country, &signed)
@@ -219,7 +244,13 @@ fn bank_callback(
             "La autorización bancaria no se completó. Puedes volver a intentarlo.",
         ))
     } else {
-        authorization::complete_detailed(db, &state, values.get("code").map(AsRef::as_ref), client)
+        authorization::complete_or_choose(
+            db,
+            &state,
+            values.get("code").map(AsRef::as_ref),
+            client,
+            |_, api, choice| choice::offer(state["owner"].as_i64(), api, choice),
+        )
     };
     accounts_redirect(request, target, result)
 }
@@ -317,19 +348,24 @@ fn accounts_redirect(request: &Request, target: &str, completion: Completion) ->
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let mut fields = form_urlencoded::Serializer::new(query.to_owned());
     let (notice, result, message, counts) = match completion {
-        Ok((outcome, counts)) => {
-            let (notice, message) = match outcome {
-                Authorized::Connected => (
-                    "connected",
-                    "Cuenta bancaria conectada; la sincronización está en cola.",
-                ),
-                Authorized::Reconnected => (
-                    "reconnected",
-                    "Cuenta bancaria reconectada; la sincronización está en cola.",
-                ),
-            };
-            (notice, notice, message, Some(counts))
-        }
+        Ok((Authorized::Choosing, _)) => (
+            "choose",
+            "choose",
+            "Elige dónde vincular cada cuenta.",
+            None,
+        ),
+        Ok((Authorized::Connected, counts)) => (
+            "connected",
+            "connected",
+            "Cuenta bancaria conectada; la sincronización está en cola.",
+            Some(counts),
+        ),
+        Ok((Authorized::Reconnected, counts)) => (
+            "reconnected",
+            "reconnected",
+            "Cuenta bancaria reconectada; la sincronización está en cola.",
+            Some(counts),
+        ),
         Err((reason, message)) => {
             let result = match reason {
                 Reason::Invalid => "invalid",

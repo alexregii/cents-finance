@@ -65,8 +65,10 @@ fn identification(remote: &Value) -> String {
     }
 }
 
-struct RemoteAccount<'a> {
-    uid: &'a str,
+struct RemoteAccount {
+    uid: String,
+    ending: String,
+    can_link: bool,
     hash: String,
     name: String,
 }
@@ -85,10 +87,10 @@ fn known_foreign_currency(value: &str) -> bool {
     value.len() == 3 && CODES.split_ascii_whitespace().any(|code| code == value)
 }
 
-fn authorized_accounts<'a>(
-    session: &'a Value,
+fn authorized_accounts(
+    session: &Value,
     bank: &str,
-) -> Result<(Vec<RemoteAccount<'a>>, AccountCounts), Reason> {
+) -> Result<(Vec<RemoteAccount>, AccountCounts), Reason> {
     let rows = session["accounts"].as_array().ok_or(Reason::Failed)?;
     let mut accounts = Vec::new();
     let mut uids = HashSet::new();
@@ -110,7 +112,7 @@ fn authorized_accounts<'a>(
             missing_uid += 1;
             continue;
         }
-        let name = nonempty(&remote["name"])
+        let mut name = nonempty(&remote["name"])
             .or_else(|| nonempty(&remote["details"]))
             .map(str::to_owned)
             .unwrap_or_else(|| {
@@ -121,8 +123,20 @@ fn authorized_accounts<'a>(
                     .map_or(0, |(start, _)| start);
                 format!("{bank} {}", &uid[suffix..])
             });
+        let iban = text(&remote["account_id"]["iban"]).replace(' ', "");
+        let compact = name.split_whitespace().collect::<String>().to_uppercase();
+        if (!iban.is_empty() && compact.contains(&iban.to_uppercase())) || name == uid {
+            name = bank.to_owned();
+        }
+        let ending = if iban.len() > 4 && iban.is_ascii() {
+            iban[iban.len() - 4..].to_owned()
+        } else {
+            String::new()
+        };
         accounts.push(RemoteAccount {
-            uid,
+            uid: uid.to_owned(),
+            ending,
+            can_link: true,
             hash: identification(remote),
             name,
         });
@@ -180,21 +194,59 @@ pub fn create_connection(
     name: &str,
     country: &str,
 ) -> Result<i64, ConnectionError> {
-    create_with_counts(db, session, name, country).map(|(id, _)| id)
+    let new = NewConnection::prepare(db, session, name, country)?;
+    new.save(db, &vec![None; new.accounts.len()])
+        .map(|(id, _)| id)
 }
 
-fn create_with_counts(
-    db: &mut Connection,
-    session: &Value,
-    name: &str,
-    country: &str,
-) -> Result<(i64, AccountCounts), ConnectionError> {
-    let session_id = text(&session["session_id"]).trim();
-    if session_id.is_empty() || !session["accounts"].is_array() {
-        return Err(Invalid("El banco no devolvió una autorización válida."));
-    }
-    check_institution(session, name, country)?;
-    let (accounts, counts) = authorized_accounts(session, name).map_err(|reason| {
+struct NewConnection {
+    name: String,
+    country: String,
+    session_id: String,
+    until: Option<String>,
+    accounts: Vec<RemoteAccount>,
+    counts: AccountCounts,
+    candidates: Vec<LocalAccount>,
+}
+
+#[derive(PartialEq)]
+struct LocalAccount {
+    id: i64,
+    name: String,
+    kind: String,
+    created: String,
+}
+
+fn available(db: &Connection) -> rusqlite::Result<Vec<LocalAccount>> {
+    db.prepare(
+        "SELECT a.id, a.name, a.kind, a.created_at FROM ledger_account a
+         WHERE a.active AND NOT EXISTS (SELECT 1 FROM ledger_bankaccount b WHERE b.account_id=a.id)
+         ORDER BY a.name, a.id",
+    )?
+    .query_map([], |row| {
+        Ok(LocalAccount {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            kind: row.get(2)?,
+            created: row.get(3)?,
+        })
+    })?
+    .collect()
+}
+
+impl NewConnection {
+    fn prepare(
+        db: &Connection,
+        session: &Value,
+        name: &str,
+        country: &str,
+    ) -> Result<Self, ConnectionError> {
+        let session_id = text(&session["session_id"]).trim();
+        if session_id.is_empty() || !session["accounts"].is_array() {
+            return Err(Invalid("El banco no devolvió una autorización válida."));
+        }
+        check_institution(session, name, country)?;
+        let (accounts, counts) = authorized_accounts(session, name).map_err(|reason| {
         let message = if reason == Reason::Duplicate {
             "El banco devolvió cuentas repetidas; no se ha creado la conexión."
         } else {
@@ -203,8 +255,25 @@ fn create_with_counts(
         Rejected(reason, message)
     })?;
 
-    let now = sqlite_timestamp(Utc::now());
-    crate::retry_write(db, |tx| {
+        Ok(Self {
+            name: name.to_owned(),
+            country: country.to_owned(),
+            session_id: session_id.to_owned(),
+            until: allowed_until(session, crate::ledger_zone::read(db)?),
+            accounts,
+            counts,
+            candidates: available(db)?,
+        })
+    }
+
+    fn check(&self, tx: &Connection) -> Result<(), ConnectionError> {
+        let Self {
+            name,
+            country,
+            session_id,
+            accounts,
+            ..
+        } = self;
         if session_assigned(tx, session_id)? {
             return Err(Rejected(Reason::Duplicate, DUPLICATE_SESSION));
         }
@@ -214,7 +283,10 @@ fn create_with_counts(
             .map(|account| account.hash.as_str())
             .filter(|hash| !hash.is_empty())
             .collect();
-        ensure_unique_uids(tx, accounts.iter().map(|account| (account.uid, None)))?;
+        ensure_unique_uids(
+            tx,
+            accounts.iter().map(|account| (account.uid.as_str(), None)),
+        )?;
         if !hashes.is_empty() {
             let mut known = tx.prepare(
                 "SELECT b.identification_hash, c.bank_name FROM ledger_bankaccount b
@@ -230,23 +302,64 @@ fn create_with_counts(
                 }
             }
         }
-        let connection_id = tx
-            .prepare(
-                "INSERT INTO ledger_bankconnection (
+        Ok(())
+    }
+
+    fn accepts(&self, targets: &[Option<i64>]) -> bool {
+        let mut used = HashSet::new();
+        targets.len() == self.accounts.len()
+            && self.accounts.iter().zip(targets).all(|(remote, &target)| {
+                target.is_none_or(|id| {
+                    remote.can_link && used.insert(id) && self.candidates.iter().any(|a| a.id == id)
+                })
+            })
+    }
+
+    fn save(
+        &self,
+        db: &mut Connection,
+        targets: &[Option<i64>],
+    ) -> Result<(i64, AccountCounts), ConnectionError> {
+        let Self {
+            name,
+            country,
+            session_id,
+            ..
+        } = self;
+        let now = sqlite_timestamp(Utc::now());
+        crate::retry_write(db, |tx| {
+            self.check(tx)?;
+            if !self.accepts(targets) {
+                return Err(Rejected(
+                    Reason::Invalid,
+                    "Selecciona un destino distinto para cada cuenta.",
+                ));
+            }
+            if targets.iter().any(Option::is_some) {
+                let current = available(tx)?;
+                if !targets.iter().flatten().all(|id| {
+                    self.candidates
+                        .iter()
+                        .any(|a| a.id == *id && current.contains(a))
+                }) {
+                    return Err(Rejected(
+                        Reason::Changed,
+                        "Una cuenta seleccionada ha cambiado.",
+                    ));
+                }
+            }
+            let connection_id = tx
+                .prepare(
+                    "INSERT INTO ledger_bankconnection (
                     bank_name, bank_country, session_id, status, sync_status,
                     authorized_until, last_error, created_at
                  ) VALUES (?1, ?2, ?3, 'authorized', 'idle', ?4, '', ?5)",
-            )?
-            .insert(params![
-                name,
-                country,
-                session_id,
-                allowed_until(session, crate::ledger_zone::read(tx)?),
-                now
-            ])?;
-        link_new_accounts(tx, connection_id, name, &accounts, &now)?;
-        Ok((connection_id, counts))
-    })
+                )?
+                .insert(params![name, country, session_id, self.until, now])?;
+            link_new_accounts(tx, connection_id, &self.accounts, targets, &now)?;
+            Ok((connection_id, self.counts))
+        })
+    }
 }
 
 // Old ledgers stored the provider's raw UID. Compare both sides with the
@@ -272,24 +385,10 @@ fn ensure_unique_uids<'a>(
 fn link_new_accounts(
     tx: &Transaction<'_>,
     connection_id: i64,
-    name: &str,
-    accounts: &[RemoteAccount<'_>],
+    accounts: &[RemoteAccount],
+    targets: &[Option<i64>],
     now: &str,
 ) -> rusqlite::Result<()> {
-    let pattern = format!(
-        "%{}%",
-        name.replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_")
-    );
-    // Each new account is linked immediately, so only one pre-existing account can be reused.
-    let mut unlinked = tx.query_row(
-        "SELECT CASE WHEN COUNT(*)=1 THEN MIN(a.id) END FROM ledger_account a
-         WHERE a.active AND a.name LIKE ?1 ESCAPE '\\'
-           AND NOT EXISTS (SELECT 1 FROM ledger_bankaccount b WHERE b.account_id=a.id)",
-        [&pattern],
-        |row| row.get::<_, Option<i64>>(0),
-    )?;
     let mut create = tx.prepare(
         "INSERT INTO ledger_account (name, kind, opening_balance, active, color, created_at)
          VALUES (?1, 'checking', 0, 1, '#3478F6', ?2)",
@@ -300,8 +399,8 @@ fn link_new_accounts(
              remote_balance_type, remote_balance_currency, verified_daily_closes
          ) VALUES (?1, ?2, ?3, ?4, ?5, 'EUR', '', '', '{}')",
     )?;
-    for remote in accounts {
-        let account_id = match unlinked.take() {
+    for (remote, target) in accounts.iter().zip(targets) {
+        let account_id = match *target {
             Some(id) => id,
             None => create.insert(params![unique_account_name(tx, &remote.name)?, now])?,
         };
@@ -508,10 +607,10 @@ struct Link {
     currency: String,
 }
 
-fn match_accounts<'a>(
+fn match_accounts(
     links: &[Link],
-    mut remotes: Vec<RemoteAccount<'a>>,
-) -> Result<Vec<RemoteAccount<'a>>, ConnectionError> {
+    mut remotes: Vec<RemoteAccount>,
+) -> Result<Vec<RemoteAccount>, ConnectionError> {
     if links.len() != remotes.len() {
         return Err(Rejected(Reason::Changed, INCOMPLETE));
     }
@@ -664,7 +763,7 @@ fn load_links(
 fn relink_accounts(
     tx: &Transaction<'_>,
     links: &[Link],
-    accounts: Vec<RemoteAccount<'_>>,
+    accounts: Vec<RemoteAccount>,
 ) -> Result<(), ConnectionError> {
     let matches = match_accounts(links, accounts)?;
     ensure_unique_uids(
@@ -672,7 +771,7 @@ fn relink_accounts(
         links
             .iter()
             .zip(&matches)
-            .map(|(link, remote)| (remote.uid, Some(link.id))),
+            .map(|(link, remote)| (remote.uid.as_str(), Some(link.id))),
     )?;
     for (link, remote) in links.iter().zip(matches) {
         crate::update_one(
@@ -881,7 +980,10 @@ mod tests {
             ]});
             let matches =
                 match_accounts(&links, authorized_accounts(&session, "Bank").unwrap().0).unwrap();
-            assert_eq!((matches[0].uid, matches[1].uid), ("new", uid));
+            assert_eq!(
+                (matches[0].uid.as_str(), matches[1].uid.as_str()),
+                ("new", uid)
+            );
         }
     }
 
@@ -910,7 +1012,7 @@ mod tests {
         assert_eq!(
             matches
                 .iter()
-                .map(|account| account.uid)
+                .map(|account| account.uid.as_str())
                 .collect::<Vec<_>>(),
             ["new-a", "new-b", "fixed"]
         );
