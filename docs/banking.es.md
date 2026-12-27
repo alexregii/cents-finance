@@ -144,6 +144,17 @@ cuentas identificadas en EUR. Si ninguna está en euros, no se crea la conexión
 
 ### Al volver a Cuentas en la versión de desarrollo
 
+- **Elegir destino.** Si tienes alguna cuenta manual activa y libre, elige
+  dónde vincular cada cuenta en euros o crea una nueva. El saldo inicial se
+  conserva. No se descargan movimientos hasta que confirmas. Si no hay
+  candidatas, Cents crea las cuentas automáticamente. Si el banco devuelve
+  cuentas indistinguibles, solo podrás crear cuentas nuevas para ellas.
+  Las renovaciones mantienen los vínculos anteriores.
+- **Cancelar.** Puedes retomar la elección en Cuentas durante diez minutos.
+  Al cancelar o caducar, Cents descarta la selección e intenta revocar el
+  permiso. Si la aplicación se reinicia mientras eliges o el banco no
+  confirma la revocación, comprueba los permisos en tu banco antes de repetir.
+  Los vínculos ya guardados no se reasignan al actualizar la aplicación.
 - **Alta interrumpida.** Abre de nuevo el asistente de Enable Banking. Puedes
   descargar el mismo certificado público y continuar el registro. Escribe la
   contraseña cuando te la pida. Si el último paso perdió la respuesta, comprueba
@@ -159,6 +170,17 @@ cuentas identificadas en EUR. Si ninguna está en euros, no se crea la conexión
 - **La renovación ha cambiado.** Comprueba la conexión actual y su vigencia.
   Una respuesta tardía, repetida o incompleta debe conservar los vínculos
   anteriores. Si aún necesitas renovar, hazlo desde la conexión existente.
+
+En el detalle de una cuenta, **Último intento de sincronización** se refiere
+a toda la conexión. **Última consulta de movimientos** corresponde a esa
+cuenta y puede avanzar sin que haya actividad. **Último apunte recibido**
+es la fecha de operación más reciente que comunicó el banco, incluso si
+sigue pendiente. Una descarga completa puede llegar sin saldo. Cents indica
+si el importe es anterior y compara solo los cierres que puede comprobar.
+
+Si el próximo vencimiento cae en los siguientes siete días y faltan datos
+de esa cuenta, el resumen incluye un enlace a su ficha. Abrirla no inicia
+otra descarga. Encontrarás las demás cuentas que revisar en **Más información**.
 
 ### Registrar la aplicación
 

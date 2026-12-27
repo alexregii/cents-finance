@@ -153,6 +153,17 @@ links accounts reported in EUR. If there are none, it does not create a connecti
 
 ### Returning to Accounts in a development build
 
+- **Choose a destination.** If you have an active, unlinked account, choose
+  where each euro account goes or create a new account. Cents keeps the
+  opening balance and waits for confirmation before downloading anything.
+  If there are no eligible accounts, Cents creates new ones automatically.
+  Accounts the bank reports with identical labels and endings can only go
+  into new accounts. Renewals keep existing links.
+- **Cancel.** You can resume the choice in Accounts for ten minutes. On
+  cancellation or expiry, Cents discards the choice and asks the bank to
+  revoke the permission. If the app restarts while you are choosing or the
+  bank does not confirm revocation, check permissions at the bank before
+  retrying. Upgrading Cents leaves previous links in place.
 - **Setup interrupted.** Reopen **Set up Enable Banking** to download the
   same public certificate and continue registration. Enter the password again
   when prompted. If the last step lost its response, check the connection first.
@@ -167,6 +178,16 @@ links accounts reported in EUR. If there are none, it does not create a connecti
   renewal, a repeated account or an incomplete replacement must leave the
   previous links intact. Start a new renewal from the existing connection
   if it still needs one.
+
+In account details, the latest attempt covers the whole connection. The
+last transaction check belongs to one account and can advance even on
+a quiet day. The latest bank entry is the most recent booking date sent by
+the bank, including pending entries. A successful download can lack a new
+balance. Cents labels a previous observation and compares verified closes only.
+
+If the next recurring entry is due within seven days and its account needs
+attention, the dashboard links to that account. Opening it does not start
+another download. Other accounts that need attention appear under **More details**.
 
 ### Register your application
 

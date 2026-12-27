@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Choose where each new bank account goes before its first download.
+  A matching bank name can no longer link an existing account automatically.
+- Repeat a manual expense from Transactions. Adjust its split down to the
+  last cent and save the copy without changing the original.
+- Map statement columns in Review. Check all rows and compare opening and
+  closing balances before creating a CSV batch.
+- Check bank attempts, movement dates and balance freshness separately.
+  The dashboard links to the affected account near a recurring due date.
+
 - Keep ambiguous CSV categories in Review until you choose a match or skip
   the row. Existing names, IDs and past transactions stay in place.
 - Preserve reconciliation and close times in portable archives. Check the
