@@ -1356,8 +1356,14 @@ describe("ReviewView", () => {
     expect(screen.getByRole("article")).not.toHaveTextContent("15,00");
     expect(screen.getAllByText("••••••")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", {name: /^Más detalles de Compra CSV/}));
-    expect(screen.getByLabelText("Nueva categoría")).toBeVisible();
-    expect(screen.getByRole("button", {name: "Guardar categoría"})).toBeVisible();
+    expect(screen.queryByLabelText("Nueva categoría")).toBeNull();
+    expect(screen.queryByRole("button", {name: "Guardar categoría"})).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Nueva categoría"}));
+    fireEvent.change(screen.getByLabelText("Nueva categoría"), {target: {value: "Borrador"}});
+    expect(screen.queryByRole("button", {name: "Omitir esta fila"})).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Cancelar"}));
+    expect(screen.queryByLabelText("Nueva categoría")).toBeNull();
+    expect(apiMock.importRowAction).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", {name: "Omitir esta fila"}));
     await waitFor(() => expect(apiMock.importRowAction).toHaveBeenCalledWith(71, {action: "skip", input: {}}));
   });
@@ -2330,8 +2336,7 @@ describe("ReviewView", () => {
       const card = screen.getByText("Compra bancaria").closest("article")!;
       const measuring = (row: Element) => [...observed].some((target) => row.contains(target));
       fireEvent.click(within(card).getByRole("button", {name: /^Más detalles/}));
-      const remember = within(card).getByRole("checkbox", {name: /Recordar esta categoría/});
-      fireEvent.click(remember);
+      const rule = within(card).getByRole("button", {name: "Crear regla"});
       expect(measuring(idle)).toBe(false);
       expect(measuring(card)).toBe(false);
       const destination = screen.getByRole("button", {name: "Destino"});
@@ -2343,8 +2348,7 @@ describe("ReviewView", () => {
       await act(async () => rerender(page(true)));
       expect(measuring(idle)).toBe(false);
       expect(measuring(card)).toBe(false);
-      expect(remember).toBeInTheDocument();
-      expect(remember).toBeChecked();
+      expect(rule).toBeVisible();
       expect(destination).toHaveFocus();
       const close = within(card).getByRole("button", {expanded: true, name: /Cerrar/});
       fireEvent.click(close);
@@ -2369,7 +2373,7 @@ describe("ReviewView", () => {
       remember_category: false,
     }));
     fireEvent.click(within(card).getByRole("button", {name: /^Más detalles/}));
-    expect(within(card).getByRole("checkbox", {name: "Recordar esta categoría en todas las cuentas para el mismo concepto y tipo de movimiento"})).toBeInTheDocument();
+    expect(within(card).queryByRole("checkbox")).toBeNull();
   });
 
   it.each(["legacy", "cached"])("rechecks a bank alert before overriding a transfer warning (%s)", async (origin) => {
@@ -2434,19 +2438,18 @@ describe("ReviewView", () => {
     expect(within(card).queryByRole("button", {name: /^(Importe|Fecha|Incorporar|Importar movimiento)/})).not.toBeInTheDocument();
   });
 
-  it("links a refund and remembers the category", async () => {
+  it("links a refund without creating a rule", async () => {
     const duplicateIncome = {...incomeRow, possible_duplicate: true, comparison: null};
     apiMock.bankReview.mockResolvedValue({...bankPayload, categories: [incomeCategory], refund_candidates: [refundCandidate], rows: [duplicateIncome]});
     render(<ReviewView connections={[]} />);
     const forceCard = (await screen.findByText("Compra bancaria")).closest("[data-review-item=\"bank:41\"]") as HTMLElement;
     fireEvent.click(within(forceCard).getByRole("button", {name: /^Más detalles/}));
     fireEvent.change(within(forceCard).getByLabelText("Reembolso de gasto"), {target: {value: "77"}});
-    fireEvent.click(within(forceCard).getByRole("checkbox", {name: "Recordar esta categoría en todas las cuentas para el mismo concepto y tipo de movimiento"}));
     fireEvent.click(within(forceCard).getByRole("button", {name: "Importar movimiento igualmente"}));
     await waitFor(() => expect(apiMock.bankReviewAction).toHaveBeenCalledWith(41, "force", {
       category: 2,
       refund_for: 77,
-      remember_category: true,
+      remember_category: false,
     }));
   });
 
@@ -2473,7 +2476,7 @@ describe("ReviewView", () => {
     expect(within(errCard).getByRole("button", {name: "Importar movimiento"})).toBeEnabled();
   });
 
-  it("confirms the edited bank category and remembers it after closing details", async () => {
+  it("confirms the edited bank category without creating a rule after closing details", async () => {
     const nextCategory = {...category, id: 3, name: "Ocio", display_name: "Ocio", kind: "income" as const};
     apiMock.bankReview.mockResolvedValue({...bankPayload, categories: [incomeCategory, nextCategory], rows: [incomeRow]});
     render(<ReviewView connections={[]} />);
@@ -2484,13 +2487,12 @@ describe("ReviewView", () => {
     fireEvent.change(categoryInput, {target: {value: "Ocio"}});
     fireEvent.keyDown(categoryInput, {key: "Enter"});
     fireEvent.click(within(overrideCard).getByRole("button", {name: /^Más detalles/}));
-    fireEvent.click(within(overrideCard).getByRole("checkbox", {name: "Recordar esta categoría en todas las cuentas para el mismo concepto y tipo de movimiento"}));
     fireEvent.click(within(overrideCard).getByRole("button", {name: /^Cerrar detalles/}));
     fireEvent.click(within(overrideCard).getByRole("button", {name: "Importar movimiento"}));
     await waitFor(() => expect(apiMock.bankReviewAction).toHaveBeenCalledWith(41, "confirm", {
       category: 3,
       refund_for: "",
-      remember_category: true,
+      remember_category: false,
     }));
   });
 
@@ -2959,7 +2961,12 @@ describe("ReviewView", () => {
 
     const newCatRow = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
     fireEvent.click(within(newCatRow).getByRole("button", {name: /^Más detalles/}));
+    fireEvent.click(within(newCatRow).getByRole("button", {name: "Nueva categoría"}));
     fireEvent.change(within(newCatRow).getByRole("textbox", {name: "Nueva categoría"}), {target: {value: "Compras personales"}});
+    expect(within(newCatRow).queryByRole("button", {name: "Importar"})).toBeNull();
+    fireEvent.click(within(newCatRow).getByRole("button", {name: /^Cerrar detalles/}));
+    fireEvent.click(within(newCatRow).getByRole("button", {name: /Nueva categoría · Compras personales/}));
+    expect(within(newCatRow).getByRole("textbox", {name: "Nueva categoría"})).toHaveValue("Compras personales");
     fireEvent.change(within(newCatRow).getByRole("textbox", {name: "Subcategoría"}), {target: {value: "Hogar"}});
     fireEvent.click(within(newCatRow).getByRole("button", {name: "Guardar categoría"}));
     await waitFor(() => expect(apiMock.importRowAction).toHaveBeenCalledWith(71, {action: "category", input: {
@@ -2978,6 +2985,7 @@ describe("ReviewView", () => {
 
     await screen.findByText("Compra CSV");
     fireEvent.click(screen.getByRole("button", {name: /^Más detalles/}));
+    fireEvent.click(screen.getByRole("button", {name: "Nueva categoría"}));
     fireEvent.change(screen.getByRole("textbox", {name: "Nueva categoría"}), {target: {value: "Compras"}});
     fireEvent.click(screen.getByRole("button", {name: "Guardar categoría"}));
     await waitFor(() => expect(apiMock.importRows).toHaveBeenCalledTimes(2));
@@ -3315,6 +3323,7 @@ describe("ReviewView", () => {
     resolveBulk?.({ok: true, message: "Sin cambios", removed: [], failed: []});
     await waitFor(() => expect(within(lockRow).getByRole("button", {name: "Importar"})).toBeEnabled());
     fireEvent.click(within(lockRow).getByRole("button", {name: /^Más detalles/}));
+    fireEvent.click(within(lockRow).getByRole("button", {name: "Nueva categoría"}));
     expect(within(lockRow).getByRole("textbox", {name: "Nueva categoría"})).toBeEnabled();
   });
 

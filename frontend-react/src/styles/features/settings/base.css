@@ -302,6 +302,15 @@
 }
 .settings-editor .entry-form > :is(.full, .message, .ui-button) { grid-column: 1 / -1; }
 .settings-editor .check-row { min-height: var(--control-height); }
+.rule-conditions {
+  min-width: 0;
+  border-top: 1px solid var(--ui-soft-line);
+  padding-top: var(--space-sm);
+  margin-top: var(--space-2xs);
+}
+.rule-conditions .check-row { grid-column: auto; }
+.rule-conditions input[type="checkbox"] { flex: none; }
+.rule-save-hint { margin: 0; color: var(--ink-2); font-size: .875rem; line-height: 1.4; }
 .settings-editor :is(input, select) { min-width: 0; }
 @media (max-width: 22rem) {
   .settings-editor .entry-form { grid-template-columns: minmax(0, 1fr); }

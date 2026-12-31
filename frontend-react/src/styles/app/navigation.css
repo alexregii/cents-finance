@@ -72,6 +72,7 @@
 
 .bottom-nav button {
   position: relative;
+  isolation: isolate;
   display: grid;
   place-items: center;
   align-content: center;
@@ -140,18 +141,38 @@
   font-weight: 735;
 }
 
-.bottom-nav .active .nav-symbol {
+.bottom-nav .nav-indicator {
+  position: absolute;
+  inset: 0.125rem 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 1.125rem;
   background: var(--accent-surface);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .bottom-nav .nav-symbol {
+    transition: transform var(--ui-motion-duration) var(--ui-motion-ease);
+  }
+
+  .bottom-nav button:active .nav-symbol {
+    transform: scale(0.9);
+  }
+}
+
 @media (width < 21rem) {
+  .bottom-nav .nav-indicator {
+    inset-inline: -0.125rem;
+    border-radius: 0.875rem;
+  }
+
   .bottom-nav {
     padding-inline: max(env(safe-area-inset-left), 0.1875rem) max(env(safe-area-inset-right), 0.1875rem);
   }
 }
 
 @media (hover: hover) {
-  .bottom-nav button:hover {
+  .bottom-nav button:not(.active):hover {
     color: var(--accent-text);
     background: var(--ui-faint);
   }

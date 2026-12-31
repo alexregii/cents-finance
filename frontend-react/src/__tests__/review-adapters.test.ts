@@ -268,7 +268,7 @@ describe("adapters de Revisión", () => {
       },
       blockingIssues: [],
       attentionIssues: [],
-      capabilities: {editableFields: ["category"], canPersistStandaloneEdit: false, select: true, canChooseRefund: false, canRememberCategory: true},
+      capabilities: {editableFields: ["category"], canPersistStandaloneEdit: false, select: true, canChooseRefund: false},
     });
     expect(base.item).not.toHaveProperty("bank_account");
     expect(base.item).not.toHaveProperty("prediction");
@@ -353,7 +353,6 @@ describe("adapters de Revisión", () => {
     expect(income.item.signedAmount).toBe(30);
     expect(income.draft.amount).toBe("30");
     expect(income.capabilities.canChooseRefund).toBe(true);
-    expect(income.capabilities.canRememberCategory).toBe(true);
     expect(income.actions.confirm).toMatchObject({input: {refund_for: ""}});
 
     expect(toPreparedBankReview(bankRow({status: "unknown"}))).toBeNull();
@@ -365,11 +364,11 @@ describe("adapters de Revisión", () => {
 
     const nextCategory = category(11, "Restaurantes", "income");
     const draftInput = toReviewEditorInput({source: "bank", row: bankRow({kind: "income", category: category(9, "Nómina", "income")})});
-    const draft = reviewDraftFromEditorInput(draftInput, {category: "11", refund_for: "77", remember_category: true});
+    const draft = reviewDraftFromEditorInput(draftInput, {category: "11", refund_for: "77"});
     const recalculated = prepared(toPreparedBankReview({...bankRow({kind: "income", category: category(9, "Nómina", "income")}), possible_transfer: false}, draft, [nextCategory]));
     expect(recalculated.draft).toEqual(draft);
     expect(recalculated.item.category).toMatchObject({name: "Restaurantes"});
-    expect(recalculated.actions.confirm?.input).toEqual({category: 11, refund_for: 77, remember_category: true});
+    expect(recalculated.actions.confirm?.input).toEqual({category: 11, refund_for: 77, remember_category: false});
 
     const original = bankRow({category: category(9, "Comida")});
     const origInput = toReviewEditorInput({source: "bank", row: original});
