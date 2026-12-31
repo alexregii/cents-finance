@@ -153,7 +153,7 @@ export function TransactionTools({filterState, payload, bootstrap, isActive, onO
             aria-expanded={sheet === "menu"} onClick={() => open("menu")}><Ellipsis aria-hidden="true" /></IconButton>
         </div>}
     </SectionTools>
-    {sheet === "menu" && <ActionSheet title={t("nav.transactions")} onClose={close}>
+    {sheet === "menu" && <ActionSheet title={t("nav.transactions")} className="transactions-menu" onClose={close}>
       <div className="ui-sheet__menu">
         <Button disabled={!payload?.count} onClick={() => {close(); selection.toggle();}}><ListChecks aria-hidden="true" />{t("tx.select")}</Button>
         <Button variant="secondary" className="transactions-page__transfer-trigger" onClick={() => {close(); onTransfer();}}>

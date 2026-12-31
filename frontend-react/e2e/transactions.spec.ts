@@ -438,6 +438,40 @@ test("Movimientos muestra el recuento de texto sin quitar ancho de escritura", a
   await expect(live).toHaveClass("sr-only");
 });
 
+test("Movimientos mantiene la búsqueda y ambos destinos de teclado con texto al 200 %", async ({page}) => {
+  await openApp(page, "/?tab=transactions&q=E2E");
+  await expect(ledgerRows(page).first()).toBeVisible();
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  const search = page.getByRole("searchbox", {name: "Búsqueda"});
+  const menu = ledgerMenu(page);
+  for (const width of [1024, 390]) {
+    await page.setViewportSize({width, height: 768});
+    if (width === 1024) await expect(page.getByRole("heading", {name: "Movimientos", level: 1})).toHaveCount(1);
+    await search.focus();
+    expect((await search.boundingBox())!.width).toBeGreaterThanOrEqual(118);
+    await page.keyboard.press("Tab");
+    const clear = page.getByRole("button", {name: "Limpiar búsqueda"});
+    await expect(clear).toBeFocused();
+    expect((await clear.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", {name: "Filtros", exact: true})).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(menu).toBeFocused();
+    for (const name of ["Totales de esta vista", "Vistas guardadas"]) {
+      await menu.press("Enter");
+      const sheet = page.getByRole("dialog", {name: "Movimientos", exact: true});
+      const destination = sheet.getByRole("button", {name});
+      await expect(destination).toBeVisible();
+      expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await destination.press("Enter");
+      await expect(page.getByRole("dialog", {name})).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeFocused();
+      await expect(search).toHaveValue("E2E");
+    }
+  }
+});
+
 addTransactionStep("webkit", "mantiene filas, scroll y foco mientras llega una nueva búsqueda", async (page) => {
   const {promise: heldRequest, resolve: releaseRequest} = Promise.withResolvers<void>();
   const {promise: requestStarted, resolve: markRequestStarted} = Promise.withResolvers<void>();
