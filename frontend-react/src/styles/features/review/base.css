@@ -614,8 +614,15 @@
 }
 
 .review-feedback .ui-icon-button {
+  --focus-ring: currentColor;
   color: inherit;
+  background: transparent;
+  border: 0;
   flex: none;
+}
+
+.review-feedback .ui-icon-button:not(:disabled):is(:hover, :active) {
+  background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
 .review-feedback {

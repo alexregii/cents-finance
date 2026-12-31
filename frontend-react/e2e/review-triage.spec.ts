@@ -335,6 +335,11 @@ addReviewMotion("La acción bancaria conserva el foco pendiente en", "@chromium-
     }));
     expect(Math.abs(scrollAfter.top - Math.min(scrollBefore, scrollAfter.max))).toBeLessThanOrEqual(10);
     await expect(actionFeedback.getByRole("status")).toHaveText("Movimiento bancario importado igualmente.");
+    const dismiss = actionFeedback.getByRole("button", {name: "Descartar aviso"});
+    await expect(dismiss).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(dismiss.locator("svg")).toHaveCSS("color", await actionFeedback.evaluate(el => getComputedStyle(el).color));
+    await dismiss.click();
+    await expect(actionFeedback).toHaveCount(0);
   } finally {
     action.release();
   }
