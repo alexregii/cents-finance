@@ -3,13 +3,24 @@ import {ArrowDownWideNarrow, CalendarDays} from "lucide-react";
 import {transactionIllustration} from "../../shared/adapters/transactionLedgerItem";
 import {MovementIllustration} from "../../ui/finance/MovementIllustration";
 import {currency} from "../../format";
-import {useI18n} from "../../shared/i18n/catalog";
+import {t, useI18n} from "../../shared/i18n/catalog";
 import type {PlanningCalendarItem} from "../../shared/model/planning";
 import {TextButton} from "../../ui/controls/Button";
 import {planningDate} from "./planningDates";
 
 export function PaymentIcon({item}: {item: PlanningCalendarItem}) {
   return <MovementIllustration kind={transactionIllustration(item)} />;
+}
+
+export function formatCalendarPayment({kind, amount}: PlanningCalendarItem, code: string) {
+  if (kind === "transfer_in" || kind === "transfer_out") {
+    const incoming = kind === "transfer_in";
+    return {
+      direction: t(incoming ? "tx.kindTransferIn" : "tx.kindTransferOut"),
+      value: currency(incoming ? amount : -amount, code, {signDisplay: "always"}),
+    };
+  }
+  return {direction: "", value: currency(amount, code)};
 }
 
 export function CalendarAgenda({items, today, code, onSelect, onOpen, summary, byAmount, onSort}: {

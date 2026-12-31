@@ -180,6 +180,13 @@
   font-weight: 430;
 }
 .planning-calendar-agenda li button { min-height: 46px; padding-block: 4px; }
+.planning-calendar-item .planning-calendar-transfer {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: .6em;
+  line-height: 1.35;
+}
+.planning-calendar-transfer b { font-weight: 600; }
 .planning-calendar .money { font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; }
 .planning-calendar-totals > div { padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: .9rem; }
 .planning-calendar-totals dd { margin: 0; text-align: end; font-weight: 700; }

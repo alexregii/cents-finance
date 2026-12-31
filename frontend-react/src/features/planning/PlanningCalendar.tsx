@@ -2,7 +2,7 @@ import {useMemo, useRef, useState, type KeyboardEvent, type ReactNode} from "rea
 import {ArrowLeft, Check, ChevronLeft, ChevronRight, CircleAlert, X} from "lucide-react";
 import {currency, formatMonth} from "../../format";
 import {CalendarDetail} from "./CalendarDetail";
-import {CalendarAgenda, PaymentIcon} from "./CalendarPayments";
+import {CalendarAgenda, formatCalendarPayment, PaymentIcon} from "./CalendarPayments";
 import type {CalendarSubscription, PlanningCalendarItem, PlanningCalendarPayload, PlanningPayload} from "../../shared/model/planning";
 import {joinClasses} from "../../ui/controls/joinClasses";
 import {IconButton, TextButton, TextLink} from "../../ui/controls/Button";
@@ -111,17 +111,22 @@ export function PlanningCalendar({
     <ul className="planning-calendar-items" aria-label={label}>{list.map(item => {
       const confirmed = item.state === "confirmed";
       const previous = changed.get(item.id);
+      const {direction, value} = formatCalendarPayment(item, code);
       const state = confirmed ? "planning.cal.confirmed" : item.date < today ? "planning.cal.verify" : "planning.cal.forecast";
       return <li className={"planning-calendar-item " + item.state + " " + item.kind} key={item.id}>
         <PaymentIcon item={item} />
         <div>
           {planning ? <button className="planning-calendar-item-description" type="button" aria-haspopup="dialog"
+            aria-label={direction ? [item.description, direction, item.account].join(" · ") : undefined}
             onClick={() => openPayment(item)}>{item.description}</button> :
             <span className="planning-calendar-item-description">{item.description}</span>}
-          <small>{showDate && <time dateTime={item.date}>{planningDate.short(item.date)} · </time>}
-            <span className="planning-calendar-item-state">{t(state)}</span> · {item.account}</small>
+          <small className={direction ? "planning-calendar-transfer" : undefined}>
+            {showDate && <time dateTime={item.date}>{planningDate.short(item.date)} · </time>}
+            {direction && <b>{direction}</b>}
+            <span><span className="planning-calendar-item-state">{t(state)}</span> · {item.account}</span>
+          </small>
         </div>
-        <strong className="money">{money(item.amount)}</strong>
+        <strong className="money">{value}</strong>
         {previous !== undefined && <small className="planning-calendar-change">{t("planning.cal.different", {amount: money(previous)})}</small>}
       </li>;
     })}</ul>

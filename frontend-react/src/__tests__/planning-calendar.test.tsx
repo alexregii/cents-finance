@@ -111,6 +111,38 @@ it("uses the ledger illustrations for historical categories, refunds, transfers 
   expect(icons(".planning-calendar-detail")).toEqual(["theater", "metro", "back", "shift", "shift"]);
   fireEvent.click(within(screen.getByRole("article")).getByRole("button", {name: "Café"}));
   expect(icons("dialog")).toEqual(["back"]);
+  expect(screen.getByRole("dialog")).not.toHaveTextContent(/Traspaso|[+-]1,03/);
+});
+
+it.each([
+  ["transfer_out", "Traspaso enviado", "-10,01"],
+  ["transfer_in", "Traspaso recibido", "+10,01"],
+])("identifies a standalone %s in the day and its sheet, even with amounts hidden", (kind, label, amount) => {
+  const calendar = activityMonth();
+  const day = calendar.days[1];
+  day.confirmed = day.confirmed.filter(item => item.kind === kind || item.id === "1");
+  const planning = {period: calendar.period, margin: {available: 0}, budget_progress: [], occurrences: [], rules: []} as unknown as PlanningPayload;
+  const view = () => <PlanningCalendar calendar={calendar} planning={planning} />;
+  const {container, rerender} = render(view());
+  fireEvent.click(container.querySelector('[data-date="2024-07-01"]')!);
+  const detail = screen.getByRole("article");
+  const transfer = within(detail).getByRole("button", {name: "Video · " + label + " · A"});
+  expect(detail).toHaveTextContent(amount);
+  expect(within(detail).getByRole("button", {name: "Video"})).toBeVisible();
+  try {
+    setPrivacyMode(true);
+    rerender(view());
+    expect(detail).toHaveTextContent(label);
+    expect(detail).not.toHaveTextContent("10,01");
+    fireEvent.click(transfer);
+    const sheet = screen.getByRole("dialog");
+    expect(sheet).toHaveTextContent(label);
+    expect(sheet).toHaveTextContent("••••");
+    expect(sheet).not.toHaveTextContent("10,01");
+    setPrivacyMode(false);
+    rerender(view());
+    expect(sheet).toHaveTextContent(amount);
+  } finally {setPrivacyMode(false);}
 });
 
 it("sums only expenses in the selected month at cent precision and uses explicit links for recurring payments", () => {
@@ -135,6 +167,7 @@ it("filters the day, shows the prior price and overdue breakdown, and masks all 
   fireEvent.click(screen.getByRole("button", {name: /Pendiente de pago.*0,20/}));
   const sheet = screen.getByRole("dialog");
   expect(sheet).toHaveTextContent(/Video.*2 jul.*Por verificar/);
+  expect(sheet).not.toHaveTextContent(/Traspaso|[+-]0,20/);
   expect(within(sheet).getAllByRole("listitem")).toHaveLength(1);
   try {
     setPrivacyMode(true);

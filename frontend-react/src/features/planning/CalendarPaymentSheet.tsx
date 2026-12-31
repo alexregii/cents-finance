@@ -5,7 +5,7 @@ import {transactionIntentHref} from "../../shared/lib/transactionIntent";
 import type {PlanningCalendarItem, PlanningPayload} from "../../shared/model/planning";
 import {Button, TextLink} from "../../ui/controls/Button";
 import {ActionSheet} from "../../ui/layout/ActionSheet";
-import {PaymentIcon} from "./CalendarPayments";
+import {formatCalendarPayment, PaymentIcon} from "./CalendarPayments";
 import type {ComposerRequest} from "./PlanningForms";
 import type {CalendarActions} from "./PlanningResults";
 
@@ -19,6 +19,7 @@ export function CalendarPaymentSheet({item, planning, code, actions, onEdit, onC
 }) {
   const {t} = useI18n();
   const confirmed = item.state === "confirmed";
+  const {direction, value} = formatCalendarPayment(item, code);
   const rule = planning.rules.find(rule => rule.id === item.rule_id);
   const occurrence = !confirmed && planning.occurrences.find(o => o.rule.id === item.rule_id && o.due_date === item.date);
   const subscription = planning.calendar_subscriptions?.find(s => s.transaction_ids.includes(item.id) ||
@@ -32,8 +33,9 @@ export function CalendarPaymentSheet({item, planning, code, actions, onEdit, onC
   const state = confirmed ? "planning.cal.confirmed" : item.date < planning.period.as_of ? "planning.cal.verify" : "planning.cal.forecast";
   return <ActionSheet title={item.description} icon={<PaymentIcon item={item} />} onClose={onClose}>
     <dl className="planning-calendar-totals">
-      <div><dt>{formatDate(item.date)} · {t(state)}</dt><dd className="money">{currency(item.amount, code)}</dd></div>
+      <div><dt>{direction || formatDate(item.date) + " · " + t(state)}</dt><dd className="money">{value}</dd></div>
       <div><dt>{t("planning.forms.account")}</dt><dd>{item.account}</dd></div>
+      {direction && <div><dt>{formatDate(item.date)}</dt><dd>{t(state)}</dd></div>}
       {subscription && <div><dt>{t("planning.sub.annualEstimate")}</dt><dd className="money">{currency(subscription.annual_cost, code)}</dd></div>}
     </dl>
     {subscription?.changed_id === item.id && <p>{t("planning.cal.different", {amount: currency(subscription.previous_median, code)})}</p>}
