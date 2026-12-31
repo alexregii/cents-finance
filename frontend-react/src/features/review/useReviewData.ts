@@ -17,7 +17,7 @@ import {bulkConflict, useReviewRows} from "./useReviewRows";
 
 export function useReviewData(connections: Connection[], isActive = true, refreshConnections?: () => Promise<void>,
   route?: CsvLocation, ruleEntry?: string) {
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | TypeError>("");
   const [status, setStatus] = useState("");
   const active = useRef(isActive);
   const [bankData, setBank] = useState<BankReviewPayload | null>(null);
@@ -107,7 +107,7 @@ export function useReviewData(connections: Connection[], isActive = true, refres
       try {
         await refreshAll();
       } catch (reason) {
-        if (current()) setError(errorMessage(reason, t("review.loadError")));
+        if (current()) setError(reason instanceof TypeError ? reason : errorMessage(reason, t("review.loadError")));
       }
     });
   };
@@ -258,8 +258,18 @@ export function useReviewData(connections: Connection[], isActive = true, refres
     return success ?? false;
   }
 
+  // The catalog can arrive before the first page. Announce both read failures together.
+  const csvReady = Boolean(page.imports && (!page.imports.batches.length || page.rows));
+  const bankFailed = !bank && banking.stale;
+  const csvFailed = !csvReady && (page.catalogStale || csvError);
+  const awaitingRows = (!bank && !bankFailed) || (!csvReady && !csvFailed);
+  const failure = awaitingRows ? "" : error || csvError || summaryError;
+  const message = typeof failure === "string" ? failure :
+    t(bankFailed && csvFailed ? "review.sourcesUnavailable" : bankFailed ? "review.bankUnavailable" :
+      csvFailed ? "review.csvUnavailable" : "review.loadError");
+
   return {
-    isActive, error: error || csvError || summaryError, status, reload, refreshing, changeRule, canSuggest, syncError,
+    isActive, error: message, csvReady, status, reload, refreshing, changeRule, canSuggest, syncError,
     csvCategoriesOutdated: Boolean(page.rows?.results.length) && csv.categoriesOutdated, bankCategoriesOutdated: banking.categoriesOutdated,
     csvComparisonsStale: csv.stale, bankComparisonsStale: banking.stale, csvBatchesChanged, ...bankSync, bankSyncErrors, ...page, bank, editDraft, submit,
     clearFeedback(includeErrors: boolean) {

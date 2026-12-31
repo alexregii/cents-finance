@@ -43,6 +43,37 @@ function addReviewMotion(
 
 const reviewMenu = (page: Page) => page.getByRole("button", {name: "Más opciones de revisión"});
 
+test("Revisión no presenta una lectura fallida como terminada y recupera el foco al reintentar", async ({page}) => {
+  const unavailable = (url: URL) => url.pathname === "/api/bank-review/" || /^\/api\/imports\/\d+\//.test(url.pathname);
+  await page.route(unavailable, route => route.abort());
+  await openApp(page, "/?tab=review");
+  await expect(page.getByRole("alert")).toContainText(/banco.*CSV/);
+  const filters = page.getByRole("group", {name: "Filtrar revisión"});
+  await expect(filters).not.toContainText("0");
+  await expect(page.locator("#review-empty")).toHaveCount(0);
+  await page.unroute(unavailable);
+  await page.getByRole("button", {name: "Reintentar"}).click();
+  await expect(page.locator("[data-review-item]")).toHaveCount(4);
+  await expect(filters.getByRole("button", {name: "Pendientes 4"})).toBeFocused();
+  await expect(filters.getByRole("button", {name: "Con aviso 2"})).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("Reintentar el banco conserva la selección del CSV disponible", async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.route("**/api/bank-review/", route => route.abort());
+  await openApp(page, "/?tab=review");
+  await expect(page.getByRole("alert")).toContainText(/banco.*CSV/);
+  await page.getByRole("button", {name: "Seleccionar", exact: true}).click();
+  const selection = page.getByRole("checkbox", {name: "Seleccionar Compra CSV pendiente E2E"});
+  await selection.check();
+  await page.unroute("**/api/bank-review/");
+  await page.getByRole("button", {name: "Reintentar"}).click();
+  await expect(page.locator("[data-review-item]")).toHaveCount(4);
+  await expect(selection).toBeChecked();
+  await expect(page.getByRole("button", {name: "Acciones", exact: true})).toBeEnabled();
+});
+
 test("Al recargar sin conexión, la cola CSV no recupera categorías antiguas del disco", async ({page}) => {
   await openApp(page);
   const csrf = (await page.context().cookies()).find(({name}) => name === "csrftoken")!.value;

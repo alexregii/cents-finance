@@ -1,4 +1,4 @@
-import {expectPendingButton} from "../test-fixtures/async";
+import {deferred, expectPendingButton} from "../test-fixtures/async";
 import {createAccountAndCategory} from "../test-fixtures/catalog";
 import {savePayload, discardPayload} from "../shared/api/offline";
 import {setLocale} from "../shared/i18n/locale";
@@ -829,10 +829,41 @@ describe("ReviewView", () => {
     apiMock.importRows.mockRejectedValueOnce(new Error("Lectura incompleta")).mockResolvedValue(csvRows);
     render(<ReviewView connections={[]} />);
     await screen.findByText("Lectura incompleta");
+    expect(screen.queryByText("Todo revisado.")).toBeNull();
+    expect(screen.getByRole("group", {name: "Filtrar revisión"})).not.toHaveTextContent("0");
+    fireEvent.click(screen.getByRole("button", {name: "Con aviso"}));
+    expect(screen.queryByText("Sin avisos.")).toBeNull();
     fireEvent.click(screen.getByRole("button", {name: "Reintentar"}));
     await waitFor(() => expect(apiMock.importRows).toHaveBeenCalledTimes(2));
     expect(screen.queryByText("Lectura incompleta")).not.toBeInTheDocument();
     expect(apiMock.importRowAction).not.toHaveBeenCalled();
+  });
+
+  it("only reports an empty review after the selected CSV page has answered", async () => {
+    const page = deferred<ImportRowsPayload>();
+    apiMock.imports.mockResolvedValue(csvImports);
+    apiMock.importRows.mockReturnValueOnce(page.promise);
+    render(<ReviewView connections={[]} />);
+    await waitFor(() => expect(apiMock.importRows).toHaveBeenCalled());
+    const filters = screen.getByRole("group", {name: "Filtrar revisión"});
+    expect(filters).not.toHaveTextContent("0");
+    expect(screen.queryByText("Todo revisado.")).toBeNull();
+    page.resolve({...csvRows, count: 0, results: []});
+    expect(await screen.findByText("Todo revisado.")).toBeVisible();
+    expect(within(filters).getByRole("button", {name: "Pendientes 0"})).toBeVisible();
+  });
+
+  it("announces both unavailable queues together when the CSV page fails last", async () => {
+    const page = deferred<ImportRowsPayload>();
+    apiMock.bankReview.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    apiMock.imports.mockResolvedValue(csvImports);
+    apiMock.importRows.mockReturnValueOnce(page.promise);
+    render(<ReviewView connections={[]} />);
+    await waitFor(() => expect(apiMock.importRows).toHaveBeenCalled());
+    expect(screen.queryByRole("alert")).toBeNull();
+    page.reject(new TypeError("Load failed"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/banco ni del CSV/);
+    expect(screen.queryByText("Todo revisado.")).toBeNull();
   });
 
   it("only a successful independent read can put a confirmed row back in the queue", async () => {

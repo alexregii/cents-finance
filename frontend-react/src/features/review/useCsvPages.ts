@@ -30,7 +30,7 @@ export function useCsvPages(csv: ReturnType<typeof useReviewRows>, setStatus: (m
   // A page can finish independently of its catalog. It cannot certify that
   // a previously empty catalog or a removed batch is still current.
   const [catalogStale, setCatalogStale] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | TypeError>("");
   const [imports, setImports] = useState<ImportPayload | null>(null);
   const importReads = useRequestScope();
   const rowReads = useRequestScope();
@@ -51,7 +51,7 @@ export function useCsvPages(csv: ReturnType<typeof useReviewRows>, setStatus: (m
   }
   const samePage = () => cursor.current.status !== "opening" && selected(cursor.current) === query;
   const canEditRows = () => samePage() && cursor.current.status === "ready" && rows && !csv.pending("batch");
-  const showError = (reason: unknown) => setError(errorMessage(reason, t("review.csvLoadError")));
+  const showError = (reason: unknown) => setError(reason instanceof TypeError ? reason : errorMessage(reason, t("review.csvLoadError")));
 
   function applyRows(query: CsvQuery, rows: ImportRowsPayload, afterWrite = false) {
     // The server clamps a page that emptied after import. A different batch,
