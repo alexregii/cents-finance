@@ -17,7 +17,7 @@ import type {PreparedBudgetTarget} from "./usePlanRoute";
 
 export type ComposerRequest =
   | {kind: "budget"; month: string; edit?: Budget}
-  | {kind: "recurring"; edit?: RecurringRule};
+  | {kind: "recurring"; edit?: RecurringRule; date?: string};
 
 type Props = {
   actions: ReturnType<typeof useNamedAction<string>>;
@@ -49,7 +49,7 @@ function ruleEditor(today: string, edit?: RecurringRule) {
   return {edit, draft, initial: draft};
 }
 
-type Feedback = Record<ComposerKind, {fields: Record<string, string[]>; message?: string}>;
+type Feedback = Record<ComposerKind, {fields: Record<string, string[]>; message?: string; keptDate?: boolean}>;
 type FieldChange = ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>;
 
 function focusField(kind: ComposerKind, name = kind === "budget" ? "month" : "name", center = false) {
@@ -91,6 +91,13 @@ export function PlanningForms({planning, selectedMonth, preparedBudget, request,
     } else if (request?.edit && request.edit.id !== rule.edit?.id) {
       clearFeedback("recurring");
       setRule(ruleEditor(planning.period.as_of, request.edit));
+    } else if (request?.kind === "recurring" && request.date && !saving) {
+      if (rule.edit || draftChanged(rule.draft, rule.initial)) {
+        setFeedback({...feedback, recurring: {...feedback.recurring, keptDate: true}});
+      } else {
+        clearFeedback("recurring");
+        setRule(ruleEditor(request.date));
+      }
     }
   } else if (budget.edit && budget.edit.month === planning.period.month && saving !== "budget"
     && !planning.budgets.some(({id}) => id === budget.edit?.id)) {
@@ -257,6 +264,7 @@ export function PlanningForms({planning, selectedMonth, preparedBudget, request,
         {active && <IconButton aria-label={t(active === "budget" ? "planning.forms.closeBudget" : "planning.forms.closeRecurring")} disabled={Boolean(saving)}
           onClick={() => leave(active, true)}><X aria-hidden="true" /></IconButton>}
       </div>
+      {active === "recurring" && feedback.recurring.keptDate && <StatusBanner message={t("planning.cal.draftKept")} />}
       {active && feedback[active].message && <ErrorBanner message={feedback[active].message} />}
       {active === "budget" && <>
         {budget.notice?.message && <StatusBanner message={budget.notice.message} />}

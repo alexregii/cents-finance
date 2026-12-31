@@ -184,8 +184,10 @@ export function PlanningView({
           }}
         />
       </PlanningTracking>
-      {calendar && <PlanningCalendar key={calendar.month} calendar={calendar} />}
-      {calendar?.warning && <p className="planning-period-note">{calendar.warning}</p>}
+      {calendar && <PlanningCalendar calendar={calendar} subscriptions={planning.calendar_subscriptions}
+        onMonth={loading || retained || actions[0] === "budget-copy" ? undefined : selectMonth}
+        onCreate={loading || retained || actions[0] ? undefined : (date) => openComposer({kind: "recurring", date})} />}
+      {calendar?.warning && <p className="planning-period-note">{t("planning.cal.warning")}</p>}
       <PlanningAutomationPanel planning={planning} load={reload} navigateToSettings={navigateToSettings} isActive={isActive} {...feedback} />
     </div>
   );

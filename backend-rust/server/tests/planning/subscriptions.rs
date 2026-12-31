@@ -660,3 +660,51 @@ fn rule_indicators_report_existing_identities_not_applicability() {
     assert_eq!(candidate["has_recurring_rule"], false);
     assert_eq!(candidate["has_category_rule"], false);
 }
+
+#[test]
+fn calendar_keeps_accepted_patterns_beyond_the_card_limit_and_respects_account_identity() {
+    let (_dir, mut db) = ledger();
+    charges(&db);
+    db.execute_batch(
+        "UPDATE ledger_transaction SET amount=CASE WHEN id=8 THEN 0.11 ELSE 0.10 END;
+         INSERT INTO ledger_recurringrule
+             (id,name,kind,amount,frequency,day_of_month,start_date,active,notes,account_id,category_id)
+         VALUES (1,'VÍDEO   mensual','expense',0.10,'monthly',5,'2026-01-05',1,'',1,1),
+                (2,'Vídeo mensual','expense',0.10,'monthly',5,'2026-01-05',1,'',2,1);"
+    ).unwrap();
+    let plan =
+        |db: &Connection| planning::month(db, "2026-06-01".parse().unwrap(), today()).unwrap();
+    assert_eq!(plan(&db)["calendar_subscriptions"], json!([]));
+    let accept = acceptance(&db);
+    subscriptions::review(&mut db, &accept, today()).unwrap();
+    let changes = db.total_changes();
+    let initial = plan(&db);
+    let entry = &initial["calendar_subscriptions"][0];
+    assert_eq!(entry["rule_ids"], json!([1]));
+    assert_eq!(entry["transaction_ids"].as_array().unwrap().len(), 8);
+    assert_eq!(entry["annual_cost"], 144.02);
+    assert_eq!(entry["changed_id"], "8");
+    assert_eq!(entry["previous_median"], 0.10);
+    assert_eq!(db.total_changes(), changes);
+    let reject = decision(&db);
+    db.execute_batch(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<9)
+         INSERT INTO ledger_transaction
+             (kind,amount,date,description,notes,source,fingerprint,archived,created_at,updated_at,
+              account_id,category_id,allocation_revision)
+         SELECT 'expense',1.25,date,'Servicio '||i,'','manual','',0,'2026-01-01','2026-01-01',1,1,0
+         FROM n CROSS JOIN ledger_transaction WHERE id<=8;",
+    )
+    .unwrap();
+    let result = plan(&db);
+    assert_eq!(
+        result["subscription_candidates"].as_array().unwrap().len(),
+        8
+    );
+    assert_eq!(
+        result["calendar_subscriptions"],
+        initial["calendar_subscriptions"]
+    );
+    subscriptions::review(&mut db, &reject, today()).unwrap();
+    assert_eq!(plan(&db)["calendar_subscriptions"], json!([]));
+}

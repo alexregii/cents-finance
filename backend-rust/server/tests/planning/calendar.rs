@@ -94,6 +94,7 @@ fn future_calendar_and_liquidity_include_todays_pending_override_once() {
     assert_eq!(july["days"][22]["date"], "2026-07-20");
     assert_eq!(july["days"][22]["projected_expense"], 12.25);
     assert_eq!(july["days"][22]["ending_balance"], 87.75);
+    assert_eq!(july["days"][22]["forecast"][0]["rule_id"], 1);
     assert_eq!(db.total_changes(), changes);
 }
 
@@ -141,6 +142,7 @@ fn resolved_dates_do_not_add_a_second_expense_to_the_grid() {
     assert_eq!(july["confirmed_count"], 1);
     assert_eq!(july["forecast_count"], 0);
     assert_eq!(july["days"][22]["ending_balance"], 87.75);
+    assert_eq!(july["days"][22]["confirmed"][0]["rule_id"], 1);
     let august = calendar(&db, "2026-08-01");
     assert_eq!(august["confirmed_count"], 0);
     assert_eq!(august["forecast_count"], 0);
@@ -165,6 +167,7 @@ fn projections_keep_rule_order_for_adjustments_and_date_order_for_the_calendar()
     .unwrap();
     let july = calendar(&db, "2026-07-01");
     let forecast = july["days"][22]["forecast"].as_array().unwrap();
+    assert_eq!(forecast[0]["rule_id"], 2);
     assert_eq!(
         forecast
             .iter()

@@ -1861,3 +1861,67 @@ for (const {viewport, reducedMotion, chromiumOnly = false} of [
       }
   });
 }
+
+for (const [locale, text] of [["es", es], ["en", en], ["fr", fr], ["de", de]] as const) {
+  test("Calendario de suscripciones y desglose de pagos · " + locale, appStep(scenarioTimeout, async page => {
+    await page.addInitScript(lang => localStorage.setItem("app.locale.v1", lang), locale);
+    await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {
+      ...planningFixture, calendar_subscriptions: [
+        {rule_ids: [702], transaction_ids: ["701"], changed_id: "701", previous_median: 6.99, annual_cost: 83.88},
+      ],
+    }}));
+    await page.route("**/api/planning/calendar/?month=2026-09", async route => {
+      const response = await route.fetch();
+      const calendar = await response.json();
+      const item = {description: "Música del Sur", account: "Principal", kind: "expense", is_transfer: false};
+      const day = (date: string) => calendar.days.find((d: {date: string}) => d.date === date);
+      day("2026-09-04").confirmed.push({...item, id: "701", date: "2026-09-04", state: "confirmed", amount: 7.01});
+      day("2026-09-16").forecast.push({...item, id: "forecast:702", date: "2026-09-16", state: "forecast", rule_id: 702, amount: 6.99});
+      await route.fulfill({response, json: {...calendar, period: planningFixture.period}});
+    });
+    await openApp(page, "/?tab=planning&plan_month=2026-09");
+    const calendar = page.locator(".planning-calendar");
+    await calendar.getByRole("button", {name: text["planning.cal.subscriptions"], exact: true}).click();
+    const charge = calendar.locator('[data-date="2026-09-04"]');
+    await expect(charge.locator(".planning-calendar-services svg")).toBeVisible();
+    await charge.click();
+    await expect(calendar.locator(".planning-calendar-change")).toContainText(/6[.,]99/);
+    const pending = calendar.getByRole("button", {name: new RegExp(text["planning.cal.pending"])});
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({width, height: 844});
+      await expect(calendar.locator(".planning-calendar-summary")).toContainText(/7[.,]01.*6[.,]99.*83[.,]88/);
+      expect(await calendar.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await pending.click();
+      const dialog = calendar.getByRole("dialog");
+      await expect(dialog.getByRole("listitem")).toContainText("Música del Sur");
+      await expect(dialog.locator("time")).toHaveAttribute("datetime", "2026-09-16");
+      await page.keyboard.press("Escape");
+      await expect(pending).toBeFocused();
+    }
+  }));
+}
+
+test("Calendario de Plan abre la fecha elegida sin sustituir el borrador y mantiene el filtro al navegar", appStep(scenarioTimeout, async page => {
+  await page.setViewportSize({width: 360, height: 800});
+  await openApp(page, "/?tab=planning&plan_month=2027-01");
+  const calendar = page.locator(".planning-calendar");
+  await calendar.getByRole("button", {name: "Recurrentes", exact: true}).click();
+  await calendar.getByRole("button", {name: "Mes anterior"}).click();
+  await expect(calendar.locator(".planning-calendar-navigation")).toContainText("diciembre de 2026");
+  await expect(calendar.getByRole("button", {name: "Recurrentes", exact: true})).toHaveAttribute("aria-pressed", "true");
+  const empty = calendar.locator(".planning-calendar-day:not(.outside-month):not(.has-amounts)");
+  const date = await empty.first().getAttribute("data-date");
+  await empty.first().click();
+  const create = calendar.getByRole("button", {name: "Nuevo recurrente"});
+  await create.click();
+  const form = page.locator(".planning-composers");
+  await expect(form.locator('[name="start_date"]')).toHaveValue(date!);
+  await expect(form.locator('[name="day_of_month"]')).toHaveValue(String(Number(date!.slice(-2))));
+  await form.locator('[name="name"]').fill("Borrador");
+  await form.getByRole("button", {name: "Cerrar recurrente"}).click();
+  await empty.last().click();
+  await create.click();
+  await expect(form.locator('[name="name"]')).toHaveValue("Borrador");
+  await expect(form.locator('[name="start_date"]')).toHaveValue(date!);
+  await expect(form).toContainText(es["planning.cal.draftKept"]);
+}));

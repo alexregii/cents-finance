@@ -61,8 +61,9 @@ pub fn calendar(
         .collect::<BTreeMap<_, _>>();
     let mut opening = ledger_balance(connection, Some(grid_start))?;
     let mut stmt = connection.prepare(
-        "SELECT t.id,t.date,t.description,CAST(t.amount AS TEXT),t.kind,t.transfer_group IS NOT NULL,a.name
+        "SELECT t.id,t.date,t.description,CAST(t.amount AS TEXT),t.kind,t.transfer_group IS NOT NULL,a.name,o.rule_id
          FROM ledger_transaction t JOIN ledger_account a ON a.id=t.account_id
+         LEFT JOIN ledger_recurringoccurrence o ON o.id=t.recurring_occurrence_id AND o.status='confirmed'
          WHERE t.archived=0 AND a.active=1 AND t.date BETWEEN ?1 AND ?2
          ORDER BY t.date,t.created_at DESC,t.id DESC",
     )?;
@@ -77,6 +78,7 @@ pub fn calendar(
             "id":row.get::<_,i64>(0)?.to_string(),"date":date.to_string(),"state":"confirmed",
             "description":row.get::<_,String>(2)?,"amount":money(amount),"kind":kind,
             "account":row.get::<_,String>(6)?,"is_transfer":transfer,
+            "rule_id":row.get::<_,Option<i64>>(7)?,
         });
         let day = days.get_mut(&date).ok_or(Error::InvalidQuery)?;
         day.confirmed.push(item);
@@ -108,7 +110,7 @@ pub fn calendar(
             "id":format!("forecast:{}:{}",occurrence.rule_id,occurrence.due_date),
             "date":occurrence.due_date.to_string(),"description":occurrence.rule_name,
             "amount":money(occurrence.amount_cents),"kind":occurrence.kind,"state":"forecast",
-            "account":occurrence.account_name,"is_transfer":false,
+            "account":occurrence.account_name,"is_transfer":false,"rule_id":occurrence.rule_id,
         });
         day.forecast.push(item);
         if matches!(occurrence.kind.as_str(), "income" | "expense") {

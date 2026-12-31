@@ -534,7 +534,7 @@ describe("PlanningView", () => {
     expect(day).toHaveFocus();
     expect(screen.getByRole("heading", {name: /detalle del 1 de julio/i})).toBeInTheDocument();
     expect(screen.getByText("Confirmado", {selector: ".planning-calendar-item-state"})).toBeInTheDocument();
-    expect(screen.getByText("Previsto", {selector: ".planning-calendar-item-state"})).toBeInTheDocument();
+    expect(screen.getByText("Por verificar", {selector: ".planning-calendar-item-state"})).toBeInTheDocument();
     const close = screen.getByRole("button", {name: "Cerrar detalle"});
     close.focus();
     fireEvent.click(close);

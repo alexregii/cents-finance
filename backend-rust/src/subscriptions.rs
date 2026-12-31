@@ -427,12 +427,39 @@ struct PlanningCandidate<'a> {
 }
 
 impl PlanningCandidate<'_> {
+    fn rule_ids(&self, recurring: &HashMap<Identity, Vec<i64>>) -> Vec<i64> {
+        let (account, concept) = &self.identity;
+        let name = recurring_name(&self.charges[0].description, concept);
+        let mut ids = recurring.get(&self.identity).cloned().unwrap_or_default();
+        let short = rule_concept(&name);
+        if short != *concept
+            && let Some(other) = recurring.get(&(*account, short))
+        {
+            ids.extend(other);
+        }
+        ids
+    }
+
+    fn calendar_entry(&self, review: &Review, rule_ids: &[i64]) -> Value {
+        let latest = self.charges.last().expect("a detected pattern has charges");
+        let previous = round_even(self.pattern.previous_median, 4);
+        // A split can contain excluded categories. Its evidence is not the full calendar amount.
+        let changed = !latest.split && latest.amount != previous;
+        json!({
+            "rule_ids": rule_ids,
+            "transaction_ids": self.charges.iter().map(|charge| charge.id.to_string()).collect::<Vec<_>>(),
+            "annual_cost": money(review.annual_cost.unwrap_or_else(|| self.pattern.annual_cost())),
+            "changed_id": changed.then(|| latest.id.to_string()),
+            "previous_median": money(previous),
+        })
+    }
+
     fn payload(
         &self,
         today: NaiveDate,
         review: Option<&Review>,
         pending_reason: Option<&str>,
-        recurring: &HashSet<Identity>,
+        has_recurring_rule: bool,
         has_category_rule: bool,
     ) -> Value {
         let Self {
@@ -453,9 +480,6 @@ impl PlanningCandidate<'_> {
         let description = &charges[0].description;
         let description_filter = quote_plus(concept);
         let name = recurring_name(description, concept);
-        let has_recurring_rule = recurring.contains(&self.identity)
-            || (name != description.as_str()
-                && recurring.contains(&(*account_id, rule_concept(&name))));
         json!({
             "key": format!("{account_id}:{concept}"), "normalized_description": concept,
             "evidence_signature": evidence_signature(charges),
@@ -494,13 +518,19 @@ impl PlanningCandidate<'_> {
 
 const PLAN_LIMIT: usize = 8;
 
+#[derive(Default)]
+pub(crate) struct PlanningSubscriptions {
+    pub cards: Vec<Value>,
+    pub calendar: Vec<Value>,
+}
+
 pub(crate) fn candidates(
     connection: &Connection,
     today: NaiveDate,
     accounts: &HashMap<i64, &AccountSummary>,
     categories: &HashMap<i64, &CategorySummary>,
-    recurring: &HashSet<Identity>,
-) -> rusqlite::Result<Vec<Value>> {
+    recurring: &HashMap<Identity, Vec<i64>>,
+) -> rusqlite::Result<PlanningSubscriptions> {
     let mut detected = Vec::new();
     for ((account_id, concept), charges) in charges_by_identity(connection, today, View::Planning)?
     {
@@ -528,23 +558,31 @@ pub(crate) fn candidates(
         });
     }
     if detected.is_empty() {
-        return Ok(Vec::new());
+        return Ok(PlanningSubscriptions::default());
     }
     let reviews = reviews_for(connection, detected.iter().map(|item| &item.identity))?;
+    let mut calendar = Vec::new();
     let mut ranked = detected
         .into_iter()
         .map(|item| {
             let review = reviews.get(&item.identity);
             let reason = pending_reason(&item.pattern, review, today);
-            (item, review, reason)
+            // Keep accepted patterns even when newer suggestions fill the review panel.
+            let ids = item.rule_ids(recurring);
+            if let Some(review) = review.filter(|r| r.status == "accepted") {
+                calendar.push(item.calendar_entry(review, &ids));
+            }
+            (item, review, reason, !ids.is_empty())
         })
         .collect::<Vec<_>>();
     // Preserve first-seen order on ties. Only the displayed rows need a signature and rule inputs.
-    ranked.sort_by_key(|(item, _, reason)| (reason.is_none(), Reverse(item.pattern.annual_cost())));
+    ranked.sort_by_key(|(item, _, reason, _)| {
+        (reason.is_none(), Reverse(item.pattern.annual_cost()))
+    });
     ranked.truncate(PLAN_LIMIT);
     let displayed = ranked
         .iter()
-        .map(|(item, _, _)| &item.identity)
+        .map(|(item, ..)| &item.identity)
         .collect::<Vec<_>>();
     let category_rules = connection
         .prepare(CATEGORY_RULES)?
@@ -552,18 +590,19 @@ pub(crate) fn candidates(
             Ok((row.get(0)?, row.get(1)?))
         })?
         .collect::<rusqlite::Result<HashSet<Identity>>>()?;
-    Ok(ranked
+    let cards = ranked
         .into_iter()
-        .map(|(item, review, reason)| {
+        .map(|(item, review, reason, has_rule)| {
             item.payload(
                 today,
                 review,
                 reason,
-                recurring,
+                has_rule,
                 category_rules.contains(&item.identity),
             )
         })
-        .collect())
+        .collect();
+    Ok(PlanningSubscriptions { cards, calendar })
 }
 
 // Indicators refer to existing rules, regardless of the charge's date, amount or match mode.

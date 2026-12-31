@@ -124,6 +124,24 @@
 }
 
 @container planning (max-width: 36rem) {
+  .planning-calendar-navigation strong { min-width:0; }
+  .planning-calendar-filter { width:100%; }
+  .planning-calendar-filter .ui-segmented__item { font-size:.78rem; padding-inline:var(--space-2xs); }
+  .planning-calendar-services { --illustration-size:1.15rem; }
+  .planning-calendar-services > * + * { margin-inline-start:-.3rem; }
+  .planning-calendar-summary { grid-auto-flow:row; gap:var(--space-2xs); }
+  .planning-calendar-summary > * {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:var(--space-2xs);
+    min-height:auto;
+    padding:0;
+    border:0;
+  }
+  .planning-calendar-summary span { margin-inline-end:auto; }
+  .planning-calendar-summary strong { font-size:1rem; }
+  .planning-calendar-summary button { min-height:44px; }
   .planning-calendar-day-amounts { display: none; }
   .planning-calendar-item { grid-template-columns: minmax(0, 1fr) fit-content(50%); }
   .planning-calendar-item-state { justify-self: start; }

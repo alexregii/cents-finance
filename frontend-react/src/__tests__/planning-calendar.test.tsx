@@ -1,5 +1,7 @@
 import {act, fireEvent, render, screen, within} from "@testing-library/react";
-import {expect, it} from "vitest";
+import {expect, it, vi} from "vitest";
+import {setPrivacyMode} from "../format";
+import {calendarActivity} from "../features/planning/calendarActivity";
 import {PlanningCalendar} from "../features/planning/PlanningCalendar";
 import type {PlanningCalendarPayload} from "../shared/model/planning";
 
@@ -28,8 +30,9 @@ it("labels the columns from the returned week, including a Sunday outside the re
 
 it("keeps a single tab stop and bounds week, arrow and edge navigation within the displayed days", () => {
   const view = render(<PlanningCalendar calendar={july} />);
-  const days = screen.getAllByRole("button");
-  const stops = () => screen.getAllByRole("button").filter((day) => day.tabIndex === 0);
+  const gridButtons = () => within(screen.getByRole("group", {name: /Calendario de/})).getAllByRole("button");
+  const days = gridButtons();
+  const stops = () => gridButtons().filter((day) => day.tabIndex === 0);
   expect(stops()).toEqual([days[0]]);
   act(() => days[0].focus());
   const press = (key: string, index: number) => {
@@ -69,4 +72,69 @@ it("keeps the expanded day separate from the cursor and restores its own grid on
   expect(days[4]).toHaveAttribute("aria-expanded", "false");
   expect(days[4].tabIndex).toBe(0);
   expect(days[5].tabIndex).toBe(-1);
+});
+
+const subscriptions = [{rule_ids: [7], transaction_ids: ["1"], changed_id: "1", previous_median: 9.99, annual_cost: 119.88}];
+
+function activityMonth() {
+  const calendar = month("2024-06-30", "2024-07", 14);
+  calendar.period.as_of = "2024-07-03";
+  const item = {id: "1", description: "Video", account: "A", kind: "expense", state: "confirmed",
+    amount: 10.01, is_transfer: false, date: "2024-07-01"};
+  calendar.days[1].confirmed = [item, {...item, id: "2", account: "B", amount: 0.1, rule_id: 8},
+    {...item, id: "3", kind: "income", description: "Devolución", amount: 1.03},
+    {...item, id: "4", kind: "transfer_in", is_transfer: true}, {...item, id: "5", kind: "transfer_out", is_transfer: true}];
+  const forecast = {...item, id: "forecast:7", rule_id: 7, state: "forecast", amount: 0.2};
+  calendar.days[0].forecast = [{...forecast, date: "2024-06-30", amount: 400}];
+  calendar.days[2].forecast = [{...forecast, date: "2024-07-02"}];
+  calendar.days[3].forecast = [{...forecast, id: "forecast:8", date: "2024-07-03", amount: 0.1, rule_id: 8}];
+  return calendar;
+}
+
+it("sums only expenses in the selected month at cent precision and uses explicit links for recurring payments", () => {
+  const calendar = activityMonth();
+  expect(calendarActivity(calendar, subscriptions, "all")).toMatchObject({paid: 10.11, due: 0.3});
+  const recurring = calendarActivity(calendar, subscriptions, "recurring");
+  expect(recurring).toMatchObject({paid: 0.1, due: 0.3});
+  expect(recurring.days[1].confirmed.map(item => item.id)).toEqual(["2"]);
+  const filtered = calendarActivity(calendar, subscriptions, "subscriptions");
+  expect(filtered).toMatchObject({paid: 10.01, due: 0.2, annual: 119.88});
+  expect(filtered.days[1].expense).toBe(10.01);
+  expect(filtered.days[1].confirmed.map(item => item.id)).toEqual(["1"]);
+});
+
+it("filters the day, shows the prior price and overdue breakdown, and masks all amounts", () => {
+  const view = <PlanningCalendar calendar={activityMonth()} subscriptions={subscriptions} />;
+  const {container, rerender} = render(view);
+  fireEvent.click(screen.getByRole("button", {name: "Suscripciones"}));
+  const day = screen.getByRole("button", {name: /1 de julio.*Importe diferente.*Video/});
+  fireEvent.click(day);
+  expect(screen.getByRole("article")).toHaveTextContent(/Mediana anterior de 9,99/);
+  expect(screen.getByRole("article")).not.toHaveTextContent("Saldo de cierre");
+  fireEvent.click(screen.getByRole("button", {name: /Pendiente de pago.*0,20/}));
+  const sheet = screen.getByRole("dialog");
+  expect(sheet).toHaveTextContent(/Por verificar.*2 jul.*Video/);
+  expect(within(sheet).getAllByRole("listitem")).toHaveLength(1);
+  try {
+    setPrivacyMode(true);
+    rerender(<PlanningCalendar calendar={activityMonth()} subscriptions={subscriptions} />);
+    expect(container.innerHTML).not.toMatch(/119,88|9,99|10,01|0,20/);
+    expect(sheet).toHaveTextContent("••••");
+  } finally {setPrivacyMode(false);}
+});
+
+it("changes months only on horizontal swipes, keeping the filter and closing stale details", () => {
+  const onMonth = vi.fn();
+  const {rerender} = render(<PlanningCalendar calendar={july} onMonth={onMonth} />);
+  fireEvent.click(screen.getByRole("button", {name: "Recurrentes"}));
+  const grid = screen.getByRole("group", {name: /Calendario de/});
+  fireEvent.click(within(grid).getAllByRole("button")[1]);
+  for (const clientY of [160, 10]) {
+    fireEvent.touchStart(grid, {touches: [{clientX: 150, clientY: 0}]});
+    fireEvent.touchEnd(grid, {touches: [], changedTouches: [{clientX: 50, clientY}]});
+  }
+  expect(onMonth.mock.calls).toEqual([["2024-08"]]);
+  rerender(<PlanningCalendar calendar={august} onMonth={onMonth} />);
+  expect(screen.getByRole("button", {name: "Recurrentes"})).toHaveAttribute("aria-pressed", "true");
+  expect(screen.queryByRole("article")).toBeNull();
 });
