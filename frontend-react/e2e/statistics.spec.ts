@@ -221,6 +221,40 @@ addStatisticsStep("chromium", "el resultado largo cabe en la columna y no revela
   await expect(summary.locator("[data-wide]")).toHaveCount(0);
 });
 
+addStatisticsStep("shared", "mantiene el color de la familia cuando cambia de posición o nombre", async (page) => {
+  await page.setViewportSize({width: 1280, height: 900});
+  const report = statisticsScreenshotFixture;
+  const [first, second, third] = report.categories;
+  await page.route("**/api/statistics/?**", async route => {
+    const period = new URL(route.request().url()).searchParams.get("period");
+    // Keep the rank and amount of each row, but swap the two families.
+    const categories = [
+      {...first, family_id: second.family_id, family_name: "Alimentación", movements_url: second.movements_url},
+      {...second, family_id: first.family_id, family_name: first.family_name, movements_url: first.movements_url},
+      third,
+    ];
+    await route.fulfill({json: period === "3" ? {
+      ...report, categories, scope: {...report.scope, period, label: "Trimestre de prueba"},
+    } : report});
+  });
+  await openApp(page, "/?tab=statistics");
+  await showRing(page);
+  const markers = page.locator(".stats-overview .stats-category-rank i");
+  const colors = () => markers.evaluateAll(items => items.map(item => getComputedStyle(item).backgroundColor));
+  const original = await colors();
+  expect(new Set(original).size).toBe(3);
+  await page.getByRole("button", {name: "Cambiar informe"}).click();
+  await page.getByRole("button", {name: "3 meses", exact: true}).click();
+  await expect(page.locator(".stats-scope-meta")).toContainText("Trimestre de prueba");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("link", {name: /Alimentación/})).toHaveAttribute("href", second.movements_url);
+  expect(await colors()).toEqual([original[1], original[0], original[2]]);
+  await expect(page.locator(".donut-segment").first()).toHaveCSS("stroke", original[1]);
+  await page.reload();
+  await showRing(page);
+  expect(await colors()).toEqual([original[1], original[0], original[2]]);
+});
+
 addStatisticsStep("chromium", "separa colores de serie y categorías y conserva el enlace de distribución", async (page) => {
   await page.setViewportSize({width: 1280, height: 900});
   await openApp(page, seededStatistics);

@@ -120,7 +120,9 @@ export const sectionDefinitions: readonly SectionDefinition[] = [
       Icon: WalletCards,
       onClick: ({navigate}) => navigate("transactions"),
     },
-    render: ({isActive, routeKey, privacyMode, navigate}) => <StatisticsSection routeKey={routeKey} isActive={isActive} privateAmounts={privacyMode} navigate={navigate} />,
+    render: ({bootstrap, isActive, routeKey, privacyMode, navigate}) => (
+      <StatisticsSection categories={bootstrap.categories} routeKey={routeKey} isActive={isActive} privateAmounts={privacyMode} navigate={navigate} />
+    ),
     preload: loadStatisticsView,
   },
   {

@@ -11,25 +11,23 @@ import {Button} from "../../ui/controls/Button";
 import {categoryChartColorMap} from "./statisticsFormatting";
 import {navigateRoute, type AppNavigation} from "../../shared/lib/navigation";
 import {useI18n} from "../../shared/i18n/catalog";
+import type {Category} from "../../shared/model/categories";
 
 const fallbackNavigate: AppNavigation["navigate"] = (tab, transition = {}) => navigateRoute({tab, ...transition});
 
 export type StatisticsViewProps = {
+  categories?: Category[];
   isActive?: boolean;
   routeKey?: string;
   privateAmounts?: boolean;
   navigate?: AppNavigation["navigate"];
 };
 
-export function StatisticsView({isActive = true, routeKey, privateAmounts = false, navigate = fallbackNavigate}: StatisticsViewProps) {
+export function StatisticsView({categories, isActive = true, routeKey, privateAmounts = false, navigate = fallbackNavigate}: StatisticsViewProps) {
   const {t} = useI18n();
   const {controls, data, detail, selectMonth, reportError, reportPending, retryReport} = useStatisticsData(isActive, routeKey);
   const {selectedMonth} = detail;
-  const categoryColors = useMemo(() => categoryChartColorMap([
-    ...(data?.categories ?? []),
-    ...(data?.comparison.category_variations ?? []),
-    ...(data?.analysis?.category_matrix.rows ?? []),
-  ]), [data]);
+  const categoryColors = useMemo(() => categoryChartColorMap(categories), [categories]);
   const unknownMonthCount = useMemo(() => data?.monthly_series.filter((item) => item.activity_status === "unknown").length ?? 0, [data]);
 
   const [wide, setWide] = useState(false);

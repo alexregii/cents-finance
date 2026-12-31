@@ -256,7 +256,7 @@ it("selects individual sectors before opening movements and leaves only private 
   const category = {family_id: 1, family_name: "Casa", net_expense: 45, percentage: 100, color: "red",
     gross_expense: 45, refunds_applied: 0, movements_url: "/?tab=transactions&category_family=1", subcategories: []};
   const items = [category, {...category, family_id: 2, family_name: "Sin gasto", net_expense: 0}];
-  const colors = new Map([["id:1", "#336699"]]);
+  const colors = new Map([[1, "#336699"]]);
   const breakdown = (hidden: boolean) => <MoneyAmountPrivacy value={hidden}>
     <CategoryDonut segments={expenseSegments(items, colors)} total={45} label="Gasto neto del mes" />
     <CategoryBreakdown items={items} categoryColors={colors} />

@@ -11,7 +11,7 @@ import {monthlyChartPoint} from "../charts/chartPresentation";
 import {StatisticsAdvancedAnalysis} from "./StatisticsAnalysis";
 import {CategoryQuickLinks, CategoryTableAction, expenseSegments, MonthlySeriesControls} from "./StatisticsTables";
 import {StatisticsSummaryPanel} from "./StatisticsSummary";
-import {categoryColorAt, type StatisticsCategoryColorMap} from "../statisticsFormatting";
+import {categoryChartColor, type StatisticsCategoryColorMap} from "../statisticsFormatting";
 
 export const StatisticsTrendPanel = memo(function StatisticsTrendPanel({
   data,
@@ -55,7 +55,7 @@ export const StatisticsOverview = memo(function StatisticsOverview({data, catego
   const label = t(income ? "dashboard.income" : "dashboard.expenses");
   const total = income ? data.summary.income : data.summary.net_expense;
   const rows = useMemo(() => income
-    ? (data.income_categories ?? []).map((item, index) => ({...item, amount: item.income, color: categoryColorAt(index)}))
+    ? (data.income_categories ?? []).map(item => ({...item, amount: item.income, color: categoryChartColor(item, categoryColors)}))
     : expenseSegments(data.categories, categoryColors), [income, data, categoryColors]);
   const empty = total > 0
     ? t("stats.noCategoryBreakdown")
