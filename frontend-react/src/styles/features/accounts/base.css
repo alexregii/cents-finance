@@ -99,6 +99,8 @@
   font-weight: 490;
   letter-spacing: -.02em;
   text-transform: none;
+  hyphens: auto;
+  overflow-wrap: anywhere;
 }
 
 .accounts-summary--registry dd {
@@ -255,11 +257,35 @@
   gap: 14px;
 }
 
-.accounts-registry > .empty-state {
+.accounts-first {
   display: grid;
-  place-items: center;
-  min-height: 150px;
+  justify-items: start;
+  gap: 0.75rem;
+  border-top: 1px solid var(--rule);
+  padding: 1.25rem 3px 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.accounts-first h3 {
   margin: 0;
+  font-size: 1.125rem;
+  letter-spacing: -0.025em;
+}
+
+.accounts-first p {
+  margin: 0 0 0.25rem;
+  max-width: 38ch;
+  color: var(--ink-2);
+  font-size: 0.95rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.accounts-first .ui-button {
+  max-width: 100%;
+  padding-block: 0.5rem;
+  line-height: 1.25;
+  white-space: normal;
 }
 
 .account-card {

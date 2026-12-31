@@ -8,7 +8,6 @@
   .accounts-management-grid { gap: 1.5rem; }
   .accounts-section-heading h2 { font-size: 1.195rem; }
   .accounts-origin.ui-button { padding-inline: 21px; }
-  .accounts-registry > .empty-state,
   .account-card-detail.ui-button { min-height: 174px; }
   .account-card-detail.ui-button { padding: 23px 26px; }
   .account-card > .ui-overflow-menu { inset-inline-end: 14px; bottom: 10px; }

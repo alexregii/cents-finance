@@ -163,6 +163,41 @@ describe("AccountsView", () => {
     expect(screen.getAllByLabelText("Importe oculto")).toHaveLength(2);
   });
 
+  it("labels the first manual account and distinguishes recovery from creating another account", () => {
+    const view = render(<AccountsView {...props} accounts={[]} totalBalance={0} />);
+    const add = screen.getByRole("button", {name: "Añadir cuenta"});
+    expect(add).toHaveTextContent("Añadir cuenta");
+    expect(screen.getByText(/Añade una cuenta manual/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", {name: /Importar CSV requiere una cuenta activa/}));
+    expect(props.onOpenReview.mock.calls[0][0].get("focus")).toBe("csv-import");
+    fireEvent.click(add);
+    expect(screen.getByLabelText("Nombre")).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", {name: "Cerrar editor de cuenta"}));
+    expect(add).toHaveFocus();
+    expect(api.createAccount).not.toHaveBeenCalled();
+
+    view.rerender(<AccountsView {...props} accounts={[{...account, active: false}]} totalBalance={0} />);
+    expect(screen.queryByText(/Añade una cuenta manual/)).not.toBeInTheDocument();
+    expect(screen.getByText(/«Editar».*«Cuenta activa»/)).toBeVisible();
+    expect(screen.getByRole("button", {name: "Añadir cuenta"})).toHaveTextContent("Añadir cuenta");
+    expect(screen.getByRole("button", {name: "Acciones de Día a día"})).toBeVisible();
+
+    view.rerender(<AccountsView {...props} />);
+    expect(screen.queryByText("Aún no hay cuentas activas.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", {name: "Añadir cuenta"})).not.toHaveTextContent("Añadir cuenta");
+  });
+
+  it("returns focus to the compact add button when the first active account replaces the empty state", async () => {
+    api.createAccount.mockResolvedValueOnce({account});
+    const view = render(<AccountsView {...props} accounts={[]} />);
+    fireEvent.click(screen.getByRole("button", {name: "Añadir cuenta"}));
+    fireEvent.change(screen.getByLabelText("Nombre"), {target: {value: account.name}});
+    fireEvent.click(screen.getByRole("button", {name: "Guardar cuenta"}));
+    expect(await screen.findByText("Cuenta creada.")).toBeVisible();
+    view.rerender(<AccountsView {...props} />);
+    expect(screen.getByRole("button", {name: "Añadir cuenta"})).toHaveFocus();
+  });
+
   it("uses the same editor from detail and registry, keeping the new account draft separate", async () => {
     const view = render(<AccountsView {...props} />);
     const add = screen.getByRole("button", {name: "Añadir cuenta"});

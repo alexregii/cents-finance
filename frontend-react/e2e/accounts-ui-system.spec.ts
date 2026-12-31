@@ -1123,6 +1123,12 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
     await expect(addAccount, `Active element after removing the last account: ${JSON.stringify(focusedElement)}`).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
     await expect(page.getByText("Cuenta eliminada.", {exact: true})).toBeVisible();
+    await expect(addAccount).toHaveText("Añadir cuenta");
+    await addAccount.press("Enter");
+    await expect(page.getByLabel("Nombre", {exact: true})).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(addAccount).toBeFocused();
+    await expect(addAccount).toBeInViewport();
   });
 }
 

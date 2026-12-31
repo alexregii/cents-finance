@@ -1,4 +1,4 @@
-import {type ComponentProps, type MouseEvent, useCallback, useContext, useEffect, useRef, useState} from "react";
+import {type ComponentProps, type MouseEvent, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from "react";
 import {useReducedMotion} from "motion/react";
 import {Building2, ChevronRight, FileSpreadsheet, FileUp, Plus, Save} from "lucide-react";
 import {bankingApi} from "../../shared/api/banking";
@@ -79,6 +79,7 @@ export function AccountsView({
   const {searchParams, hash} = new URL(routeKey || window.location.href, window.location.origin);
   const selectedAccountId = Number(searchParams.get("account")) || null;
   const returnToCard = useRef<number | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const bankForm = useBankConnectionConnect(bankingConfigured && showBankConnect && !selectedAccountId, returnToAccounts());
   const focusConnections = () => {
     const section = document.getElementById("bank-connections");
@@ -104,7 +105,7 @@ export function AccountsView({
   const addAccount = (event: MouseEvent<HTMLButtonElement>) => {event.currentTarget.focus({preventScroll: true}); editor.open();};
   const bankReturn = (!notice.message || bankChoice) && <BankReturnNotice bank={bank} choice={bankChoice}
     refresh={() => {setStatus(""); return refresh();}}
-    onAddAccount={!activeAccounts.length && !selectedAccountId ? addAccount : undefined}
+    needsAccount={!activeAccounts.length && !selectedAccountId}
     connections={selectedAccountId ? [] : connections} onImport={openCsvImport} onReview={() => {
       if (!selectedAccountId) return focusConnections();
       returnToCard.current = null;
@@ -114,6 +115,13 @@ export function AccountsView({
   const longBalance = !hideBalance && hasBalance && Math.abs(totalBalance) >= 100_000;
   const attentionConnections = connections.filter(connectionNeedsAttention);
   const activeCount = activeAccounts.length;
+  const wasEmpty = useRef(!activeCount);
+  useLayoutEffect(() => {
+    // Saving can replace the editor's original trigger after the dialog closes.
+    const changed = wasEmpty.current !== !activeCount;
+    wasEmpty.current = !activeCount;
+    if (changed && notice.area === "registry" && document.activeElement === document.body) addButton.current?.focus();
+  }, [activeCount, notice.area]);
   const confirmAccountDeletion = useCallback((account: Account) => {
     let focusAddAccount = false;
     setPendingConfirmation({
@@ -126,7 +134,7 @@ export function AccountsView({
         await refresh().catch(() => setError(t("accounts.deletedRefreshError")));
         if (account.active && activeCount === 1) focusAddAccount = true;
       },
-      returnFocusTarget: () => focusAddAccount ? document.querySelector<HTMLButtonElement>(".accounts-summary--registry button") : null,
+      returnFocusTarget: () => focusAddAccount ? addButton.current : null,
     });
   }, [activeCount, refresh]);
   const bankLabel = (connection: Connection) => connections.some(other =>
@@ -191,16 +199,24 @@ export function AccountsView({
                   : hideBalance ? <span aria-label={tr("accounts.hiddenAmount")}>{maskedEuro}</span> : <span className="accounts-unavailable">{tr("common.unavailable")}</span>}
               </dd>
             </dl>
-            <IconButton aria-label={tr("accounts.addAccount")} title={tr("accounts.addAccount")} aria-haspopup="dialog" onClick={addAccount}>
+            {activeCount > 0 && <IconButton ref={addButton} aria-label={tr("accounts.addAccount")} title={tr("accounts.addAccount")} aria-haspopup="dialog" onClick={addAccount}>
               <Plus aria-hidden="true" />
-            </IconButton>
+            </IconButton>}
           </section>
           <section className="accounts-registry" aria-labelledby="accounts-registry-title">
             <h2 className="sr-only" id="accounts-registry-title">{tr("accounts.balancesByAccount")}</h2>
             {activeCount ? <>
               <span className="sr-only">{tr(activeCount === 1 ? "accounts.activeOne" : "accounts.activeMany", {count: activeCount})}</span>
               <div className="account-grid">{activeAccounts.map(card)}</div>
-            </> : <p className="empty-state empty-state--plain">{tr("accounts.noActive")}</p>}
+            </> : <div className="accounts-first">
+              <h3>{tr("accounts.noActive")}</h3>
+              <p>{inactiveAccounts.length
+                ? tr("accounts.reactivate", {edit: tr("common.edit"), active: tr("accounts.activeAccount")})
+                : tr("accounts.firstManual")}</p>
+              <Button ref={addButton} variant={inactiveAccounts.length ? "secondary" : "primary"} aria-haspopup="dialog" onClick={addAccount}>
+                <Plus aria-hidden="true" />{tr("accounts.addAccount")}
+              </Button>
+            </div>}
             {inactiveAccounts.length > 0 && <div className="inactive-accounts">
               <h3>{tr("accounts.inactiveCount", {count: inactiveAccounts.length})}</h3>
               <div className="account-grid">{inactiveAccounts.map(card)}</div>
@@ -255,7 +271,7 @@ export function AccountsView({
                 <FileSpreadsheet aria-hidden="true" />
                 <span>{tr("accounts.csvFiles")}{" "}<small>{hasCsvReview
                   ? tr(pendingCsvReviewCount === 1 ? "accounts.csvPendingOne" : "accounts.csvPendingMany", {count: pendingCsvReviewCount ?? 0})
-                  : tr("nav.importCsv")}</small></span>
+                  : tr(activeCount ? "nav.importCsv" : "accounts.csvNeedsAccount")}</small></span>
                 <ChevronRight aria-hidden="true" />
               </Button>
             </div>

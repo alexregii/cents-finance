@@ -203,7 +203,8 @@ describe("Bank return to Accounts", () => {
     visit("bank_notice=error&bank_result=empty");
     render(<AccountsView {...props} accounts={[]} connections={[]} />);
     expect(screen.getByRole("alert")).toHaveTextContent("No hay cuentas activas para importar movimientos.");
-    const add = screen.getByRole("button", {name: "Nueva cuenta manual"});
+    const add = screen.getByRole("button", {name: /^(Añadir cuenta|Nueva cuenta manual)$/});
+    expect(add).toHaveTextContent("Añadir cuenta");
     fireEvent.click(add);
     expect(screen.getByLabelText("Nombre")).toHaveFocus();
     fireEvent.click(screen.getByRole("button", {name: "Cerrar editor de cuenta"}));
