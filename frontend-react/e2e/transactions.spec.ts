@@ -701,6 +701,45 @@ test("Encuentra un gasto por importe en el móvil, corrige su categoría y la de
   await expect(category).toHaveValue(original);
 });
 
+test("Movimientos mantiene el signo y la moneda con la cifra y alinea las columnas entre días", async ({page}) => {
+  await page.route(url => url.pathname === "/api/transactions/", async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    Object.assign(payload.results[1], {amount: 1921345, signed_amount: -1921345});
+    await route.fulfill({response, json: payload});
+  });
+  await openApp(page, "/?tab=transactions");
+  const rows = ledgerRows(page);
+  await expect(rows.nth(1).locator(".ui-money-amount")).toHaveText(/-1\.921\.345,00\s*€/);
+  expect(await page.locator(".ui-statement-ledger__day").count()).toBeGreaterThan(1);
+  const geometry = () => rows.locator(".ui-statement-ledger__summary").evaluateAll(elements => elements.map(row => {
+    const field = (name: string) => row.querySelector(".ui-statement-ledger__" + name)!.getBoundingClientRect();
+    const value = row.querySelector(".ui-money-amount")!;
+    const ink = document.createRange();
+    ink.selectNodeContents(value);
+    const amount = value.getBoundingClientRect();
+    return {
+      columns: [field("concept").left, field("category").left, field("account").left, amount.right],
+      lines: new Set([...ink.getClientRects()].map(rect => Math.round(rect.top))).size,
+      fits: amount.right <= row.getBoundingClientRect().right && amount.left >= field("account").right,
+    };
+  }));
+  for (const width of [390, 1024, 1366, 1920]) {
+    await page.setViewportSize({width, height: 900});
+    const readings = await geometry();
+    expect(readings.every(row => row.lines === 1 && row.fits)).toBe(true);
+    if (width === 390) continue;
+    expect(new Set(readings.map(row => row.columns.join())).size).toBe(1);
+    await openRowActions(rows.nth(1));
+    await expect.poll(geometry).toEqual(readings);
+    await page.keyboard.press("Escape");
+  }
+  const before = await geometry();
+  await selectRows(page);
+  await expect(rows.first().getByRole("checkbox")).toBeVisible();
+  await expect.poll(geometry).toEqual(before);
+});
+
 test("Movimientos consume el arquetipo estable sin Panel y conserva su geometría @chromium-only", {tag: "@app-critical"}, async ({page}) => {
   for (const width of [320, 393, 1280]) {
     await page.setViewportSize({width, height: 900});

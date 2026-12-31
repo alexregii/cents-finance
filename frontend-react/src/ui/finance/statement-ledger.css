@@ -248,14 +248,42 @@
 }
 
 @container ledger (min-width: 42rem) {
-  .ui-statement-ledger__day {
+  /* Let the widest visible amount size one column across all dates. Keep
+     the end inset outside the flexible tracks so short amounts stay put. */
+  .ui-statement-ledger__days {
     --row-inset: 1.3125rem;
+    --column-gap: 0.8125rem;
+    --entry-columns: calc(2.55rem + var(--row-inset)) minmax(0, 1.6fr) minmax(0, 0.96fr)
+      minmax(0, 1.02fr) minmax(max-content, 0.69fr) calc(var(--row-inset) - var(--column-gap));
+    display: grid;
+    grid-template-columns: var(--entry-columns);
+    column-gap: var(--column-gap);
+  }
+
+  .ui-statement-ledger__day,
+  .ui-statement-ledger__day ol,
+  .ui-statement-ledger__row,
+  .ui-statement-ledger__selection,
+  .ui-statement-ledger__menu,
+  .ui-statement-ledger__menu[data-trigger="inline"] > .ui-overflow-menu__trigger {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+    column-gap: normal;
+  }
+
+  .ui-statement-ledger__day h2,
+  .ui-statement-ledger__menu > .ui-overflow-menu__panel {
+    grid-column: 1 / -1;
+    contain: inline-size;
   }
 
   .ui-statement-ledger__summary {
     min-height: 4.125rem;
-    grid-template-columns: 2.55rem minmax(0, 1.6fr) minmax(0, 0.96fr) minmax(0, 1.02fr) minmax(7rem, 0.69fr);
-    gap: 0.8125rem;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+    column-gap: normal;
+    padding-inline-end: 0;
     font-size: 1.015rem;
     font-weight: 565;
   }
@@ -269,8 +297,14 @@
     letter-spacing: -0.016em;
   }
 
-  .ui-statement-ledger__amount {
+  .ui-statement-ledger__summary > .ui-statement-ledger__amount {
+    min-width: 7rem;
     font-size: 1.045rem;
+  }
+
+  .ui-statement-ledger__amount .ui-money-amount {
+    max-width: none;
+    white-space: nowrap;
   }
 
   .ui-statement-ledger__detail {
@@ -279,18 +313,23 @@
 }
 
 @container ledger (min-width: 52rem) {
+  .ui-statement-ledger__days {
+    --column-gap: 0.9375rem;
+    grid-template-columns: calc(clamp(7.1875rem, 14%, 9.5625rem) + 1.25rem - var(--column-gap)) var(--entry-columns);
+  }
+
   .ui-statement-ledger__day {
-    display: grid;
-    grid-template-columns: clamp(7.1875rem, 14%, 9.5625rem) minmax(0, 1fr);
-    gap: 1.25rem;
     align-items: start;
   }
+
+  .ui-statement-ledger__day ol { grid-column: 2 / -1; }
 
   .ui-statement-ledger__day + .ui-statement-ledger__day {
     margin-top: 1.3125rem;
   }
 
   .ui-statement-ledger__day h2 {
+    grid-column: 1;
     position: sticky;
     top: calc(var(--app-header-height, 0px) + 0.4375rem);
     padding-top: 0.5rem;
@@ -332,6 +371,5 @@
 
   .ui-statement-ledger__summary {
     min-height: 4.1875rem;
-    column-gap: 0.9375rem;
   }
 }

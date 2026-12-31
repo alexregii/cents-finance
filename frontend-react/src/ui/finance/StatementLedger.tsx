@@ -156,16 +156,18 @@ export function StatementLedger(props: StatementLedgerProps) {
   if (expanded !== null && (selectionMode || !items.some((item) => item.id === expanded))) setExpanded(null);
 
   return <div className="ui-statement-ledger" role="region" aria-label={uiText("ledgerTransactions", locale)}>
-    {days.map(([date, rows]) => <section key={date} className="ui-statement-ledger__day">
-      <DayHeading date={date} locale={locale} />
-      <ol>
-        {rows.map((item) => <StatementRow key={item.id} item={item} privateAmounts={privateAmounts}
-          expanded={expanded === item.id} expand={setExpanded} selected={selectedIds.has(item.id)} reduced={reduced}
-          pending={props.pendingActionIds?.has(item.id) ?? false} onSelect={selectionMode ? onSelect : undefined}
-          trigger={triggerFor(item, props, locale)}>
-          {expanded === item.id ? <LedgerDetail ledger={props} item={item} /> : null}
-        </StatementRow>)}
-      </ol>
-    </section>)}
+    <div className="ui-statement-ledger__days">
+      {days.map(([date, rows]) => <section key={date} className="ui-statement-ledger__day">
+        <DayHeading date={date} locale={locale} />
+        <ol>
+          {rows.map((item) => <StatementRow key={item.id} item={item} privateAmounts={privateAmounts}
+            expanded={expanded === item.id} expand={setExpanded} selected={selectedIds.has(item.id)} reduced={reduced}
+            pending={props.pendingActionIds?.has(item.id) ?? false} onSelect={selectionMode ? onSelect : undefined}
+            trigger={triggerFor(item, props, locale)}>
+            {expanded === item.id ? <LedgerDetail ledger={props} item={item} /> : null}
+          </StatementRow>)}
+        </ol>
+      </section>)}
+    </div>
   </div>;
 }
