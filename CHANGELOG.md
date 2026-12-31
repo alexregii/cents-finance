@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- Filter the Plan calendar by tracked subscriptions or recurring entries.
-  See what you paid this month, open the list of scheduled payments and
-  check the annual estimate for subscriptions. Pick an empty day to start
-  a recurring entry with that date.
+- Open the calendar from subscriptions or recurring entries in Plan.
+  Sort payments by date or amount, select a day to see its charges and
+  open the monthly total to check paid and pending amounts. Tracked
+  subscriptions also show an annual estimate. Pick an empty day to
+  start a recurring entry with that date.
 - Choose where each new bank account goes before its first download.
   A matching bank name can no longer link an existing account automatically.
 - Repeat a manual expense from Transactions. Adjust its split down to the

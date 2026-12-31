@@ -26,9 +26,10 @@ export function calendarActivity(calendar: PlanningCalendarPayload, subscription
   });
   const month = days.filter(day => day.in_month);
   const pending = month.flatMap(day => day.forecast).filter(item => item.kind === "expense" && !item.is_transfer);
+  const payments = month.flatMap(day => day.confirmed).filter(item => item.kind === "expense" && !item.is_transfer);
   return {
-    days, changed, pending,
-    paid: total(month.flatMap(day => day.confirmed), "expense"),
+    days, changed, pending, payments,
+    paid: total(payments, "expense"),
     due: total(pending, "expense"),
     annual: subscriptions.reduce((sum, s) => sum + Math.round(s.annual_cost * 100), 0) / 100,
   };

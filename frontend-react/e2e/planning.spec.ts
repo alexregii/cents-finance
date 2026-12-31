@@ -1881,18 +1881,22 @@ for (const [locale, text] of [["es", es], ["en", en], ["fr", fr], ["de", de]] as
     });
     await openApp(page, "/?tab=planning&plan_month=2026-09");
     const calendar = page.locator(".planning-calendar");
-    await calendar.getByRole("button", {name: text["planning.cal.subscriptions"], exact: true}).click();
+    await page.getByRole("link", {name: text["planning.cal.viewSubscriptions"]}).click();
+    await expect(calendar.getByRole("heading", {name: text["planning.cal.subscriptions"], exact: true})).toBeVisible();
     const charge = calendar.locator('[data-date="2026-09-04"]');
     await expect(charge.locator(".planning-calendar-services svg")).toBeVisible();
     await charge.click();
     await expect(calendar.locator(".planning-calendar-change")).toContainText(/6[.,]99/);
+    await page.keyboard.press("Escape");
+    await expect(charge).toBeFocused();
     const pending = calendar.getByRole("button", {name: new RegExp(text["planning.cal.pending"])});
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({width, height: 844});
-      await expect(calendar.locator(".planning-calendar-summary")).toContainText(/7[.,]01.*6[.,]99.*83[.,]88/);
+      await expect(calendar.locator(".planning-calendar-summary")).toContainText(/6[.,]99/);
       expect(await calendar.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       await pending.click();
       const dialog = calendar.getByRole("dialog");
+      await expect(dialog.locator(".planning-calendar-totals")).toContainText(/7[.,]01.*6[.,]99.*83[.,]88/);
       await expect(dialog.getByRole("listitem")).toContainText("Música del Sur");
       await expect(dialog.locator("time")).toHaveAttribute("datetime", "2026-09-16");
       await page.keyboard.press("Escape");
@@ -1903,13 +1907,12 @@ for (const [locale, text] of [["es", es], ["en", en], ["fr", fr], ["de", de]] as
 
 test("Calendario de Plan abre la fecha elegida sin sustituir el borrador y mantiene el filtro al navegar", appStep(scenarioTimeout, async page => {
   await page.setViewportSize({width: 360, height: 800});
-  await openApp(page, "/?tab=planning&plan_month=2027-01");
+  await openApp(page, "/?tab=planning&plan_month=2027-01#planning-recurring");
   const calendar = page.locator(".planning-calendar");
-  await calendar.getByRole("button", {name: "Recurrentes", exact: true}).click();
   await calendar.getByRole("button", {name: "Mes anterior"}).click();
   await expect(calendar.locator(".planning-calendar-navigation")).toContainText("diciembre de 2026");
-  await expect(calendar.getByRole("button", {name: "Recurrentes", exact: true})).toHaveAttribute("aria-pressed", "true");
-  const empty = calendar.locator(".planning-calendar-day:not(.outside-month):not(.has-amounts)");
+  await expect(calendar.getByRole("heading", {name: "Recurrentes", exact: true})).toBeInViewport({ratio: 1});
+  const empty = calendar.getByRole("group", {name: /Calendario de diciembre/}).locator(".planning-calendar-day:not(.outside-month):not(.has-amounts)");
   const date = await empty.first().getAttribute("data-date");
   await empty.first().click();
   const create = calendar.getByRole("button", {name: "Nuevo recurrente"});
@@ -1924,4 +1927,62 @@ test("Calendario de Plan abre la fecha elegida sin sustituir el borrador y manti
   await expect(form.locator('[name="name"]')).toHaveValue("Borrador");
   await expect(form.locator('[name="start_date"]')).toHaveValue(date!);
   await expect(form).toContainText(es["planning.cal.draftKept"]);
+}));
+
+test("Suscripciones muestra el mes y permite ver tres cargos sin desplazar las semanas", appStep(scenarioTimeout, async page => {
+  await page.setViewportSize({width: 402, height: 874});
+  const entries = [
+    [2, "Piscina", 2800], [5, "Clases de música", 1800], [9, "Nube", 349],
+    [12, "Club de cine", 999], [12, "Club de lectura", 750], [12, "Herramientas", 1400],
+    [18, "Yoga", 1600], [22, "Piano", 899], [27, "Fotos", 450],
+  ] as const;
+  await page.route("**/api/planning/?month=2027-01", async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, json: {...await response.json(), calendar_subscriptions: entries.map(([, , cents], index) => ({
+      rule_ids: [700 + index], transaction_ids: [], annual_cost: cents * 12 / 100, changed_id: null, previous_median: cents / 100,
+    }))}});
+  });
+  await page.route("**/api/planning/calendar/?month=2027-01", async route => {
+    const response = await route.fetch();
+    const calendar = await response.json();
+    calendar.period.as_of = "2026-12-29";
+    for (const day of calendar.days) {
+      day.confirmed = [];
+      day.forecast = entries.flatMap(([n, description, cents], i) => Number(day.date.slice(-2)) === n ? [{
+        id: "forecast:" + (700 + i) + ":" + day.date, date: day.date, rule_id: 700 + i, state: "forecast", amount: cents / 100,
+        kind: "expense", is_transfer: false, description, account: "Principal",
+      }] : []);
+    }
+    await route.fulfill({response, json: calendar});
+  });
+  await openApp(page, "/?tab=planning&plan_month=2027-01#planning-subscriptions");
+  const calendar = page.locator(".planning-calendar");
+  await expect(calendar.getByRole("heading", {name: "Suscripciones", exact: true})).toBeVisible();
+  await expect(calendar.locator(".planning-calendar-summary")).toContainText(/110,47/);
+  const rows = calendar.locator(".planning-calendar-agenda li");
+  await expect(rows.first()).toContainText(/Piscina.*28,00/);
+  await expect(calendar.locator(".outside-month .planning-calendar-services")).toHaveCount(0);
+  const day = calendar.locator('[data-date="2027-01-12"]');
+  await expect(day).toContainText("+2");
+  const bar = page.locator(".bottom-nav");
+  await page.evaluate(() => document.fonts.ready);
+  const bottom = (await bar.boundingBox())!.y;
+  const edge = (locator: typeof day) => locator.evaluate(el => el.getBoundingClientRect().bottom);
+  expect(await edge(rows.nth(3))).toBeLessThanOrEqual(bottom);
+  const before = await edge(day);
+  await day.click();
+  const detail = calendar.locator(".planning-calendar-detail");
+  await expect(detail).toContainText(/31,49.*Club de cine.*Club de lectura.*Herramientas/);
+  await expect(detail).toBeInViewport({ratio: 1});
+  expect(await edge(detail)).toBeLessThanOrEqual(bottom);
+  expect(await edge(day)).toBeCloseTo(before, 0);
+  await page.keyboard.press("Escape");
+  await expect(day).toBeFocused();
+  await expect(detail).toHaveCount(0);
+  await calendar.locator(".planning-calendar-summary button").click();
+  await expect(calendar.getByRole("dialog")).toContainText(/110,47/);
+  await expect(calendar.getByRole("dialog").getByRole("listitem")).toHaveCount(9);
+  await page.keyboard.press("Escape");
+  await calendar.getByRole("link", {name: "Calendario financiero"}).click();
+  await expect(calendar.getByRole("heading", {name: "Calendario financiero"})).toBeVisible();
 }));

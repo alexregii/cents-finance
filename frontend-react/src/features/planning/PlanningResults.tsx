@@ -17,7 +17,7 @@ import {errorMessage} from "../../shared/lib/errors";
 import type {ComposerRequest} from "./PlanningForms";
 import {planningApi as api} from "./api";
 import {PlanningProjectionPanel} from "./PlanningForecastPanels";
-import {Button, IconButton, TextButton} from "../../ui/controls/Button";
+import {Button, IconButton, TextButton, TextLink} from "../../ui/controls/Button";
 import {ActionSheet} from "../../ui/layout/ActionSheet";
 import {motionEase} from "../../shared/lib/motion";
 import {BudgetCopyPanel} from "./BudgetCopyPanel";
@@ -134,10 +134,11 @@ type RuleMove = {kind: "rule"; id: number; active: boolean; initiator: HTMLButto
 
 export function PlanningTracking({
   planning, selectedMonth, load, loading, setError, setStatus, onEdit, savedResult, onEntryComplete,
-  actions, onBudgetCopySaved, children, isActive,
+  actions, onBudgetCopySaved, children, isActive, showRecurringLink,
 }: {
   planning: PlanningPayload;
   selectedMonth: string;
+  showRecurringLink?: boolean;
   load: () => Promise<void>;
   loading: boolean;
   setError: (error: string) => void;
@@ -335,7 +336,8 @@ export function PlanningTracking({
       </Panel>
 
       <Panel id="planning-recurring-rules" tabIndex={-1} className={!ruleGroups.length ? "planning-empty-panel" : undefined}>
-        <SectionHeader title={t("planning.rules.title")} />
+        <SectionHeader title={t("planning.rules.title")} action={showRecurringLink &&
+          <TextLink href="#planning-recurring">{t("planning.cal.viewRecurring")}</TextLink>} />
         {ruleGroups.length ? (
           <div className="planning-rule-groups">
             {ruleGroups.map((group) => (

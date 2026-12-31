@@ -523,7 +523,7 @@ describe("PlanningView", () => {
     apiMock.calendar.mockResolvedValue(calendarPayload);
     render(<PlanningView />);
     expect(await screen.findByRole("heading", {name: "Calendario financiero"})).toBeInTheDocument();
-    expect(screen.getByText("julio de 2026", {selector: ".planning-calendar-heading strong"})).toBeInTheDocument();
+    expect(screen.getByText("julio de 2026", {selector: ".planning-calendar-navigation strong"})).toBeInTheDocument();
     expect(document.querySelector(".planning-calendar-day-amounts .income")).toHaveTextContent(/^\+/);
     expect(document.querySelector(".planning-calendar-day-amounts .expense")).toHaveTextContent(/^−/);
     const day = screen.getByRole("button", {name: /abrir detalle del .*1 de julio/i});
@@ -1001,7 +1001,7 @@ describe("PlanningView", () => {
     await waitFor(() => expect(apiMock.planning.mock.calls.some(([month]) => month === "2026-08")).toBe(true));
     await waitFor(() => expect(document.querySelector('.planning-view[aria-busy="false"]')).not.toBeNull());
     expect(document.querySelector(".planning-margin-lead strong")).toHaveTextContent("1234,56");
-    expect(document.querySelector(".planning-calendar-heading strong")).toHaveTextContent("agosto de 2026");
+    expect(document.querySelector(".planning-calendar-navigation strong")).toHaveTextContent("agosto de 2026");
     await act(async () => {oldSeptemberRead.resolve(septemberPlan);});
     expect(await screen.findByRole("status")).toHaveTextContent("Objetivo guardado y margen actualizado.");
     expect(screen.getByLabelText("Mes del plan")).toHaveValue("2026-08");
@@ -1051,7 +1051,7 @@ describe("PlanningView", () => {
     await waitFor(() => expect(document.querySelector('.planning-view[aria-busy="false"]')).not.toBeNull());
     expect(screen.getByLabelText("Mes del plan")).toHaveValue("2026-08");
     expect(document.querySelector(".planning-margin-lead strong")).toHaveTextContent("1234,56");
-    expect(document.querySelector(".planning-calendar-heading strong")).toHaveTextContent("agosto de 2026");
+    expect(document.querySelector(".planning-calendar-navigation strong")).toHaveTextContent("agosto de 2026");
     expect(document.querySelector(".planning-savings-goal")).toHaveTextContent(/Activo.*25\s*%/);
   });
 

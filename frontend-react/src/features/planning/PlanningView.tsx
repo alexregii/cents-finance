@@ -75,6 +75,8 @@ export function PlanningView({
   const {t} = useI18n();
   const {routeKey, selectedMonth, selectMonth, clearPreparedBudgetRoute, budgetFor} =
     usePlanRoute(suppliedRoute, isActive, navigate);
+  const calendarFilter = routeKey.endsWith("#planning-subscriptions") ? "subscriptions"
+    : routeKey.endsWith("#planning-recurring") ? "recurring" : "all";
   const clearCreateLink = useCallback(() => navigate("planning", {hash: "", history: "replace"}), [navigate]);
   const {
     planning, calendar, loading, error, setError, savedResult, setSavedResult, showSaved, retry, load, reload, refreshMargin,
@@ -86,7 +88,7 @@ export function PlanningView({
   const actions = useNamedAction("");
   const reduceMotion = useReducedMotion();
   const {preparedBudget, issue, pending} = budgetFor(planning, loading);
-  useFocusPlanningRouteTarget(routeKey, isActive, planning?.period.month);
+  useFocusPlanningRouteTarget(routeKey, isActive && planning?.period.month === selectedMonth, planning?.period.month);
   useEffect(() => {
     if (!isActive || error || !status) return;
     const timer = window.setTimeout(() => setStatus(""), 5000);
@@ -170,6 +172,7 @@ export function PlanningView({
       </PlanningResults>
       <PlanningLiquidityPanel accounts={planning.accounts} today={as_of} routeKey={routeKey} navigate={navigate} isActive={isActive} />
       <PlanningTracking
+        showRecurringLink={Boolean(calendar && planning.rules.length) && calendarFilter !== "recurring"}
         planning={planning} selectedMonth={selectedMonth} loading={loading} load={load} isActive={isActive}
         actions={actions} onEdit={openComposer} savedResult={savedResult} {...feedback}
         onEntryComplete={(kind, id) => setSavedResult((current) => current?.kind === kind && current.id === id ? null : current)}
@@ -185,10 +188,12 @@ export function PlanningView({
         />
       </PlanningTracking>
       {calendar && <PlanningCalendar calendar={calendar} subscriptions={planning.calendar_subscriptions}
-        onMonth={loading || retained || actions[0] === "budget-copy" ? undefined : selectMonth}
+        filter={calendarFilter}
+        onMonth={loading || retained || actions[0] === "budget-copy" ? undefined : (month) => selectMonth(month, "#planning-" + calendarFilter)}
         onCreate={loading || retained || actions[0] ? undefined : (date) => openComposer({kind: "recurring", date})} />}
-      {calendar?.warning && <p className="planning-period-note">{t("planning.cal.warning")}</p>}
-      <PlanningAutomationPanel planning={planning} load={reload} navigateToSettings={navigateToSettings} isActive={isActive} {...feedback} />
+      <PlanningAutomationPanel planning={planning} load={reload} navigateToSettings={navigateToSettings} isActive={isActive}
+        showSubscriptionLink={Boolean(calendar && planning.calendar_subscriptions?.length) && calendarFilter !== "subscriptions"}
+        {...feedback} />
     </div>
   );
 }

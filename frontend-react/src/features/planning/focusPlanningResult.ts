@@ -43,10 +43,10 @@ export function useFocusPlanningRouteTarget(routeKey: string, isActive: boolean,
     const recurring = /^#planning-recurring-\d+$/.test(hash);
     if (!ready || !(recurring || [
       "#rules-expired", "#planning-budgets", "#planning-occurrences", "#planning-tracking-title",
-      "#planning-recurring-rules", "#planning-calendar-title", "#planning-candidates-heading", "#planning-savings-goal", "#planning-margin-title",
+      "#planning-recurring-rules", "#planning-calendar-title", "#planning-subscriptions", "#planning-recurring", "#planning-all", "#planning-candidates-heading", "#planning-savings-goal", "#planning-margin-title",
     ].includes(hash))) return;
     const target = document.getElementById(hash.slice(1));
     target?.scrollIntoView?.({block: recurring ? "nearest" : "start"});
-    target?.focus({preventScroll: true});
+    if (!target?.contains(document.activeElement)) target?.focus({preventScroll: true});
   }, [ready, hash, routeKey]);
 }

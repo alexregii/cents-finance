@@ -20,7 +20,7 @@ const august = month("2024-07-29", "2024-08", 14);
 
 it("labels the columns from the returned week, including a Sunday outside the requested month", () => {
   const {container, rerender} = render(<PlanningCalendar calendar={month("2026-06-28", "2026-07", 35)} />);
-  const headers = () => [...container.querySelectorAll(".planning-calendar-weekdays span")].map((day) => day.textContent);
+  const headers = () => [...screen.getByRole("group", {name: /Calendario de/}).querySelectorAll(".planning-calendar-weekdays span")].map((day) => day.textContent);
   expect(headers()).toEqual(["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"]);
   expect(container.querySelector('[aria-current="date"]')).toHaveAttribute("data-date", "2026-06-28");
   expect(container.querySelector('[tabindex="0"]')).toHaveAttribute("data-date", "2026-07-01");
@@ -104,20 +104,19 @@ it("sums only expenses in the selected month at cent precision and uses explicit
 });
 
 it("filters the day, shows the prior price and overdue breakdown, and masks all amounts", () => {
-  const view = <PlanningCalendar calendar={activityMonth()} subscriptions={subscriptions} />;
+  const view = <PlanningCalendar calendar={activityMonth()} subscriptions={subscriptions} filter="subscriptions" />;
   const {container, rerender} = render(view);
-  fireEvent.click(screen.getByRole("button", {name: "Suscripciones"}));
   const day = screen.getByRole("button", {name: /1 de julio.*Importe diferente.*Video/});
   fireEvent.click(day);
   expect(screen.getByRole("article")).toHaveTextContent(/Mediana anterior de 9,99/);
   expect(screen.getByRole("article")).not.toHaveTextContent("Saldo de cierre");
   fireEvent.click(screen.getByRole("button", {name: /Pendiente de pago.*0,20/}));
   const sheet = screen.getByRole("dialog");
-  expect(sheet).toHaveTextContent(/Por verificar.*2 jul.*Video/);
+  expect(sheet).toHaveTextContent(/Video.*2 jul.*Por verificar/);
   expect(within(sheet).getAllByRole("listitem")).toHaveLength(1);
   try {
     setPrivacyMode(true);
-    rerender(<PlanningCalendar calendar={activityMonth()} subscriptions={subscriptions} />);
+    rerender(<PlanningCalendar calendar={activityMonth()} subscriptions={subscriptions} filter="subscriptions" />);
     expect(container.innerHTML).not.toMatch(/119,88|9,99|10,01|0,20/);
     expect(sheet).toHaveTextContent("••••");
   } finally {setPrivacyMode(false);}
@@ -125,8 +124,7 @@ it("filters the day, shows the prior price and overdue breakdown, and masks all 
 
 it("changes months only on horizontal swipes, keeping the filter and closing stale details", () => {
   const onMonth = vi.fn();
-  const {rerender} = render(<PlanningCalendar calendar={july} onMonth={onMonth} />);
-  fireEvent.click(screen.getByRole("button", {name: "Recurrentes"}));
+  const {rerender} = render(<PlanningCalendar calendar={july} onMonth={onMonth} filter="recurring" />);
   const grid = screen.getByRole("group", {name: /Calendario de/});
   fireEvent.click(within(grid).getAllByRole("button")[1]);
   for (const clientY of [160, 10]) {
@@ -134,7 +132,38 @@ it("changes months only on horizontal swipes, keeping the filter and closing sta
     fireEvent.touchEnd(grid, {touches: [], changedTouches: [{clientX: 50, clientY}]});
   }
   expect(onMonth.mock.calls).toEqual([["2024-08"]]);
-  rerender(<PlanningCalendar calendar={august} onMonth={onMonth} />);
-  expect(screen.getByRole("button", {name: "Recurrentes"})).toHaveAttribute("aria-pressed", "true");
+  rerender(<PlanningCalendar calendar={august} onMonth={onMonth} filter="recurring" />);
+  expect(screen.getByRole("heading", {name: "Recurrentes"})).toBeVisible();
   expect(screen.queryByRole("article")).toBeNull();
+});
+
+it("sorts the agenda without changing the calendar and opens the corresponding day", () => {
+  const calendar = activityMonth();
+  const larger = calendar.days[3].forecast[0];
+  Object.assign(larger, {description: "Piano", amount: 10});
+  const {container} = render(<PlanningCalendar calendar={calendar} filter="recurring" />);
+  const agenda = within(container.querySelector<HTMLElement>(".planning-calendar-agenda")!);
+  expect(agenda.getAllByRole("listitem")[0]).toHaveTextContent("Video");
+  fireEvent.click(agenda.getByRole("button", {name: /Ordenar por importe/}));
+  expect(agenda.getAllByRole("listitem")[0]).toHaveTextContent("Piano");
+  fireEvent.click(agenda.getByRole("button", {name: /Piano/}));
+  expect(screen.getByRole("article")).toHaveTextContent(/3 de julio.*Piano.*10,00/);
+  fireEvent.keyDown(document, {key: "Escape"});
+  expect(container.querySelector('[data-date="2024-07-03"]')).toHaveFocus();
+  fireEvent.click(agenda.getByRole("button", {name: /Ordenar por fecha/}));
+  expect(agenda.getAllByRole("listitem")[0]).toHaveTextContent("Video");
+});
+
+it("shows paid charges when nothing remains due and keeps long agendas collapsible", () => {
+  const calendar = activityMonth();
+  const day = calendar.days[1];
+  day.confirmed = Array.from({length: 10}, (_, index) => ({...day.confirmed[0], id: String(index), rule_id: 7}));
+  for (const d of calendar.days) d.forecast = [];
+  render(<PlanningCalendar calendar={calendar} filter="subscriptions" subscriptions={subscriptions} />);
+  expect(screen.getByRole("button", {name: /Pagado este mes.*100,10/})).toBeVisible();
+  expect(screen.getAllByRole("listitem")).toHaveLength(9);
+  fireEvent.click(screen.getByRole("button", {name: "Ver todos los pagos"}));
+  expect(screen.getAllByRole("listitem")).toHaveLength(10);
+  fireEvent.click(screen.getByRole("button", {name: "Ver menos"}));
+  expect(screen.getAllByRole("listitem")).toHaveLength(9);
 });

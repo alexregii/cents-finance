@@ -5,6 +5,7 @@
 @import "./styles/shared/surfaces.css";
 @import "./styles/features/dashboard/base.css";
 @import "./styles/features/planning/base.css";
+@import "./styles/features/planning/calendar.css";
 @import "./styles/shared/layout.css";
 @import "./styles/features/statistics/overview.css";
 @import "./styles/features/transactions/base.css";
