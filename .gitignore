@@ -13,6 +13,9 @@
 *.zip
 *.tar*
 *.log
+core
+core.[0-9]*
+*.core
 data/
 backups/
 snapshot*/

@@ -105,6 +105,13 @@ npm run test:e2e:charts
 ```
 
 A browser network interface is needed to exercise online and offline events.
+On Linux the app suite fails if a new or changed `core` or `core.<pid>` file
+appears in `frontend-react`, even after Playwright closes a context. Systems
+that route dumps elsewhere need a separate check of the system crash log.
+Keep dumps private. To repeat the Settings scenarios, run
+`npm run test:e2e:webkit -- e2e/ui-system-global-closure.spec.ts -g "Ajustes y Automatizaciones" --repeat-each=3`
+from the frontend directory.
+
 Always review snapshot differences at phone and desktop sizes before changing
 reference images. Maintainers can follow the [release checklist](docs/releasing.md).
 
