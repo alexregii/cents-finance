@@ -867,6 +867,67 @@ addStatisticsStep("shared", "los informes a 320px conservan privacidad, vínculo
   await expect(monthlyTableTrigger(page)).toBeFocused();
 });
 
+addStatisticsStep("shared", "la matriz reúne el año si cabe y conserva el mes enfocado al dividirlo", async (page) => {
+  await page.setViewportSize({width: 1920, height: 1080});
+  await openPresetStatistics(page);
+  const analysis = analysisSheet(page);
+  await page.getByRole("button", {name: /Análisis de gastos/}).press("Enter");
+  const region = analysis.getByRole("region", {name: "Matriz de gasto por familia y mes"});
+  const tables = region.getByRole("table");
+  const matrix = statisticsScreenshotFixture.analysis!.category_matrix;
+  const july = region.getByRole("link", {name: /Vivienda E2E en julio de 2026/});
+  const links = matrix.rows.flatMap(row => row.values.filter(value => value.net_expense > 0).map(value => value.movements_url)).sort();
+  await expect(tables).toHaveCount(1);
+  await expect(region.getByRole("columnheader", {name: /noviembre de 2026.*parcial/i})).toBeVisible();
+  await expect(region.locator("td[data-unknown]").first()).toContainText("?");
+  await july.focus();
+  for (const width of [1024, 840, 1920]) {
+    await page.setViewportSize({width, height: 768});
+    await expect(tables).toHaveCount(width === 1920 ? 1 : 2);
+    await expect(july).toBeFocused();
+    await expect(july).toBeInViewport();
+    await expect(region.locator("td")).toHaveCount(matrix.months.length * matrix.rows.length);
+    expect(await region.getByRole("link").evaluateAll(items => items.map(item => item.getAttribute("href")).sort())).toEqual(links);
+    expect(await region.locator("td").evaluateAll(cells => cells.every(cell => {
+      const td = cell as HTMLTableCellElement;
+      const table = td.closest("table")!;
+      return td.headers === td.parentElement!.firstElementChild!.id + " " + table.tHead!.rows[0].cells[td.cellIndex].id;
+    }))).toBe(true);
+  }
+  const expected = new URL(matrix.rows[0].values[7].movements_url, page.url());
+  expected.searchParams.sort();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(url => {
+    url.searchParams.sort();
+    return url.href === expected.href;
+  });
+});
+
+addStatisticsStep("shared", "la matriz reserva espacio para las cifras largas y sus totales sin partir la moneda", async (page) => {
+  const report = structuredClone(statisticsScreenshotFixture);
+  const housing = report.analysis!.category_matrix.rows[0];
+  housing.values[7].net_expense = 1_234_567_890_123.45;
+  housing.net_expense = housing.values[7].net_expense + 4900;
+  await page.route("**/api/statistics/?**", route => route.fulfill({json: report}));
+  await page.setViewportSize({width: 1920, height: 1080});
+  await openApp(page, "/?tab=statistics");
+  await page.getByRole("button", {name: /Análisis de gastos/}).press("Enter");
+  const region = analysisSheet(page).locator(".stats-matrix-scroll");
+  await expect(region.getByRole("table")).toHaveCount(2);
+  for (const width of [1920, 1024, 840]) {
+    await page.setViewportSize({width, height: 768});
+    await expect.poll(() => region.evaluate(node => node.scrollWidth <= node.clientWidth &&
+      Array.from(node.querySelectorAll<HTMLElement>("td a, th .ui-money-amount")).every(item => {
+        const range = document.createRange();
+        range.selectNodeContents(item);
+        const text = range.getBoundingClientRect();
+        const cell = item.closest("td, th")!.getBoundingClientRect();
+        return text.left >= cell.left && text.right <= cell.right && range.getClientRects().length === 1;
+      })
+    )).toBe(true);
+  }
+});
+
 addStatisticsStep("webkit", "la matriz de categorías conserva su lectura y navegación en desktop y móvil", async (page) => {
   await page.setViewportSize({width: 1280, height: 900});
   await openApp(page, seededStatistics);
@@ -937,6 +998,12 @@ addStatisticsStep("webkit", "la matriz de categorías conserva su lectura y nave
   await expect(familySelector).toHaveValue(alternativeValue);
   await expect(mobileMatrix.getByText("Total del periodo")).toBeVisible();
   await expect(mobileMatrix.locator(".stats-matrix-family-total > span")).toHaveText(alternativeName || "");
+  await page.setViewportSize({width: 1920, height: 1080});
+  await expect(matrixRegion.getByRole("table")).toHaveCount(1);
+  await expect(page.locator("dialog.stats-advanced-analysis:modal")).toBeVisible();
+  await page.setViewportSize({width: 390, height: 844});
+  await expect(familySelector).toHaveValue(alternativeValue);
+  await expect(page.locator("dialog.stats-advanced-analysis:modal")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(advancedAnalysis).toHaveCount(0);
   await expect(page.getByRole("button", {name: /Análisis avanzado/})).toBeFocused();

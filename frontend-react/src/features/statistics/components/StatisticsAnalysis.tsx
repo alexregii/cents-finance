@@ -1,5 +1,5 @@
 import {ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, Repeat2, Store} from "lucide-react";
-import {memo, useId, useState, type CSSProperties} from "react";
+import {memo, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties} from "react";
 import {formatMonth} from "../../../format";
 import {useAmountsPrivate, useChartFormat} from "../charts/chartPresentation";
 import {Panel, SectionHeader} from "../../../shared/components/ui";
@@ -140,17 +140,75 @@ function MatrixMobileExplorer({rows, months, maximum, colors}: Pick<StatisticsAn
   );
 }
 
+function matrixColumns(region: HTMLElement, months: number) {
+  const width = region.clientWidth - 2; // The two outside borders.
+  // Let the browser include actual glyphs, swatches, padding and dividers. Measure
+  // the displayed strings only, including the mask when amounts are private.
+  region.dataset.measuring = "";
+  const widest = (selector: string) => Math.ceil(Math.max(...Array.from(
+    region.querySelectorAll(selector), (cell) => cell.getBoundingClientRect().width
+  )));
+  const family = widest("thead th:first-child");
+  const month = widest("thead th:not(:first-child)");
+  region.removeAttribute("data-measuring");
+  if (months > 6 && months <= 12 && family <= width * .15 && month * months <= width * .85) return months;
+  // Use smaller groups for wide figures, keeping enough room for the family total.
+  if (month * 6 <= width * .78) return 6;
+  return month * 3 <= width * .7 ? 3 : 2;
+}
+
 function StatisticsCategoryMatrixTable({rows, months, maximum, colors}: {rows: StatisticsAnalysis["category_matrix"]["rows"]; months: StatisticsAnalysis["category_matrix"]["months"]; maximum: number; colors: string[]}) {
   const {t, intlLocale} = useI18n();
   const {amount: euro} = useChartFormat();
   const matrixId = useId();
-  // Six months per table preserve readable exact amounts without lateral scrolling.
-  const groups = Array.from({length: Math.ceil(months.length / 6)}, (_, index) => months.slice(index * 6, index * 6 + 6));
+  const region = useRef<HTMLDivElement>(null);
+  const restoreLink = useRef("");
+  const [columns, setColumns] = useState(6);
+  useLayoutEffect(() => {
+    const node = region.current;
+    if (!node || !restoreLink.current) return;
+    const link = Array.from(node.querySelectorAll("a")).find(item => item.href === restoreLink.current);
+    link?.focus({preventScroll: true});
+    link?.scrollIntoView({block: "nearest"});
+    restoreLink.current = "";
+  }, [columns]);
+  useEffect(() => {
+    const node = region.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const fit = () => {
+      if (!node.clientWidth) return;
+      const next = matrixColumns(node, months.length);
+      const active = document.activeElement;
+      const link = active instanceof HTMLAnchorElement && node.contains(active) ? active : null;
+      if (next === columns) {
+        link?.scrollIntoView({block: "nearest"});
+        return;
+      }
+      restoreLink.current = link?.href ?? "";
+      setColumns(next);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(node);
+    const sheet = node.closest("dialog");
+    if (sheet) observer.observe(sheet);
+    document.fonts?.addEventListener("loadingdone", fit);
+    return () => {
+      observer.disconnect();
+      document.fonts?.removeEventListener("loadingdone", fit);
+    };
+  }, [columns, months, rows, intlLocale, euro]);
+  const groups = Array.from({length: Math.ceil(months.length / columns)}, (_, index) => months.slice(index * columns, (index + 1) * columns));
   return (
-      <div className="stats-matrix-scroll" role="region" aria-label={t("stats.analysis.matrixLabel")}>
+      <div ref={region} className="stats-matrix-scroll" role="region" aria-label={t("stats.analysis.matrixLabel")}
+        onFocus={event => {
+          if (event.target.matches("a:focus-visible")) event.target.scrollIntoView?.({block: "nearest"});
+        }}
+        data-annual={months.length > 6 && months.length <= 12 || undefined}
+        data-layout={columns > 6 ? "continuous" : columns < 6 ? "short" : undefined}>
         {groups.map((group, groupIndex) => <table className="stats-category-matrix" key={group[0].month}>
           <caption className="sr-only">{groupIndex === 0 ? t("stats.analysis.matrixCaption") : t("stats.analysis.matrixCaptionRange", {from: formatMonth(group[0].month), to: formatMonth(group[group.length - 1].month)})}</caption>
-          <thead><tr><th scope="col"><span>{t("stats.analysis.family")}</span><small>{t("stats.analysis.periodTotal")}</small></th>{group.map((month) => <th scope="col" id={`${matrixId}-${month.month}`} key={month.month} title={formatMonth(month.month)}><span aria-hidden="true">{formatMatrixMonth(month.month, intlLocale)}{month.is_partial ? t("stats.partialSuffix") : ""}</span><span className="sr-only">{formatMonth(month.month)}{month.is_partial ? t("stats.partialSuffix") : ""}</span></th>)}</tr></thead>
+          <thead><tr><th scope="col"><span>{t("stats.analysis.family")}</span><small>{t("stats.analysis.periodTotal")}</small></th>{group.map((month) => <th scope="col" id={`${matrixId}-${month.month}`} key={month.month} title={formatMonth(month.month)}><span aria-hidden="true">{formatMatrixMonth(month.month, intlLocale)}{month.is_partial && <small>{t("stats.partial")}</small>}</span><span className="sr-only">{formatMonth(month.month)}{month.is_partial ? t("stats.partialSuffix") : ""}</span></th>)}</tr></thead>
           <tbody>
             {rows.map((row, index) => <tr key={matrixFamilyKey(row)} style={{"--stats-category-color": colors[index]} as CSSProperties}>
               <th scope="row" id={`${matrixId}-${groupIndex}-${index}`}><span className="stats-matrix-family-label">{row.family_name}</span><small><MoneyAmount animated={false} tone="inherit" value={row.net_expense} label={row.family_name} /></small></th>

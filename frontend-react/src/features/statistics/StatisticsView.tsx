@@ -35,6 +35,13 @@ export function StatisticsView({categories, isActive = true, routeKey, privateAm
     if (!view || typeof ResizeObserver === "undefined") return;
     // The navigation rail changes the space available without resizing the window.
     const update = () => {
+      // Reordering a dialog's ancestors removes it from the browser's top layer.
+      // Let the open sheet resize on its own and reorder the page once it closes.
+      const sheet = view.querySelector("dialog[open]");
+      if (sheet) {
+        sheet.addEventListener("close", update, {once: true});
+        return;
+      }
       if (view.clientWidth) setWide(view.clientWidth >= 42 * parseFloat(getComputedStyle(document.documentElement).fontSize));
     };
     update();
