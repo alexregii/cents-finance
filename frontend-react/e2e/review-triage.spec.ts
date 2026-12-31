@@ -90,7 +90,10 @@ for (const [browser, viewport] of [["@chromium-only", mobile], ["@webkit-only", 
     const before = await rows();
     const previous = before.find((row) => row.description === description)!;
     await card.getByRole("button", {name: /Más detalles/}).click();
-    await card.getByRole("button", {name: "Crear regla con este concepto"}).click();
+    const details = card.getByRole("region", {name: /Más detalles/});
+    await expect(details.getByRole("button")).toHaveText(["Crear regla", "Vincular traspaso", "Omitir"]);
+    await expect(details.getByRole("checkbox")).toHaveCount(0);
+    await details.getByRole("button", {name: "Crear regla"}).click();
     await expect(page.getByLabel("Texto a reconocer")).toHaveValue(description);
     expect(decodeURIComponent(page.url())).not.toContain("Compra");
     const editor = page.locator("form").filter({has: page.getByLabel("Texto a reconocer")});
@@ -100,7 +103,7 @@ for (const [browser, viewport] of [["@chromium-only", mobile], ["@webkit-only", 
       options.map((option) => Number((option as HTMLOptionElement).value)).find((id) => id && id !== original), previous.category?.id);
     expect(target).toBeTruthy();
     await category.selectOption(String(target));
-    await expect(editor.getByRole("combobox", {name: "Aplicar en"})).toBeVisible();
+    await expect(editor.getByRole("option", {name: "Todas las cuentas"})).toHaveCount(1);
     await expect(editor.getByRole("combobox", {name: "Aplicar en"})).toHaveValue(/\d+/);
     await expect(editor.getByRole("combobox", {name: "Coincidencia"})).toHaveValue("exact");
     await editor.getByRole("button", {name: "Guardar regla"}).click();

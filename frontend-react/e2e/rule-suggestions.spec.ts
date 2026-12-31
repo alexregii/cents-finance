@@ -170,7 +170,7 @@ async function correct(page: Page, card: ReturnType<Page["locator"]>) {
   await expect(card.getByRole("button", {name: "Categoría: Ocio E2E"})).toBeFocused();
   await expect(card.getByRole("button", {name: es["review.suggestion.accept"]})).toHaveCount(0);
   await card.getByRole("button", {name: /Más detalles/}).click();
-  await expect(card.getByRole("checkbox", {name: es["review.rememberCategory"]})).toHaveCount(0);
+  await expect(card.getByRole("checkbox")).toHaveCount(0);
 }
 
 for (const [source, account] of [["bank", 1], ["csv", null]] as const) {
@@ -219,7 +219,7 @@ test("correcting a previously accepted rule opens the saved conditions even with
   await page.keyboard.press("Enter");
   await expect(card.getByRole("button", {name: "Categoría: Ocio E2E"})).toBeVisible();
   await card.getByRole("button", {name: /Más detalles/}).click();
-  await expect(card.getByRole("button", {name: es["tx.createRuleButton"]})).toHaveCount(0);
+  await expect(card.getByRole("button", {name: es["review.createRule"]})).toHaveCount(0);
   await card.getByRole("button", {name: es["review.suggestion.editOne"]}).click();
   const dialog = page.getByRole("dialog", {name: es["settings.rules.titleEdit"]});
   await expect(dialog.getByLabel(es["settings.rules.textLabel"])).toHaveValue(rule.description);
@@ -234,7 +234,7 @@ test("correcting a broader match prepares a new rule limited to this description
   const {card, row, history, before, snapshot} = await prepare(page, testInfo, "csv", "es",
     {description: "Compra", match_mode: "starts_with", account: null});
   await correct(page, card);
-  await card.getByRole("button", {name: es["tx.createRuleButton"]}).click();
+  await card.getByRole("button", {name: es["review.createRule"]}).click();
   const dialog = page.getByRole("dialog", {name: es["settings.rules.titleNew"]});
   await expect(dialog.getByLabel(es["settings.rules.textLabel"])).toHaveValue("Compra CSV pendiente E2E");
   await expect(dialog.getByLabel(es["settings.rules.accountOpt"])).toHaveValue("1");

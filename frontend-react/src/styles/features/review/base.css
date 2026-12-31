@@ -75,7 +75,6 @@
   font-size: 0.84rem;
 }
 
-.review-new-rule,
 .review-rules .ui-text-button {
   justify-self: start;
   min-height: var(--control-height);
@@ -524,13 +523,6 @@
   line-height: 1.38;
 }
 
-.review-global-rule small {
-  display: block;
-  margin: var(--space-2xs) 0 0 1.75rem;
-  font-size: .82rem;
-}
-.review-global-rule input { flex: none; }
-
 .review-card-expanded {
   margin-top: 0.75rem;
   padding-top: 0.875rem;
@@ -583,7 +575,12 @@
   color: var(--accent-text);
   border: 0;
   background: transparent;
-  padding-inline: 0.625rem;
+  padding-inline: 0.375rem;
+  font-size: 0.875rem;
+}
+
+.review-card-expanded:has(> .review-secondary-actions:only-child) {
+  padding-block: 0.25rem 0;
 }
 
 .prepared-review-select {

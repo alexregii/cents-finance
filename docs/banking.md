@@ -117,18 +117,14 @@ suggest **Health** when a purchase matches.
 Cents checks the rule again when you accept. If the suggestion has changed,
 refresh Review and check the entry. Warnings, conflicting categories and
 incoming payments that could be refunds prevent a suggestion. Bulk confirmation
-does not accept these proposals. To reuse a choice, open the row details.
-If you see **Create rule from this description**, check the account, type and
-description before saving. Keep the account selected to limit the rule to
-that account.
+does not accept these proposals. To reuse a choice, open the row details
+and choose **Create rule**. Check the description and transaction type.
+Under **Apply to**, keep the selected account or choose **All accounts**.
+Use **Test** to see which transactions match after saving.
 
-If an exact rule already matches, you can open it to check which accounts
-it covers. The editor shows the saved conditions. To change the rule, choose
-a category in the editor and save. Choosing a different category on the row
-only changes that entry. In bank review, **Create or update a rule for all
-accounts** matches the same description and transaction type. Existing
-filters are preserved. Check **Apply to** in the editor before
-saving. Use **Test** to see which transactions match.
+If an exact rule already matches, **Review rule** opens its saved conditions.
+Check which accounts it covers before editing it. Choosing a different
+category on the row only changes that entry.
 
 ## Optional Enable Banking
 

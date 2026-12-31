@@ -196,8 +196,8 @@ it.each(sources)("changes the %s draft by keyboard and prepares a separate exact
   expect(review.container.querySelector("[data-unsaved-draft]")).toBeTruthy();
   expect(navigate).not.toHaveBeenCalled();
   fireEvent.click(row.getByRole("button", {name: /Más detalles/}));
-  expect(row.queryByRole("checkbox", {name: /Crear o actualizar una regla/})).toBeNull();
-  fireEvent.click(row.getByRole("button", {name: "Crear regla con este concepto"}));
+  expect(row.queryByRole("checkbox")).toBeNull();
+  fireEvent.click(row.getByRole("button", {name: "Crear regla"}));
   const [query] = navigate.mock.calls[0];
   expect(query.toString()).toBe("focus=new-rule");
   review.unmount();

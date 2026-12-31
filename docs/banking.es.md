@@ -104,18 +104,14 @@ Cents comprueba la regla de nuevo al aceptarla. Si cambió la propuesta,
 actualiza Revisión y revisa la operación. Las sugerencias se omiten cuando
 hay avisos, categorías contradictorias o ingresos que podrían ser reembolsos.
 La confirmación en lote no acepta estas propuestas. Para repetir una elección,
-abre los detalles de la fila. Si aparece **Crear regla con este concepto**,
-comprueba la cuenta, el tipo de operación y el texto antes de guardar. Deja
-seleccionada la cuenta para limitar la regla a ella.
+abre los detalles de la fila y elige **Crear regla**. Comprueba el concepto
+y el tipo de movimiento. En **Aplicar en**, deja la cuenta seleccionada
+o elige **Todas las cuentas**. Usa **Probar** para ver qué movimientos
+coinciden después de guardar.
 
-Si ya coincide una regla exacta, puedes abrirla y revisar a qué cuentas
-afecta. El editor muestra las condiciones guardadas. Para cambiar la regla,
-elige la categoría en el editor y guarda los cambios. Elegir otra categoría
-en la fila solo corrige esa operación. En las filas de banco donde esté
-disponible, **Crear o actualizar una regla para todas las cuentas** se aplica
-al mismo concepto y tipo de movimiento. Si una regla ya tiene filtros,
-los conserva. En el editor, comprueba **Aplicar en** antes de guardar.
-Puedes usar **Probar** para ver qué movimientos coinciden.
+Si ya coincide una regla exacta, **Revisar regla** abre sus condiciones
+guardadas. Comprueba a qué cuentas afecta antes de modificarla. Cambiar
+la categoría en la fila solo corrige esa operación.
 
 ## Conectar con Enable Banking
 
