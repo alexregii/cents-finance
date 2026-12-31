@@ -119,6 +119,33 @@ addAccountStep("@chromium-only", "separa la carga de otro archivo de la revisió
   await page.getByRole("button", {name: "Cerrar carga CSV"}).click();
 });
 
+test("sin banca disponible Cuentas da prioridad a los saldos y mantiene las acciones de CSV", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 768});
+  await page.route("**/api/bootstrap/", async (route) => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.review.has_banking_configured = false;
+    payload.review.bank_pending_count = 0;
+    payload.connections = [];
+    payload.can_setup_bank = false;
+    await route.fulfill({response, json: payload});
+  });
+  await openApp(page, "/?tab=accounts");
+  const bank = page.getByRole("region", {name: "Banca conectada"});
+  const imports = page.getByRole("region", {name: "Importaciones", exact: true});
+  const accounts = page.getByRole("region", {name: "Saldos por cuenta"});
+  await expect(bank).toContainText("aún no está configurada");
+  expect((await accounts.boundingBox())!.width).toBeGreaterThan((await imports.boundingBox())!.width);
+  expect((await bank.boundingBox())!.y).toBeGreaterThan((await imports.boundingBox())!.y);
+  await expect(imports.getByRole("button", {name: /Archivos CSV.*filas pendientes/})).toBeVisible();
+  await page.setViewportSize({width: 390, height: 844});
+  await expect(bank.getByRole("heading")).toBeVisible();
+  expect((await bank.boundingBox())!.y).toBeLessThan((await imports.boundingBox())!.y);
+  await page.setViewportSize({width: 1024, height: 768});
+  await imports.getByRole("button", {name: "Importar CSV", exact: true}).click();
+  await expect(page.getByLabel("Archivo CSV", {exact: true})).toBeFocused();
+});
+
 test("la lista de Cuentas alinea los saldos y permite volver a la misma cuenta", async ({page}) => {
   await page.setViewportSize({width: 1024, height: 768});
   await page.route("**/api/bootstrap/", async (route) => {

@@ -122,6 +122,9 @@ export function AccountsView({
   const longBalance = !hideBalance && hasBalance && Math.abs(totalBalance) >= 100_000;
   const attentionConnections = connections.filter(connectionNeedsAttention);
   const activeCount = activeAccounts.length;
+  const bankUnavailable = bankingConfigured === false && !canSetupBank && !connections.length;
+  const passiveBankNotice = bankUnavailable && activeCount > 0 && !bankChoice && !pendingBankReviewCount
+    && !hasBankReturn(searchParams) && !(notice.area === "bank" && notice.message);
   const wasEmpty = useRef(!activeCount);
   useLayoutEffect(() => {
     // Saving can replace the editor's original trigger after the dialog closes.
@@ -195,7 +198,7 @@ export function AccountsView({
       {bankReturn}
       {error ? <ErrorBanner message={error} /> : null}
       {statusAt("page")}
-      <div className="accounts-overview">
+      <div className="accounts-overview" data-bank-notice={passiveBankNotice || undefined}>
         <div className="accounts-portfolio">
           <section className="accounts-summary accounts-summary--registry" aria-label={tr("accounts.summaryLabel")}>
             <dl>
@@ -251,7 +254,7 @@ export function AccountsView({
             </div>
             {pendingBankReviewCount > 0 && <span className="sr-only" id="bank-review-caption">{tr("accounts.bankReviewCaption")}</span>}
             <ConnectionsAttentionNotice count={attentionConnections.length} />
-            {!bankingConfigured && !canSetupBank && !connections.length ? <div className="empty-state empty-state--plain">{tr("accounts.bankNotConfigured")}</div> : null}
+            {bankUnavailable && <div className="empty-state empty-state--plain">{tr("accounts.bankNotConfigured")}</div>}
             {!bankChoice && (bankingConfigured ? !connections.length : canSetupBank) && <Button variant="secondary" aria-haspopup="dialog" onClick={(event) => {
               event.currentTarget.focus({preventScroll: true});
               setShowBankConnect(true);

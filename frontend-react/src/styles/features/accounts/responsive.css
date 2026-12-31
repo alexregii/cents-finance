@@ -6,6 +6,15 @@
 
   .accounts-portfolio { gap: 2rem; }
   .accounts-management-grid { gap: 1.5rem; }
+  .accounts-overview[data-bank-notice] { grid-template-columns: minmax(0, 3fr) minmax(17rem, 2fr); }
+  .accounts-overview[data-bank-notice] .bank-connections-panel {
+    grid-row: 2;
+    margin-inline: 3px;
+    font-size: .91rem;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+  .accounts-overview[data-bank-notice] .bank-connections-panel .accounts-section-heading { display: none; }
   .accounts-section-heading h2 { font-size: 1.195rem; }
   .accounts-origin.ui-button { padding-inline: 21px; }
   .account-card-detail.ui-button { min-height: 174px; }

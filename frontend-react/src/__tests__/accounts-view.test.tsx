@@ -136,6 +136,19 @@ describe("AccountsView", () => {
     expect(props.refresh).not.toHaveBeenCalled();
   });
 
+  it("only treats unavailable banking as a note when there is no bank task or first account to handle", () => {
+    const idle = {...props, bankingConfigured: false};
+    const view = render(<AccountsView {...idle} />);
+    const overview = view.container.querySelector(".accounts-overview");
+    expect(overview).toHaveAttribute("data-bank-notice");
+    expect(screen.getByText(/La banca conectada aún no/)).toBeVisible();
+    for (const change of [{accounts: []}, {canSetupBank: true}, {bankingConfigured: true}, {connections: [connection]},
+      {pendingBankReviewCount: 2}, {routeKey: "/?tab=accounts&bank_notice=error&bank_result=empty"}]) {
+      view.rerender(<AccountsView {...idle} {...change} />);
+      expect(overview).not.toHaveAttribute("data-bank-notice");
+    }
+  });
+
   it("uses the authoritative active balance and keeps bank and CSV queues separate", () => {
     const accounts = [account, {...account, id: 2, name: "Otra", balance: 980, active: false}];
     const view = render(<AccountsView {...props} accounts={accounts} connections={[connection]} totalBalance={870.23} pendingBankReviewCount={2} pendingCsvReviewCount={1} />);
