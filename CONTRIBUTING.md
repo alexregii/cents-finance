@@ -49,6 +49,21 @@ This checks navigation, manifest shortcuts, failed requests and horizontal
 overflow at 360, 375, 390 and 430 pixels. Check installation, the software keyboard
 and touch targets separately on physical phones.
 
+## Before pushing a branch
+
+The branch is public as soon as you push. Check the index from the repository
+root, including ignored files added with `git add -f`. This command should
+print nothing. CI applies the same check before the Gitleaks history scan.
+
+```sh
+git -c core.ignoreCase=true ls-files --cached --ignored --exclude-from=.gitignore
+```
+
+Keep environment files, private keys, ledgers, backups and crash dumps local.
+Use fictional values in `.env.example`. Review every outgoing commit, since
+deleting a file in a later commit leaves its contents in history. If a
+credential was published, revoke it and follow the [security policy](SECURITY.md).
+
 ## Before opening a pull request
 
 Run the checks for the layers you touch from the repository root.

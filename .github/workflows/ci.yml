@@ -64,6 +64,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Reject tracked files covered by the repository ignore rules
+        run: |
+          ignored=$(git -c core.ignoreCase=true ls-files --cached --ignored --exclude-from=.gitignore)
+          if [ -n "$ignored" ]; then
+            echo "::error::Tracked files match .gitignore. Run the private file check in CONTRIBUTING.md."
+            exit 1
+          fi
       - name: Compare server installers with the release Compose file
         run: sh scripts/check-installers.sh
       - name: Scan commit history
