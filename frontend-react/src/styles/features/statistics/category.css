@@ -285,9 +285,11 @@
   .stats-overview {
     --stats-inset: 21px;
     --stats-gap: 24px;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1.9fr) minmax(15rem, 1fr);
     gap: clamp(20px, 3vw, 38px);
   }
+  .stats-overview[aria-hidden] .stats-chart-card { display: none; }
+  .stats-overview[aria-hidden] .stats-category-panel { grid-area: 1 / 1; }
   .stats-chart-card { padding-block: 20px 28px; }
   .category-donut { width: min(84%, 17rem); }
   .stats-category-panel h2 { font-size: 1.195rem; }
@@ -312,4 +314,191 @@
   .stats-category-quick-links [data-wide] svg { grid-column: 4; }
   .stats-category-quick-links [data-wide] strong { grid-column: 2 / 4; }
   .stats-category-quick-links [data-wide] small { text-align: start; }
+}
+
+/* The comparison shares a row grid with the category links. The result and
+   the expense reports describe the entire period, independent of the switch. */
+.stats-compare .stats-overview-primary {
+  gap: 0;
+  background: var(--ui-card-surface);
+  border-radius: var(--ui-radius-surface);
+  padding-block: 10px 6px;
+}
+
+.stats-compare :is(.stats-chart-card, .stats-summary-panel, .stats-category-rank, .stats-empty-breakdown) {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+.stats-compare .stats-chart-card {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  justify-items: start;
+  gap: var(--space-md);
+  padding-block: 0 10px;
+}
+
+.stats-compare h2 {
+  margin: 0;
+  font-size: 1.195rem;
+  font-weight: 640;
+  letter-spacing: -.033em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.stats-compare .stats-kind {
+  width: auto;
+  min-height: 0;
+  gap: var(--space-sm);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.stats-compare .stats-kind .ui-segmented__item {
+  flex: none;
+  padding-inline: var(--space-2xs);
+  border-radius: 0;
+  border: none;
+}
+
+.stats-compare .stats-kind .ui-segmented__item.is-selected {
+  background: transparent;
+  color: var(--accent-strong);
+  box-shadow: inset 0 -3px var(--accent-solid);
+}
+
+.stats-chart-switch.ui-text-button {
+  gap: var(--space-2xs);
+  padding: 0;
+  white-space: normal;
+  font-size: .865rem;
+}
+
+.stats-chart-switch svg { width: 1rem; height: 1rem; }
+.stats-compare .category-donut { grid-column: 1 / -1; margin-block-end: var(--space-md); }
+.stats-compare .stats-category-rank ul { column-gap: 12px; }
+.stats-compare .stats-category-rank a {
+  min-height: 51px;
+  padding-block: 9px;
+  border-block-start: 1px solid var(--rule);
+}
+
+.stats-compare .stats-category-rank small { font-size: .865rem; }
+.stats-compare .stats-category-rank b { font-size: .975rem; }
+.stats-compare .stats-category-rank ul:has(.stats-share) {
+  grid-template-columns: minmax(0, .74fr) minmax(4rem, 1fr) max-content max-content 14px;
+}
+
+.stats-category-quick-links .stats-share {
+  grid-column: 2;
+  grid-row: 1;
+  background: var(--rule);
+  height: .5rem;
+  aspect-ratio: auto;
+  border-radius: 2px;
+}
+
+.stats-share > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-solid);
+}
+
+.stats-compare .stats-all-movements {
+  display: flex;
+  padding-inline: var(--stats-inset);
+  margin-top: 0;
+  min-height: 49px;
+  border-block-start: 1px solid var(--rule);
+  font-size: .89rem;
+}
+
+.stats-compare .stats-overview-secondary {
+  gap: 0;
+}
+
+.stats-compare .stats-summary-panel h2 {
+  display: flex;
+  align-items: center;
+  min-height: 64px;
+}
+
+.stats-compare .stats-summary-pair {
+  display: grid;
+  padding: 0;
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.stats-compare .stats-summary-pair > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  padding-block: var(--space-xs);
+  min-height: 46px;
+  border-top: 1px solid var(--rule);
+}
+
+.stats-compare .stats-summary-pair dd {
+  margin: 0;
+  margin-inline-start: auto;
+  font-size: 1.04rem;
+}
+
+.stats-compare .stats-primary-result {
+  flex-direction: column;
+  align-items: start;
+  padding: var(--space-md) 0 var(--space-lg);
+  gap: var(--space-2xs);
+  border-color: var(--rule);
+}
+
+.stats-compare .stats-primary-result strong {
+  margin: 0;
+  font-size: clamp(1.38rem, 2.5cqi, 1.75rem);
+  letter-spacing: -.04em;
+}
+
+.stats-compare .stats-primary-result strong[data-wide] { font-size: clamp(1rem, 2.15cqi, 1.65rem); }
+
+.stats-compare .stats-category-rank .stats-more-rows { padding-inline: var(--stats-inset); }
+
+.stats-compare .stats-period-reports { padding-top: var(--space-lg); }
+.stats-compare .stats-period-reports h3 {
+  margin: 0 0 var(--space-xs);
+  color: var(--ink-2);
+  font-size: .855rem;
+  font-weight: 620;
+}
+
+.stats-compare .stats-report-action {
+  min-height: 52px;
+  padding-inline: 0;
+  font-size: .925rem;
+}
+
+@container statistics (width < 58rem) {
+  .stats-compare { --stats-inset: 16px; gap: var(--space-lg); }
+  .stats-compare .stats-chart-card { grid-template-columns: 1fr auto; gap: var(--space-xs); }
+  .stats-compare .stats-chart-card h2 { grid-column: 1 / -1; margin-block-start: var(--space-xs); }
+  .stats-compare .stats-category-rank ul { column-gap: 8px; }
+}
+
+@container (width < 31rem) {
+  .stats-compare .stats-category-rank ul:has(.stats-share) {
+    grid-template-columns: minmax(0, 1fr) max-content max-content 14px;
+  }
+  .stats-compare .stats-category-rank .stats-share {
+    grid-column: 1;
+    grid-row: 2;
+    margin-top: var(--space-2xs);
+    height: .375rem;
+  }
+  .stats-compare .stats-category-rank a:has(.stats-share) > :is(small, b, svg) { grid-row: 1 / 3; }
 }

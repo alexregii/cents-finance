@@ -428,3 +428,9 @@
   height: 0.88rem;
   color: var(--accent);
 }
+
+@container statistics (min-width: 42rem) {
+  .stats-scope-toolbar { border: 0; padding-block-start: 0; }
+  .stats-scope-toolbar strong { font-size: 1rem; font-weight: 600; }
+  .stats-scope-toolbar > div { gap: var(--space-md); font-size: .91rem; }
+}

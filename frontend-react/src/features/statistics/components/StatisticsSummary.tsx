@@ -6,14 +6,15 @@ import {useAmountsPrivate} from "../charts/chartPresentation";
 import {formatPercent} from "../statisticsFormatting";
 import type {StatisticsPayload} from "../types";
 
-export const StatisticsSummaryPanel = memo(function StatisticsSummaryPanel({data}: {data: StatisticsPayload}) {
+export const StatisticsSummaryPanel = memo(function StatisticsSummaryPanel({data, showTitle}: {data: StatisticsPayload; showTitle?: boolean}) {
   const {t} = useI18n();
   const {summary} = data;
   const known = data.activity_status === "recorded";
   const privateAmounts = useAmountsPrivate();
+  const wideResult = showTitle && known && !privateAmounts && Math.abs(summary.analytical_result) >= 1_000_000_000;
   return (
     <section className="stats-summary-panel" aria-labelledby="statistics-summary-title">
-      <h2 className="sr-only" id="statistics-summary-title">{t("stats.periodResult")}</h2>
+      <h2 className={showTitle ? undefined : "sr-only"} id="statistics-summary-title">{t("stats.periodResult")}</h2>
       <dl className="stats-summary-pair">
         <div>
           <dt><ArrowDownLeft aria-hidden="true" />{t("dashboard.income")}</dt>
@@ -26,7 +27,9 @@ export const StatisticsSummaryPanel = memo(function StatisticsSummaryPanel({data
       </dl>
       <div className="stats-primary-result">
         <span>{t("dashboard.incomeMinusExpenses")}</span>
-        <strong>{known ? <MoneyAmount value={summary.analytical_result} privateAmounts={privateAmounts} label={t("stats.periodResult")} /> : t("stats.unknown")}</strong>
+        <strong data-wide={wideResult || undefined}>
+          {known ? <MoneyAmount value={summary.analytical_result} privateAmounts={privateAmounts} label={t("stats.periodResult")} /> : t("stats.unknown")}
+        </strong>
       </div>
     </section>
   );

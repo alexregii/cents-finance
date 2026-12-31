@@ -613,6 +613,8 @@ addClosureStep("core-webkit", "G10 Estadísticas pairwise matriz global", async 
   await expect(page.locator(".stats-view")).toHaveCSS("--accent-strong", "#2f4d60");
   const monthlyChart = page.locator('.stats-trend-panel .svg-flow-shell[role="img"][tabindex="0"]');
   await expect(monthlyChart.locator(".svg-flow-chart")).toBeVisible();
+  await expect(page.locator(".stats-share")).toHaveCount(0);
+  await page.getByRole("button", {name: "Ver anillo"}).press("Enter");
   const donut = page.locator(".stats-overview .category-donut");
   await expect(donut).toHaveAttribute("data-interactive", "false");
   await expect(donut.locator(".donut-empty-ring")).toBeVisible();
@@ -666,14 +668,14 @@ addClosureStep("core-webkit", "G10 Estadísticas pairwise matriz global", async 
 
   await page.keyboard.press("Escape");
   await expect(tableTrigger).toBeFocused();
-  const categoryTrigger = page.getByRole("button", {name: /Importes exactos y subcategorías/});
+  const categoryTrigger = page.getByRole("button", {name: /Desglose de gastos/});
   await categoryTrigger.press("Enter");
   await expect(page.getByRole("table", {name: "Distribución del periodo por familias principales"})).toBeVisible();
   await assertNoVisibleEuroLeak(page);
 
   await page.keyboard.press("Escape");
   await expect(categoryTrigger).toBeFocused();
-  await page.getByRole("button", {name: /Análisis avanzado/}).press("Enter");
+  await page.getByRole("button", {name: /Análisis de gastos/}).press("Enter");
   await expect(page.getByRole("table", {name: "Gasto neto de cada familia por mes"})).toBeVisible();
   const matrixScroller = page.locator(".stats-matrix-scroll");
   const matrixGeometry = await matrixScroller.evaluate((element) => ({

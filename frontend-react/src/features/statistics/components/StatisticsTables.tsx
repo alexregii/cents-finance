@@ -167,7 +167,8 @@ export function CategoryBreakdown({items, categoryColors}: {
   </>;
 }
 
-export const CategoryTableAction = memo(function CategoryTableAction({items, categoryColors, monthly = false}: {
+export const CategoryTableAction = memo(function CategoryTableAction({items, categoryColors, monthly = false, showScope}: {
+  showScope?: boolean;
   items: StatisticsCategoryFamily[];
   categoryColors: StatisticsCategoryColorMap;
   monthly?: boolean;
@@ -182,7 +183,7 @@ export const CategoryTableAction = memo(function CategoryTableAction({items, cat
         setOpen(true);
       }}>
         <Table2 aria-hidden="true" />
-        <span>{t("stats.exactAmounts")}</span>
+        <span>{t(showScope ? "stats.expenseBreakdown" : "stats.exactAmounts")}</span>
         <small>{t(items.length === 1 ? "stats.familyCountOne" : "stats.familyCountMany", {count: items.length, period})}</small>
       </TextButton>
       {open && <ActionSheet title={t("stats.expensesTitle", {period})} className="stats-report-sheet" onClose={() => setOpen(false)}>
@@ -192,7 +193,9 @@ export const CategoryTableAction = memo(function CategoryTableAction({items, cat
   );
 });
 
-export function CategoryQuickLinks({rows, label, monthly = false}: {rows: CategorySegment[]; label: string; monthly?: boolean}) {
+export function CategoryQuickLinks({rows, label, monthly = false, barTotal}: {
+  rows: CategorySegment[]; label: string; monthly?: boolean; barTotal?: number;
+}) {
   const {t} = useI18n();
   const hidden = useAmountsPrivate();
   const title = t(monthly ? "stats.openTxMonthFamily" : "stats.openTxPeriodFamily");
@@ -203,7 +206,9 @@ export function CategoryQuickLinks({rows, label, monthly = false}: {rows: Catego
         {(item) => (
           <li key={`${item.family_id ?? "uncategorized"}-${item.family_name}`}>
             <a href={item.movements_url}>
-              <i style={{background: item.color}} aria-hidden="true" />
+              {barTotal !== undefined && barTotal > 0 && !hidden ? <i className="stats-share" aria-hidden="true">
+                <span style={{width: Math.min(100, item.amount / barTotal * 100) + "%"}} />
+              </i> : <i style={{background: item.color}} aria-hidden="true" />}
               <strong>{item.family_name}</strong>
               <small>{hidden ? null : formatPercent(item.percentage)}</small>
               <b><MoneyAmount animated={false} tone="inherit" value={item.amount} label={`${label} · ${item.family_name}`} /></b>

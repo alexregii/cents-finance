@@ -169,7 +169,9 @@ function StatisticsCategoryMatrixTable({rows, months, maximum, colors}: {rows: S
   );
 }
 
-export const StatisticsAdvancedAnalysis = memo(function StatisticsAdvancedAnalysis({analysis, comparison, categoryColors}: {analysis: StatisticsAnalysis; comparison: StatisticsComparison; categoryColors: StatisticsCategoryColorMap}) {
+export const StatisticsAdvancedAnalysis = memo(function StatisticsAdvancedAnalysis({analysis, comparison, categoryColors, showScope}: {
+  analysis: StatisticsAnalysis; comparison: StatisticsComparison; categoryColors: StatisticsCategoryColorMap; showScope?: boolean;
+}) {
   const {t} = useI18n();
   const [section, setSection] = useState<AnalysisSectionKey | null>(null);
   const privateAmounts = useAmountsPrivate();
@@ -181,7 +183,7 @@ export const StatisticsAdvancedAnalysis = memo(function StatisticsAdvancedAnalys
         setSection("evolution");
       }}>
         <ChartNoAxesCombined aria-hidden="true" />
-        <span>{t("stats.analysis.title")}</span>
+        <span>{t(showScope ? "stats.expenseAnalysis" : "stats.analysis.title")}</span>
         <small>{t("stats.analysis.subtitle")}</small>
       </TextButton>
       {section && <ActionSheet title={t("stats.analysis.title")} className="stats-report-sheet stats-advanced-analysis" onClose={() => setSection(null)}>

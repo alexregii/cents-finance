@@ -99,7 +99,7 @@ async function verifyMoneySemantics(page: Page, testInfo: TestInfo, width: numbe
   await expect(result).not.toContainText("Saldo total");
   await expect(page.locator(".chart-engine-loading")).toHaveCount(0);
   await expect(page.locator(".svg-flow-chart .svg-flow-bar-income").first()).toBeVisible();
-  await expect(page.locator(".donut-svg .donut-segment").first()).toBeVisible();
+  await expect(page.locator(width === 1280 ? ".stats-share" : ".donut-svg .donut-segment").first()).toBeVisible();
   await page.evaluate(async () => {
     await document.fonts.ready;
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));

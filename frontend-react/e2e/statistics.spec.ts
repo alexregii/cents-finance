@@ -132,12 +132,94 @@ test("anima el resumen de Estadísticas al cambiar de periodo sin montar animaci
   await expect(detail).toHaveCount(0);
 });
 
-async function expectStatisticsCharts(page: Page) {
+const showRing = (page: Page) => page.getByRole("button", {name: "Ver anillo"}).click();
+
+async function expectStatisticsCharts(page: Page, desktop = true) {
   await expect(page.locator(".stats-view")).toHaveAttribute("data-chart-engine", "svg");
   await expect(page.locator(".svg-flow-chart .svg-flow-bar-income").first()).toBeVisible();
   await expect(page.locator(".svg-flow-chart .svg-flow-bar-expense").first()).toBeVisible();
+  if (desktop) await showRing(page);
   await expect(page.locator(".donut-svg .donut-segment")).toHaveCount(3);
 }
+
+addStatisticsStep("shared", "compara importes antes del anillo y acota el selector al desglose", async (page) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  const report = statisticsScreenshotFixture;
+  const amounts = [23894.55, 200.10, 192];
+  const total = 24286.65;
+  const categories = report.categories.map((row, i) => ({
+    ...row, gross_expense: amounts[i], net_expense: amounts[i], refunds_applied: 0,
+    percentage: Number((amounts[i] / total * 100).toFixed(1)), subcategories: [],
+  }));
+  const movements = "/?tab=transactions&date_from=2025-12-01&date_to=2026-11-03&analytics=included";
+  await page.route("**/api/statistics/?**", route => route.fulfill({json: {
+    ...report, categories, movements_url: movements,
+    summary: {...report.summary, net_expense: total, analytical_result: report.summary.income - total},
+    income_categories: [{family_id: 18, family_name: "Nómina", income: report.summary.income, percentage: 100, movements_url: movements + "&kind=income"}],
+  }}));
+  await openApp(page, "/?tab=statistics");
+  await waitForStatistics(page);
+  const scope = page.locator(".stats-scope-meta");
+  await expect(scope).toContainText(report.scope.label);
+  await expect(scope).toBeInViewport();
+  const expenses = page.getByRole("region", {name: "Gastos por categoría"});
+  const bars = expenses.locator(".stats-share > span");
+  await expect(bars).toHaveCount(3);
+  await expect(expenses.locator(".category-donut")).toHaveCount(0);
+  expect((await scope.boundingBox())!.y).toBeLessThan((await expenses.boundingBox())!.y);
+  const widths = await bars.evaluateAll(nodes => nodes.map(node => ({
+    fill: node.getBoundingClientRect().width, track: node.parentElement!.getBoundingClientRect().width,
+  })));
+  // Layout engines round the painted width to a fraction of a CSS pixel.
+  for (const [index, {fill, track}] of widths.entries()) expect(Math.abs(fill - track * amounts[index] / total)).toBeLessThan(0.02);
+  expect(widths[1].fill).toBeGreaterThan(widths[2].fill);
+  const values = expenses.locator("b");
+  await expect(values.nth(1)).toContainText("200,10");
+  await expect(values.nth(2)).toContainText("192,00");
+  expect(new Set(await values.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().right))).size).toBe(1);
+  const chart = expenses.getByRole("button", {name: "Ver anillo"});
+  await chart.press("Enter");
+  const list = expenses.getByRole("button", {name: "Ver barras"});
+  await expect(list).toBeFocused();
+  await expect(expenses.locator(".donut-segment")).toHaveCount(3);
+  await expect(bars).toHaveCount(0);
+  await list.press("Enter");
+  await expect(chart).toBeFocused();
+  const summary = page.getByRole("region", {name: "Resultado del periodo"});
+  const result = await summary.innerText();
+  await expenses.getByRole("button", {name: "Ingresos"}).press("Enter");
+  const income = page.getByRole("region", {name: "Ingresos por categoría"});
+  await expect(income.getByRole("button", {name: "Ingresos"})).toBeFocused();
+  await expect(income.getByRole("link", {name: /Nómina/})).toHaveAttribute("href", movements + "&kind=income");
+  await expect(income.getByRole("link", {name: "Movimientos del periodo"})).toHaveAttribute("href", movements);
+  await expect(page.getByRole("button", {name: /Desglose de gastos/})).toBeVisible();
+  expect(await summary.innerText()).toBe(result);
+  await toggleAmounts(page, true);
+  await expect(income.locator(".stats-share")).toHaveCount(0);
+  await expect(page.locator(".stats-overview")).not.toContainText(/\d[\d.,\s]*[€%]/u);
+});
+
+addStatisticsStep("chromium", "el resultado largo cabe en la columna y no revela su tamaño en privado", async (page) => {
+  await page.setViewportSize({width: 768, height: 900});
+  const report = statisticsScreenshotFixture;
+  const total = 1_000_000_013_951.78;
+  await page.route("**/api/statistics/?**", route => route.fulfill({json: {
+    ...report, summary: {...report.summary, net_expense: total, analytical_result: report.summary.income - total},
+    categories: [{...report.categories[0], gross_expense: total, net_expense: total, refunds_applied: 0, percentage: 100}],
+  }}));
+  await openApp(page, "/?tab=statistics");
+  await waitForStatistics(page);
+  const summary = page.locator(".stats-compare .stats-summary-panel");
+  const value = summary.locator(".stats-primary-result strong");
+  await expect(value).toContainText("-999.999.995.751,78");
+  await page.evaluate(() => document.fonts.ready);
+  const box = (await value.boundingBox())!;
+  const column = (await summary.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(column.x + column.width);
+  await toggleAmounts(page, true);
+  await expect(value).not.toContainText(/\d/);
+  await expect(summary.locator("[data-wide]")).toHaveCount(0);
+});
 
 addStatisticsStep("chromium", "separa colores de serie y categorías y conserva el enlace de distribución", async (page) => {
   await page.setViewportSize({width: 1280, height: 900});
@@ -150,6 +232,7 @@ addStatisticsStep("chromium", "separa colores de serie y categorías y conserva 
     );
     expect(new Set(seriesColors).size).toBe(3);
 
+    await showRing(page);
     const firstCategory = page.locator(".stats-category-quick-links li").first();
     await expect(firstCategory).toBeVisible();
     const categoryColors = await page.locator(".stats-category-quick-links li i").evaluateAll((items) =>
@@ -160,7 +243,7 @@ addStatisticsStep("chromium", "separa colores de serie y categorías y conserva 
   });
 
   await test.step("la distribución conserva un único enlace y su geometría móvil", async () => {
-    const categories = page.locator(".stats-category-panel");
+    const categories = page.getByRole("region", {name: "Gastos por categoría"});
     await expect(categories).toBeVisible();
     await expect(categories.getByRole("heading", {name: "Gastos por categoría"})).toBeVisible();
     const rows = categories.locator(".stats-category-quick-links li");
@@ -620,6 +703,7 @@ addStatisticsStep("shared", "los gastos pequeños no invaden el sector de otra c
     ...report, summary: {...report.summary, net_expense: total}, categories,
   }}));
   await openApp(page, "/?tab=statistics");
+  await showRing(page);
   const sectors = page.locator(".donut-svg .donut-segment");
   await expect(sectors).toHaveCount(amounts.length);
   const lengths = await sectors.evaluateAll((paths: SVGPathElement[]) => paths.map((path) => path.getTotalLength()));
@@ -659,7 +743,7 @@ addStatisticsStep("shared", "las categorías conservan colores únicos y el dril
   }
   const colors = await familyLinks.locator("i").evaluateAll((markers) => markers.map((marker) => getComputedStyle(marker).backgroundColor));
   expect(new Set(colors).size).toBe(colors.length);
-  const breakdown = page.getByRole("button", {name: /Importes exactos y subcategorías/}).first();
+  const breakdown = page.getByRole("button", {name: /Desglose de gastos/}).first();
   await breakdown.click();
   const sheet = page.getByRole("dialog", {name: "Gastos del periodo"});
   await expect(categoryTable(page)).toBeVisible();
@@ -755,7 +839,7 @@ addStatisticsStep("webkit", "la matriz de categorías conserva su lectura y nave
   await waitForStatistics(page);
 
   const advancedAnalysis = analysisSheet(page);
-  const analysisButton = page.getByRole("button", {name: /Análisis avanzado/});
+  const analysisButton = page.getByRole("button", {name: /Análisis de gastos/});
   await analysisButton.focus();
   await page.keyboard.press("Enter");
   await expect(advancedAnalysis).toHaveAttribute("open", "");
@@ -821,7 +905,7 @@ addStatisticsStep("webkit", "la matriz de categorías conserva su lectura y nave
   await expect(mobileMatrix.locator(".stats-matrix-family-total > span")).toHaveText(alternativeName || "");
   await page.keyboard.press("Escape");
   await expect(advancedAnalysis).toHaveCount(0);
-  await expect(analysisButton).toBeFocused();
+  await expect(page.getByRole("button", {name: /Análisis avanzado/})).toBeFocused();
 });
 
 for (const viewport of [{label: "móvil", width: 390, height: 844}, {label: "desktop", width: 1280, height: 900}]) {
@@ -933,7 +1017,9 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
       await waitForStatistics(page);
       await expect(page.locator(".stats-trend-panel .chart-block")).toBeVisible();
       const trigger = page.locator(".stats-edit-scope");
-      await trigger.evaluate((control) => control.scrollIntoView({block: "center"}));
+      // The desktop control is already near the top. Align it below the sticky
+      // header so the test still exercises a non-zero scroll position.
+      await trigger.evaluate((control) => control.scrollIntoView({block: "start"}));
       await trigger.focus();
       await trigger.press("Enter");
       const allCategories = page.getByRole("button", {name: "Todas las categorías", exact: true});
@@ -1086,7 +1172,7 @@ for (const viewport of [
       await document.fonts.ready;
       await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     });
-    await expectStatisticsCharts(page);
+    await expectStatisticsCharts(page, viewport.width === 1280);
     const renderedShares = await page.locator(".donut-svg").evaluate(async (source) => {
       const clone = source.cloneNode(true) as SVGSVGElement;
       clone.setAttribute("width", "480");
@@ -1152,6 +1238,11 @@ for (const viewport of [
         return sum + itemShare - Math.min(0.48, itemShare * 0.15);
       }, 0);
       expect(Math.abs(renderedShares[index] - expectedVisibleShare / totalVisibleShare), `Píxeles visibles del donut para ${category.family_name}`).toBeLessThanOrEqual(0.03);
+    }
+    if (viewport.width === 1280) {
+      await page.getByRole("button", {name: "Ver barras"}).click();
+      await page.mouse.move(0, 0);
+      await expect(page.locator(".stats-share")).toHaveCount(categories.length);
     }
     await expect(page).toHaveScreenshot(`statistics-full-${viewport.width}-${testInfo.project.name}.png`, {
       fullPage: true,
