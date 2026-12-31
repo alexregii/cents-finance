@@ -1,7 +1,10 @@
 //! Monthly grid of confirmed and projected activity on active accounts.
 use super::{DailyFlows, add_cents, ledger_balance, period_status, read_date, signed_kind};
 use crate::{
-    ledger::{Cents, SqlCents, calendar::month_end, money_json as money, read_snapshot},
+    ledger::{
+        Cents, SqlCents, calendar::month_end, category_summary::ParentName, money_json as money,
+        read_snapshot,
+    },
     recurrence_schedule::{Accounts, scheduled_occurrences},
 };
 use chrono::{Datelike, Duration, NaiveDate};
@@ -61,9 +64,12 @@ pub fn calendar(
         .collect::<BTreeMap<_, _>>();
     let mut opening = ledger_balance(connection, Some(grid_start))?;
     let mut stmt = connection.prepare(
-        "SELECT t.id,t.date,t.description,CAST(t.amount AS TEXT),t.kind,t.transfer_group IS NOT NULL,a.name,o.rule_id
+        "SELECT t.id,t.date,t.description,CAST(t.amount AS TEXT),t.kind,t.transfer_group IS NOT NULL,a.name,o.rule_id,
+                t.refund_for_id IS NOT NULL,c.name,c.icon,c.parent_id,parent.name
          FROM ledger_transaction t JOIN ledger_account a ON a.id=t.account_id
          LEFT JOIN ledger_recurringoccurrence o ON o.id=t.recurring_occurrence_id AND o.status='confirmed'
+         LEFT JOIN ledger_category c ON c.id=t.category_id
+         LEFT JOIN ledger_category parent ON parent.id=c.parent_id
          WHERE t.archived=0 AND a.active=1 AND t.date BETWEEN ?1 AND ?2
          ORDER BY t.date,t.created_at DESC,t.id DESC",
     )?;
@@ -74,11 +80,19 @@ pub fn calendar(
         let kind: String = row.get(4)?;
         let transfer =
             row.get::<_, bool>(5)? || matches!(kind.as_str(), "transfer_in" | "transfer_out");
+        let category = if let Some(name) = row.get::<_, Option<String>>(9)? {
+            let parent = row.get::<_, Option<String>>(12)?;
+            let display = ParentName::Optional.display(&name, row.get(11)?, parent.as_deref())?;
+            json!({"display_name":display,"icon":row.get::<_,String>(10)?})
+        } else {
+            Value::Null
+        };
         let item = json!({
             "id":row.get::<_,i64>(0)?.to_string(),"date":date.to_string(),"state":"confirmed",
             "description":row.get::<_,String>(2)?,"amount":money(amount),"kind":kind,
             "account":row.get::<_,String>(6)?,"is_transfer":transfer,
-            "rule_id":row.get::<_,Option<i64>>(7)?,
+            "rule_id":row.get::<_,Option<i64>>(7)?,"is_refund":row.get::<_,bool>(8)?,
+            "category":category,
         });
         let day = days.get_mut(&date).ok_or(Error::InvalidQuery)?;
         day.confirmed.push(item);

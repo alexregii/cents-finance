@@ -173,7 +173,19 @@ export interface CalendarSubscription {
   previous_median: number;
 }
 
-export interface PlanningCalendarItem {rule_id?: number | null; id: string; date: string; description: string; amount: number; kind: string; state: string; account: string; is_transfer: boolean}
+export interface PlanningCalendarItem {
+  rule_id?: number | null;
+  id: string;
+  date: string;
+  description: string;
+  amount: number;
+  kind: string;
+  state: string;
+  account: string;
+  is_transfer: boolean;
+  is_refund?: boolean;
+  category?: Pick<Category, "display_name" | "icon"> | null;
+}
 export interface PlanningCalendarDay {date: string; in_month: boolean; confirmed: PlanningCalendarItem[]; forecast: PlanningCalendarItem[]; income: number; expense: number; transfer_net: number; actual_income: number; actual_expense: number; actual_transfer_net: number; projected_income: number; projected_expense: number; projected_transfer_net: number; actual_count: number; projected_count: number; has_income: boolean; has_expense: boolean; has_transfer: boolean; ending_balance: number}
 export interface PlanningCalendarPayload {month: string; currency: string; period: {start: string; end: string; as_of: string; status: string}; days: PlanningCalendarDay[]; confirmed_count: number; forecast_count: number; warning: string}
 

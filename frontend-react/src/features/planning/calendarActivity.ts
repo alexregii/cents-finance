@@ -1,4 +1,4 @@
-import type {CalendarSubscription, PlanningCalendarItem, PlanningCalendarPayload} from "../../shared/model/planning";
+import type {CalendarSubscription, PlanningCalendarItem, PlanningCalendarPayload, RecurringRule} from "../../shared/model/planning";
 
 export type CalendarFilter = "all" | "subscriptions" | "recurring";
 
@@ -7,7 +7,11 @@ function total(items: PlanningCalendarItem[], kind: string) {
     ? sum + Math.round(item.amount * 100) : sum, 0) / 100;
 }
 
-export function calendarActivity(calendar: PlanningCalendarPayload, subscriptions: CalendarSubscription[], filter: CalendarFilter) {
+export function calendarActivity(
+  calendar: PlanningCalendarPayload, subscriptions: CalendarSubscription[], filter: CalendarFilter,
+  recurring: RecurringRule[] = [],
+) {
+  const categories = new Map(recurring.map(rule => [rule.id, rule.category]));
   const charges = new Set(subscriptions.flatMap(s => s.transaction_ids));
   const rules = new Set(subscriptions.flatMap(s => s.rule_ids));
   const changed = new Map(subscriptions.flatMap(s => s.changed_id ? [[s.changed_id, s.previous_median] as const] : []));
@@ -17,7 +21,8 @@ export function calendarActivity(calendar: PlanningCalendarPayload, subscription
     : !item.is_transfer && (item.rule_id != null || item.state === "forecast");
   const days = calendar.days.map(day => {
     const confirmed = filter === "all" ? day.confirmed : day.confirmed.filter(matches);
-    const forecast = filter === "all" ? day.forecast : day.forecast.filter(matches);
+    const forecast = (filter === "all" ? day.forecast : day.forecast.filter(matches))
+      .map(item => item.rule_id == null ? item : {...item, category: categories.get(item.rule_id)});
     const items = [...confirmed, ...forecast];
     const services = items.filter(item => subscription(item) || item.rule_id != null || item.state === "forecast");
     return {...day, confirmed, forecast, services,

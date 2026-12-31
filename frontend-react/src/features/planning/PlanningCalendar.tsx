@@ -55,7 +55,7 @@ export function PlanningCalendar({
   const grid = useRef<HTMLDivElement>(null);
   const {currency: code, month} = calendar;
   const {days, changed, paid, due, annual, pending, payments} = useMemo(
-    () => calendarActivity(calendar, subscriptions, filter), [calendar, subscriptions, filter],
+    () => calendarActivity(calendar, subscriptions, filter, planning?.rules), [calendar, subscriptions, filter, planning?.rules],
   );
   const today = calendar.period.as_of;
   const initial = {month, filter, focused: today.startsWith(month) ? today : "", selected: ""};
@@ -112,7 +112,7 @@ export function PlanningCalendar({
       const previous = changed.get(item.id);
       const state = confirmed ? "planning.cal.confirmed" : item.date < today ? "planning.cal.verify" : "planning.cal.forecast";
       return <li className={"planning-calendar-item " + item.state + " " + item.kind} key={item.id}>
-        <PaymentIcon description={item.description} />
+        <PaymentIcon item={item} />
         <div>
           {planning ? <button className="planning-calendar-item-description" type="button" aria-haspopup="dialog"
             onClick={() => openPayment(item)}>{item.description}</button> :
@@ -230,7 +230,7 @@ export function PlanningCalendar({
                   onKeyDown={event => moveFocus(event, row * 7 + column)}
                   onClick={() => setCursor({...cursor, focused: date, selected: selected ? "" : date})}>
                   <span className="planning-calendar-mark" aria-hidden="true">
-                    {service && <span className="planning-calendar-services"><PaymentIcon description={service.description} /></span>}
+                    {service && <span className="planning-calendar-services"><PaymentIcon item={service} /></span>}
                     <span className="planning-calendar-day-number">{Number(date.slice(-2))}</span>
                     {day.in_month && count > 0 && (warning || count > 1 || confirmed > 0 || !service) && <span className="planning-calendar-day-signals">
                       {warning ? <CircleAlert /> : count > 1 ? <i>+{count - 1}</i>

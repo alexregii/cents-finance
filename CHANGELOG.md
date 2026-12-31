@@ -5,7 +5,8 @@
 - Plan opens on the monthly calendar. Tap the forecast margin for its
   breakdown or the payment total for the full list. Select a payment to
   skip one occurrence, edit its rule or pause it. Choose a day to start a
-  transaction or recurring entry. Budgets, savings goals, forecasts,
+  transaction or recurring entry. Payments use the same illustrations
+  as Transactions. Budgets, savings goals, forecasts,
   recurring rules and subscriptions each have a separate section.
 - Choose where each new bank account goes before its first download.
   A matching bank name can no longer link an existing account automatically.

@@ -133,21 +133,7 @@
   background: var(--accent-solid);
   color: var(--accent-ink);
 }
-.planning-calendar-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  color: var(--payment-color);
-  background: color-mix(in srgb, currentColor 12%, var(--ui-card-surface));
-  font-size: .77rem;
-  font-weight: 670;
-}
-.planning-calendar-icon svg { width: 54%; height: 54%; }
-.planning-calendar-services { grid-area: 2 / 1; display: flex; }
-.planning-calendar-services .planning-calendar-icon { width: 21px; height: 21px; font-size: .62rem; }
-.planning-calendar-services svg { width: 14px; height: 14px; }
+.planning-calendar-services { grid-area: 2 / 1; display: flex; --illustration-size: 24px; }
 .planning-calendar-day-signals { grid-area: 2 / 1; display: flex; }
 .planning-calendar-day.has-service .planning-calendar-day-signals { grid-column: 2; }
 .planning-calendar-day.has-service .planning-calendar-mark:has(.planning-calendar-day-signals) { grid-template-columns: auto auto; }
@@ -260,7 +246,7 @@
   .planning-calendar-card { padding-inline: var(--space-2xs); }
   .planning-calendar-margin { font-size: .84rem; gap: 3px; }
   .planning-calendar-margin > strong { font-size: .94rem; }
-  .planning-calendar-services .planning-calendar-icon { width: 18px; height: 18px; }
+  .planning-calendar-services { --illustration-size: 20px; }
 }
 @container planning (min-width: 46rem) {
   .planning-calendar-layout {

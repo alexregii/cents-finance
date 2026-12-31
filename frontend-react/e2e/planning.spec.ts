@@ -1908,7 +1908,8 @@ for (const [locale, text] of [["es", es], ["en", en], ["fr", fr], ["de", de]] as
     await page.getByRole("link", {name: text["planning.cal.viewSubscriptions"]}).click();
     await expect(calendar.getByRole("heading", {name: text["planning.cal.subscriptions"], exact: true})).toBeVisible();
     const charge = calendar.locator('[data-date="2026-09-04"]');
-    await expect(charge.locator(".planning-calendar-services svg")).toBeVisible();
+    await expect(charge.locator(".ui-movement-illustration svg")).toBeVisible();
+    await expect(charge.locator(".ui-movement-illustration use")).toHaveAttribute("href", /#theater$/);
     await charge.click();
     await expect(calendar.locator(".planning-calendar-change")).toContainText(/6[.,]99/);
     await page.keyboard.press("Escape");
@@ -1922,6 +1923,7 @@ for (const [locale, text] of [["es", es], ["en", en], ["fr", fr], ["de", de]] as
       const dialog = calendar.getByRole("dialog");
       await expect(dialog.locator(".planning-calendar-totals")).toContainText(/7[.,]01.*6[.,]99.*83[.,]88/);
       await expect(dialog.getByRole("listitem")).toContainText("Música del Sur");
+      await expect(dialog.locator(".ui-movement-illustration use")).toHaveAttribute("href", /#theater$/);
       await expect(dialog.locator("time")).toHaveAttribute("datetime", "2026-09-16");
       await page.keyboard.press("Escape");
       await expect(pending).toBeFocused();

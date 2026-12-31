@@ -30,7 +30,7 @@ export function CalendarPaymentSheet({item, planning, code, actions, onEdit, onC
         kind: "expense", analytics: "included", match_subscription: 1})
     : undefined;
   const state = confirmed ? "planning.cal.confirmed" : item.date < planning.period.as_of ? "planning.cal.verify" : "planning.cal.forecast";
-  return <ActionSheet title={item.description} icon={<PaymentIcon description={item.description} />} onClose={onClose}>
+  return <ActionSheet title={item.description} icon={<PaymentIcon item={item} />} onClose={onClose}>
     <dl className="planning-calendar-totals">
       <div><dt>{formatDate(item.date)} · {t(state)}</dt><dd className="money">{currency(item.amount, code)}</dd></div>
       <div><dt>{t("planning.forms.account")}</dt><dd>{item.account}</dd></div>

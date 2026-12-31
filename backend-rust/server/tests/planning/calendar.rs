@@ -122,6 +122,32 @@ fn inactive_accounts_do_not_contribute_opening_amounts_or_visible_forecasts() {
 }
 
 #[test]
+fn confirmed_items_keep_historical_category_and_refund_hints() {
+    let (_dir, db) = ledger();
+    db.execute_batch(
+        "INSERT INTO ledger_category
+             (id,name,kind,color,icon,active,exclude_from_analytics,sort_order,is_favorite,parent_id)
+         VALUES (2,'Cuotas','expense','#ccc','ticket',0,0,2,0,1);
+         INSERT INTO ledger_transaction
+             (id,kind,amount,date,description,notes,source,fingerprint,archived,created_at,updated_at,
+              account_id,category_id,allocation_revision,refund_for_id)
+         VALUES (1,'expense',10,'2026-07-20','Club','','manual','',0,'2026-07-20','2026-07-20',1,2,0,NULL),
+                (2,'income',10,'2026-07-21','Club','','manual','',0,'2026-07-21','2026-07-21',1,NULL,0,1);",
+    )
+    .unwrap();
+    let july = calendar(&db, "2026-07-01");
+    let charge = &july["days"][22]["confirmed"][0];
+    assert_eq!(
+        charge["category"],
+        json!({"display_name":"Servicios · Cuotas","icon":"ticket"})
+    );
+    assert_eq!(charge["is_refund"], false);
+    let refund = &july["days"][23]["confirmed"][0];
+    assert_eq!(refund["category"], Value::Null);
+    assert_eq!(refund["is_refund"], true);
+}
+
+#[test]
 fn resolved_dates_do_not_add_a_second_expense_to_the_grid() {
     let (_dir, mut db) = ledger();
     july_rule(&db, 1, 1);

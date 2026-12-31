@@ -3,7 +3,7 @@ import {expect, it, vi} from "vitest";
 import {setPrivacyMode} from "../format";
 import {calendarActivity} from "../features/planning/calendarActivity";
 import {PlanningCalendar} from "../features/planning/PlanningCalendar";
-import type {PlanningCalendarPayload} from "../shared/model/planning";
+import type {PlanningCalendarPayload, PlanningPayload} from "../shared/model/planning";
 
 function month(start: string, value: string, length: number) {
   const days = Array.from({length}, (_, index) => {
@@ -90,6 +90,28 @@ function activityMonth() {
   calendar.days[3].forecast = [{...forecast, id: "forecast:8", date: "2024-07-03", amount: 0.1, rule_id: 8}];
   return calendar;
 }
+
+it("uses the ledger illustrations for historical categories, refunds, transfers and future rules", () => {
+  const calendar = activityMonth();
+  const [paid, linked, refund] = calendar.days[1].confirmed;
+  paid.category = {display_name: "Transporte", icon: "ticket"};
+  linked.category = {display_name: "Transporte", icon: ""};
+  refund.description = "Café";
+  refund.is_refund = true;
+  const planning = {
+    period: calendar.period, margin: {available: 0}, budget_progress: [], occurrences: [],
+    rules: [{id: 8, category: {display_name: "Casa", icon: "home"}}],
+  } as unknown as PlanningPayload;
+  const {container} = render(<PlanningCalendar calendar={calendar} subscriptions={subscriptions} planning={planning} />);
+  const icons = (selector: string) => [...container.querySelectorAll(selector + " .ui-movement-illustration use")]
+    .map(symbol => symbol.getAttribute("href")?.split("#").pop());
+  expect(icons(".planning-calendar-services")).toEqual(["theater", "generic", "house"]);
+  expect(icons(".planning-calendar-agenda")).toEqual(["generic", "house"]);
+  fireEvent.click(container.querySelector('[data-date="2024-07-01"]')!);
+  expect(icons(".planning-calendar-detail")).toEqual(["theater", "metro", "back", "shift", "shift"]);
+  fireEvent.click(within(screen.getByRole("article")).getByRole("button", {name: "Café"}));
+  expect(icons("dialog")).toEqual(["back"]);
+});
 
 it("sums only expenses in the selected month at cent precision and uses explicit links for recurring payments", () => {
   const calendar = activityMonth();

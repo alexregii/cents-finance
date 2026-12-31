@@ -1,45 +1,15 @@
-import type {CSSProperties, ReactNode} from "react";
-import {
-  ArrowDownWideNarrow, BookOpen, BusFront, CalendarDays, Cloud, CreditCard, Dumbbell, HeartPulse,
-  Flower2, House, Images, Music, Piano, Play, Waves, Wrench, Wifi, Zap, type LucideIcon,
-} from "lucide-react";
+import type {ReactNode} from "react";
+import {ArrowDownWideNarrow, CalendarDays} from "lucide-react";
+import {transactionIllustration} from "../../shared/adapters/transactionLedgerItem";
+import {MovementIllustration} from "../../ui/finance/MovementIllustration";
 import {currency} from "../../format";
 import {useI18n} from "../../shared/i18n/catalog";
 import type {PlanningCalendarItem} from "../../shared/model/planning";
 import {TextButton} from "../../ui/controls/Button";
 import {planningDate} from "./planningDates";
 
-// Local decoration only. A symbol never determines which charges count as subscriptions.
-const motifs: [RegExp, LucideIcon, string][] = [
-  [/\b(piano|klavier)\b/, Piano, "16"],
-  [/\b(music\w*|musik|musique|spotify|deezer|audio)\b/, Music, "05"],
-  [/\b(fotos?|photos?)\b/, Images, "03"],
-  [/\b(cloud|icloud|dropbox|onedrive|nube|stockage|speicher|storage)\b/, Cloud, "09"],
-  [/\b(pool|piscina|piscine|schwimmen)\b/, Waves, "06"],
-  [/\byoga\b/, Flower2, "12"],
-  [/\b(gym|gimnasio|climbing|escalada|fitness|sport)\b/, Dumbbell, "02"],
-  [/\b(fibra|fibre|fiber|internet|wifi|movil|mobile|telefon\w*)\b/, Wifi, "06"],
-  [/\b(tv|netflix|streaming|video|cine\w*|film\w*|hbo|youtube)\b/, Play, "10"],
-  [/\b(book\w*|livre\w*|buch\w*|libro\w*|lectura|kindle)\b/, BookOpen, "08"],
-  [/\b(tool\w*|herramientas|software|apps|outils|werkzeug\w*)\b/, Wrench, "14"],
-  [/\b(travel|transport\w*|metro|abono|bus|tren|transit|bahn)\b/, BusFront, "01"],
-  [/\b(rent|alquiler|miete|loyer|hipoteca)\b/, House, "13"],
-  [/\b(health|seguro\w*|salud|sante|gesundheit)\b/, HeartPulse, "15"],
-  [/\b(luz|electric\w*|gas|strom|power)\b/, Zap, "07"],
-];
-
-export function PaymentIcon({description}: {description: string}) {
-  const name = description.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
-  const seed = Array.from(name).reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) >>> 0, 0);
-  const motif = motifs.find(([pattern]) => pattern.test(name));
-  const Icon = motif?.[1] ?? CreditCard;
-  const color = motif?.[2] ?? String(1 + seed % 16).padStart(2, "0");
-  const style = {
-    "--payment-color": "var(--stats-category-" + color + ")",
-  } as CSSProperties;
-  return <span aria-hidden="true" className="planning-calendar-icon" style={style}>
-    {motif || !name ? <Icon strokeWidth={2.6} /> : Array.from(name).slice(0, 2).join("").toUpperCase()}
-  </span>;
+export function PaymentIcon({item}: {item: PlanningCalendarItem}) {
+  return <MovementIllustration kind={transactionIllustration(item)} />;
 }
 
 export function CalendarAgenda({items, today, code, onSelect, onOpen, summary, byAmount, onSort}: {
@@ -64,7 +34,7 @@ export function CalendarAgenda({items, today, code, onSelect, onOpen, summary, b
     <ul>{items.slice(0, limit).map(item =>
       <li key={item.id}>
         <button type="button" onClick={event => {event.currentTarget.focus({preventScroll: true}); onSelect(item);}}>
-          <PaymentIcon description={item.description} />
+          <PaymentIcon item={item} />
           <span>{item.description}
             <time dateTime={item.date}>{planningDate.row(item.date)} · {t(paid ? "planning.cal.confirmed" :
               item.date < today ? "planning.cal.verify" : "planning.cal.forecast")}</time>
