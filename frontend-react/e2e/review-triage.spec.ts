@@ -119,6 +119,48 @@ test("Reintentar el banco conserva la selección del CSV disponible", async ({pa
   await expect(page.getByRole("button", {name: "Acciones", exact: true})).toBeEnabled();
 });
 
+test("La selección indica el origen y al cancelar conserva la fila que se está leyendo", async ({page}) => {
+  const filename = "extracto-de-la-cuenta-diaria-de-diciembre.csv";
+  await page.setViewportSize(mobile);
+  await page.route(/\/api\/imports\/2\/rows\//, async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const ready = data.results.find((row: {possible_duplicate: boolean}) => !row.possible_duplicate);
+    const warning = data.results.find((row: {possible_duplicate: boolean}) => row.possible_duplicate);
+    const results = Array.from({length: 32}, (_, i) => ({
+      ...(i > 0 && i < 15 ? warning : ready), id: 100 + i, row_number: i + 1, description: "Pago " + i,
+    }));
+    await route.fulfill({response, json: {...data, count: results.length,
+      batch: {...data.batch, filename, pending_count: results.length, row_count: results.length}, results}});
+  });
+  await openApp(page, "/?tab=review");
+  await expect(page.getByText("Pago 16", {exact: true})).toBeVisible();
+  await reviewAction(page, "Seleccionar");
+  await page.getByRole("checkbox", {name: "Seleccionar Pago 0"}).check();
+  const header = page.locator(".app-selection-header");
+  await expect(header.locator("[aria-live]")).toHaveText("1 elegido CSV");
+  const cancel = header.getByRole("button", {name: "Cancelar selección"});
+  await cancel.focus();
+  const row = page.locator('[data-review-item="csv:116"]');
+  await row.evaluate(element => element.scrollIntoView({block: "center", behavior: "instant"}));
+  const top = (await row.boundingBox())!.y;
+  const actions = header.getByRole("button", {name: "Acciones"});
+  await page.keyboard.press("Tab");
+  await expect(actions).toBeFocused();
+  expect(Math.abs((await row.boundingBox())!.y - top)).toBeLessThanOrEqual(2);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog").getByText(filename)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(actions).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(cancel).toBeFocused();
+  expect(Math.abs((await row.boundingBox())!.y - top)).toBeLessThanOrEqual(2);
+  await page.keyboard.press("Enter");
+  await expect(reviewMenu(page)).toBeFocused();
+  await expectStableVerticalPosition(row);
+  expect(Math.abs((await row.boundingBox())!.y - top)).toBeLessThanOrEqual(2);
+});
+
 test("Al recargar sin conexión, la cola CSV no recupera categorías antiguas del disco", async ({page}) => {
   await openApp(page);
   const csrf = (await page.context().cookies()).find(({name}) => name === "csrftoken")!.value;

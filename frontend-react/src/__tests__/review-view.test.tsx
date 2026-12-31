@@ -3734,9 +3734,13 @@ describe("ReviewView", () => {
     const csvCard = (await screen.findByText("Compra CSV")).closest('[data-review-item="csv:71"]') as HTMLElement;
     reviewAction("Seleccionar");
     fireEvent.click(within(bankCard).getByRole("checkbox", {name: "Seleccionar Compra bancaria"}));
+    const announced = document.querySelectorAll(".app-selection-header [aria-live]");
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).toHaveTextContent("1 elegido Banco");
     fireEvent.click(within(csvCard).getByRole("checkbox", {name: "Seleccionar Compra CSV"}));
     const mixedActions = await openSelectionActions();
-    expect(screen.getByText("2 elegidos")).toBeInTheDocument();
+    expect(announced[0]).toHaveTextContent("2 elegidos Banco 1 · CSV 1");
+    expect(within(mixedActions).getByText("movimientos.csv")).toBeVisible();
     expect(within(mixedActions).getByRole("button", {name: "Importar movimientos seleccionados"})).toBeInTheDocument();
     expect(within(mixedActions).getByRole("button", {name: "Omitir movimientos seleccionados"})).toBeInTheDocument();
     expect(within(mixedActions).getByRole("button", {name: "Importar filas seleccionadas"})).toBeInTheDocument();

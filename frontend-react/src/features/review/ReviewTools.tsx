@@ -46,14 +46,32 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
   const {review, selectionMode} = bank;
   const wasSelecting = useRef(selectionMode);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const reading = useRef<{row: Element; top: number} | null>(null);
+  function changeSelection(active: boolean) {
+    // Warning rows can change height when their buttons become individual-review labels.
+    if (window.scrollY > 0) {
+      const row = Array.from(document.querySelectorAll("#review-workspace [data-review-item]"))
+        .find(item => item.getBoundingClientRect().bottom >= window.innerHeight / 2);
+      if (row) reading.current = {row, top: row.getBoundingClientRect().top};
+    }
+    select(active);
+  }
   useLayoutEffect(() => {
+    const mark = reading.current;
+    reading.current = null;
     if (wasSelecting.current !== selectionMode && review.isActive && !document.querySelector("[data-review-exiting]")) {
       const next = selectionMode ? document.querySelector<HTMLElement>(".app-selection-header button") : menuButton.current;
       next?.focus({preventScroll: true});
+      if (mark?.row.isConnected) {
+        const top = mark.row.getBoundingClientRect().top - mark.top;
+        if (Math.abs(top) > 0.5) window.scrollBy({top, behavior: "instant"});
+      }
     }
     wasSelecting.current = selectionMode;
   }, [selectionMode, review.isActive]);
   const count = bank.selected.size + csv.selected.size;
+  const chosen = visibleQueues.filter(queue => queue.selected.size);
+  const detail = chosen.map(queue => sources[queue.source] + (chosen.length > 1 ? " " + queue.selected.size : "")).join(" · ");
   const close = () => show(null);
   const bankCount = visibleQueues.includes(bank) ? bank.selectable.size : 0;
   const csvCount = visibleQueues.includes(csv) ? csv.selectable.size : 0;
@@ -66,7 +84,7 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
   const breakdown = file ? tr(mixed ? "review.bankAndFile" : "review.wholeFile", {bank: bankCount}) :
     mixed ? tr("review.readyBySource", {bank: bankCount, csv: csvCount}) : sources[bankCount ? "bank" : "csv"];
   const later = (action: () => void) => {close(); action();};
-  const begin = () => later(() => select(true));
+  const begin = () => later(() => changeSelection(true));
   const segments = <SegmentedControl aria-label={tr("review.filterLabel")} className="review-segments">
     <SegmentedItem selected={!warningsOnly} onClick={() => onWarnings(false)}>
       {tr(history ? "common.allFeminine" : "review.pending")} {total !== undefined && <span>{total}</span>}
@@ -76,7 +94,7 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
   const busy = bank.batchBusy || csv.batchBusy;
   return <>
     <SectionTools active={review.isActive}>
-      {selectionMode ? <SelectionHeader count={count} pending={busy} onCancel={() => select(false)} onActions={() => show("actions")} /> :
+      {selectionMode ? <SelectionHeader count={count} detail={detail} pending={busy} onCancel={() => changeSelection(false)} onActions={() => show("actions")} /> :
         <div className="review-tools">
           {wide && segments}
           <TextButton className="review-rules-trigger" aria-haspopup="dialog" aria-expanded={sheet === "rules"}
@@ -116,11 +134,12 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
         {host && <Button onClick={() => later(host.openCommandPalette)}><Search aria-hidden="true" />{tr("common.search")}</Button>}
       </div>
     </ActionSheet>}
-    {sheet === "actions" && count > 0 && <ActionSheet title={tr("review.selectionActions")} onClose={close}>
+    {sheet === "actions" && count > 0 && <ActionSheet className="review-batch-sheet" title={tr("review.selectionActions")} onClose={close}>
       {review.error && <p role="alert" className="message error">{review.error}</p>}
-      {visibleQueues.filter((queue) => queue.selected.size).map((queue) =>
+      {chosen.map((queue) =>
         <section className="review-batch-actions" key={queue.source} aria-label={sources[queue.source]}>
           <strong>{sources[queue.source]} · {queue.selected.size}</strong>
+          {queue === csv && <p className="review-batch-note">{review.rows?.batch.filename}</p>}
           <div className="inline-actions"><ReviewSelectionActions queue={queue} /></div>
           <ActionError queue={queue} />
         </section>)}
