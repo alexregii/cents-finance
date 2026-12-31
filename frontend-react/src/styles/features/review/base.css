@@ -374,6 +374,14 @@
   letter-spacing: -0.008em;
 }
 
+/* Reserve the long date so opening details never rewraps the account name. */
+.review-identity time::after {
+  content: attr(title);
+  display: block;
+  height: 0;
+  visibility: hidden;
+}
+
 .review-identity small {
   grid-column: 2;
 }
@@ -523,8 +531,14 @@
   line-height: 1.38;
 }
 
+.review-card-reveal {
+  display: flow-root;
+  overflow: clip;
+  margin-top: calc(-1 * var(--space-3xs));
+}
+
 .review-card-expanded {
-  margin-top: 0.75rem;
+  margin-top: calc(0.75rem + var(--space-3xs));
   padding-top: 0.875rem;
   padding-bottom: 0.3125rem;
   border-top: 1px solid var(--ui-soft-line);

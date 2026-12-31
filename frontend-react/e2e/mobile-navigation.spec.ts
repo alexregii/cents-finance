@@ -3,6 +3,51 @@ import {expect, openApp, runAppSteps, test} from "./helpers";
 
 const visiblePrimaryLabels = ["Resumen", "Movimientos", "Revisión", "Estadísticas"] as const;
 
+for (const reduced of [false, true]) {
+  test(`detalle e indicador móvil respetan el movimiento reducido (${reduced}) @chromium-only`, async ({page}) => {
+    await page.setViewportSize({width: 360, height: 844});
+    await page.emulateMedia({reducedMotion: reduced ? "reduce" : "no-preference"});
+    await openApp(page, "/?tab=review");
+    const card = page.locator('[data-review-item="bank:2"]');
+    await expect(card).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const {opening, closing, horizontal, headerHeights} = await card.evaluate(async (row) => {
+      const header = row.querySelector<HTMLButtonElement>(".review-identity")!;
+      const nav = document.querySelector(".bottom-nav")!;
+      const headerHeights = new Set<number>();
+      const height = () => {
+        headerHeights.add(header.offsetHeight);
+        return row.getBoundingClientRect().height;
+      };
+      // Sample in the page so intermediate frames aren't lost between Playwright calls.
+      async function sample(button: HTMLButtonElement, measure: () => number) {
+        const values = [measure()];
+        button.click();
+        for (let i = 0; i < 24; i++) {
+          await new Promise(requestAnimationFrame);
+          values.push(measure());
+        }
+        return values;
+      }
+      const opening = await sample(header, height);
+      const closing = await sample(header, height);
+      const horizontal = await sample(nav.querySelectorAll("button")[1],
+        () => nav.querySelector(".nav-indicator")!.getBoundingClientRect().left);
+      return {opening, closing, horizontal, headerHeights: headerHeights.size};
+    });
+    expect(headerHeights).toBe(1);
+    expect(opening.at(-1)).toBeGreaterThan(opening[0]);
+    expect(closing.at(-1)).toBe(opening[0]);
+    expect(horizontal.at(-1)).toBeLessThan(horizontal[0]);
+    for (const values of [opening, closing, horizontal]) {
+      const low = Math.min(values[0], values.at(-1)!);
+      const high = Math.max(values[0], values.at(-1)!);
+      expect(values.some(value => value > low + 1 && value < high - 1)).toBe(!reduced);
+    }
+    await expect(page.locator('.bottom-nav [aria-current="page"] .nav-indicator')).toHaveCount(1);
+  });
+}
+
 test("la navegación móvil compartida conserva labels, temas y movimiento reducido", async ({browser}, testInfo) => {
   const steps: Array<{title: string; run: (page: Page, info: TestInfo) => Promise<void>}> = [
     {
@@ -17,6 +62,7 @@ test("la navegación móvil compartida conserva labels, temas y movimiento reduc
           await expect(nav.getByRole("button")).toHaveCount(5);
           await expect(nav.locator(".nav-label")).toHaveText([...visiblePrimaryLabels, "Más"]);
           await expect(nav.getByRole("button", {name: "Más", exact: true})).toBeVisible();
+          await expect(nav.locator(".nav-indicator")).toHaveCount(1);
           await expect(nav).toHaveCSS("height", "56px");
           await page.screenshot({path: info.outputPath(`mobile-navigation-${width}.png`), animations: "disabled"});
 

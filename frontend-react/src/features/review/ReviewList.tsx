@@ -1,4 +1,6 @@
-import {memo, useId, useLayoutEffect, useMemo, useState} from "react";
+import {memo, useId, useLayoutEffect, useMemo, useState, type ReactNode} from "react";
+import {AnimatePresence, motion, useIsPresent, useReducedMotion} from "motion/react";
+import {motionEase} from "../../shared/lib/motion";
 import {displayEuro, formatDate} from "../../format";
 import {prepareRuleForMovement} from "../../shared/lib/categoryRuleDraftHandoff";
 import {movementIllustration} from "../../shared/adapters/movementIllustration";
@@ -129,6 +131,24 @@ function RuleSuggestion({rule, onAccept, onIgnore}: {
   </div>;
 }
 
+function ReviewExpansion({children, comparisonId}: {children: ReactNode; comparisonId?: string}) {
+  const present = useIsPresent();
+  const reduced = useReducedMotion();
+  const collapsed = {height: 0, opacity: 0.35};
+  function revealComparison() {
+    if (comparisonId && present) document.getElementById(comparisonId)?.closest("[data-review-item]")?.scrollIntoView?.({block: "nearest"});
+  }
+  useLayoutEffect(() => {
+    if (reduced) revealComparison();
+  }, [comparisonId, reduced]);
+  return <motion.div className="review-card-reveal" inert={!present} aria-hidden={!present || undefined}
+    initial={reduced ? false : collapsed} animate={{height: "auto", opacity: 1}}
+    exit={{...collapsed, transition: {duration: reduced ? 0 : 0.15, ease: motionEase}}}
+    transition={{duration: reduced ? 0 : 0.2, ease: motionEase}}
+    onAnimationComplete={reduced ? undefined : revealComparison}
+  >{children}</motion.div>;
+}
+
 function PreparedReviewCard({prepared, queue, transfer, onRuleEditor, onAccept, ignoredVersion, onIgnore}: {
   prepared: PreparedReview;
   queue: ReviewQueue;
@@ -164,9 +184,6 @@ function PreparedReviewCard({prepared, queue, transfer, onRuleEditor, onAccept, 
   const ignored = rule?.review_version === ignoredVersion;
   const detailsId = useId();
   if (selectionMode && open) setPanel(null);
-  useLayoutEffect(() => {
-    if (comparing) document.getElementById(detailsId)?.closest("[data-review-item]")?.scrollIntoView?.({block: "nearest"});
-  }, [comparing, detailsId]);
   const closePanel = () => {
     if (transfer?.id === id) transfer.close(id);
     setPanel(null);
@@ -242,33 +259,37 @@ function PreparedReviewCard({prepared, queue, transfer, onRuleEditor, onAccept, 
       {prepared.blockingIssues.map(({code, message}) => code === "category-missing"
         ? <span className="sr-only" key={code}>{t("review.chooseCategoryBlocker")}</span>
         : <span className="review-blocker" key={code} role="alert">{message}</span>)}
-      {open && <section id={detailsId} className="review-card-expanded" aria-label={t(comparing ? "review.comparisonOf" : "review.moreDetailsOf", {name: item.description})}>
-        <ReviewComparison prepared={prepared} queue={queue} />
-        {!comparing && <>
-          {(incorporated || prepared.source === "csv" || item.sourceLabel !== item.account?.name) &&
-            <small className="prepared-review-origin">{t(item.kind === "expense" ? "review.expense" : "review.income")} · {item.sourceLabel}</small>}
-          <ReviewChanges changes={prepared.changes} privateAmounts={privateAmounts} />
-          <ReviewDetails prepared={prepared} disabled={editingDisabled} creatingCategory={creatingCategory}
-            refundCandidates={editor.refundCandidates} edit={edit} />
-          {handoffError && <p role="alert">{t("review.createRuleError")}</p>}
-        </>}
-        {!incorporated && <ReviewActions {...actionProps} secondary comparing={comparing} creatingCategory={creatingCategory}>
-          {!comparing && (creatingCategory ?
-            <Button variant="secondary" disabled={editingDisabled} onClick={() => {
-              setShowNewCategory(false);
-              edit({new_category: "", new_subcategory: ""});
-            }}>{t("common.cancel")}</Button> : <>
-              {prepared.capabilities.canEditDraft && prepared.draft.category && canReviewRule &&
-                <Button variant="secondary" disabled={editingDisabled} onClick={reviewRule}
-                  aria-label={existing ? t(existing.account_id === null ? "review.suggestion.editAll" : "review.suggestion.editOne") : undefined}>
-                  {t(existing ? "review.reviewRule" : "review.createRule")}
-                </Button>}
-              {prepared.capabilities.canPersistStandaloneEdit &&
-                <Button variant="secondary" disabled={editingDisabled || queue.actions.has(id)} onClick={() => setShowNewCategory(true)}>{t("review.newCategory")}</Button>}
-            </>)}
-        </ReviewActions>}
-        {transfer?.id === id && transfer.panel}
-      </section>}
+      <AnimatePresence initial={false}>
+        {open && <ReviewExpansion key="details" comparisonId={comparing ? detailsId : undefined}>
+          <section id={detailsId} className="review-card-expanded" aria-label={t(comparing ? "review.comparisonOf" : "review.moreDetailsOf", {name: item.description})}>
+            <ReviewComparison prepared={prepared} queue={queue} />
+            {!comparing && <>
+              {(incorporated || prepared.source === "csv" || item.sourceLabel !== item.account?.name) &&
+                <small className="prepared-review-origin">{t(item.kind === "expense" ? "review.expense" : "review.income")} · {item.sourceLabel}</small>}
+              <ReviewChanges changes={prepared.changes} privateAmounts={privateAmounts} />
+              <ReviewDetails prepared={prepared} disabled={editingDisabled} creatingCategory={creatingCategory}
+                refundCandidates={editor.refundCandidates} edit={edit} />
+              {handoffError && <p role="alert">{t("review.createRuleError")}</p>}
+            </>}
+            {!incorporated && <ReviewActions {...actionProps} secondary comparing={comparing} creatingCategory={creatingCategory}>
+              {!comparing && (creatingCategory ?
+                <Button variant="secondary" disabled={editingDisabled} onClick={() => {
+                  setShowNewCategory(false);
+                  edit({new_category: "", new_subcategory: ""});
+                }}>{t("common.cancel")}</Button> : <>
+                  {prepared.capabilities.canEditDraft && prepared.draft.category && canReviewRule &&
+                    <Button variant="secondary" disabled={editingDisabled} onClick={reviewRule}
+                      aria-label={existing ? t(existing.account_id === null ? "review.suggestion.editAll" : "review.suggestion.editOne") : undefined}>
+                      {t(existing ? "review.reviewRule" : "review.createRule")}
+                    </Button>}
+                  {prepared.capabilities.canPersistStandaloneEdit &&
+                    <Button variant="secondary" disabled={editingDisabled || queue.actions.has(id)} onClick={() => setShowNewCategory(true)}>{t("review.newCategory")}</Button>}
+                </>)}
+            </ReviewActions>}
+            {transfer?.id === id && transfer.panel}
+          </section>
+        </ReviewExpansion>}
+      </AnimatePresence>
     </>}
   />;
 }
