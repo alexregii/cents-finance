@@ -166,7 +166,11 @@ export function SettingsView({
       <div className="settings-index" {...hidden(section !== null)}>
         {globalPreferences && <QuickPreferences {...globalPreferences} active={isActive && section === null} />}
         <nav aria-label={t("settings.navLabel")}>
-          <h2>{t("settings.preferences")}</h2>
+          <h2 className="settings-compact-title">{t("settings.preferences")}</h2>
+          <hgroup className="settings-wide-heading">
+            <h2>{t("settings.management")}</h2>
+            <p>{t("settings.managementHelp")}</p>
+          </hgroup>
           <div className="settings-options">
             {visibleSections.map((entry) => sectionLink(entry, true))}
           </div>

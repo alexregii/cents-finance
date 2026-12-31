@@ -65,7 +65,11 @@ export function QuickPreferences({preferences, savedPreferences, onChange, activ
   const message = error ? t("settings.prefsFailed") + " " + pending : pending || (feedback === "saved" && t("settings.prefsSaved"));
   const PrivacyIcon = preferences.privacyMode ? EyeOff : Eye;
   return <section className="settings-appearance">
-    <h2>{t("settings.appearance")}</h2>
+    <h2 className="settings-compact-title">{t("settings.appearance")}</h2>
+    <hgroup className="settings-wide-heading">
+      <h2>{t("settings.appearancePrivacy")}</h2>
+      <p>{t("settings.localChanges")}</p>
+    </hgroup>
     <div className="settings-themes" role="group" aria-label={t("settings.themeLabel")}>
       {themes.map(({id, titleKey, descriptionKey, Icon}) => {
         const selected = preferences.theme === id;

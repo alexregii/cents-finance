@@ -10,8 +10,9 @@ async function verifySettingsDestinations(page: Page, testInfo: TestInfo, width:
   const main = page.locator("#main-content");
   const settings = main.locator(".settings-view");
   const index = settings.locator(".settings-index");
-  await expect(index.getByRole("heading", {name: "Apariencia"})).toBeVisible();
-  await expect(index.getByRole("heading", {name: "Más ajustes"})).toBeVisible();
+  const wide = width >= 1024;
+  await expect(index.getByRole("heading", {name: wide ? "Apariencia y privacidad" : "Apariencia", exact: true})).toBeVisible();
+  await expect(index.getByRole("heading", {name: wide ? "Gestión" : "Más ajustes", exact: true})).toBeVisible();
   const mineral = index.getByRole("button", {name: "Mineral Claro"});
   const basalt = index.getByRole("button", {name: "Basalt Oscuro"});
   const privacy = index.getByRole("switch", {name: "Ocultar importes"});
@@ -24,6 +25,19 @@ async function verifySettingsDestinations(page: Page, testInfo: TestInfo, width:
   }));
   expect(light.y).toBe(dark.y);
   expect(light.right).toBeLessThan(dark.x);
+  if (wide) {
+    const destinations = await index.locator("nav .settings-options").boundingBox();
+    expect(destinations!.x).toBeGreaterThan(dark.right);
+    expect(destinations!.y).toBeLessThan(light.y);
+    await expect(mineral.locator(".settings-theme-sample")).toBeVisible();
+    expect((await mineral.locator(".settings-theme-sample").boundingBox())!.height).toBeLessThanOrEqual(56);
+    await mineral.press("Tab");
+    await expect(basalt).toBeFocused();
+    await expect(basalt).toHaveCSS("outline-style", "solid");
+    await expect(basalt).toHaveCSS("outline-offset", "3px");
+    await expect(mineral).toHaveAttribute("aria-pressed", "true");
+    await expect(mineral.locator(".lucide-circle-check")).toBeVisible();
+  }
   await expect(index.getByRole("button", {name: /General/})).toHaveCount(0);
   await expect(index.getByRole("button", {name: /^Seguridad/})).toBeVisible();
   await expect(index.getByRole("button", {name: /MCP/})).toBeVisible();
