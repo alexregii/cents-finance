@@ -29,6 +29,15 @@ const baseTransaction = {
 const makeTransaction = (overrides: Partial<Transaction> = {}) => ({...baseTransaction, ...overrides});
 
 describe("adapter de transacciones a Ledger UI", () => {
+  it("recognizes activities before falling back to the health category", () => {
+    const gym = {...category, display_name: "Salud · Gimnasio"};
+    const icon = (description: string) => toLedgerItem(makeTransaction({description, category: gym})).illustration;
+    expect(icon("Piscina")).toBe("pool");
+    expect(icon("Clases de natación")).toBe("pool");
+    expect(icon("Yoga")).toBe("yoga");
+    expect(icon("Farmacia")).toBe("pill");
+  });
+
   it("keeps cents in the editor and distinguishes a returned purchase from a shop", () => {
     expect(transactionToInput(makeTransaction()).amount).toBe("12.50");
     expect(toLedgerItem(makeTransaction()).illustration).toBe("shop");
