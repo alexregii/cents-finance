@@ -93,6 +93,7 @@ export function createAppConfig(projectFilter?: "chromium" | "webkit") {
   process.env.E2E_SLOT_COUNT = String(slotCount);
   return defineConfig({
     testDir: "./e2e",
+    globalSetup: "./e2e/check-core-dumps.mjs",
     testIgnore: [/chart-engines\.spec\.ts/, ...(authTestMode ? [] : [/auth\.spec\.ts/])],
     fullyParallel: true,
     workers,

@@ -106,15 +106,22 @@ export async function runAppSteps<Step extends AppStepConfig>(
     try {
       await test.step(step.title, async () => {
         context = await browser.newContext({...step.contextOptions, baseURL});
-        await withPageErrorGuard(await context.newPage(), step.title, (page) => run(step, page));
+        const page = await context.newPage();
+        // Keep listening through teardown, after the last assertion has passed.
+        page.once("crash", () => failures.push(new Error(`${step.title} · page crashed`)));
+        await withPageErrorGuard(page, step.title, (page) => run(step, page));
       }, {timeout: step.timeoutMs ?? defaultTimeoutMs});
     } catch (error) {
       failures.push(error);
     } finally {
-      await context?.close().catch(() => undefined);
+      try {
+        await context?.close();
+      } catch (cause) {
+        failures.push(new Error(`${step.title} · browser context failed to close`, {cause}));
+      }
     }
   }
-  if (failures.length) throw new AggregateError(failures, `${failures.length} scenario(s) failed`);
+  if (failures.length) throw new AggregateError(failures, `${failures.length} error(s) in browser scenarios`);
 }
 
 export function installPageErrorGuard(page: Page, title = test.info().title) {
