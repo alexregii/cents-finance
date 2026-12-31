@@ -10,8 +10,9 @@ import {t, useI18n} from "../../../shared/i18n/catalog";
 const priorityLabel = (priority?: number): {label: string; tone: NoticeTone} | null =>
   priority == null ? null : priority <= 5 ? {label: t("dashboard.priorityCritical"), tone: "critical"} : priority <= 20 ? {label: t("dashboard.priorityHigh"), tone: "high"} : {label: t("dashboard.priorityNormal"), tone: "default"};
 
-export function DashboardAgenda({decisions, hidden, recurring, onOpenAccounts, onOpenTransactions, onOpenPlanning, onOpenReview}: {
+export function DashboardAgenda({decisions, attentionTitle, hidden, recurring, onOpenAccounts, onOpenTransactions, onOpenPlanning, onOpenReview}: {
   decisions: DashboardDecision[];
+  attentionTitle?: string;
   hidden: string[];
   recurring: DashboardData["recurring_next"];
   onOpenAccounts: () => void;
@@ -53,7 +54,7 @@ export function DashboardAgenda({decisions, hidden, recurring, onOpenAccounts, o
 
   return <aside className="dashboard-agenda" aria-label={tr("dashboard.agendaLabel")}>
     {decisions.length > 0 && <section aria-labelledby="dashboard-alerts-title">
-      <h2 id="dashboard-alerts-title">{tr("dashboard.attentionTitle")}</h2>
+      <h2 id="dashboard-alerts-title">{attentionTitle ?? tr("dashboard.attentionTitle")}</h2>
       <ol className="dashboard-decision-queue dashboard-surface">
         {decisions.map((decision, index) => <li key={`${decision.id}:${decision.href ?? ""}`}>
           {decisionAction(decision, index)}

@@ -713,8 +713,11 @@ test("Dashboard conserva el foco al abrir y cerrar desde la campana de avisos", 
   await openApp(page, "/");
   const bell = page.locator("#dashboard-alert-summary");
   const back = page.getByRole("button", {name: "Volver al resumen"});
+  const alertLabel = await bell.getAttribute("aria-label");
+  await expect(bell).toHaveText(/^(?:!|[1-9]\d?|99\+)$/);
   await bell.press("Enter");
   await expect(back).toBeFocused();
+  await expect(back).toHaveAccessibleDescription(alertLabel!);
   await back.press("Enter");
   await expect(bell).toBeFocused();
   await expectFocusTargetVisible(bell);

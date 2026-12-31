@@ -496,7 +496,7 @@ export const es = {
   "dashboard.viewMonthStats": "Ver estadísticas del mes",
   "dashboard.incomeMinusExpenses": "Ingresos menos gastos",
   "dashboard.toReview": "por revisar",
-  "dashboard.noPending": "Sin pendientes",
+  "dashboard.noPending": "Sin movimientos por revisar",
   "dashboard.allReviewed": "Todo revisado",
   "dashboard.reviewAction": "Revisar",
   "dashboard.planOfMonth": "Plan de {month}",

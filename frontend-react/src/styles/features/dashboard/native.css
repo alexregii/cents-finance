@@ -60,7 +60,7 @@
 
 .ui-icon-button.dashboard-alerts-trigger {
   position: relative;
-  color: var(--muted);
+  color: var(--ink-2);
 }
 
 .ui-icon-button.dashboard-alerts-trigger:not(:disabled):hover {
@@ -70,38 +70,36 @@
 .ui-icon-button.dashboard-alerts-trigger svg {
   width: 1.05rem;
   height: 1.05rem;
+  margin-block-start: 0.375rem;
 }
 
-.dashboard-alerts-dot {
+.dashboard-alerts-badge {
   position: absolute;
-  top: 0.6875rem;
-  right: 0.6875rem;
-  width: 0.3125rem;
-  height: 0.3125rem;
-  border-radius: 50%;
+  inset: 0 0 auto auto;
+  min-width: 1rem;
+  padding-inline: 0.1875rem;
+  border-radius: 1rem;
+  color: var(--paper);
   background: var(--warning);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
-.dashboard-alerts-dot.is-critical {
+.dashboard-alerts-badge.is-critical {
   background: var(--danger);
 }
 
 @media (width < 45rem) {
   .ui-icon-button.dashboard-alerts-trigger {
-    width: 2.25rem;
+    width: 2.5rem;
   }
 
   .ui-icon-button.dashboard-alerts-trigger svg {
     width: 0.95rem;
     height: 0.95rem;
-    opacity: 0.78;
-  }
-
-  .dashboard-alerts-dot {
-    top: 0.75rem;
-    right: 0.4375rem;
-    width: 0.25rem;
-    height: 0.25rem;
   }
 }
 .dashboard-cover-note .ui-text-button { margin: 0; padding: 0; text-decoration: underline; }

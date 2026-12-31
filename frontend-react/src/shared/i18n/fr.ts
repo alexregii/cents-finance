@@ -498,7 +498,7 @@ export const fr: Record<MessageKey, string> = {
   "dashboard.viewMonthStats": "Voir les statistiques du mois",
   "dashboard.incomeMinusExpenses": "Revenus moins dépenses",
   "dashboard.toReview": "à vérifier",
-  "dashboard.noPending": "Aucun élément en attente",
+  "dashboard.noPending": "Aucune opération à vérifier",
   "dashboard.allReviewed": "Tout a été vérifié",
   "dashboard.reviewAction": "Vérifier",
   "dashboard.planOfMonth": "Plan pour {month}",

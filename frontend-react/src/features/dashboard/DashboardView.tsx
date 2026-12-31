@@ -43,7 +43,7 @@ export function DashboardView({data, isActive = true, validatingCache, onRefresh
   const {t} = useI18n();
   const [editorHeight, setEditorHeight] = useState<number>();
   const shell = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState<"idle" | "open" | "closed">("idle");
+  const [more, setMore] = useState<"idle" | "open" | "alerts" | "closed">("idle");
   const [loadingMore, startOpening] = useTransition();
   const closeCustomizer = useCallback(() => setEditorHeight(undefined), []);
   const reduceMotion = useReducedMotion();
@@ -52,7 +52,7 @@ export function DashboardView({data, isActive = true, validatingCache, onRefresh
   const details = useRef<HTMLButtonElement>(null);
   const customize = useRef<HTMLButtonElement>(null);
   const {dashboard, canMove, error, hidden, move, order, preferences, reset, setError, setDensity, setPreferences, toggle, visible} = useDashboardPreferences(data);
-  const moreOpen = more === "open";
+  const moreOpen = more === "open" || more === "alerts";
   useLayoutEffect(() => {
     const origin = beforeDetails.current;
     if (!origin || !isActive || origin.opened === moreOpen) return;
@@ -79,15 +79,19 @@ export function DashboardView({data, isActive = true, validatingCache, onRefresh
   const bankError = dashboard.bank_errors.length > 0 || data.review.bank_connections_needing_reconnect > 0 || Boolean(data.review.bank_connections_with_errors);
   const notices = bankNotices(data);
   const due = notices.find(item => item.due);
-  const hasAlerts = notices.length > 0 || decisions.length > 0 || bankError || Boolean(data.review.bank_connections_stale);
+  const stale = Boolean(data.review.bank_connections_stale);
+  const bankAttention = notices.length > 0 || bankError || stale;
+  const hasAlerts = bankAttention || decisions.length > 0;
+  // Bank notices can overlap the queue, and the margin can have its own section.
+  const alertCount = !bankAttention && agendaItems.length === decisions.length ? agendaItems.length : 0;
   const alertLabel = bankError ? t("dashboard.alertBankError")
-    : decisions.length === 1 ? t("dashboard.alertOne")
-      : decisions.length ? t("dashboard.alertMany", {count: decisions.length})
-        : t("dashboard.alertStale");
+    : alertCount === 1 ? t("dashboard.alertOne")
+      : alertCount ? t("dashboard.alertMany", {count: alertCount})
+        : t(stale && !decisions.length ? "dashboard.alertStale" : "dashboard.attentionTitle");
   const toggleMore = (fromAlerts: boolean) => {
     if (loadingMore) return;
     if (!moreOpen) beforeDetails.current = {top: window.scrollY, alerts: fromAlerts, opened: false};
-    startOpening(() => setMore(moreOpen ? "closed" : "open"));
+    startOpening(() => setMore(moreOpen ? "closed" : fromAlerts ? "alerts" : "open"));
   };
   const margin = data.metrics.safe_to_spend;
   const compact = preferences.density === "compact";
@@ -108,6 +112,7 @@ export function DashboardView({data, isActive = true, validatingCache, onRefresh
     onStats={openMonthReport}
   />;
   const agenda = <DashboardAgenda decisions={agendaItems} hidden={hidden} recurring={visible.includes("recurring_next") ? dashboard.recurring_next : null}
+    attentionTitle={more === "alerts" && alertCount ? alertLabel : undefined}
     onOpenAccounts={onOpenAccounts} onOpenTransactions={onOpenTransactions} onOpenPlanning={onOpenPlanning} onOpenReview={onOpenReview} />;
   const coverage = <AccountCoverage review={data.review} active={active} notices={notices}
     bankError={bankError && !decisions.some((item) => item.action === "accounts")} />;
@@ -125,7 +130,9 @@ export function DashboardView({data, isActive = true, validatingCache, onRefresh
         onClick={() => toggleMore(true)}
       >
         <Bell aria-hidden="true" />
-        <span className={`dashboard-alerts-dot${bankError ? " is-critical" : ""}`} aria-hidden="true" />
+        <span className={`dashboard-alerts-badge${bankError ? " is-critical" : ""}`} aria-hidden="true">
+          {alertCount ? (alertCount > 99 ? "99+" : alertCount) : "!"}
+        </span>
       </IconButton>
     </SectionTools>
     <div ref={shell} className={`dashboard-shell mode-full${compact ? " is-compact" : ""}`} style={{minHeight: editorHeight}}>
@@ -155,6 +162,7 @@ export function DashboardView({data, isActive = true, validatingCache, onRefresh
       </div>
       <div className={moreOpen ? "dashboard-tools dashboard-tools--back" : "dashboard-tools"}>
         <TextButton className="dashboard-more-trigger" aria-busy={loadingMore || undefined}
+          aria-description={more === "alerts" ? alertLabel : undefined}
           ref={details} onClick={() => toggleMore(false)}>
           {moreOpen ? <><ArrowLeft aria-hidden="true" />{t("dashboard.backToOverview")}</> : <>{t("dashboard.moreInfo")}<ArrowRight aria-hidden="true" /></>}
         </TextButton>

@@ -924,6 +924,42 @@ describe("dashboard architecture", () => {
     expect(callbacks.onOpenPlanning).toHaveBeenCalledOnce();
   });
 
+  it("keeps a budget alert separate from transaction review and returns to the chosen entry point", async () => {
+    const source = {...data, review_queue: [
+      {id: "budget", type: "review", priority: 10, title: "Comida", detail: "Ritmo alto", impact: 0, href: "/?tab=planning"},
+    ]} as BootstrapPayload;
+    render(<DashboardView data={source} {...callbacks} />);
+    const bell = screen.getByRole("button", {name: "1 aviso pendiente"});
+    expect(bell).toHaveTextContent("1");
+    fireEvent.click(screen.getByRole("button", {name: "Sin movimientos por revisar"}));
+    expect(callbacks.onOpenReview).toHaveBeenCalledOnce();
+    fireEvent.click(bell);
+    expect(await screen.findByRole("heading", {name: "1 aviso pendiente"})).toBeVisible();
+    const back = screen.getByRole("button", {name: "Volver al resumen"});
+    expect(back).toHaveFocus();
+    expect(back).toHaveAccessibleDescription("1 aviso pendiente");
+    await backToSummary();
+    expect(screen.getByRole("button", {name: "1 aviso pendiente"})).toHaveFocus();
+    await openMore();
+    expect(screen.getByRole("heading", {name: "Pendientes de atención"})).toBeVisible();
+    expect(screen.getByRole("button", {name: "Volver al resumen"})).not.toHaveAttribute("aria-description");
+  });
+
+  it("does not imply an exact alert count for bank notices or a clear queue for an inconsistent response", async () => {
+    const review = {...data.review, bank_connections_stale: 1};
+    const view = render(<DashboardView data={{...data, review}} {...callbacks} />);
+    expect(screen.getByRole("button", {name: "Conexiones sin actualizar"})).toHaveTextContent("!");
+    expect(screen.getByRole("button", {name: "Sin movimientos por revisar"})).toBeVisible();
+    view.rerender(<DashboardView data={{...data, review: {...review, csv_pending_count: 1}}} {...callbacks} />);
+    expect(screen.getByRole("button", {name: "Abrir revisión"})).toBeVisible();
+    view.rerender(<DashboardView data={{...data, review: {...review, has_pending_review: true}}} {...callbacks} />);
+    expect(screen.getByRole("button", {name: "Abrir revisión"})).toBeVisible();
+    expect(screen.queryByText("Sin movimientos por revisar")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", {name: "Pendientes de atención"})).toHaveTextContent("!");
+    await openMore();
+    expect(screen.getByRole("link", {name: "1 conexión necesita sincronización"})).toBeVisible();
+  });
+
   it("highlights the review action only when pending operations exist", async () => {
     const withPending = {
       ...data,

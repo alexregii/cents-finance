@@ -30,14 +30,15 @@ export function MonthlyResults({metrics, onOpenStatistics}: {metrics: Metrics; o
 export function ReviewBrief({review, hasAlerts, onOpenReview}: {review: Review; hasAlerts: boolean; onOpenReview: () => void}) {
   const {t} = useI18n();
   const count = review.total_pending_count;
+  const clear = count === 0 && !review.has_pending_review && !review.bank_pending_count && !review.csv_pending_count;
   return <TextButton className={`dashboard-review dashboard-surface${count > 0 ? " dashboard-review--pending" : ""}`} onClick={onOpenReview}>
     <span className="dashboard-sources" aria-hidden="true">
       {review.csv_pending_count > 0 && <FileText />}
       {review.bank_pending_count > 0 && <CreditCard />}
-      {!review.csv_pending_count && !review.bank_pending_count && (count || hasAlerts ? <CreditCard /> : <CheckCircle2 className="positive" />)}
+      {!review.csv_pending_count && !review.bank_pending_count && (clear && !hasAlerts ? <CheckCircle2 className="positive" /> : <CreditCard />)}
     </span>
     <span>{count > 0 ? <><AnimatedNumber value={count} /> {t("dashboard.toReview")}</>
-      : t(hasAlerts ? "dashboard.noPending" : "dashboard.allReviewed")}</span>
+      : !clear ? t("dashboard.queue.openReview") : t(hasAlerts ? "dashboard.noPending" : "dashboard.allReviewed")}</span>
     {count > 0 && <span className="dashboard-review-cta" aria-hidden="true">{t("dashboard.reviewAction")}</span>}
     <ChevronRight aria-hidden="true" />
   </TextButton>;

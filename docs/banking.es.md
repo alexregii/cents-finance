@@ -178,7 +178,7 @@ si el importe es anterior y compara solo los cierres que puede comprobar.
 
 Si el próximo vencimiento cae en los siguientes siete días y faltan datos
 de esa cuenta, el resumen incluye un enlace a su ficha. Abrirla no inicia
-otra descarga. Encontrarás las demás cuentas que revisar en **Más información**.
+otra descarga. Encontrarás las demás cuentas que revisar en **Avisos y detalles**.
 
 ### Registrar la aplicación
 
