@@ -27,7 +27,7 @@ function searchScope(filters: TransactionUrlFilters) {
 }
 
 export function TransactionTools({filterState, payload, bootstrap, isActive, onOpenSavedView, onAdd, onTransfer, selection,
-  selectionSlot, totals, filterCount, resultsRef, updating}: {
+  selectionSlot, totals, filterCount, searchCount, resultsRef, updating}: {
   filterState: ReturnType<typeof useTransactionFilters>;
   payload: TransactionListPayload | null;
   bootstrap: BootstrapPayload;
@@ -39,6 +39,7 @@ export function TransactionTools({filterState, payload, bootstrap, isActive, onO
   selectionSlot: ReactNode;
   totals: ReactNode;
   filterCount: number;
+  searchCount?: string;
   resultsRef: RefObject<HTMLDivElement | null>;
   updating: boolean;
 }) {
@@ -115,6 +116,7 @@ export function TransactionTools({filterState, payload, bootstrap, isActive, onO
       {selection.active ? <SelectionHeader count={selection.selectedIds.length} pending={selection.pending}
         onCancel={selection.toggle} onActions={() => open("actions")} /> :
         <div className="transactions-tools" data-finding={visibleSearch || undefined}>
+          {searchCount && <span className="transactions-tools__count" aria-hidden="true">{searchCount}</span>}
           <IconButton className="transactions-tools__open" ref={findButton} aria-label={t("tx.searchMovements")}
             onClick={() => {rememberPosition(); setFinding(true);}}><Search aria-hidden="true" /></IconButton>
           <div className="transactions-tools__find" role="search">

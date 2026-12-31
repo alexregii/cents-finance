@@ -6,6 +6,7 @@
 }
 
 .transactions-tools__find,
+.transactions-tools__count,
 .transactions-tools__desktop {
   display: none;
 }
@@ -40,6 +41,7 @@
 }
 
 .transactions-tools__find input {
+  --ui-focus-ring-width: 0px;
   border: 0;
   padding-inline: 0.5rem;
   background: transparent;
@@ -161,5 +163,31 @@
 @media (min-width: 64rem) {
   .ui-sheet__menu > .transactions-tools__add {
     display: none;
+  }
+}
+
+/* Both slots use the content width after the rail, insets and text scaling.
+   Keep the full field intact and let the ledger announce the count once. */
+.app-header-line:has(.transactions-tools),
+.transactions-page .ui-ledger-archetype__results {
+  container: transaction-width / inline-size;
+}
+
+@container transaction-width (min-width: 64rem) {
+  .transactions-tools__count {
+    display: block;
+    margin-inline-end: .75rem;
+    color: var(--ink-2);
+    font-weight: 565;
+    font-size: .875rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .transactions-results-count[data-count-by-search] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    padding: 0;
   }
 }

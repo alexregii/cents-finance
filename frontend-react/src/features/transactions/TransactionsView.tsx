@@ -28,7 +28,8 @@ export function TransactionsView({
   onNewRule?: () => void;
   onOpenSavedView?: (search: URLSearchParams) => void;
 }) {
-  const [payload, setPayload] = useState<TransactionListPayload | null>(null);
+  const [page, setPage] = useState<{payload: TransactionListPayload; query: string} | null>(null);
+  const payload = page?.payload ?? null;
   const filterState = useTransactionFilters({isActive, routeKey, categories: bootstrap.categories});
   const {filters} = filterState;
   const [composers, setComposers] = useState<Composers>({});
@@ -36,17 +37,20 @@ export function TransactionsView({
   const [loadError, setLoadError] = useState("");
   const [isPending, startTransition] = useTransition();
   const {loading, read} = useLatestTask(true);
-  const updating = loading || isPending;
+  // The field changes before the debounced URL and request. Never assign the old count to the new text.
+  const updating = loading || isPending || Boolean(page && !loadError && page.query !== filterState.query.trim());
   const viewRef = useRef<HTMLDivElement>(null);
   const focusedRow = useRef<{id: string; index: number} | null>(null);
 
   const loadPage = (afterWrite?: TransactionUrlFilters) => read(async (current, signal) => {
     setLoadError("");
     try {
-      const data = await transactionsApi.transactions(buildTransactionParams(afterWrite ?? filters), {signal});
+      const params = buildTransactionParams(afterWrite ?? filters);
+      const data = await transactionsApi.transactions(params, {signal});
       if (!current()) return;
-      if (afterWrite) setPayload(data);
-      else startTransition(() => setPayload(data));
+      const result = {payload: data, query: params.get("q") ?? ""};
+      if (afterWrite) setPage(result);
+      else startTransition(() => setPage(result));
     } catch (reason) {
       if (!current()) return;
       setLoadError(errorMessage(reason, t(afterWrite ? "tx.refreshError" : "tx.loadError")));

@@ -399,6 +399,45 @@ for (const {viewport, reducedMotion} of formFocusScenarios) {
     });
 }
 
+test("Movimientos muestra el recuento de texto sin quitar ancho de escritura", async ({page}) => {
+  await openApp(page, "/?tab=transactions&q=Movimiento%20manual%20editable%20E2E");
+  const search = page.getByRole("searchbox", {name: "Búsqueda"});
+  const live = page.locator("[data-transaction-count]");
+  await expect(live).toHaveText("1 resultado en el registro");
+  await expect(live).toHaveAttribute("aria-live", "polite");
+  for (const width of [1366, 1024, 390]) {
+    await page.setViewportSize({width, height: 768});
+    await search.focus();
+    const inline = page.locator(".transactions-tools__count");
+    const visible = width === 1366 ? inline : live;
+    await expect(visible).toBeInViewport();
+    await expect(visible).toHaveText(/^1 resultado/);
+    expect((await visible.boundingBox())!.height).toBeGreaterThan(10);
+    await expect(inline).toHaveAttribute("aria-hidden", "true");
+    if (width === 1366) {
+      expect((await inline.boundingBox())!.x).toBeLessThan((await search.boundingBox())!.x);
+      expect((await live.boundingBox())!.height).toBeLessThanOrEqual(1);
+    } else {
+      await expect(inline).toBeHidden();
+      expect((await live.boundingBox())!.y).toBeLessThan((await ledgerRows(page).first().boundingBox())!.y);
+    }
+    const inputWidth = (await search.boundingBox())!.width;
+    const withoutCount = await inline.evaluate((el) => {
+      el.style.display = "none";
+      const width = document.querySelector(".transactions-tools__find input")!.getBoundingClientRect().width;
+      el.style.removeProperty("display");
+      return width;
+    });
+    expect(inputWidth).toBeCloseTo(withoutCount, 0);
+    await expect(search).toBeFocused();
+  }
+  await search.press("Escape");
+  await expect(search).toBeHidden();
+  await expect(page.getByRole("button", {name: "Buscar movimientos", exact: true})).toBeFocused();
+  await expect(page).not.toHaveURL(/[?&]q=/);
+  await expect(live).toHaveClass("sr-only");
+});
+
 addTransactionStep("webkit", "mantiene filas, scroll y foco mientras llega una nueva búsqueda", async (page) => {
   const {promise: heldRequest, resolve: releaseRequest} = Promise.withResolvers<void>();
   const {promise: requestStarted, resolve: markRequestStarted} = Promise.withResolvers<void>();
@@ -424,6 +463,7 @@ addTransactionStep("webkit", "mantiene filas, scroll y foco mientras llega una n
     await replaceControlledInput(search, "sin-resultados-lento-e2e");
     await requestStarted;
     await expect(page.locator(".view-stack")).toHaveAttribute("aria-busy", "true");
+    await expect(page.locator("[data-transaction-count]")).toHaveText("Actualizando resultados…");
     await expect(row).toBeVisible();
     await expect(search).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
@@ -432,6 +472,7 @@ addTransactionStep("webkit", "mantiene filas, scroll y foco mientras llega una n
   }
 
   await expect(page.getByRole("region", {name: "No hay movimientos para mostrar."})).toBeVisible();
+  await expect(page.locator("[data-transaction-count]")).toHaveText("0 resultados en el registro");
   await expect(page.getByRole("searchbox", {name: "Búsqueda"})).toBeFocused();
 });
 
@@ -496,6 +537,8 @@ addTransactionStep("webkit", `Movimientos conserva la fila y el ancla si falla u
   await failedResponse;
 
   await expect(page.getByRole("alert")).toContainText("Se muestran los resultados anteriores.");
+  await expect(page.locator("[data-transaction-count]")).toHaveText("Resultados anteriores");
+  await expect(page.locator("[data-transaction-count]")).toHaveAttribute("aria-hidden", "true");
   await expect(page.getByRole("button", {name: "Reintentar", exact: true})).toBeInViewport();
   await expect(page.locator(".view-stack")).toHaveAttribute("aria-busy", "false");
   await expect(row).toBeVisible();
@@ -818,34 +861,47 @@ addTransactionStep("critical-webkit", "la selección productiva mantiene rango y
 });
 
 for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "desktop", width: 1280, height: 480}]) {
-addTransactionStep("webkit", `la búsqueda vacía conserva el foco y devuelve la posición al cancelar en ${viewport.label}`, async (page) => {
+for (const initialQuery of ["E2E", ""]) {
+addTransactionStep("webkit", `la búsqueda vacía conserva el foco y devuelve la posición al cancelar en ${viewport.label} ${initialQuery ? "con consulta previa" : "sin filtros"}`, async (page) => {
   await page.setViewportSize({width: viewport.width, height: viewport.height});
-  await openApp(page, "/?tab=transactions&q=E2E");
+  await openApp(page, initialQuery ? "/?tab=transactions&q=E2E" : "/?tab=transactions");
   await page.waitForLoadState("networkidle");
   await expect(ledgerRows(page).first()).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, Math.min(120, document.documentElement.scrollHeight - innerHeight)));
+  if (!initialQuery && viewport.width === 390) await page.getByRole("button", {name: "Buscar movimientos", exact: true}).click();
   const search = page.getByRole("searchbox", {name: "Búsqueda"});
   await search.focus();
-  await page.evaluate(() => window.scrollTo(0, Math.min(120, document.documentElement.scrollHeight - innerHeight)));
   const scrollBefore = await page.evaluate(() => window.scrollY);
+  const anchor = await ledgerRows(page).evaluateAll((rows) => {
+    const header = document.querySelector(".app-header")!.getBoundingClientRect();
+    const first = rows.find((row) => row.getBoundingClientRect().top >= header.bottom)!;
+    return {id: first.getAttribute("data-ledger-item-id"), y: first.getBoundingClientRect().top};
+  });
+  const countHeight = initialQuery ? (await page.locator("[data-transaction-count]").boundingBox())!.height : 0;
   const searchTopBefore = (await search.boundingBox())?.y;
   expect(searchTopBefore).not.toBeUndefined();
 
   await replaceControlledInput(search, "movimiento que no existe E2E");
   await expect(page.getByRole("heading", {name: "No hay movimientos para mostrar."})).toBeVisible();
   await expect(page.getByRole("button", {name: "Limpiar filtros"})).toBeVisible();
-    await expect(page.getByRole("button", {name: "Limpiar búsqueda"})).toBeVisible();
+  await expect(page.getByRole("button", {name: "Limpiar búsqueda"})).toBeVisible();
   await expect(search).toHaveValue("movimiento que no existe E2E");
   await expect(search).toBeFocused();
   await expect(page.locator(".view-stack")).toHaveAttribute("aria-busy", "false");
-    expect(scrollBefore).toBeGreaterThan(0);
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect(scrollBefore).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
   expect((await search.boundingBox())?.y).toBeCloseTo(searchTopBefore!, 0);
-    await ledgerMenu(page).click();
-    await expect(page.getByRole("button", {name: "Seleccionar", exact: true})).toBeDisabled();
-    await page.keyboard.press("Escape");
-    await page.getByRole("button", {name: "Limpiar búsqueda"}).click();
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+  await ledgerMenu(page).click();
+  await expect(page.getByRole("button", {name: "Seleccionar", exact: true})).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", {name: "Limpiar búsqueda"}).click();
+
+  // Clearing an initial query also removes its count line. Keep the very same row at the same screen position.
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBefore - Math.round(countHeight));
+  const restored = page.locator(`[data-ledger-item-id="${anchor.id}"]`);
+  expect((await restored.boundingBox())!.y).toBeCloseTo(anchor.y, 0);
 });
+}
 }
 
 for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "desktop", width: 1280, height: 480}]) {

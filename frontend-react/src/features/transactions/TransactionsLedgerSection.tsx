@@ -146,8 +146,6 @@ export function TransactionsLedgerSection({
     </select>;
   };
   const announcement = actionFeedback && (actionFeedback.detached || !byId.has(actionFeedback.id)) ? actionFeedback : null;
-  const refreshMessage = updating ? tr("tx.updatingKeep")
-    : loadError ? tr("tx.updateFailedKeep") : "";
   const contextDetail = (id: string) => {
     const row = byId.get(id);
     const attribution = row?.statistics_attribution;
@@ -168,6 +166,18 @@ export function TransactionsLedgerSection({
   const filterCount = new Set(chips.map(({key}) => key === "dateFrom" || key === "dateTo" ? "month" : key)).size;
   const selection = useTransactionSelection(results, filters, refresh);
   const {active: selectionMode, feedback, category, pending} = selection;
+  const searching = Boolean(query.trim());
+  const countBySearch = searching && !chips.length && !selectionMode;
+  const paginated = items.length > 0 && (payload?.num_pages ?? 0) > 1;
+  const showCount = searching || chips.length > 0 || (updating && !items.length);
+  const resultCount = (short: boolean) => {
+    if (!payload) return;
+    if (loadError) return items.length ? tr("tx.previousResults") : "";
+    if (updating) return tr(short ? "common.updatingApp" : "tx.updatingResults");
+    const key = short ? (payload.count === 1 ? "tx.matchOne" : "tx.matchMany")
+      : (payload.count === 1 ? "tx.resultsCountOne" : "tx.resultsCountMany");
+    return tr(key, {count: payload.count});
+  };
   const [anchorTop, setAnchorTop] = useState<number | null>(null);
   if (!isActive && anchorTop !== null) setAnchorTop(null);
   useLayoutEffect(() => {
@@ -231,13 +241,14 @@ export function TransactionsLedgerSection({
   </SelectionToolbar>;
   const ledger = (
     <>
-      {payload && <span className={chips.length && payload.count ? "transactions-results-count" : "sr-only"}
-        data-transaction-count aria-live="polite">
-        {tr(payload.count === 1 ? "tx.resultsCountOne" : "tx.resultsCountMany", {count: payload.count})}
-        {updating && <span className="sr-only">{tr("tx.updatingResults")}</span>}
+      {/* For paginated results the pager already announces the range and total. */}
+      {payload && <span className={showCount ? "transactions-results-count" : "sr-only"}
+        data-transaction-count data-count-by-search={countBySearch || undefined}
+        aria-live={paginated && !updating ? "off" : "polite"} aria-atomic="true" aria-hidden={Boolean(loadError) || undefined}>
+        {resultCount(false)}
       </span>}
       {!payload && !loadError ? <LedgerLoadingState /> : null}
-      {payload && !items.length && !loadError ? <LedgerEmptyState title={tr("tx.empty")} action={query && !chips.length ? {label: tr("stats.clearFilters"), onAction: clearFilters} : undefined} /> : null}
+      {payload && !items.length && !loadError && !updating ? <LedgerEmptyState title={tr("tx.empty")} action={query && !chips.length ? {label: tr("stats.clearFilters"), onAction: clearFilters} : undefined} /> : null}
       {payload && items.length ? <StatementLedger
         items={items}
         privateAmounts={privateAmounts}
@@ -270,10 +281,10 @@ export function TransactionsLedgerSection({
         selectedIds={selection.selectedIds}
         onSelect={selection.select}
       /> : null}
-      {loadError ? <LedgerErrorState message={payload ? tr("tx.keepPrevious", {error: loadError}) : loadError} onRetry={onRetry} /> : null}
+      {loadError ? <LedgerErrorState message={items.length ? tr("tx.keepPrevious", {error: loadError}) : loadError} onRetry={onRetry} /> : null}
     </>
   );
-  const pagination = payload && items.length > 0 && payload.num_pages > 1 ? <LedgerPagination
+  const pagination = payload && paginated ? <LedgerPagination
     page={payload.page}
     numPages={payload.num_pages}
     itemFrom={payload.count ? (payload.page - 1) * payload.page_size + 1 : 0}
@@ -295,7 +306,7 @@ export function TransactionsLedgerSection({
   return <>
     <div className="sr-status" role="status" aria-atomic="true">
       {pendingActionIds.size ? tr("tx.updatingRow")
-        : announcement?.kind === "status" ? announcement.message : payload && refreshMessage}
+        : announcement?.kind === "status" ? announcement.message : null}
     </div>
     {undo && (!byId.has(String(undo.id)) || byId.get(String(undo.id))?.category?.id === undo.newCategory) &&
       <div className="transaction-notice transaction-notice--undo" role="status">
@@ -313,6 +324,7 @@ export function TransactionsLedgerSection({
         header={<TransactionTools filterState={filterState} payload={payload} bootstrap={bootstrap} isActive={isActive}
           onOpenSavedView={onOpenSavedView} onAdd={() => onManual()} onTransfer={onTransfer} selection={selection} selectionSlot={selectionSlot}
           resultsRef={resultsRef} updating={updating} filterCount={filterCount}
+          searchCount={countBySearch ? resultCount(true) : undefined}
           totals={payload ? <LedgerHeader summary={ledgerSummary} privateAmounts={privateAmounts} details={attribution ? <>
           {attributedAmounts.map(([label, amount]) => amount == null ? null : <span key={label}>
             {label} <MoneyAmount value={amount} privateAmounts={privateAmounts} label={label} />
