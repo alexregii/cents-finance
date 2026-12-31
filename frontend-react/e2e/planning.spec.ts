@@ -1931,6 +1931,34 @@ for (const [locale, text] of [["es", es], ["en", en], ["fr", fr], ["de", de]] as
   }));
 }
 
+test("Plan mantiene visible el día enfocado al recorrer semanas con otro día abierto", appStep(scenarioTimeout, async page => {
+  for (const width of [390, 1366]) {
+    await page.setViewportSize({width, height: 768});
+    await openApp(page, "/?tab=planning&plan_month=2026-12");
+    const day = (n: number) => page.locator(`.planning-calendar-day[data-date="2026-12-${n}"]`);
+    await day(10).focus();
+    await page.keyboard.press("Enter");
+    for (const n of [17, 24]) {
+      await page.keyboard.press("ArrowDown");
+      await expect(day(10)).toHaveAttribute("aria-expanded", "true");
+      await expect(day(n)).toBeFocused();
+      await expect.poll(() => day(n).evaluate(button => {
+        const {x, y, width, height} = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      })).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await expect(day(10)).toHaveAttribute("aria-expanded", "false");
+    await expect(day(24)).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(day(24)).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Tab");
+    await expect(page.locator(".planning-calendar-detail header button")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(day(24)).toBeFocused();
+  }
+}));
+
 test("Calendario de Plan abre la fecha elegida sin sustituir el borrador y mantiene el filtro al navegar", appStep(scenarioTimeout, async page => {
   await page.setViewportSize({width: 360, height: 800});
   await openApp(page, "/?tab=planning&plan_month=2027-01#planning-recurring");

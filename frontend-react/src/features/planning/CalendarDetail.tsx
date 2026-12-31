@@ -1,54 +1,72 @@
 import {useLayoutEffect, useRef, type ReactNode} from "react";
 
-// The panel shares the week's coordinates. Scrolling moves the anchor and panel together.
-export function CalendarDetail({date, children, onDismiss}: {
+export function CalendarDetail({date, anchored, children, onDismiss}: {
   date: string;
+  anchored: boolean;
   children: ReactNode;
   onDismiss: (restoreFocus: boolean) => void;
 }) {
   const panel = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const card = panel.current;
-    const day = card?.parentElement?.querySelector<HTMLButtonElement>(".planning-calendar-day.selected");
-    if (!card || !day) return;
+    const layout = card?.closest<HTMLElement>(".planning-calendar-layout");
+    const day = layout?.querySelector<HTMLButtonElement>(".planning-calendar-day.selected");
+    if (!anchored || !card || !layout || !day) return;
     const place = () => {
-      const anchor = day.getBoundingClientRect();
       const bounds = getComputedStyle(document.documentElement);
-      const above = anchor.top - (parseFloat(bounds.scrollPaddingTop) || 0);
+      const top = parseFloat(bounds.scrollPaddingTop) || 0;
+      if (getComputedStyle(card).position !== "absolute") {
+        // Keep the close button in view when the first weeks have scrolled behind the header.
+        const inset = top - layout.getBoundingClientRect().top;
+        card.style.setProperty("--day-inset", inset > 0 ? `calc(${inset}px + var(--space-lg))` : "0px");
+        return;
+      }
+      const anchor = day.getBoundingClientRect();
+      const above = anchor.top - top;
       const below = innerHeight - anchor.bottom - (parseFloat(bounds.scrollPaddingBottom) || 0);
-      const width = card.parentElement!.clientWidth;
+      const grid = day.parentElement!;
       const center = day.offsetLeft + day.offsetWidth / 2;
-      const left = Math.max(0, Math.min(center - card.offsetWidth / 2, width - card.offsetWidth));
-      card.style.left = left + "px";
+      const left = Math.max(grid.offsetLeft, Math.min(center - card.offsetWidth / 2, grid.offsetLeft + grid.clientWidth - card.offsetWidth));
+      const edge = above >= below ? day.offsetTop - 4 : day.offsetTop + day.offsetHeight + 4;
+      card.style.setProperty("--day-edge", edge + "px");
+      card.style.setProperty("--card-left", left + "px");
       card.style.setProperty("--pointer-x", (center - left) + "px");
       card.style.setProperty("--card-room", Math.max(96, Math.max(above, below) - 16) + "px");
       card.classList.toggle("opens-above", above >= below);
     };
     place();
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
+    observer?.observe(day);
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  }, [date]);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [date, anchored]);
 
   useLayoutEffect(() => {
     const card = panel.current;
-    const anchor = card?.parentElement?.querySelector(".planning-calendar-day.selected");
-    const dismiss = (event: PointerEvent) => {
-      if (event.target instanceof Node && !card?.contains(event.target) && !anchor?.contains(event.target)) onDismiss(false);
+    const month = card?.closest(".planning-calendar-layout")?.querySelector(".planning-calendar-month");
+    const dismiss = (event: MouseEvent) => {
+      if (event.detail && event.target instanceof Node && !card?.contains(event.target) && !month?.contains(event.target)) onDismiss(false);
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && card?.isConnected && !card.closest("[inert]")) onDismiss(true);
+      if (event.key === "Escape" && card?.isConnected && !card.closest("[inert]")) {
+        onDismiss(!month?.contains(document.activeElement));
+      }
     };
-    document.addEventListener("pointerdown", dismiss);
+    // Closing on pointerdown would move the agenda out from under the pointer before the click.
+    document.addEventListener("click", dismiss, true);
     document.addEventListener("keydown", escape);
     return () => {
-      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("click", dismiss, true);
       document.removeEventListener("keydown", escape);
     };
   }, [onDismiss]);
 
   return <article ref={panel} id={"planning-calendar-detail-" + date}
     aria-labelledby={"planning-calendar-detail-title-" + date}
-    className="planning-calendar-detail">
+    className="planning-calendar-detail" data-anchored={anchored}>
     <div className="planning-calendar-detail-content">{children}</div>
   </article>;
 }

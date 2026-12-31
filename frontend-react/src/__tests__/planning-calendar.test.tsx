@@ -66,8 +66,8 @@ it("keeps the expanded day separate from the cursor and restores its own grid on
   fireEvent.keyDown(days[4], {key: "ArrowRight"});
   expect(days[5]).toHaveFocus();
   expect(days[4]).toHaveAttribute("aria-expanded", "true");
-  expect(days[4].getAttribute("aria-controls")).toBe(grid.getByRole("article").id);
-  fireEvent.click(grid.getByRole("button", {name: "Cerrar detalle"}));
+  expect(days[4].getAttribute("aria-controls")).toBe(screen.getByRole("article").id);
+  fireEvent.click(within(screen.getByRole("article")).getByRole("button", {name: "Cerrar detalle"}));
   expect(days[4]).toHaveFocus();
   expect(days[4]).toHaveAttribute("aria-expanded", "false");
   expect(days[4].tabIndex).toBe(0);

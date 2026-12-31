@@ -85,7 +85,8 @@ export function PlanningCalendar({
   }
 
   const focused = days.find(day => day.date === cursor.focused) ?? days.find(day => day.in_month) ?? days[0];
-  const weeks = Array.from({length: Math.ceil(days.length / 7)}, (_, index) => days.slice(index * 7, index * 7 + 7));
+  const detail = days.find(day => day.date === cursor.selected);
+  const detailId = "planning-calendar-detail-" + cursor.selected;
   const monthLabel = formatMonth(month + "-01");
   const money = (amount: number) => currency(amount, code);
   const compact = (amount: number) => currency(amount, code, {notation: "compact", maximumFractionDigits: 2});
@@ -201,74 +202,70 @@ export function PlanningCalendar({
           <div className="planning-calendar-weekdays">
             {days.slice(0, 7).map(({date}) => <span key={date}>{t(weekdayKeys[new Date(date).getUTCDay()])}</span>)}
           </div>
-          {weeks.map((week, row) => {
-            const detail = week.find(day => day.date === cursor.selected);
-            const detailId = "planning-calendar-detail-" + cursor.selected;
-            return <div className="planning-calendar-week" key={week[0].date}>
-              <div className="planning-calendar-grid">{week.map((day, column) => {
-                const {date} = day;
-                const selected = day === detail;
-                const confirmed = day.confirmed.length;
-                const forecast = day.forecast.length;
-                const count = confirmed + forecast;
-                const activity = [
-                  confirmed && t(confirmed === 1 ? "planning.cal.confirmedOne" : "planning.cal.confirmedMany", {count: confirmed}),
-                  forecast && t(forecast === 1 ? "planning.cal.forecastOne" : "planning.cal.forecastMany", {count: forecast}),
-                ].filter(Boolean).join(", ") || t("planning.cal.noMovements");
-                const income = Math.max(0, day.income);
-                const expense = Math.abs(day.expense);
-                const warning = day.confirmed.some(item => changed.has(item.id)) ? t("planning.cal.changed")
-                  : forecast && date < today ? t("planning.cal.verify") : "";
-                const amounts = [totals(income, expense), warning, ...day.services.map(item => item.description)].filter(Boolean).join(". ");
-                const service = day.in_month && day.services[0];
-                const classes = joinClasses("planning-calendar-day", !day.in_month && "outside-month", Boolean(income || expense) && "has-amounts",
-                  date === today && "today", selected && "selected", Boolean(service) && "has-service");
-                return <button className={classes} type="button" key={date} data-date={date} aria-current={date === today ? "date" : undefined}
-                  tabIndex={day === focused ? 0 : -1} aria-expanded={selected} aria-controls={selected ? detailId : undefined}
-                  aria-label={t("planning.cal.dayAria", {action: t(selected ? "planning.cal.close" : "planning.cal.open"), date: planningDate.calendar(date), activity, amounts: amounts ? ". " + amounts + "." : ""})}
-                  onFocus={() => setCursor(current => ({...current, focused: date}))}
-                  onKeyDown={event => moveFocus(event, row * 7 + column)}
-                  onClick={() => setCursor({...cursor, focused: date, selected: selected ? "" : date})}>
-                  <span className="planning-calendar-mark" aria-hidden="true">
-                    {service && <span className="planning-calendar-services"><PaymentIcon item={service} /></span>}
-                    <span className="planning-calendar-day-number">{Number(date.slice(-2))}</span>
-                    {day.in_month && count > 0 && (warning || count > 1 || confirmed > 0 || !service) && <span className="planning-calendar-day-signals">
-                      {warning ? <CircleAlert /> : count > 1 ? <i>+{count - 1}</i>
-                        : confirmed ? <i className="confirmed"><Check /></i> : !service && <i className="forecast" />}
-                    </span>}
-                  </span>
-                  {day.in_month && (income || expense) ? <span className="planning-calendar-day-amounts" aria-hidden="true">
-                    {income ? <span className="money income">+{compact(income)}</span> : null}
-                    {expense ? <span className="money expense">{tracked ? money(expense) : "−" + compact(expense)}</span> : null}
-                  </span> : null}
-                </button>;
-              })}</div>
-              {detail && <CalendarDetail date={detail.date} onDismiss={dismiss}>
-                <header>
-                  <h3 id={"planning-calendar-detail-title-" + detail.date}>
-                    {filter === "all" ? t("planning.cal.detailTitle", {date: planningDate.long(detail.date)}) : planningDate.long(detail.date)}
-                  </h3>
-                  {tracked && detail.expense > 0 && <strong className="money">{money(detail.expense)}</strong>}
-                  <IconButton variant="subtle" aria-label={t("planning.cal.closeDetail")} onClick={() => dismiss(true)}><X aria-hidden="true" /></IconButton>
-                </header>
-                {!detail.confirmed.length && !detail.forecast.length && <>
-                  <p>{t(filter === "all" ? "planning.cal.emptyDay" : "planning.cal.emptyFiltered")}</p>
-                </>}
-                {!tracked && detail.confirmed.length + detail.forecast.length > 1 && (detail.income > 0 || detail.expense !== 0) &&
-                  <p>{t("planning.cal.inTotal", {totals: totals(detail.income, detail.expense)})}</p>}
-                {items(detail.confirmed, t("planning.cal.confirmedList"))}
-                {items(detail.forecast, t("planning.cal.forecastList"))}
-                {filter === "all" && <p className="planning-calendar-balance">{t("planning.cal.closingBalance")} <strong className="money">{money(detail.ending_balance)}</strong></p>}
-                {detail.in_month && actions && <div className="inline-actions">
-                  {onEdit && <TextButton onClick={() => {dismiss(true); onEdit({kind: "recurring", date: detail.date});}}>{t("planning.forms.newRecurring")}</TextButton>}
-                  {onMovement && <TextButton onClick={() => {dismiss(true); onMovement(detail.date);}}>{t("nav.addMovement")}</TextButton>}
-                </div>}
-              </CalendarDetail>}
-            </div>;
-          })}
+          <div className="planning-calendar-grid">
+            {days.map((day, index) => {
+              const {date} = day;
+              const selected = day === detail;
+              const confirmed = day.confirmed.length;
+              const forecast = day.forecast.length;
+              const count = confirmed + forecast;
+              const activity = [
+                confirmed && t(confirmed === 1 ? "planning.cal.confirmedOne" : "planning.cal.confirmedMany", {count: confirmed}),
+                forecast && t(forecast === 1 ? "planning.cal.forecastOne" : "planning.cal.forecastMany", {count: forecast}),
+              ].filter(Boolean).join(", ") || t("planning.cal.noMovements");
+              const income = Math.max(0, day.income);
+              const expense = Math.abs(day.expense);
+              const warning = day.confirmed.some(item => changed.has(item.id)) ? t("planning.cal.changed")
+                : forecast && date < today ? t("planning.cal.verify") : "";
+              const amounts = [totals(income, expense), warning, ...day.services.map(item => item.description)].filter(Boolean).join(". ");
+              const service = day.in_month && day.services[0];
+              const classes = joinClasses("planning-calendar-day", !day.in_month && "outside-month", Boolean(income || expense) && "has-amounts",
+                date === today && "today", selected && "selected", Boolean(service) && "has-service");
+              return <button className={classes} type="button" key={date} data-date={date} aria-current={date === today ? "date" : undefined}
+                tabIndex={day === focused ? 0 : -1} aria-expanded={selected} aria-controls={selected ? detailId : undefined}
+                aria-label={t("planning.cal.dayAria", {action: t(selected ? "planning.cal.close" : "planning.cal.open"), date: planningDate.calendar(date), activity, amounts: amounts ? ". " + amounts + "." : ""})}
+                onFocus={() => setCursor(current => ({...current, focused: date}))}
+                onKeyDown={event => moveFocus(event, index)}
+                onClick={() => setCursor({...cursor, focused: date, selected: selected ? "" : date})}>
+                <span className="planning-calendar-mark" aria-hidden="true">
+                  {service && <span className="planning-calendar-services"><PaymentIcon item={service} /></span>}
+                  <span className="planning-calendar-day-number">{Number(date.slice(-2))}</span>
+                  {day.in_month && count > 0 && (warning || count > 1 || confirmed > 0 || !service) && <span className="planning-calendar-day-signals">
+                    {warning ? <CircleAlert /> : count > 1 ? <i>+{count - 1}</i>
+                      : confirmed ? <i className="confirmed"><Check /></i> : !service && <i className="forecast" />}
+                  </span>}
+                </span>
+                {day.in_month && (income || expense) ? <span className="planning-calendar-day-amounts" aria-hidden="true">
+                  {income ? <span className="money income">+{compact(income)}</span> : null}
+                  {expense ? <span className="money expense">{tracked ? money(expense) : "−" + compact(expense)}</span> : null}
+                </span> : null}
+              </button>;
+            })}
+          </div>
         </div>
       </div>
       <div className="planning-calendar-side">
+        {detail && <CalendarDetail date={detail.date} anchored={focused === detail} onDismiss={dismiss}>
+          <header>
+            <h3 id={"planning-calendar-detail-title-" + detail.date}>
+              {filter === "all" ? t("planning.cal.detailTitle", {date: planningDate.long(detail.date)}) : planningDate.long(detail.date)}
+            </h3>
+            {tracked && detail.expense > 0 && <strong className="money">{money(detail.expense)}</strong>}
+            <IconButton variant="subtle" aria-label={t("planning.cal.closeDetail")} onClick={() => dismiss(true)}><X aria-hidden="true" /></IconButton>
+          </header>
+          {!detail.confirmed.length && !detail.forecast.length && <>
+            <p>{t(filter === "all" ? "planning.cal.emptyDay" : "planning.cal.emptyFiltered")}</p>
+          </>}
+          {!tracked && detail.confirmed.length + detail.forecast.length > 1 && (detail.income > 0 || detail.expense !== 0) &&
+            <p>{t("planning.cal.inTotal", {totals: totals(detail.income, detail.expense)})}</p>}
+          {items(detail.confirmed, t("planning.cal.confirmedList"))}
+          {items(detail.forecast, t("planning.cal.forecastList"))}
+          {filter === "all" && <p className="planning-calendar-balance">{t("planning.cal.closingBalance")} <strong className="money">{money(detail.ending_balance)}</strong></p>}
+          {detail.in_month && actions && <div className="inline-actions">
+            {onEdit && <TextButton onClick={() => {dismiss(true); onEdit({kind: "recurring", date: detail.date});}}>{t("planning.forms.newRecurring")}</TextButton>}
+            {onMovement && <TextButton onClick={() => {dismiss(true); onMovement(detail.date);}}>{t("nav.addMovement")}</TextButton>}
+          </div>}
+        </CalendarDetail>}
         <CalendarAgenda items={agenda} today={today} code={code} onSelect={openPayment} summary={summary}
           byAmount={byAmount} onSort={() => setByAmount(!byAmount)} onOpen={openMonth} />
         {tracked && !subscriptions.length ? <p className="planning-period-note">
