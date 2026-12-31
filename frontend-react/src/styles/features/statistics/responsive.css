@@ -54,61 +54,67 @@
 }
 
 @container matrix (max-width: 46rem) {
-  .stats-matrix-desktop { display: none; }
+  .stats-matrix-desktop, .stats-matrix-switch.ui-text-button { display: none; }
+  .stats-matrix-mobile-explorer { display: grid; }
+  .stats-matrix-mobile-explorer li { flex-wrap: wrap; row-gap: 0; }
+  .stats-matrix-mobile-explorer li > :last-child { margin-inline-start: auto; }
+}
 
-  .stats-matrix-mobile-explorer {
-    display: grid;
-    gap: var(--space-xs);
-  }
+@container matrix (width < 18rem) {
+  .stats-matrix-family-total { grid-template-columns: minmax(0, 1fr); }
+  .stats-matrix-family-total b { grid-area: auto; }
+  .stats-matrix-family-total b span { font-size: min(.82rem, 7.6cqi); }
+  .stats-matrix-mobile-explorer a { font-size: min(.78rem, 7.6cqi); }
+  .stats-matrix-mobile-explorer li > :is(span, a, b) { padding-inline: 0; }
+  .stats-matrix-mobile-explorer li > span { padding-block-start: var(--space-xs); }
+}
 
-  .stats-matrix-mobile-explorer label {
-    gap: var(--space-2xs);
-    font-size: 0.78rem;
-    font-weight: 780;
-  }
-
-  .stats-matrix-mobile-explorer select {
-    border-color: var(--rule-strong);
-    background-color: var(--surface-strong);
-  }
-
-  .stats-matrix-family-total {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--space-3xs) var(--space-sm);
-    margin: 0;
-    padding-block: var(--space-xs);
-    border-block: 1px solid var(--rule);
-  }
-
-  .stats-matrix-family-total span { font-size: 0.82rem; font-weight: 780; }
-  .stats-matrix-family-total small { color: var(--ink-2); font-size: 0.75rem; }
-  .stats-matrix-family-total b { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
-
-  .stats-matrix-mobile-explorer ul {
-    display: grid;
-    margin: 0;
-    padding: 0;
-    border-block: 1px solid var(--rule);
-    list-style: none;
-  }
-
-  .stats-matrix-mobile-explorer li {
+@container matrix (width > 46rem) {
+  .stats-matrix-actions {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--space-sm);
-    min-height: var(--control-height);
-    border-block-end: 1px solid var(--rule);
-    background: color-mix(in srgb, var(--accent-soft) calc(var(--matrix-intensity) * 82%), var(--surface-strong));
-    color: var(--ink-2);
-    font-size: 0.78rem;
+    justify-content: end;
+    gap: var(--space-lg);
   }
 
-  .stats-matrix-mobile-explorer li:last-child { border-block-end: 0; }
-  .stats-matrix-mobile-explorer li[data-empty="true"] { background: var(--surface-strong); }
-  .stats-matrix-mobile-explorer li > :is(span, b) { padding-inline: var(--space-xs); }
-  .stats-matrix-mobile-explorer a { display: inline-flex; align-items: center; min-height: var(--control-height); padding-inline: var(--space-xs); color: var(--accent-strong); font-weight: 780; font-variant-numeric: tabular-nums; }
+  .stats-matrix-switch.ui-text-button {
+    flex: none;
+    gap: var(--space-2xs);
+    padding-inline: var(--space-xs);
+    font-size: .875rem;
+    outline-offset: -2px;
+  }
+
+  .stats-analysis-panel[data-single-family] {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-rows: auto auto 1fr;
+    column-gap: var(--space-xl);
+    align-items: start;
+  }
+
+  [data-single-family] .section-header { display: grid; }
+  [data-single-family] .section-heading p { text-wrap: pretty; }
+  [data-single-family] .stats-matrix-actions { justify-content: space-between; gap: var(--space-xs); flex-wrap: wrap; }
+  [data-single-family] .stats-matrix-legend { white-space: normal; }
+  .stats-analysis-panel[data-single-family] .stats-matrix-mobile-explorer { display: contents; }
+  .stats-matrix-mobile-explorer ul { grid-area: 1 / 2 / 4 / 3; }
+  .stats-matrix-selection {
+    display: grid;
+    grid-row: 2 / 4;
+    gap: var(--space-xs);
+    position: sticky;
+    top: 5rem;
+    min-width: 0;
+  }
+
+  .stats-matrix-mobile-explorer label,
+  .stats-matrix-mobile-explorer li { font-size: .9rem; }
+  .stats-matrix-family-total { grid-template-columns: minmax(0, 1fr); padding-block: var(--space-md); }
+  .stats-matrix-family-total span { font-size: 1rem; }
+  .stats-matrix-family-total small { margin-top: var(--space-sm); font-size: .875rem; }
+  .stats-matrix-family-total b { grid-area: auto; font-size: clamp(1.125rem, 2.45cqi, 1.5rem); }
+  .stats-matrix-family-total b span { font-size: inherit; }
+  .stats-matrix-mobile-explorer a:focus-visible { outline-offset: -2px; }
 }
 
 @media (max-width: 52rem) {

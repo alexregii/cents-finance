@@ -966,6 +966,8 @@ export const es = {
   "stats.analysis.notEnoughHistory": "No hay suficiente historial registrado en este periodo.",
   "stats.analysis.noCategorized": "No hay gasto categorizado en este periodo.",
   "stats.analysis.familyToExplore": "Familia para explorar",
+  "stats.analysis.showFamily": "Ver una familia",
+  "stats.analysis.showMatrix": "Ver tabla",
   "stats.analysis.periodTotal": "Total del periodo",
   "stats.analysis.unknownMonthTitle": "Faltan datos para determinar el gasto del mes.",
   "stats.analysis.unknownMonthSr": "Faltan datos para determinar el gasto de {month}.",

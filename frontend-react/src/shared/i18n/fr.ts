@@ -968,6 +968,8 @@ export const fr: Record<MessageKey, string> = {
   "stats.analysis.notEnoughHistory": "Historique insuffisant sur cette période.",
   "stats.analysis.noCategorized": "Aucune dépense classée sur cette période.",
   "stats.analysis.familyToExplore": "Famille à explorer",
+  "stats.analysis.showFamily": "Voir une famille",
+  "stats.analysis.showMatrix": "Voir le tableau",
   "stats.analysis.periodTotal": "Total de la période",
   "stats.analysis.unknownMonthTitle": "Les dépenses de ce mois sont inconnues car la couverture n’est pas vérifiée.",
   "stats.analysis.unknownMonthSr": "Dépenses inconnues pour {month} faute de couverture vérifiée",

@@ -1,5 +1,5 @@
-import {ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, Repeat2, Store} from "lucide-react";
-import {memo, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties} from "react";
+import {ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, List, Repeat2, Store, Table2} from "lucide-react";
+import {memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties} from "react";
 import {formatMonth} from "../../../format";
 import {useAmountsPrivate, useChartFormat} from "../charts/chartPresentation";
 import {Panel, SectionHeader} from "../../../shared/components/ui";
@@ -113,23 +113,74 @@ function StatisticsCategoryMatrixPanel({analysis, categoryColors}: {analysis: St
   const {t} = useI18n();
   const privateAmounts = useAmountsPrivate();
   const {months, rows} = analysis.category_matrix;
-  if (!rows.length || !months.length) return <p className="empty-state empty-state--plain stats-matrix-empty">{t("stats.analysis.noCategorized")}</p>;
+  const [single, setSingle] = useState(false);
+  const [family, setFamily] = useState("");
+  const toggle = useRef<HTMLButtonElement>(null);
+  const lastFocus = useRef<HTMLElement | null>(null);
+  const populated = rows.length > 0 && months.length > 0;
+  // The compact layout hides the switch. Regrouping months can also replace a
+  // focused cell in the same resize. In both cases follow the movement URL.
+  const restoreFocus = useCallback(() => {
+    const button = toggle.current;
+    const panel = button?.closest("section");
+    const previous = lastFocus.current;
+    if (!button || !panel || !previous || previous.getClientRects().length) return;
+    if (document.activeElement !== previous && document.activeElement !== document.body) return;
+    const link = previous instanceof HTMLAnchorElement && Array.from(panel.querySelectorAll("a"))
+      .find(item => item.href === previous.href && item.getClientRects().length);
+    const target = link || (button.offsetWidth ? button : panel.querySelector("select"));
+    target?.focus({preventScroll: true});
+    target?.scrollIntoView({block: "nearest"});
+  }, []);
+  useEffect(() => {
+    const button = toggle.current;
+    if (!button || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(restoreFocus);
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [populated, restoreFocus]);
+  const title = t("stats.analysis.catsAcrossMonths");
+  if (!populated) return <Panel className="stats-analysis-panel">
+    <SectionHeader title={title} />
+    <p className="empty-state empty-state--plain stats-matrix-empty">{t("stats.analysis.noCategorized")}</p>
+  </Panel>;
   const maximum = privateAmounts ? 0 : rows.reduce((max, row) => Math.max(max, ...row.values.map((value) => value.net_expense)), 0);
   const colors = categoryChartColors(rows, categoryColors);
-  return <><MatrixMobileExplorer rows={rows} months={months} maximum={maximum} colors={colors} /><div className="stats-matrix-desktop"><StatisticsCategoryMatrixTable rows={rows} months={months} maximum={maximum} colors={colors} /></div></>;
+  const SwitchIcon = single ? Table2 : List;
+  return <Panel className="stats-analysis-panel" data-single-family={single || undefined} onFocusCapture={event => {
+    lastFocus.current = event.target;
+    const row = event.target.closest("tr");
+    if (row && rows[row.sectionRowIndex]) setFamily(matrixFamilyKey(rows[row.sectionRowIndex]));
+  }}>
+    <SectionHeader title={title} detail={t("stats.analysis.catsAcrossMonthsDetail")} action={<div className="stats-matrix-actions">
+      {!privateAmounts && <div className="stats-matrix-legend"><span>{t("stats.analysis.lowIntensity")}</span><span aria-hidden="true"><i /><i /><i /></span><span>{t("stats.analysis.highExpense")}</span></div>}
+      <TextButton ref={toggle} className="stats-matrix-switch" onClick={event => {
+        event.currentTarget.focus({preventScroll: true});
+        setSingle(value => !value);
+      }}>
+        <SwitchIcon aria-hidden="true" />
+        {t(single ? "stats.analysis.showMatrix" : "stats.analysis.showFamily")}
+      </TextButton>
+    </div>} />
+    <MatrixFamilyExplorer rows={rows} months={months} maximum={maximum} colors={colors} selectedFamily={family} setSelectedFamily={setFamily} />
+    <div className="stats-matrix-desktop"><StatisticsCategoryMatrixTable rows={rows} months={months} maximum={maximum} colors={colors} restoreFocus={restoreFocus} /></div>
+  </Panel>;
 }
 
-function MatrixMobileExplorer({rows, months, maximum, colors}: Pick<StatisticsAnalysis["category_matrix"], "rows" | "months"> & {maximum: number; colors: string[]}) {
+function MatrixFamilyExplorer({rows, months, maximum, colors, selectedFamily, setSelectedFamily}: StatisticsAnalysis["category_matrix"] & {
+  maximum: number; colors: string[]; selectedFamily: string; setSelectedFamily: (family: string) => void;
+}) {
   const {t} = useI18n();
   const {amount: euro} = useChartFormat();
-  const [selectedFamily, setSelectedFamily] = useState(() => rows[0] ? matrixFamilyKey(rows[0]) : "");
   const row = rows.find((item) => matrixFamilyKey(item) === selectedFamily) ?? rows[0];
   if (!row) return null;
   return (
     <div className="stats-matrix-mobile-explorer">
-      <label htmlFor="statistics-matrix-family">{t("stats.analysis.familyToExplore")}</label>
-      <Select id="statistics-matrix-family" value={matrixFamilyKey(row)} onChange={(event) => setSelectedFamily(event.target.value)}>{rows.map((item) => <option key={matrixFamilyKey(item)} value={matrixFamilyKey(item)}>{item.family_name}</option>)}</Select>
-      <p className="stats-matrix-family-total" style={{"--stats-category-color": colors[rows.indexOf(row)]} as CSSProperties}><span>{row.family_name}</span><small>{t("stats.analysis.periodTotal")}</small><b><MoneyAmount animated={false} tone="inherit" value={row.net_expense} label={row.family_name} /></b></p>
+      <div className="stats-matrix-selection">
+        <label htmlFor="statistics-matrix-family">{t("stats.analysis.familyToExplore")}</label>
+        <Select id="statistics-matrix-family" value={matrixFamilyKey(row)} onChange={(event) => setSelectedFamily(event.target.value)}>{rows.map((item) => <option key={matrixFamilyKey(item)} value={matrixFamilyKey(item)}>{item.family_name}</option>)}</Select>
+        <p className="stats-matrix-family-total" style={{"--stats-category-color": colors[rows.indexOf(row)]} as CSSProperties}><span>{row.family_name}</span><small>{t("stats.analysis.periodTotal")}</small><b><MoneyAmount animated={false} tone="inherit" value={row.net_expense} label={row.family_name} /></b></p>
+      </div>
       <ul>{row.values.map((value) => {
         const month = months.find((item) => item.month === value.month);
         const unknown = month?.activity_status === "unknown";
@@ -157,21 +208,15 @@ function matrixColumns(region: HTMLElement, months: number) {
   return month * 3 <= width * .7 ? 3 : 2;
 }
 
-function StatisticsCategoryMatrixTable({rows, months, maximum, colors}: {rows: StatisticsAnalysis["category_matrix"]["rows"]; months: StatisticsAnalysis["category_matrix"]["months"]; maximum: number; colors: string[]}) {
+function StatisticsCategoryMatrixTable({rows, months, maximum, colors, restoreFocus}: StatisticsAnalysis["category_matrix"] & {
+  maximum: number; colors: string[]; restoreFocus: () => void;
+}) {
   const {t, intlLocale} = useI18n();
   const {amount: euro} = useChartFormat();
   const matrixId = useId();
   const region = useRef<HTMLDivElement>(null);
-  const restoreLink = useRef("");
   const [columns, setColumns] = useState(6);
-  useLayoutEffect(() => {
-    const node = region.current;
-    if (!node || !restoreLink.current) return;
-    const link = Array.from(node.querySelectorAll("a")).find(item => item.href === restoreLink.current);
-    link?.focus({preventScroll: true});
-    link?.scrollIntoView({block: "nearest"});
-    restoreLink.current = "";
-  }, [columns]);
+  useLayoutEffect(restoreFocus, [columns, restoreFocus]);
   useEffect(() => {
     const node = region.current;
     if (!node || typeof ResizeObserver === "undefined") return;
@@ -179,13 +224,8 @@ function StatisticsCategoryMatrixTable({rows, months, maximum, colors}: {rows: S
       if (!node.clientWidth) return;
       const next = matrixColumns(node, months.length);
       const active = document.activeElement;
-      const link = active instanceof HTMLAnchorElement && node.contains(active) ? active : null;
-      if (next === columns) {
-        link?.scrollIntoView({block: "nearest"});
-        return;
-      }
-      restoreLink.current = link?.href ?? "";
-      setColumns(next);
+      if (next !== columns) setColumns(next);
+      else if (active instanceof HTMLAnchorElement && node.contains(active)) active.scrollIntoView({block: "nearest"});
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -232,8 +272,6 @@ export const StatisticsAdvancedAnalysis = memo(function StatisticsAdvancedAnalys
 }) {
   const {t} = useI18n();
   const [section, setSection] = useState<AnalysisSectionKey | null>(null);
-  const privateAmounts = useAmountsPrivate();
-  const hasCategoryMatrix = analysis.category_matrix.rows.length > 0 && analysis.category_matrix.months.length > 0;
   return (
     <>
       <TextButton className="stats-report-action" aria-haspopup="dialog" onClick={(event) => {
@@ -253,10 +291,7 @@ export const StatisticsAdvancedAnalysis = memo(function StatisticsAdvancedAnalys
         <div className="stats-advanced-analysis-content">
           {section === "changes" && <StatisticsCategoryVariationPanel comparison={comparison} categoryColors={categoryColors} />}
           {section === "patterns" && <StatisticsObservedPatternsPanel analysis={analysis} />}
-          {section === "evolution" && <Panel className="stats-analysis-panel">
-            <SectionHeader title={t("stats.analysis.catsAcrossMonths")} detail={hasCategoryMatrix ? t("stats.analysis.catsAcrossMonthsDetail") : undefined} action={hasCategoryMatrix && !privateAmounts ? <div className="stats-matrix-legend"><span>{t("stats.analysis.lowIntensity")}</span><span aria-hidden="true"><i /><i /><i /></span><span>{t("stats.analysis.highExpense")}</span></div> : undefined} />
-            <StatisticsCategoryMatrixPanel analysis={analysis} categoryColors={categoryColors} />
-          </Panel>}
+          {section === "evolution" && <StatisticsCategoryMatrixPanel analysis={analysis} categoryColors={categoryColors} />}
         </div>
       </ActionSheet>}
     </>

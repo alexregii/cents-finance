@@ -903,6 +903,49 @@ addStatisticsStep("shared", "la matriz reúne el año si cabe y conserva el mes 
   });
 });
 
+addStatisticsStep("shared", "el recorrido de una familia conserva los meses y el foco al volver a la tabla", async (page) => {
+  await page.setViewportSize({width: 1024, height: 768});
+  await openPresetStatistics(page);
+  const trigger = page.getByRole("button", {name: /Análisis de gastos/});
+  await trigger.press("Enter");
+  const sheet = analysisSheet(page);
+  const table = sheet.getByRole("region", {name: "Matriz de gasto por familia y mes"});
+  const family = sheet.getByRole("combobox", {name: "Familia para explorar"});
+  const explore = sheet.getByRole("button", {name: "Ver una familia"});
+  const compare = sheet.getByRole("button", {name: "Ver tabla"});
+  const food = statisticsScreenshotFixture.analysis!.category_matrix.rows[1];
+  const july = sheet.getByRole("link", {name: /Comida E2E en julio de 2026/});
+  await expect(table.getByRole("table")).toHaveCount(2);
+  await expect(family).toHaveCount(0);
+  await explore.press("Enter");
+  await expect(compare).toBeFocused();
+  await expect(table).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect(family).toBeFocused();
+  await family.selectOption({label: food.family_name});
+  await expect(sheet.getByRole("listitem")).toHaveCount(12);
+  await expect(sheet.locator(".stats-matrix-family-total")).toContainText("Total del periodo");
+  await expect(july).toHaveAttribute("href", food.values[7].movements_url);
+  await expect(sheet.getByRole("link")).toHaveCount(food.values.filter(v => v.net_expense > 0).length);
+  await expect(sheet.locator("li[data-unknown]").last()).toContainText("parcial");
+  await compare.press("Enter");
+  await expect(explore).toBeFocused();
+  await expect(table).toBeVisible();
+  await explore.press("Enter");
+  await expect(family.locator("option:checked")).toHaveText(food.family_name);
+  await compare.press("Enter");
+  await july.focus();
+  for (const width of [390, 1920, 1024]) {
+    await page.setViewportSize({width, height: 844});
+    await expect(july).toBeFocused();
+    await expect(july).toHaveAttribute("href", food.values[7].movements_url);
+    await expect(july).toBeInViewport();
+    await expect(sheet.getByRole("table")).toHaveCount(width === 390 ? 0 : width === 1920 ? 1 : 2);
+  }
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+});
+
 addStatisticsStep("shared", "la matriz reserva espacio para las cifras largas y sus totales sin partir la moneda", async (page) => {
   const report = structuredClone(statisticsScreenshotFixture);
   const housing = report.analysis!.category_matrix.rows[0];

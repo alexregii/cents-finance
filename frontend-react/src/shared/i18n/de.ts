@@ -968,6 +968,8 @@ export const de: Record<MessageKey, string> = {
   "stats.analysis.notEnoughHistory": "Für diesen Zeitraum sind noch zu wenige Buchungen erfasst.",
   "stats.analysis.noCategorized": "Keine kategorisierten Ausgaben in diesem Zeitraum.",
   "stats.analysis.familyToExplore": "Hauptkategorie auswählen",
+  "stats.analysis.showFamily": "Einzelne Hauptkategorie",
+  "stats.analysis.showMatrix": "Tabelle anzeigen",
   "stats.analysis.periodTotal": "Summe im Zeitraum",
   "stats.analysis.unknownMonthTitle": "Die Ausgaben für diesen Monat sind unbekannt, da die Datenabdeckung nicht bestätigt ist.",
   "stats.analysis.unknownMonthSr": "Ausgaben unbekannt, Datenabdeckung für {month} nicht bestätigt",
