@@ -473,7 +473,7 @@ export const en: Record<MessageKey, string> = {
   "dashboard.openingCustomizer": "Opening customization…",
   "dashboard.monthStatus": "Monthly overview",
   "dashboard.backToOverview": "Back to overview",
-  "dashboard.moreInfo": "More details",
+  "dashboard.moreInfo": "Alerts and details",
   "dashboard.customize": "Customize",
   "dashboard.quickActions": "Quick actions",
   "dashboard.safeSpend": "Projected monthly margin",

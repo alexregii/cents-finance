@@ -473,7 +473,7 @@ export const de: Record<MessageKey, string> = {
   "dashboard.openingCustomizer": "Anpassungsoptionen werden geöffnet…",
   "dashboard.monthStatus": "Monatsübersicht",
   "dashboard.backToOverview": "Zurück zur Übersicht",
-  "dashboard.moreInfo": "Mehr Details",
+  "dashboard.moreInfo": "Hinweise und Details",
   "dashboard.customize": "Anpassen",
   "dashboard.quickActions": "Schnellaktionen",
   "dashboard.safeSpend": "Spielraum im Monat (Prognose)",

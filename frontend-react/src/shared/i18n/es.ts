@@ -471,7 +471,7 @@ export const es = {
   "dashboard.openingCustomizer": "Abriendo personalización…",
   "dashboard.monthStatus": "Estado del mes",
   "dashboard.backToOverview": "Volver al resumen",
-  "dashboard.moreInfo": "Más información",
+  "dashboard.moreInfo": "Avisos y detalles",
   "dashboard.customize": "Personalizar",
   "dashboard.quickActions": "Acciones rápidas",
   "dashboard.safeSpend": "Margen mensual previsto",

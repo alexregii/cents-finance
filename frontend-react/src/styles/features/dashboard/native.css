@@ -4,17 +4,6 @@
   margin-top: 1.25rem;
 }
 
-@media (min-width: 64rem) {
-  .dashboard-shell {
-    min-height: calc(100dvh - var(--app-header-height, 4rem) - 3rem);
-  }
-
-  .dashboard-tools {
-    margin-top: auto;
-    padding-top: clamp(2rem, 7vh, 4.5rem);
-  }
-}
-
 .dashboard-tools.dashboard-tools--back {
   justify-content: space-between;
   column-gap: var(--space-2xs);
@@ -32,7 +21,8 @@
 
 .dashboard-tools:not(.dashboard-tools--back) :is(.dashboard-more-trigger, .dashboard-customize-trigger):not(:disabled):hover {
   color: var(--ink);
-  text-decoration: none;
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
 }
 
 .dashboard-tools .dashboard-customize-trigger {
@@ -45,6 +35,28 @@
 }
 
 .dashboard-tools .dashboard-customize-trigger svg { width: 15px; height: 15px; }
+
+.dashboard-tools :is(.dashboard-more-trigger, .dashboard-customize-trigger) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+@container dashboard (width <= 21rem) {
+  .dashboard-tools { column-gap: var(--space-xs); }
+}
+
+@container dashboard (width >= 42rem) {
+  .dashboard-tools:not(.dashboard-tools--back) {
+    justify-content: space-between;
+    margin-top: 1.5rem;
+  }
+
+  .dashboard-tools:not(.dashboard-tools--back) :is(.dashboard-more-trigger, .dashboard-customize-trigger) {
+    font-size: 0.9375rem;
+    font-weight: 555;
+  }
+}
 
 .ui-icon-button.dashboard-alerts-trigger {
   position: relative;

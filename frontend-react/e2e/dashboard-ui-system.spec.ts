@@ -86,7 +86,7 @@ test("La privacidad retira los importes y la evolución también de la vista de 
   await openDashboardMore(page);
   await toggleAmounts(page, true);
   const dashboard = page.locator(".dashboard-shell");
-  await expect(dashboard.getByRole("region", {name: "Más información"})).toBeVisible();
+  await expect(dashboard.getByRole("region", {name: "Avisos y detalles"})).toBeVisible();
   await expect(dashboard.locator(".dashboard-curve, .ui-money-amount number-flow-react")).toHaveCount(0);
   await expect(dashboard.locator(".ui-money-amount:not([aria-label='Importe oculto'])")).toHaveCount(0);
   await expect(dashboard).not.toContainText(/\d+,\d\d\s*€/);
@@ -219,9 +219,9 @@ async function expectFocusTargetVisible(element: Locator) {
 }
 
 async function openDashboardMore(page: Page) {
-  const trigger = page.getByRole("button", {name: "Más información"});
+  const trigger = page.getByRole("button", {name: "Avisos y detalles"});
   await trigger.click();
-  await expect(page.getByRole("region", {name: "Más información"})).toBeVisible();
+  await expect(page.getByRole("region", {name: "Avisos y detalles"})).toBeVisible();
 }
 
 for (const width of [320, 375, 390, 1024, 1280]) {
@@ -687,6 +687,27 @@ for (const viewport of dashboardViewports) {
 }
 
 
+test("Resumen alinea las acciones con el contenido aunque aumente la altura de la ventana", async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await openApp(page, "/");
+  const shell = page.locator(".dashboard-shell");
+  const more = shell.getByRole("button", {name: "Avisos y detalles"});
+  const customize = shell.getByRole("button", {name: "Personalizar"});
+  await expect(more).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const height of [768, 1080]) {
+    await page.setViewportSize({width: 1366, height});
+    const body = (await shell.locator(".dashboard-columns").locator("..").boundingBox())!;
+    const first = (await more.boundingBox())!;
+    const last = (await customize.boundingBox())!;
+    expect(first.y - body.y - body.height).toBeGreaterThan(0);
+    expect(first.y - body.y - body.height).toBeLessThan(32);
+    expect(first.x).toBeCloseTo(body.x);
+    expect(first.y).toBeCloseTo(last.y);
+    expect(last.x + last.width).toBeCloseTo(body.x + body.width);
+  }
+});
+
 test("Dashboard conserva el foco al abrir y cerrar desde la campana de avisos", async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await openApp(page, "/");
@@ -700,19 +721,19 @@ test("Dashboard conserva el foco al abrir y cerrar desde la campana de avisos", 
 });
 
 // DX-48 keeps all four pairwise rows in each engine; the open debt covers triples only.
-test("Dashboard Más información conserva el foco y devuelve a la posición inicial", async ({browser}, testInfo) => {
+test("Resumen recupera el foco y la posición inicial al cerrar Avisos y detalles", async ({browser}, testInfo) => {
   const steps = focusMotionPairwiseStates(dashboardViewports).map(({viewport, input, reducedMotion}) => ({
-    title: `Dashboard Más información conserva foco con ${input} en ${viewport.label} (movimiento ${reducedMotion ? "reducido" : "normal"})`,
+    title: `Resumen recupera el foco de Avisos y detalles con ${input} en ${viewport.label} (movimiento ${reducedMotion ? "reducido" : "normal"})`,
     run: async (page: Page) => {
       await page.setViewportSize({width: viewport.width, height: viewport.height});
       await page.emulateMedia({reducedMotion: reducedMotion ? "reduce" : "no-preference"});
       await openApp(page, "/");
-      const trigger = page.getByRole("button", {name: "Más información"});
+      const trigger = page.getByRole("button", {name: "Avisos y detalles"});
       await trigger.scrollIntoViewIfNeeded();
       await trigger.focus();
       const triggerTopBefore = await trigger.evaluate((element) => element.getBoundingClientRect().top);
       const main = page.getByRole("region", {name: "Estado del mes"});
-      const region = page.getByRole("region", {name: "Más información"});
+      const region = page.getByRole("region", {name: "Avisos y detalles"});
       const back = page.getByRole("button", {name: "Volver al resumen"});
       if (input === "teclado") await trigger.press("Enter");
       else await trigger.click();
@@ -948,9 +969,9 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
     expect(await page.evaluate(() => window.scrollY)).toBe(detailsScroll);
 
     await expect(main.locator(".activity-accounts-widget")).toHaveCount(0);
-    await expect(main.getByRole("region", {name: "Más información"})).toBeVisible();
+    await expect(main.getByRole("region", {name: "Avisos y detalles"})).toBeVisible();
     await main.getByRole("button", {name: "Volver al resumen"}).press("Enter");
-    await expect(main.getByRole("button", {name: "Más información"})).toBeFocused();
+    await expect(main.getByRole("button", {name: "Avisos y detalles"})).toBeFocused();
     await expect(main.getByRole("heading", {name: "Saldo total", exact: true})).toBeVisible();
   });
 }

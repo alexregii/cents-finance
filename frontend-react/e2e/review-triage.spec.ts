@@ -707,7 +707,7 @@ for (const width of [390, 1440]) {
       };
       return files;
     });
-    await page.getByRole("button", {name: /Más información/}).click();
+    await page.getByRole("button", {name: /Avisos y detalles/}).click();
     await page.getByRole("button", {name: "Importar CSV", exact: true}).click();
     await expect(page).toHaveURL(/tab=review.*focus=csv-import|focus=csv-import.*tab=review/);
     const csv = page.getByRole("dialog", {name: "Importar CSV"});

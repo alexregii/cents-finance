@@ -403,7 +403,7 @@ addClosureStep("core-webkit", "G5 Resumen matriz pairwise global", async (page, 
     await screenshotEvidence(page, testInfo, `${state.viewport.slug}-${state.theme}-${state.privacyMode ? "privacy" : "normal"}-dashboard.png`);
 
     if (state.privacyMode) {
-      const moreDetails = page.getByRole("button", {name: "Más información"});
+      const moreDetails = page.getByRole("button", {name: "Avisos y detalles"});
       await moreDetails.click();
       const viewSnapshot = page.getByRole("button", {name: "Ver cierre"});
       await expect(viewSnapshot).toBeVisible();

@@ -48,7 +48,7 @@ async function verifyMoneySemantics(page: Page, testInfo: TestInfo, width: numbe
     await expectDailyBalanceControl(page, days);
   }
   await expect(dashboard).toContainText("Ingresos menos gastos");
-  await dashboard.getByRole("button", {name: "Más información", exact: true}).click();
+  await dashboard.getByRole("button", {name: "Avisos y detalles", exact: true}).click();
   await expect(dashboard.locator(".dashboard-safe-spend-note")).toContainText("Margen mensual previsto");
   await expect(dashboard.locator(".dashboard-safe-spend-note").getByRole("img", {name: /^Margen mensual previsto: 3\.?000,00\s*€$/})).toBeVisible();
   await expect(dashboard.getByRole("link", {name: "Ver desglose en Plan", exact: true})).toHaveAttribute("href", "/?tab=planning&plan_month=2026-07#planning-margin-title");

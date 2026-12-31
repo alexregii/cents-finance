@@ -110,8 +110,8 @@ function backToSummary() {
 }
 
 async function openMore() {
-  fireEvent.click(screen.getByRole("button", {name: "Más información"}));
-  return screen.findByRole("region", {name: "Más información"});
+  fireEvent.click(screen.getByRole("button", {name: "Avisos y detalles"}));
+  return screen.findByRole("region", {name: "Avisos y detalles"});
 }
 
 async function openCustomizer() {
