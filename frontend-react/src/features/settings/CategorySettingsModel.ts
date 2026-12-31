@@ -78,7 +78,7 @@ export const ruleCountLabel = (count: number) => `${count} ${t(count === 1 ? "se
 
 export const ruleScope = (rule: CategoryRule, privateAmounts = false) => [
   t("settings.rules.priority", {priority: rule.priority}),
-  rule.account?.name,
+  rule.account?.name ?? t("settings.rules.anyAccount"),
   rule.amount_min !== null || rule.amount_max !== null
     ? t("settings.rules.amountRange", {
       min: rule.amount_min === null ? t("settings.rules.noMin") : displayEuro(rule.amount_min, privateAmounts),

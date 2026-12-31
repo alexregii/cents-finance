@@ -524,6 +524,13 @@
   line-height: 1.38;
 }
 
+.review-global-rule small {
+  display: block;
+  margin: var(--space-2xs) 0 0 1.75rem;
+  font-size: .82rem;
+}
+.review-global-rule input { flex: none; }
+
 .review-card-expanded {
   margin-top: 0.75rem;
   padding-top: 0.875rem;

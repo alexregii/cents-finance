@@ -125,9 +125,10 @@ that account.
 If an exact rule already matches, you can open it to check which accounts
 it covers. The editor shows the saved conditions. To change the rule, choose
 a category in the editor and save. Choosing a different category on the row
-only changes that entry. Where available in bank review, **Remember this
-category across all accounts** can create a general rule or update one
-without additional filters.
+only changes that entry. In bank review, **Create or update a rule for all
+accounts** matches the same description and transaction type. Existing
+filters are preserved. Check **Apply to** in the editor before
+saving. Use **Test** to see which transactions match.
 
 ## Optional Enable Banking
 

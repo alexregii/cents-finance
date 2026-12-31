@@ -196,7 +196,7 @@ it.each(sources)("changes the %s draft by keyboard and prepares a separate exact
   expect(review.container.querySelector("[data-unsaved-draft]")).toBeTruthy();
   expect(navigate).not.toHaveBeenCalled();
   fireEvent.click(row.getByRole("button", {name: /Más detalles/}));
-  expect(row.queryByRole("checkbox", {name: /Recordar esta categoría/})).toBeNull();
+  expect(row.queryByRole("checkbox", {name: /Crear o actualizar una regla/})).toBeNull();
   fireEvent.click(row.getByRole("button", {name: "Crear regla con este concepto"}));
   const [query] = navigate.mock.calls[0];
   expect(query.toString()).toBe("focus=new-rule");
@@ -204,7 +204,7 @@ it.each(sources)("changes the %s draft by keyboard and prepares a separate exact
   openSettings(query);
   const editor = within(await screen.findByRole("dialog", {name: "Nueva regla"}));
   await waitFor(() => expect(editor.getByLabelText("Texto a reconocer")).toHaveValue(source === "bank" ? common.description : csv.results[0].description));
-  expect(editor.getByLabelText("Cuenta (opcional)")).toHaveValue(String(account.id));
+  expect(editor.getByLabelText("Aplicar en")).toHaveValue(String(account.id));
   expect(editor.getByLabelText("Coincidencia")).toHaveValue("exact");
   expect(editor.getByLabelText("Tipo")).toHaveValue("expense");
   expect(editor.getByLabelText("Categoría")).toHaveValue(String(other.id));

@@ -100,8 +100,8 @@ for (const [browser, viewport] of [["@chromium-only", mobile], ["@webkit-only", 
       options.map((option) => Number((option as HTMLOptionElement).value)).find((id) => id && id !== original), previous.category?.id);
     expect(target).toBeTruthy();
     await category.selectOption(String(target));
-    await expect(editor.getByRole("combobox", {name: "Cuenta (opcional)"})).toBeVisible();
-    await expect(editor.getByRole("combobox", {name: "Cuenta (opcional)"})).toHaveValue(/\d+/);
+    await expect(editor.getByRole("combobox", {name: "Aplicar en"})).toBeVisible();
+    await expect(editor.getByRole("combobox", {name: "Aplicar en"})).toHaveValue(/\d+/);
     await expect(editor.getByRole("combobox", {name: "Coincidencia"})).toHaveValue("exact");
     await editor.getByRole("button", {name: "Guardar regla"}).click();
     await page.getByRole("button", {name: "Aplicar a pendientes", exact: true}).click();

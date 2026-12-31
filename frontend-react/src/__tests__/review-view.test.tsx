@@ -2330,7 +2330,7 @@ describe("ReviewView", () => {
       const card = screen.getByText("Compra bancaria").closest("article")!;
       const measuring = (row: Element) => [...observed].some((target) => row.contains(target));
       fireEvent.click(within(card).getByRole("button", {name: /^Más detalles/}));
-      const remember = within(card).getByRole("checkbox", {name: /Recordar esta categoría/});
+      const remember = within(card).getByRole("checkbox", {name: /Crear o actualizar una regla/});
       fireEvent.click(remember);
       expect(measuring(idle)).toBe(false);
       expect(measuring(card)).toBe(false);
@@ -2369,7 +2369,9 @@ describe("ReviewView", () => {
       remember_category: false,
     }));
     fireEvent.click(within(card).getByRole("button", {name: /^Más detalles/}));
-    expect(within(card).getByRole("checkbox", {name: "Recordar esta categoría en todas las cuentas para el mismo concepto y tipo de movimiento"})).toBeInTheDocument();
+    const globalRule = within(card).getByRole("checkbox", {name: "Crear o actualizar una regla para todas las cuentas"});
+    expect(globalRule).not.toBeChecked();
+    expect(globalRule).toHaveAccessibleDescription(/mismo concepto y tipo de movimiento/);
   });
 
   it.each(["legacy", "cached"])("rechecks a bank alert before overriding a transfer warning (%s)", async (origin) => {
@@ -2441,7 +2443,7 @@ describe("ReviewView", () => {
     const forceCard = (await screen.findByText("Compra bancaria")).closest("[data-review-item=\"bank:41\"]") as HTMLElement;
     fireEvent.click(within(forceCard).getByRole("button", {name: /^Más detalles/}));
     fireEvent.change(within(forceCard).getByLabelText("Reembolso de gasto"), {target: {value: "77"}});
-    fireEvent.click(within(forceCard).getByRole("checkbox", {name: "Recordar esta categoría en todas las cuentas para el mismo concepto y tipo de movimiento"}));
+    fireEvent.click(within(forceCard).getByRole("checkbox", {name: "Crear o actualizar una regla para todas las cuentas"}));
     fireEvent.click(within(forceCard).getByRole("button", {name: "Importar movimiento igualmente"}));
     await waitFor(() => expect(apiMock.bankReviewAction).toHaveBeenCalledWith(41, "force", {
       category: 2,
@@ -2484,7 +2486,7 @@ describe("ReviewView", () => {
     fireEvent.change(categoryInput, {target: {value: "Ocio"}});
     fireEvent.keyDown(categoryInput, {key: "Enter"});
     fireEvent.click(within(overrideCard).getByRole("button", {name: /^Más detalles/}));
-    fireEvent.click(within(overrideCard).getByRole("checkbox", {name: "Recordar esta categoría en todas las cuentas para el mismo concepto y tipo de movimiento"}));
+    fireEvent.click(within(overrideCard).getByRole("checkbox", {name: "Crear o actualizar una regla para todas las cuentas"}));
     fireEvent.click(within(overrideCard).getByRole("button", {name: /^Cerrar detalles/}));
     fireEvent.click(within(overrideCard).getByRole("button", {name: "Importar movimiento"}));
     await waitFor(() => expect(apiMock.bankReviewAction).toHaveBeenCalledWith(41, "confirm", {

@@ -1,3 +1,4 @@
+import {useId} from "react";
 import {formatDate} from "../../format";
 import {FormField, Input, Select} from "../../ui/controls/FormField";
 import {useI18n} from "../../shared/i18n/catalog";
@@ -11,6 +12,7 @@ export function ReviewDetails({prepared, disabled, refundCandidates, edit}: {
   edit: (patch: Partial<ReviewDraft>) => void;
 }) {
   const {t} = useI18n();
+  const scopeId = useId();
   const {capabilities, suggestion, draft} = prepared;
   if (!prepared.preservedRefundDescription && !prepared.preservedAllocationLabels?.length && !suggestion?.reason
     && !capabilities.canChooseRefund && !capabilities.canRememberCategory && !capabilities.canPersistStandaloneEdit) return null;
@@ -29,10 +31,13 @@ export function ReviewDetails({prepared, disabled, refundCandidates, edit}: {
         {refundCandidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{formatDate(candidate.date)} · {candidate.description}</option>)}
       </Select>
     </FormField> : null}
-    {capabilities.canRememberCategory ? <label className="check-row compact-check-row">
-      <input type="checkbox" disabled={disabled} checked={draft.remember_category} onChange={(event) => edit({remember_category: event.target.checked})} />
-      {t("review.rememberCategory")}
-    </label> : null}
+    {capabilities.canRememberCategory ? <div className="review-global-rule">
+      <label className="check-row compact-check-row">
+        <input type="checkbox" disabled={disabled} aria-describedby={scopeId} checked={draft.remember_category} onChange={(event) => edit({remember_category: event.target.checked})} />
+        {t("review.rememberCategory")}
+      </label>
+      <small id={scopeId}>{t("review.rememberScope")}</small>
+    </div> : null}
     {capabilities.canPersistStandaloneEdit ? <div className="entry-form compact-entry-form review-new-category">
       <FormField label={t("review.newCategory")}>
         <Input type="text" value={draft.new_category} onChange={(event) => edit({new_category: event.target.value})} placeholder={t("review.newCategoryPlaceholder")} disabled={disabled} />

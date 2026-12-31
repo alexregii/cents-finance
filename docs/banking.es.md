@@ -112,8 +112,10 @@ Si ya coincide una regla exacta, puedes abrirla y revisar a qué cuentas
 afecta. El editor muestra las condiciones guardadas. Para cambiar la regla,
 elige la categoría en el editor y guarda los cambios. Elegir otra categoría
 en la fila solo corrige esa operación. En las filas de banco donde esté
-disponible, **Recordar esta categoría en todas las cuentas** puede crear una
-regla general o actualizar una existente sin filtros adicionales.
+disponible, **Crear o actualizar una regla para todas las cuentas** se aplica
+al mismo concepto y tipo de movimiento. Si una regla ya tiene filtros,
+los conserva. En el editor, comprueba **Aplicar en** antes de guardar.
+Puedes usar **Probar** para ver qué movimientos coinciden.
 
 ## Conectar con Enable Banking
 
