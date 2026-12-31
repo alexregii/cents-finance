@@ -128,6 +128,8 @@
 .dashboard-plot-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: .88rem; margin-block: 18px 4px; }
 .dashboard-cover-note svg { width: 18px; height: 18px; }
 .dashboard-plot-note { min-height: inherit; margin: 0; justify-content: center; text-align: center; text-wrap: balance; }
+.dashboard-plot-hint,
+.dashboard-results > h2 { display: none; }
 
 .dashboard-metrics {
   display: flex;

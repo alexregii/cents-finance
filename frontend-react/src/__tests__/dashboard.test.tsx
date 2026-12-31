@@ -194,6 +194,8 @@ describe("dashboard architecture", () => {
     const view = render(<StrictMode><DashboardView data={data} {...callbacks} /></StrictMode>);
     expect(screen.getByText("Cargando evolución…")).toBeInTheDocument();
     const range = await screen.findByRole("slider", {name: "Saldo al cierre de cada día"});
+    expect(screen.getByRole("heading", {name: "Resultado de julio"})).toBeInTheDocument();
+    expect(screen.getByText(/Arrastra o usa/)).toHaveAttribute("aria-hidden", "true");
     expect(range).toHaveValue("2");
     expect(range).toHaveAttribute("aria-valuetext", expect.stringMatching(/^3 jul, 1000,00/));
     expect(screen.getByRole("button", {name: /Plan de julio/})).toHaveTextContent("2 objetivos de ahorro");
@@ -209,6 +211,7 @@ describe("dashboard architecture", () => {
     view.rerender(<StrictMode><DashboardView data={data} {...callbacks} privateAmounts /></StrictMode>);
     expect(signal.aborted).toBe(true);
     expect(view.container.querySelector(".dashboard-curve")).toBeNull();
+    expect(screen.queryByText(/Arrastra o usa/)).toBeNull();
     expect(screen.getByText("Saldo y evolución ocultos")).toBeInTheDocument();
     expect(view.container.innerHTML).not.toMatch(/123,45|90,08|1000,00|500,00|250,00/);
     expect(apiMocks.dashboardOverview).toHaveBeenCalledOnce();

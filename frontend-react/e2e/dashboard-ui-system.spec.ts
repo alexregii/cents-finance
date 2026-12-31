@@ -687,6 +687,34 @@ for (const viewport of dashboardViewports) {
 }
 
 
+test("Resumen separa cierres y resultado mensual sin mover los importes al cargar la curva", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 768});
+  const series = signal();
+  await page.route("**/api/dashboard/overview/", async (route) => {
+    const response = await route.fetch();
+    const overview: DashboardOverview = await response.json();
+    const first = overview.daily_balances[0];
+    overview.daily_balances = [first, {...first, date: first.date.slice(0, 8) + "02", balance: overview.total_balance}];
+    await series.promise;
+    await route.fulfill({response, json: overview});
+  });
+  await openApp(page, "/");
+  const result = page.getByRole("heading", {name: /^Resultado de /});
+  const hint = page.getByText(/Saldo al cierre de cada día · Arrastra/);
+  await expect(page.getByText("Cargando evolución…")).toBeVisible();
+  await expect(result).toBeVisible();
+  await expect(hint).toBeHidden();
+  await page.evaluate(() => document.fonts.ready);
+  const top = (await result.boundingBox())!.y;
+  series.resolve();
+  await expect(hint).toBeVisible();
+  expect((await result.boundingBox())!.y).toBeCloseTo(top);
+  await page.setViewportSize({width: 390, height: 844});
+  await expect(hint).toBeHidden();
+  await expect(result).toBeHidden();
+  await expect(page.getByRole("slider", {name: "Saldo al cierre de cada día"})).toBeVisible();
+});
+
 test("Resumen alinea las acciones con el contenido aunque aumente la altura de la ventana", async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await openApp(page, "/");

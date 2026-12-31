@@ -99,6 +99,9 @@ export function BalanceCover({total, days, error, retry, privateAmounts, hasAcco
         </> : <div className="dashboard-plot-note" role="status">
           {days ? t("dashboard.compareTomorrow") : t("dashboard.loadingEvolution")}
         </div>}
+        <p className="dashboard-plot-hint" aria-hidden="true">
+          {t("dashboard.dailyClosingLabel")} · {t("dashboard.exploreBalances")}
+        </p>
       </div>}
     {future && <div className="dashboard-cover-note">
       {days.length === 1 && <>{t("dashboard.closingToday")} <MoneyAmount value={days[0].balance} animated={false} tone="inherit" /> · </>}

@@ -10,6 +10,7 @@ import {useI18n} from "../../../shared/i18n/catalog";
 export function MonthlyResults({metrics, onOpenStatistics}: {metrics: Metrics; onOpenStatistics: () => void}) {
   const {t} = useI18n();
   return <div className="dashboard-results dashboard-surface">
+    <h2>{t("dashboard.resultForMonth", {month: formatMonth(metrics.start).split(" ")[0]})}</h2>
     <dl className="dashboard-metrics">
       <div>
         <dt><ArrowDownLeft aria-hidden="true" />{t("dashboard.income")}</dt>
