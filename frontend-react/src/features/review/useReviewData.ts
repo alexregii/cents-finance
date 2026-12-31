@@ -252,6 +252,11 @@ export function useReviewData(connections: Connection[], isActive = true, refres
           else onRemoved(removed);
         }
         await Promise.all([loadBank(true), refreshAfterWrite(isCsv)]);
+      }, () => {
+        if (!active.current || !samePage()) return;
+        // Close the obsolete confirmation without marking any rows as committed.
+        onRemoved([]);
+        reload();
       });
     });
     if (success === false && isCsv && !bulk) csv.failedSave(request.sourceId);

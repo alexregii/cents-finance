@@ -125,7 +125,7 @@ it("offers neither queue a suggestion for invalid versions or a warning that arr
 it("never displays a different CSV page or its ordinary import actions", async () => {
   vi.mocked(importsApi.importRows).mockResolvedValue({...csv, page: 2, num_pages: 2});
   render(<ReviewView connections={[]} />);
-  await screen.findByText("No se pudo cargar el lote CSV.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo cargar el lote CSV. Los recuentos solo incluyen el banco.");
   expect(screen.queryByText("Mercado semanal")).toBeNull();
   expect(screen.queryByRole("button", {name: "Importar"})).toBeNull();
   expect(screen.queryByRole("button", accept)).toBeNull();
@@ -461,13 +461,13 @@ it.each(sources)("keeps %s safe import independent of suggestions, even with an 
   render(<ReviewView connections={[]} />);
   await ready();
   expect(card("bank").getByRole("button", {name: "Importar movimiento"})).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", {name: "Confirmar"}));
+  fireEvent.click(screen.getByRole("button", {name: "Ver por origen"}));
   expect(screen.queryByRole("button", accept)).toBeNull();
-  const name = source === "bank" ? "Importar movimientos sin avisos" : "Importar filas sin avisos";
+  const name = source === "bank" ? "Importar 1 del banco" : "Importar 1 del CSV";
   await act(async () => fireEvent.click(screen.getByRole("button", {name})));
   expect(writes()).toEqual([source === "bank" ?
     {url: "/api/bank-review/bulk/", method: "POST", body: {action: "import_safe", rows: [42]}} :
-    {url: "/api/imports/61/confirm/", method: "POST", body: undefined}]);
+    {url: "/api/imports/61/confirm/", method: "POST", body: {expected_count: 1}}]);
 });
 
 it("hides suggestions in selection mode and leaves the CSV category empty on explicit bulk import", async () => {

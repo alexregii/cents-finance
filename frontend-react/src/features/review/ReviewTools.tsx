@@ -1,10 +1,10 @@
 import {useContext, useLayoutEffect, useRef, useSyncExternalStore} from "react";
-import {CheckCheck, Ellipsis, FileUp, Files, ListChecks, RefreshCw, Search, WandSparkles} from "lucide-react";
+import {CheckCheck, ChevronRight, Ellipsis, FileUp, Files, ListChecks, RefreshCw, Search, WandSparkles} from "lucide-react";
 import {SectionTools, SectionToolsHost, SelectionHeader} from "../../shared/components/SectionTools";
 import {Button, IconButton, TextButton} from "../../ui/controls/Button";
 import {SegmentedControl, SegmentedItem} from "../../ui/controls/SegmentedControl";
 import {ActionSheet} from "../../ui/layout/ActionSheet";
-import {ReviewSelectionActions, SafeReviewAction} from "./ReviewActions";
+import {ReviewSelectionActions, SafeReviewAction, WholeFileAction} from "./ReviewActions";
 import type {ReviewQueue} from "./useReviewQueue";
 import {t, useI18n} from "../../shared/i18n/catalog";
 
@@ -55,8 +55,16 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
   }, [selectionMode, review.isActive]);
   const count = bank.selected.size + csv.selected.size;
   const close = () => show(null);
-  const safeCount = visibleQueues.reduce((sum, queue) => sum + queue.selectable.size, 0);
-  const canSelect = !warningsOnly && safeCount > 0;
+  const bankCount = visibleQueues.includes(bank) ? bank.selectable.size : 0;
+  const csvCount = visibleQueues.includes(csv) ? csv.selectable.size : 0;
+  const canSelect = !warningsOnly && bankCount + csvCount > 0;
+  const file = visibleQueues.includes(csv) && !csv.loading && review.rows && review.rows.num_pages > 1 &&
+    review.rows.batch.pending_count > 0 ? review.rows.batch : null;
+  const ready = visibleQueues.filter((queue) => queue.selectable.size || (queue === csv && file));
+  const canReview = !warningsOnly && ready.length > 0;
+  const mixed = ready.length > 1;
+  const breakdown = file ? tr(mixed ? "review.bankAndFile" : "review.wholeFile", {bank: bankCount}) :
+    mixed ? tr("review.readyBySource", {bank: bankCount, csv: csvCount}) : sources[bankCount ? "bank" : "csv"];
   const later = (action: () => void) => {close(); action();};
   const begin = () => later(() => select(true));
   const segments = <SegmentedControl aria-label={tr("review.filterLabel")} className="review-segments">
@@ -82,12 +90,16 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
         </div>}
     </SectionTools>
     {!wide && !selectionMode && segments}
-    {!selectionMode && canSelect && <div className="review-primary-bar" role="region" aria-label={tr("review.quickConfirm")}>
+    {!selectionMode && canReview && <div className="review-primary-bar" role="region" aria-label={tr("review.quickConfirm")}>
       <span className="review-primary-bar__copy">
-        <strong>{tr(safeCount === 1 ? "review.readyOne" : "review.readyMany", {count: safeCount})}</strong>
+        <strong>{file ? tr("review.safeScope") :
+          tr(bankCount + csvCount === 1 ? "review.readyOne" : "review.readyMany", {count: bankCount + csvCount})}</strong>
+        <span>{breakdown}</span>
       </span>
-      <Button variant="primary" className="review-primary-bar__action" disabled={busy} aria-busy={busy || undefined} onClick={() => show("safe")}>
-        <CheckCheck aria-hidden="true" />{tr("common.confirm")}
+      <Button variant="primary" className="review-primary-bar__action" disabled={busy} aria-busy={busy || undefined}
+        aria-haspopup="dialog" aria-expanded={sheet === "safe"}
+        onClick={(event) => {event.currentTarget.focus({preventScroll: true}); show("safe");}}>
+        {tr(mixed ? "review.bySource" : "review.reviewBatch")}<ChevronRight aria-hidden="true" />
       </Button>
     </div>}
     {sheet === "menu" && <ActionSheet title={tr("nav.review")} onClose={close}>
@@ -100,11 +112,12 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
         <Button disabled={csv.batchBusy} onClick={() => show("upload")}><FileUp aria-hidden="true" />{tr("nav.importCsv")}</Button>
         <Button onClick={() => show("batches")}><Files aria-hidden="true" />{tr("review.csvBatches")}</Button>
         <Button onClick={() => show("sync")}><RefreshCw aria-hidden="true" />{tr("review.syncBank")}</Button>
-        {canSelect && <Button onClick={() => show("safe")}><CheckCheck aria-hidden="true" />{tr("review.confirmReady")}</Button>}
+        {canReview && <Button onClick={() => show("safe")}><CheckCheck aria-hidden="true" />{tr("review.confirmReady")}</Button>}
         {host && <Button onClick={() => later(host.openCommandPalette)}><Search aria-hidden="true" />{tr("common.search")}</Button>}
       </div>
     </ActionSheet>}
     {sheet === "actions" && count > 0 && <ActionSheet title={tr("review.selectionActions")} onClose={close}>
+      {review.error && <p role="alert" className="message error">{review.error}</p>}
       {visibleQueues.filter((queue) => queue.selected.size).map((queue) =>
         <section className="review-batch-actions" key={queue.source} aria-label={sources[queue.source]}>
           <strong>{sources[queue.source]} · {queue.selected.size}</strong>
@@ -112,12 +125,16 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
           <ActionError queue={queue} />
         </section>)}
     </ActionSheet>}
-    {sheet === "safe" && <ActionSheet title={tr("review.confirmReady")} onClose={close}>
-      {visibleQueues.filter((queue) => queue.selectable.size).map((queue) =>
-        <section className="review-batch-actions" key={queue.source}>
-          <strong>{queue.source === "bank" ? tr("review.bank") : review.rows?.batch.filename}</strong>
-          <p>{tr("review.onlyNoWarnings")}</p>
-          <SafeReviewAction queue={queue} />
+    {sheet === "safe" && <ActionSheet className="review-batch-sheet" title={tr("review.confirmReady")} onClose={close}>
+      {mixed && <p className="review-batch-note" tabIndex={-1} data-initial-focus>{tr("review.separateSources")}</p>}
+      {review.error && <p role="alert" className="message error">{review.error}</p>}
+      {ready.map((queue) =>
+        <section className="review-batch-actions review-safe-actions" key={queue.source} aria-label={sources[queue.source]}>
+          <strong>{queue === bank ? tr("review.bank") : review.rows?.batch.filename}</strong>
+          {queue === csv && file ? <>
+            <p>{tr("review.wholeFile")}</p>
+            <WholeFileAction key={file.id} queue={queue} batchId={file.id} />
+          </> : <SafeReviewAction queue={queue} />}
           <ActionError queue={queue} />
         </section>)}
     </ActionSheet>}
@@ -127,6 +144,6 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
 function ActionError({queue}: {queue: ReviewQueue}) {
   const {review} = queue;
   const feedback = queue.source === "bank" ? review.bankActionFeedback : review.csvActionFeedback;
-  const error = feedback?.kind === "error" ? feedback.message : review.error;
+  const error = feedback?.kind === "error" ? feedback.message : null;
   return error ? <p role="alert" className="message error">{error}</p> : null;
 }

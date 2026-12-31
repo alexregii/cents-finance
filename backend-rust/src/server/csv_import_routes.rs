@@ -33,9 +33,8 @@ pub(super) const ROUTES: &[Route] = &[
         "/api/imports/{pk}/",
         &[
             ("GET", READ, |input| {
-                handle_batch(input, |db, id| {
-                    csv::batch_json(db, id).map(|batch| json!({"batch":batch}))
-                })
+                let review = super::http::prefers(input.request, r#"include="review""#);
+                handle_batch(input, |db, id| csv::batch_detail(db, id, review))
             }),
             ("DELETE", WRITE, |input| {
                 handle_batch(input, csv::delete_batch)
@@ -46,7 +45,20 @@ pub(super) const ROUTES: &[Route] = &[
     api(
         "/api/imports/{pk}/confirm/",
         &[("POST", WRITE, |input| {
-            handle_batch(input, csv::confirm_safe_batch)
+            let body = input.body;
+            handle_batch(input, |db, id| {
+                let fields =
+                    backend_rust::json_body::object_or_empty(body).map_err(Error::Invalid)?;
+                let expected = fields
+                    .get("expected_count")
+                    .map(|count| {
+                        count
+                            .as_u64()
+                            .ok_or_else(|| Error::Invalid("Número de filas no válido.".into()))
+                    })
+                    .transpose()?;
+                csv::confirm_safe_batch(db, id, expected)
+            })
         })],
     ),
     api("/api/imports/{pk}/bulk/", &[("POST", WRITE, handle_bulk)]),

@@ -1,5 +1,5 @@
 import type {Page} from "playwright/test";
-import {expect, expectStableVerticalPosition, openApp, appStep, test} from "./helpers";
+import {apiContext, expect, expectStableVerticalPosition, openApp, appStep, test} from "./helpers";
 import {expectBusyButtonFocused} from "./dialog-helpers";
 
 const mobile = {label: "móvil", width: 390, height: 700};
@@ -42,6 +42,51 @@ function addReviewMotion(
 }
 
 const reviewMenu = (page: Page) => page.getByRole("button", {name: "Más opciones de revisión"});
+
+test("Revisión confirma el CSV completo por origen y detecta un cambio en otra página", async ({page}, testInfo) => {
+  testInfo.setTimeout(60_000);
+  await page.setViewportSize(testInfo.project.name === "webkit" ? mobile : desktop);
+  await openApp(page, "/?tab=review");
+  const {headers} = await apiContext(page);
+  const catalog = await (await page.request.get("/api/imports/")).json();
+  const rows = Array.from({length: 104}, (_, i) => `2026-03-01,Apunte ${i + 1},-12.65,Supermercado,`);
+  rows.push(rows[1]); // Both ends of the duplicate span pages.
+  const uploaded = await page.request.post("/api/imports/upload/", {headers, multipart: {
+    account: String(catalog.accounts[0].id),
+    profile: String(catalog.profiles.find((profile: {name: string}) => profile.name === "CSV E2E").id),
+    file: {name: "dos-paginas.csv", mimeType: "text/csv", buffer: Buffer.from(["date,description,amount,category,subcategory", ...rows].join("\n"))},
+  }});
+  expect(uploaded.ok()).toBe(true);
+  const {batch} = await uploaded.json();
+  const path = `/api/imports/${batch.id}/`;
+  await page.reload();
+  const trigger = page.getByRole("button", {name: "Ver por origen"});
+  await expect(page.getByText("dos-paginas.csv", {exact: false}).first()).toBeVisible();
+  await trigger.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", {name: "Importar 1 del banco"})).toBeVisible();
+  const confirm = dialog.getByRole("button", {name: "Importar 103 del CSV"});
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expect(confirm).toBeVisible();
+  const otherPage = await (await page.request.get(path + "rows/?page=2")).json();
+  const skip = await page.request.post(`/api/import-rows/${otherPage.results[0].id}/skip/`, {headers, data: {}});
+  expect(skip.ok()).toBe(true);
+  await confirm.click();
+  await expect(page.getByRole("alert")).toContainText("Ha cambiado el número de filas");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".review-page [data-review-item]")).toHaveCount(102);
+  expect((await (await page.request.get(path)).json()).batch.pending_count).toBe(104);
+  await trigger.click();
+  const response = page.waitForResponse(r => r.url().endsWith(path + "confirm/"));
+  await dialog.getByRole("button", {name: "Importar 102 del CSV"}).click();
+  expect((await (await response).json()).imported).toBe(102);
+  await expect(page.locator('[data-review-item^="csv:"]')).toHaveCount(2);
+  await expect(page.locator('[data-review-item^="bank:"]')).toHaveCount(2);
+  expect((await (await page.request.get(path)).json()).batch.pending_count).toBe(2);
+});
 
 test("Revisión no presenta una lectura fallida como terminada y recupera el foco al reintentar", async ({page}) => {
   const unavailable = (url: URL) => url.pathname === "/api/bank-review/" || /^\/api\/imports\/\d+\//.test(url.pathname);
@@ -920,7 +965,7 @@ addReviewMotion("Importar filas sin avisos conserva feedback y foco en", "@webki
     await expect(row).toBeVisible();
     rowId = Number((await row.getAttribute("data-review-item"))!.split(":")[1]);
     await reviewAction(page, "Confirmar movimientos sin avisos");
-    const confirm = page.getByRole("button", {name: "Importar filas sin avisos"});
+    const confirm = page.getByRole("button", {name: "Importar 1 del CSV"});
     await confirm.scrollIntoViewIfNeeded();
     await confirm.focus();
     await expectStableVerticalPosition(row);

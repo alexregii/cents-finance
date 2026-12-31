@@ -483,11 +483,32 @@ fn require_batch(db: &Connection, batch_id: i64) -> Result<(), Error> {
     .ok_or_else(|| Error::Missing("Lote no encontrado.".into()))
 }
 
-pub fn confirm_safe_batch(connection: &mut Connection, batch_id: i64) -> Result<Value, Error> {
+// Only the confirmation sheet needs a full-file scan. Keep ordinary page reads bounded.
+pub fn batch_detail(db: &Connection, batch_id: i64, review: bool) -> Result<Value, Error> {
+    let _snapshot = read_snapshot(db)?;
+    let mut detail = json!({"batch":batch_json(db, batch_id)?});
+    if review {
+        let ids = safe_row_ids(db, batch_id, &mut ReviewDuplicates::default())?;
+        detail["safe_count"] = ids.len().into();
+    }
+    Ok(detail)
+}
+
+pub fn confirm_safe_batch(
+    connection: &mut Connection,
+    batch_id: i64,
+    expected_count: Option<u64>,
+) -> Result<Value, Error> {
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     require_batch(&tx, batch_id)?;
     let mut duplicates = ReviewDuplicates::default();
     let removed = safe_row_ids(&tx, batch_id, &mut duplicates)?;
+    if expected_count.is_some_and(|expected| expected != removed.len() as u64) {
+        return Err(Error::Conflict(
+            "Ha cambiado el número de filas sin avisos. Actualiza la revisión antes de importar."
+                .into(),
+        ));
+    }
     for &id in &removed {
         let row = load_row(&tx, id)?.ok_or_else(|| Error::Invalid("Fila no encontrada.".into()))?;
         confirm_one(&tx, &row, false, &mut duplicates)?;

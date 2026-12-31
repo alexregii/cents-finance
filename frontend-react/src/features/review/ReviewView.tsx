@@ -208,7 +208,7 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
         focusTargetId="review-workspace" onApply={async (group, selected) => {
           if (group.source === "csv" && group.batchId !== query?.batchId) return false;
           const queue = group.source === "csv" ? csv : bank;
-          return queue.submit("confirm", selected.map((row) => row.sourceId), String(group.rule.category.id));
+          return queue.submit("confirm", selected.map((row) => row.sourceId), {category: String(group.rule.category.id)});
         }} />}
       {loading && !pendingRows.length && <LoadingPanel label={t("review.loading")} />}
       {waitingForPage && <small role="status">{t("review.loadingPage", {page: query?.page ?? 1})}</small>}

@@ -5,6 +5,46 @@ use backend_rust::transaction_services::reopen_imported_transaction;
 use serde_json::json;
 
 #[test]
+fn csv_preview_counts_the_entire_batch_and_rechecks_before_writing() {
+    let (_dir, mut db) = csv_ledger();
+    db.execute_batch(
+        "WITH RECURSIVE n(i) AS (VALUES(5) UNION ALL SELECT i+1 FROM n WHERE i<202)
+         INSERT INTO ledger_importrow
+             (id,row_number,date,description,amount,kind,fingerprint,possible_duplicate,status,batch_id)
+         SELECT i,i,'2026-03-04','Compra '||i,1,'expense','fp'||i,i=5,'pending',1 FROM n;
+         UPDATE ledger_importrow SET fingerprint='a' WHERE id=202;",
+    ).unwrap();
+    let first = csv::rows(&db, 1, "pending", 1, true).unwrap();
+    assert_eq!(first["num_pages"], 3);
+    assert!(
+        csv::batch_detail(&db, 1, false)
+            .unwrap()
+            .get("safe_count")
+            .is_none()
+    );
+    let preview = csv::batch_detail(&db, 1, true).unwrap();
+    assert_eq!(preview["batch"]["pending_count"], 201);
+    assert_eq!(preview["safe_count"], 198); // One stored warning and a pair across pages.
+    db.execute_batch("UPDATE ledger_importrow SET status='skipped' WHERE id=201;")
+        .unwrap();
+    assert!(matches!(
+        csv::confirm_safe_batch(&mut db, 1, Some(198)),
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 0);
+    let latest = csv::batch_detail(&db, 1, true).unwrap();
+    assert_eq!(latest["safe_count"], 197);
+    let result = csv::confirm_safe_batch(&mut db, 1, Some(197)).unwrap();
+    assert_eq!(result["imported"], 197);
+    assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 197);
+    assert_eq!(
+        csv::batch_detail(&db, 1, true).unwrap()["batch"]["pending_count"],
+        3
+    );
+    assert_eq!(csv::batch_detail(&db, 2, true).unwrap()["safe_count"], 1);
+}
+
+#[test]
 fn reopened_split_keeps_optional_categories_and_verified_edits() {
     let (_dir, mut db) = csv_ledger();
     db.execute_batch("UPDATE ledger_importrow SET amount=10 WHERE id=1")
@@ -76,14 +116,14 @@ fn inactive_categories_require_a_historical_link() {
         ));
     }
     assert!(matches!(
-        csv::confirm_safe_batch(&mut db, 2),
+        csv::confirm_safe_batch(&mut db, 2, None),
         Err(Error::Invalid(_))
     ));
     assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 0);
     db.execute_batch("UPDATE ledger_category SET active=1")
         .unwrap();
     assert_eq!(
-        csv::confirm_safe_batch(&mut db, 2).unwrap()["removed"],
+        csv::confirm_safe_batch(&mut db, 2, None).unwrap()["removed"],
         json!([4])
     );
     db.execute_batch("UPDATE ledger_category SET active=0")
@@ -169,7 +209,7 @@ fn completed_history_limit_keeps_older_pending_batches_and_direct_reads() {
 fn missing_batches_are_distinct_from_retries_and_foreign_row_ids() {
     let (_dir, mut db) = csv_ledger();
     csv::delete_batch(&mut db, 2).unwrap();
-    csv::confirm_safe_batch(&mut db, 1).unwrap();
+    csv::confirm_safe_batch(&mut db, 1, None).unwrap();
     for action in ["confirm", "import_safe"] {
         let input = json!({"action":action,"rows":[1,4]});
         let payload = input.as_object().unwrap();

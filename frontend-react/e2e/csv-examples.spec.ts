@@ -50,7 +50,7 @@ async function confirmBatch(page: Page, text: Labels, batchId: number, count: nu
   await page.getByRole("button", {name: text["review.confirmReady"]}).click();
   const imported = page.waitForResponse(response => response.url().endsWith("/api/imports/" + batchId + "/confirm/"));
   const refreshed = pendingAfterWrite(page, batchId, count - expected);
-  await page.getByRole("button", {name: text["review.confirmSafeBatch"]}).click();
+  await page.getByRole("button", {name: text["review.confirmSafeBatch"].replace("{count}", String(expected))}).click();
   expect((await (await imported).json()).imported).toBe(expected);
   await refreshed;
 }
