@@ -4,16 +4,17 @@ import {useI18n} from "../../shared/i18n/catalog";
 import type {PreparedReview, ReviewDraft} from "./adapters/reviewAdapterTypes";
 import type {ReviewEditorOptions} from "./adapters/reviewEditorAdapter";
 
-export function ReviewDetails({prepared, disabled, refundCandidates, edit}: {
+export function ReviewDetails({prepared, disabled, creatingCategory, refundCandidates, edit}: {
   prepared: PreparedReview;
   disabled: boolean;
+  creatingCategory: boolean;
   refundCandidates: ReviewEditorOptions["refundCandidates"];
   edit: (patch: Partial<ReviewDraft>) => void;
 }) {
   const {t} = useI18n();
   const {capabilities, suggestion, draft} = prepared;
   if (!prepared.preservedRefundDescription && !prepared.preservedAllocationLabels?.length && !suggestion?.reason
-    && !capabilities.canChooseRefund && !capabilities.canRememberCategory && !capabilities.canPersistStandaloneEdit) return null;
+    && !capabilities.canChooseRefund && !creatingCategory) return null;
   return <div className="prepared-review-details">
     {prepared.preservedRefundDescription ? <p className="prepared-review-suggestion">
       <strong>{t("review.linkedRefund")}</strong> {t("review.associatedExpense", {desc: prepared.preservedRefundDescription})}
@@ -29,11 +30,7 @@ export function ReviewDetails({prepared, disabled, refundCandidates, edit}: {
         {refundCandidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{formatDate(candidate.date)} · {candidate.description}</option>)}
       </Select>
     </FormField> : null}
-    {capabilities.canRememberCategory ? <label className="check-row compact-check-row">
-      <input type="checkbox" disabled={disabled} checked={draft.remember_category} onChange={(event) => edit({remember_category: event.target.checked})} />
-      {t("review.rememberCategory")}
-    </label> : null}
-    {capabilities.canPersistStandaloneEdit ? <div className="entry-form compact-entry-form review-new-category">
+    {creatingCategory ? <div className="entry-form compact-entry-form review-new-category">
       <FormField label={t("review.newCategory")}>
         <Input type="text" value={draft.new_category} onChange={(event) => edit({new_category: event.target.value})} placeholder={t("review.newCategoryPlaceholder")} disabled={disabled} />
       </FormField>

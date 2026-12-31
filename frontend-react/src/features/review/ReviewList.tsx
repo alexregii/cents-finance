@@ -1,4 +1,6 @@
-import {memo, useId, useLayoutEffect, useMemo, useState} from "react";
+import {memo, useId, useLayoutEffect, useMemo, useState, type ReactNode} from "react";
+import {AnimatePresence, motion, useIsPresent, useReducedMotion} from "motion/react";
+import {motionEase} from "../../shared/lib/motion";
 import {displayEuro, formatDate} from "../../format";
 import {prepareRuleForMovement} from "../../shared/lib/categoryRuleDraftHandoff";
 import {movementIllustration} from "../../shared/adapters/movementIllustration";
@@ -62,7 +64,7 @@ export function ReviewList({bank, csv, warningsOnly, transfer, emptyText, onRule
   </div>;
 }
 
-const ReviewIdentity = memo(function ReviewIdentity({prepared, privateAmounts}: {prepared: PreparedReview; privateAmounts: boolean}) {
+const ReviewIdentity = memo(function ReviewIdentity({prepared, privateAmounts, expanded}: {prepared: PreparedReview; privateAmounts: boolean; expanded: boolean}) {
   const {t} = useI18n();
   const {item, source} = prepared;
   const transfer = prepared.attentionIssues.some(({code}) => code === "possible-transfer");
@@ -75,7 +77,7 @@ const ReviewIdentity = memo(function ReviewIdentity({prepared, privateAmounts}: 
     <span className="review-origin">
       <small data-review-inline-field="account">{t(source === "csv" ? "review.csv" : "review.bank")} · {item.account?.name || t("review.noAccount")}
       {prepared.history === "reopened" && ` · ${t("review.reopened")}`}</small>
-      <time data-review-inline-field="date" dateTime={item.date} title={formatDate(item.date)}>{shortDate(item.date)}</time>
+      <time data-review-inline-field="date" dateTime={item.date} title={formatDate(item.date)}>{expanded ? formatDate(item.date) : shortDate(item.date)}</time>
     </span>
   </>;
 });
@@ -129,6 +131,24 @@ function RuleSuggestion({rule, onAccept, onIgnore}: {
   </div>;
 }
 
+function ReviewExpansion({children, comparisonId}: {children: ReactNode; comparisonId?: string}) {
+  const present = useIsPresent();
+  const reduced = useReducedMotion();
+  const collapsed = {height: 0, opacity: 0.35};
+  function revealComparison() {
+    if (comparisonId && present) document.getElementById(comparisonId)?.closest("[data-review-item]")?.scrollIntoView?.({block: "nearest"});
+  }
+  useLayoutEffect(() => {
+    if (reduced) revealComparison();
+  }, [comparisonId, reduced]);
+  return <motion.div className="review-card-reveal" inert={!present} aria-hidden={!present || undefined}
+    initial={reduced ? false : collapsed} animate={{height: "auto", opacity: 1}}
+    exit={{...collapsed, transition: {duration: reduced ? 0 : 0.15, ease: motionEase}}}
+    transition={{duration: reduced ? 0 : 0.2, ease: motionEase}}
+    onAnimationComplete={reduced ? undefined : revealComparison}
+  >{children}</motion.div>;
+}
+
 function PreparedReviewCard({prepared, queue, transfer, onRuleEditor, onAccept, ignoredVersion, onIgnore}: {
   prepared: PreparedReview;
   queue: ReviewQueue;
@@ -149,18 +169,21 @@ function PreparedReviewCard({prepared, queue, transfer, onRuleEditor, onAccept, 
   const editable = !selectionMode && prepared.capabilities.editableFields.includes("category");
   const [choosing, setChoosing] = useState(false);
   if (choosing && !editable) setChoosing(false);
-  const rule = onAccept && editable && !editingDisabled && transfer?.id !== id &&
-    prepared.ruleSuggestion && review.canSuggest(prepared.source, id) ? prepared.ruleSuggestion : undefined;
-  const ignored = rule?.review_version === ignoredVersion;
   const edit = (patch: Partial<ReviewDraft>) => review.editDraft(prepared, patch);
   const [panel, setPanel] = useState<"comparison" | "details" | null>(null);
   const open = panel !== null;
   const comparing = panel === "comparison";
+  const [showNewCategory, setShowNewCategory] = useState(false);
+  const categoryDraft = prepared.draft.new_category || prepared.draft.new_subcategory;
+  const creatingCategory = panel === "details" && prepared.capabilities.canPersistStandaloneEdit &&
+    (showNewCategory || Boolean(categoryDraft));
+  // Once submitted, only a failed save or a newer draft should keep the form open.
+  if (showNewCategory && (!open || queue.actions.has(id))) setShowNewCategory(false);
+  const rule = onAccept && !creatingCategory && editable && !editingDisabled && transfer?.id !== id &&
+    prepared.ruleSuggestion && review.canSuggest(prepared.source, id) ? prepared.ruleSuggestion : undefined;
+  const ignored = rule?.review_version === ignoredVersion;
   const detailsId = useId();
   if (selectionMode && open) setPanel(null);
-  useLayoutEffect(() => {
-    if (comparing) document.getElementById(detailsId)?.closest("[data-review-item]")?.scrollIntoView?.({block: "nearest"});
-  }, [comparing, detailsId]);
   const closePanel = () => {
     if (transfer?.id === id) transfer.close(id);
     setPanel(null);
@@ -192,7 +215,7 @@ function PreparedReviewCard({prepared, queue, transfer, onRuleEditor, onAccept, 
     onRuleEditor(new URLSearchParams("focus=new-rule"));
   };
   const actionProps = {prepared, queue, transfer, open, detailsId, onToggle};
-  const identity = <ReviewIdentity prepared={prepared} privateAmounts={privateAmounts} />;
+  const identity = <ReviewIdentity prepared={prepared} privateAmounts={privateAmounts} expanded={panel === "details"} />;
   const incorporated = prepared.decision !== "pending";
   return <ReviewTransactionCard
     item={item} selectionMode={selectionMode} selected={canSelect && selected}
@@ -210,12 +233,16 @@ function PreparedReviewCard({prepared, queue, transfer, onRuleEditor, onAccept, 
               if (panel === "details") closePanel();
               else setPanel("details");
             }}>{identity}</button>}
-        <div className="review-category" data-review-inline-field="category">
+        {!creatingCategory && <div className="review-category" data-review-inline-field="category">
+          {categoryDraft && editable ?
+            <Button className="review-category-choice" disabled={editingDisabled} onClick={() => setPanel("details")}>
+              {t("review.newCategory")} · {categoryDraft}
+            </Button> :
           <ReviewCategory prepared={prepared} disabled={editingDisabled} editable={editable}
             choosing={choosing} setChoosing={setChoosing} suggested={Boolean(rule && !ignored)}
-            categoriesByKind={editor.categoriesByKind} onCategoryChange={(category) => edit({category})} />
-        </div>
-        <div className="review-decision">
+            categoriesByKind={editor.categoriesByKind} onCategoryChange={(category) => edit({category})} />}
+        </div>}
+        {!creatingCategory && <div className="review-decision">
           {incorporated ? <span>{t("review.incorporated")}</span> : selectionMode ? canSelect ?
             <label className="prepared-review-select">
               <input type="checkbox" aria-label={t("tx.selectItem", {description: item.description})}
@@ -223,7 +250,7 @@ function PreparedReviewCard({prepared, queue, transfer, onRuleEditor, onAccept, 
                 checked={selected} disabled={disabled} onChange={(event) => queue.select(id, event.target.checked)} />
             </label> : <span>{t("review.individualReview")}</span> :
             <ReviewActions {...actionProps} />}
-        </div>
+        </div>}
       </div>
       {rule && onAccept && !choosing && (ignored ?
         <span className="review-suggestion-ignored" role="status">{t("review.suggestion.ignored")}</span> :
@@ -232,23 +259,37 @@ function PreparedReviewCard({prepared, queue, transfer, onRuleEditor, onAccept, 
       {prepared.blockingIssues.map(({code, message}) => code === "category-missing"
         ? <span className="sr-only" key={code}>{t("review.chooseCategoryBlocker")}</span>
         : <span className="review-blocker" key={code} role="alert">{message}</span>)}
-      {open && <section id={detailsId} className="review-card-expanded" aria-label={t(comparing ? "review.comparisonOf" : "review.moreDetailsOf", {name: item.description})}>
-        <ReviewComparison prepared={prepared} queue={queue} />
-        {!comparing && <>
-          <small className="prepared-review-origin">{formatDate(item.date)} · {t(item.kind === "expense" ? "review.expense" : "review.income")} · {item.sourceLabel}</small>
-          <ReviewChanges changes={prepared.changes} privateAmounts={privateAmounts} />
-          <ReviewDetails prepared={prepared} disabled={editingDisabled} refundCandidates={editor.refundCandidates} edit={edit} />
-          {!incorporated && prepared.capabilities.canEditDraft && prepared.draft.category && canReviewRule &&
-            !prepared.draft.new_category && !prepared.draft.new_subcategory &&
-            <TextButton className="review-new-rule" disabled={editingDisabled} onClick={reviewRule}>
-              {t(!existing ? "tx.createRuleButton" : existing.account_id === null
-                ? "review.suggestion.editAll" : "review.suggestion.editOne")}
-            </TextButton>}
-          {handoffError && <p role="alert">{t("review.createRuleError")}</p>}
-        </>}
-        {!incorporated && <ReviewActions {...actionProps} secondary comparing={comparing} />}
-        {transfer?.id === id && transfer.panel}
-      </section>}
+      <AnimatePresence initial={false}>
+        {open && <ReviewExpansion key="details" comparisonId={comparing ? detailsId : undefined}>
+          <section id={detailsId} className="review-card-expanded" aria-label={t(comparing ? "review.comparisonOf" : "review.moreDetailsOf", {name: item.description})}>
+            <ReviewComparison prepared={prepared} queue={queue} />
+            {!comparing && <>
+              {(incorporated || prepared.source === "csv" || item.sourceLabel !== item.account?.name) &&
+                <small className="prepared-review-origin">{t(item.kind === "expense" ? "review.expense" : "review.income")} · {item.sourceLabel}</small>}
+              <ReviewChanges changes={prepared.changes} privateAmounts={privateAmounts} />
+              <ReviewDetails prepared={prepared} disabled={editingDisabled} creatingCategory={creatingCategory}
+                refundCandidates={editor.refundCandidates} edit={edit} />
+              {handoffError && <p role="alert">{t("review.createRuleError")}</p>}
+            </>}
+            {!incorporated && <ReviewActions {...actionProps} secondary comparing={comparing} creatingCategory={creatingCategory}>
+              {!comparing && (creatingCategory ?
+                <Button variant="secondary" disabled={editingDisabled} onClick={() => {
+                  setShowNewCategory(false);
+                  edit({new_category: "", new_subcategory: ""});
+                }}>{t("common.cancel")}</Button> : <>
+                  {prepared.capabilities.canEditDraft && prepared.draft.category && canReviewRule &&
+                    <Button variant="secondary" disabled={editingDisabled} onClick={reviewRule}
+                      aria-label={existing ? t(existing.account_id === null ? "review.suggestion.editAll" : "review.suggestion.editOne") : undefined}>
+                      {t(existing ? "review.reviewRule" : "review.createRule")}
+                    </Button>}
+                  {prepared.capabilities.canPersistStandaloneEdit &&
+                    <Button variant="secondary" disabled={editingDisabled || queue.actions.has(id)} onClick={() => setShowNewCategory(true)}>{t("review.newCategory")}</Button>}
+                </>)}
+            </ReviewActions>}
+            {transfer?.id === id && transfer.panel}
+          </section>
+        </ReviewExpansion>}
+      </AnimatePresence>
     </>}
   />;
 }

@@ -111,9 +111,6 @@ export function prepareReview(origin: ReviewEditorSource, initial: ReviewDraft, 
       canPersistStandaloneEdit: Boolean(actions.category),
       select: pending && (row.review?.can_select ?? (source === "csv" || !preservesSplit)),
       canChooseRefund: source === "bank" && editable && (row.review?.can_choose_refund ?? draft.kind === "income"),
-      // Corrections to a proposal use the account-scoped rule editor. Keep an existing opt-in visible.
-      canRememberCategory: source === "bank" && editable && Boolean(fields.category) &&
-        (!row.category_suggestion || draft.remember_category),
     },
   };
 }

@@ -17,7 +17,6 @@ export type ReviewAdapterSource = "bank" | "csv";
 
 /** Estado editable de la feature; nunca muta la fila raw ni contiene React. */
 export type ReviewDraft = Readonly<Required<TransactionEditorInput> & {
-  remember_category: boolean;
   new_category: string;
   new_subcategory: string;
 }>;
@@ -28,7 +27,6 @@ export type ReviewCapabilities = Readonly<{
   canPersistStandaloneEdit: boolean;
   select: boolean;
   canChooseRefund: boolean;
-  canRememberCategory: boolean;
 }>;
 
 export type ReviewSuggestion = Readonly<{

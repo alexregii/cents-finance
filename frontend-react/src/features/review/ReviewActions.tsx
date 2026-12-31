@@ -30,7 +30,7 @@ export function ReviewSelectionActions({queue}: {queue: ReviewQueue}) {
 
 export type TransferLink = {id: number | null; show: (id: number) => void; close: (id: number) => void; panel: ReactNode};
 
-export function ReviewActions({prepared, queue, transfer, detailsId, open, onToggle, secondary = false, comparing = false}: {
+export function ReviewActions({prepared, queue, transfer, detailsId, open, onToggle, secondary = false, comparing = false, creatingCategory = false, children}: {
   prepared: PreparedReview;
   queue: ReviewQueue;
   transfer?: TransferLink;
@@ -39,6 +39,8 @@ export function ReviewActions({prepared, queue, transfer, detailsId, open, onTog
   onToggle: () => void;
   secondary?: boolean;
   comparing?: boolean;
+  creatingCategory?: boolean;
+  children?: ReactNode;
 }) {
   const {t} = useI18n();
   const {sourceId: id, actions, attentionIssues, preservedAllocationLabels} = prepared;
@@ -64,18 +66,21 @@ export function ReviewActions({prepared, queue, transfer, detailsId, open, onTog
   }
 
   if (secondary) return <div className="review-secondary-actions">
+    {children}
     {!comparing && link && <Button id={`bank-transfer-open-${id}`} data-bank-transfer-open
       variant={suggested ? "primary" : "secondary"} aria-expanded={linking}
       aria-controls={linking ? `bank-transfer-link-panel-${id}` : undefined}
       aria-disabled={disabled} onClick={() => !disabled && (linking ? link.close(id) : link.show(id))}>
       {t(linking ? "review.closeTransfer" : "review.linkTransfer")}
     </Button>}
-    {skip && !comparisonPending && <Button variant={duplicate ? "primary" : "secondary"} aria-disabled={disabled} aria-busy={busy || undefined}
+    {!creatingCategory && skip && !comparisonPending && <Button variant={duplicate ? "primary" : "secondary"} aria-disabled={disabled} aria-busy={busy || undefined}
       onClick={(event) => run(skip, event.currentTarget)}>{t(duplicate ? "review.skipThisRow" : "review.skip")}</Button>}
-    {force && !queue.comparisonsStale && <Button aria-disabled={disabled} aria-busy={busy || undefined}
+    {!creatingCategory && force && !queue.comparisonsStale && <Button aria-disabled={disabled} aria-busy={busy || undefined}
       onClick={(event) => run(force, event.currentTarget)}>{t("review.anyway", {label})}</Button>}
-    {!comparing && category && !needsChoice && <Button variant="secondary" aria-disabled={disabled} aria-busy={busy || undefined}
-      onClick={(event) => run(category, event.currentTarget)}>{t("review.saveCategory")}</Button>}
+    {!comparing && category && !needsChoice && (creatingCategory || prepared.draftIsDirty) &&
+      <Button variant={creatingCategory ? "primary" : "secondary"} disabled={creatingCategory && !prepared.draft.new_category.trim()}
+        aria-disabled={disabled} aria-busy={busy || undefined}
+        onClick={(event) => run(category, event.currentTarget)}>{t("review.saveCategory")}</Button>}
   </div>;
 
   if (attentionIssues.length) return <Button className="review-warning" data-review-decision-action
@@ -89,8 +94,8 @@ export function ReviewActions({prepared, queue, transfer, detailsId, open, onTog
 
   if (!confirm && !needsChoice && prepared.blockingIssues.some(({code}) => code !== "category-missing")) return null;
   return <Button variant="primary" data-review-decision-action className="review-confirm"
-    disabled={!confirm} aria-disabled={disabled} aria-busy={busy || undefined}
+    aria-label={label} disabled={!confirm} aria-disabled={disabled} aria-busy={busy || undefined}
     onClick={(event) => confirm && run(confirm, event.currentTarget)}>
-    <Check aria-hidden="true" /> {label}
+    <Check aria-hidden="true" /> {prepared.history === "new" ? t("common.import") : label}
   </Button>;
 }

@@ -1988,14 +1988,15 @@ describe("AutomationsView", () => {
     const description = await screen.findByLabelText("Texto a reconocer");
     expect(description).toHaveFocus();
     expect(screen.getByLabelText("Coincidencia")).toBeVisible();
-    expect(screen.getByLabelText("Cuenta (opcional)")).toHaveDisplayValue("Cualquier cuenta");
+    expect(screen.getByLabelText("Aplicar en")).toHaveDisplayValue("Todas las cuentas");
     expect(screen.getByLabelText("Importe mínimo")).toBeInTheDocument();
     expect(screen.getByLabelText("Importe máximo")).toBeInTheDocument();
 
     resetAutomationsScenario("/?tab=automations&focus=rules");
     render(<AutomationsView categories={[category]} accounts={[account]} />);
     expect(await screen.findByRole("region", {name: "Reglas"})).toHaveFocus();
-    expect(await screen.findByText("Supermercado → Comida")).toBeInTheDocument();
+    const ruleLabel = await screen.findByText("Supermercado → Comida");
+    expect(ruleLabel.closest(".list-card")).toHaveTextContent("Todas las cuentas");
 
     resetAutomationsScenario("/?tab=automations&rule=3");
     render(<AutomationsView categories={[category]} accounts={[account]} />);
@@ -2059,7 +2060,7 @@ describe("AutomationsView", () => {
     expect(screen.getByLabelText("Coincidencia")).toBeVisible();
     fireEvent.change(screen.getByLabelText("Coincidencia"), {target: {value: "starts_with"}});
     fireEvent.change(screen.getByLabelText("Categoría"), {target: {value: "2"}});
-    fireEvent.change(screen.getByLabelText("Cuenta (opcional)"), {target: {value: "1"}});
+    fireEvent.change(screen.getByLabelText("Aplicar en"), {target: {value: "1"}});
     fireEvent.change(screen.getByLabelText("Importe mínimo"), {target: {value: "12.34"}});
     fireEvent.change(screen.getByLabelText("Importe máximo"), {target: {value: "45.67"}});
     fireEvent.click(screen.getByLabelText("Regla activa"));
@@ -2075,8 +2076,10 @@ describe("AutomationsView", () => {
       active: false,
     })));
     const ruleRow = await screen.findByText("Compra local → Comida");
+    expect(ruleRow.closest(".list-card")).toHaveTextContent("Cuenta diaria");
+    expect(ruleRow.closest(".list-card")).not.toHaveTextContent("Todas las cuentas");
     fireEvent.click(within(ruleRow.closest(".list-card")!).getByRole("button", {name: "Editar"}));
-    expect(screen.getByLabelText("Cuenta (opcional)")).toHaveDisplayValue("Cuenta diaria");
+    expect(screen.getByLabelText("Aplicar en")).toHaveDisplayValue("Cuenta diaria");
     fireEvent.change(screen.getByLabelText("Importe máximo"), {target: {value: "50"}});
     fireEvent.click(screen.getByRole("button", {name: "Guardar regla"}));
     await waitFor(() => expect(apiMock.updateCategoryRule).toHaveBeenCalledWith(3, expect.objectContaining({
@@ -2094,16 +2097,16 @@ describe("AutomationsView", () => {
     apiMock.updateCategoryRule.mockResolvedValueOnce({rule});
     render(<AutomationsView categories={[category]} accounts={listed ? [inactive, active] : [active]}
       routeKey="http://localhost/?rule=3" />);
-    const field = await screen.findByLabelText("Cuenta (opcional)");
+    const field = await screen.findByLabelText("Aplicar en");
     expect(field).toHaveDisplayValue("Inactiva · Cuenta diaria");
-    expect(field).toHaveAccessibleDescription(/Elige otra o selecciona «Cualquier cuenta»/);
+    expect(field).toHaveAccessibleDescription(/Elige otra o selecciona «Todas las cuentas»/);
     expect(within(field).getByRole("option", {name: active.name})).toBeEnabled();
     fireEvent.change(screen.getByLabelText("Texto a reconocer"), {target: {value: "Texto nuevo"}});
     expect(screen.getByRole("button", {name: "Guardar regla"})).toBeDisabled();
     fireEvent.submit(field.closest("form")!);
     expect(apiMock.updateCategoryRule).not.toHaveBeenCalled();
     fireEvent.change(field, {target: {value: ""}});
-    expect(field).toHaveDisplayValue("Cualquier cuenta");
+    expect(field).toHaveDisplayValue("Todas las cuentas");
     fireEvent.click(screen.getByRole("button", {name: "Guardar regla"}));
     await waitFor(() => expect(apiMock.updateCategoryRule).toHaveBeenCalledWith(rule.id,
       expect.objectContaining({description: "Texto nuevo", account: ""})));

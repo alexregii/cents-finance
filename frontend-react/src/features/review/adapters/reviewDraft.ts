@@ -20,7 +20,6 @@ export function reviewDraftFromEditorInput(input: TransactionEditorInput, patch:
     ...input,
     source_account: input.source_account ?? "",
     target_account: input.target_account ?? "",
-    remember_category: false,
     new_category: "",
     new_subcategory: "",
     ...patch,
@@ -49,7 +48,6 @@ export function reviewDraftEquals(left: ReviewDraft, right: ReviewDraft): boolea
     && left.refund_for === right.refund_for
     && left.notes === right.notes
     && left.tag_names === right.tag_names
-    && left.remember_category === right.remember_category
     && left.new_category === right.new_category
     && left.new_subcategory === right.new_subcategory;
 }
@@ -57,7 +55,7 @@ export function reviewDraftEquals(left: ReviewDraft, right: ReviewDraft): boolea
 /** Frontera pura editor/draft -> payload compatible con las mutaciones reales. */
 export function toBankConfirmMutation(draft: ReviewDraft): BankConfirmPayload {
   const identifier = (value: string): number | string => value === "" ? "" : /^\d+$/.test(value) ? Number(value) : value;
-  return {category: identifier(draft.category), refund_for: identifier(draft.refund_for), remember_category: draft.remember_category};
+  return {category: identifier(draft.category), refund_for: identifier(draft.refund_for), remember_category: false};
 }
 
 export function toCsvMutation(draft: ReviewDraft): CsvConfirmPayload {
