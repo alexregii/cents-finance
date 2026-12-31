@@ -167,14 +167,39 @@ describe("finance chart", () => {
     expect(container.querySelector(".svg-flow-highlight")).toBeInTheDocument();
 
     rerender(chart(true, "2026-02"));
-    const ticks = Array.from(container.querySelectorAll(".svg-flow-tick")).map((node) => node.textContent);
-    expect(ticks).toEqual(["••••", "••••", "••••"]);
+    expect(container.querySelector(".svg-flow-tick, .svg-flow-bar-income, .svg-flow-bar-expense, .svg-flow-net-dot, .svg-flow-net-line")).toBeNull();
+    expect(container.querySelectorAll(".svg-flow-date-mark")).toHaveLength(2);
+    expect(container.querySelectorAll(".svg-flow-unknown")).toHaveLength(1);
     expect(container.querySelector(".chart-inspector")).not.toHaveTextContent(/\d[\d.,\s]*€/u);
     expect(container.querySelector(".chart-inspector")).toHaveTextContent("••••");
 
     rerender(chart(true));
     expect(container.querySelector(".svg-flow-highlight")).toBeNull();
     expect(container.querySelector(".chart-inspector")).toBeNull();
+  });
+
+  it("keeps the same private timeline and keyboard targets for opposite results", () => {
+    const select = vi.fn();
+    const chart = (factor: number) => <MoneyAmountPrivacy value={true}>
+      <FinanceLineChart title="Flujo" points={points.map(point => ({
+        ...point, income: point.income * factor, netExpense: point.netExpense / factor, netResult: undefined,
+      }))} selectedDate="2025-12" onSelectPoint={select} />
+    </MoneyAmountPrivacy>;
+    const {container, rerender} = render(chart(100));
+    const layer = screen.getByRole("img", {name: /Importes y evolución ocultos/});
+    layer.focus();
+    const first = container.innerHTML;
+    rerender(chart(0.01));
+    expect(container.innerHTML).toBe(first);
+    expect(layer).toHaveFocus();
+    expect(layer).toHaveAccessibleDescription(/Periodo parcial/);
+    fireEvent.keyDown(layer, {key: "ArrowRight"});
+    expect(layer).toHaveAccessibleDescription(/Sin cobertura/);
+    expect(container.querySelector(".chart-inspector")).not.toHaveTextContent("€");
+    fireEvent.keyDown(layer, {key: "ArrowRight"});
+    expect(layer).toHaveAccessibleDescription(/feb 26/i);
+    fireEvent.keyDown(layer, {key: "Enter"});
+    expect(select).toHaveBeenCalledWith("2026-02");
   });
 
   it("labels a single day and stops listening for window resizes when the data disappears", async () => {

@@ -834,6 +834,7 @@ export const de: Record<MessageKey, string> = {
   "stats.viewTxOfMonth": "Buchungen für {month} anzeigen",
   "stats.trendLabel": "Monatlicher Verlauf und Details",
   "stats.netFlowTitle": "Monatlicher Netto-Cashflow",
+  "stats.flowHidden": "Beträge und Verlauf ausgeblendet",
   "stats.netFlowChartTitle": "Monatlicher Netto-Cashflow – Einnahmen, Nettoausgaben und Ergebnis",
   "stats.noCategoryBreakdown": "Dieser Bericht enthält keine Aufschlüsselung nach Kategorien.",
   "stats.noIncomePeriod": "Keine Einnahmen in diesem Zeitraum.",

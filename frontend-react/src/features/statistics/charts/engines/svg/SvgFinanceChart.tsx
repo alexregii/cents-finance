@@ -72,14 +72,16 @@ function placeAxisLabels(
 
 export default function SvgFinanceChart({
   points,
+  datesOnly = false,
   titleId,
-  height,
+  height: plotHeight,
   captionId,
   selectedIndex: activeIndex,
   onSelectPoint,
   onHover,
   format,
 }: FinancePlotProps) {
+  const height = datesOnly ? 52 : plotHeight;
   const hostRef = useRef<HTMLDivElement>(null);
   const hatchId = useId().replace(/:/g, "");
   const [width, setWidth] = useState(640);
@@ -116,8 +118,8 @@ export default function SvgFinanceChart({
     const topLabel = format.tick(maxV);
     const bottomLabel = format.tick(-maxV);
     const tickChars = Math.max(topLabel.length, bottomLabel.length, 3);
-    const padL = Math.min(82, Math.max(44, tickChars * 7.4 + 14));
-    const padR = 12;
+    const padL = datesOnly ? 8 : Math.min(82, Math.max(44, tickChars * 7.4 + 14));
+    const padR = datesOnly ? 8 : 12;
     const padT = 12;
     const padB = 26;
     const plotW = Math.max(width - padL - padR, 1);
@@ -151,7 +153,7 @@ export default function SvgFinanceChart({
     }
 
     return {maxV, padL, padR, padT, padB, plotH, midY, halfH, colW, barW, barRx, yOf, netPoints, segments};
-  }, [points, width, height, format]);
+  }, [points, width, height, format, datesOnly]);
 
   const placedLabels = useMemo(
     () => placeAxisLabels(points, activeIndex, layout.padL, width, layout.padR, layout.colW),
@@ -182,7 +184,7 @@ export default function SvgFinanceChart({
   };
 
   const showAllDots = points.length <= 14;
-  const gridLevels = [layout.maxV, layout.maxV / 2, 0, -layout.maxV / 2, -layout.maxV];
+  const gridLevels = datesOnly ? [] : [layout.maxV, layout.maxV / 2, 0, -layout.maxV / 2, -layout.maxV];
 
   return (
     <div
@@ -307,6 +309,11 @@ export default function SvgFinanceChart({
                     />
                   ) : null}
                 </>
+              ) : null}
+
+              {datesOnly && !isUnknown ? (
+                <line className="svg-flow-date-mark" x1={cx} x2={cx} y1={layout.padT} y2={layout.padT + layout.plotH}
+                  strokeDasharray={isPartial ? "3 2" : undefined} />
               ) : null}
 
               {isUnknown ? (

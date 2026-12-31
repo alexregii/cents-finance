@@ -1,3 +1,4 @@
+import {EyeOff} from "lucide-react";
 import {useId, useMemo, useState} from "react";
 import {MoneyAmount} from "../../../ui/finance/MoneyAmount";
 import {useI18n} from "../../../shared/i18n/catalog";
@@ -17,6 +18,7 @@ export function FinanceLineChart({
   const {t} = useI18n();
   const titleId = useId();
   const captionId = useId();
+  const readoutId = useId();
   const format = useChartFormat();
   const privateAmounts = useAmountsPrivate();
   const [preview, setPreview] = useState<FinanceDatum>();
@@ -32,6 +34,10 @@ export function FinanceLineChart({
       return {...point, displayLabel, netResult};
     });
   }, [points, granularity]);
+  // Keep the dates interactive without giving the plot any relative amounts.
+  const plot = useMemo(() => privateAmounts
+    ? data.map(point => ({...point, income: null, netExpense: null, netResult: null}))
+    : data, [data, privateAmounts]);
 
   if (!data.length) return null;
   const previewIndex = preview ? data.indexOf(preview) : -1;
@@ -44,9 +50,9 @@ export function FinanceLineChart({
 
   return (
     <figure className="chart-block stats-flow-card" aria-labelledby={titleId} aria-describedby={captionId} data-chart-engine="svg" data-interactive={Boolean(onSelectPoint)}>
-      <span className="sr-only" id={titleId}>{title}. {onSelectPoint ? t("stats.chartHint") : null}</span>
+      <span className="sr-only" id={titleId}>{title}. {privateAmounts && `${t("stats.flowHidden")}. `}{onSelectPoint ? t("stats.chartHint") : null}</span>
       {activePoint ? (
-        <div className={previewIndex < 0 ? "chart-inspector stats-flow-head selected" : "chart-inspector stats-flow-head"}>
+        <div id={readoutId} className={previewIndex < 0 ? "chart-inspector stats-flow-head selected" : "chart-inspector stats-flow-head"}>
           <div className="stats-flow-active">
             <div className="stats-flow-period">
               <strong>{activePoint.displayLabel}</strong>
@@ -61,7 +67,7 @@ export function FinanceLineChart({
           </div>
           {activeUnknown ? (
             <div className="stats-flow-unknown">{t("stats.unknownActivityNote")}</div>
-          ) : (
+          ) : privateAmounts ? null : (
             <div className="stats-flow-breakdown">
               <span className="income">
                 <i aria-hidden="true" />
@@ -76,10 +82,11 @@ export function FinanceLineChart({
         </div>
       ) : null}
       <SvgFinanceChart
-        points={data}
+        points={plot}
+        datesOnly={privateAmounts}
         titleId={titleId}
         height={height}
-        captionId={captionId}
+        captionId={activePoint ? `${captionId} ${readoutId}` : captionId}
         selectedIndex={activeIndex}
         onSelectPoint={onSelectPoint}
         onHover={(index) => setPreview(index === null ? undefined : data[index])}
@@ -87,7 +94,7 @@ export function FinanceLineChart({
       />
       <figcaption className={activePoint ? "sr-only" : "chart-caption stats-flow-head"} id={captionId}>
         <span>{data[0].displayLabel}–{data[data.length - 1].displayLabel}</span>
-        {data.some((point) => point.isPartial) ? <span className="chart-partial-description">{t("stats.partialDashNote")}</span> : null}
+        {!privateAmounts && data.some((point) => point.isPartial) ? <span className="chart-partial-description">{t("stats.partialDashNote")}</span> : null}
       </figcaption>
     </figure>
   );
@@ -95,9 +102,12 @@ export function FinanceLineChart({
 
 export function ChartLegendInline({hasPartialPeriod = false, hasUnknownPeriod = false}: {hasPartialPeriod?: boolean; hasUnknownPeriod?: boolean}) {
   const {t} = useI18n();
+  const privateAmounts = useAmountsPrivate();
   return (
     <div className="chart-legend-inline" aria-label={t("stats.chartLegend")}>
-      {financeSeries.map(({key, label, tone}) => <span key={key} className={`legend-chip ${tone}`}><i aria-hidden="true" />{label}</span>)}
+      {privateAmounts
+        ? <span className="legend-chip"><EyeOff size={16} aria-hidden="true" />{t("stats.flowHidden")}</span>
+        : financeSeries.map(({key, label, tone}) => <span key={key} className={`legend-chip ${tone}`}><i aria-hidden="true" />{label}</span>)}
       {hasPartialPeriod ? <span className="legend-chip partial"><i aria-hidden="true" />{t("stats.partialMonth")}</span> : null}
       {hasUnknownPeriod ? <span className="status-chip">{t("stats.unknownCoverageMonth")}</span> : null}
     </div>

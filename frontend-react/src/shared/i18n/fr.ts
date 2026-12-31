@@ -834,6 +834,7 @@ export const fr: Record<MessageKey, string> = {
   "stats.viewTxOfMonth": "Voir les opérations pour {month}",
   "stats.trendLabel": "Évolution et détail par mois",
   "stats.netFlowTitle": "Flux net mensuel",
+  "stats.flowHidden": "Montants et évolution masqués",
   "stats.netFlowChartTitle": "Flux net mensuel : revenus, dépenses nettes et résultat",
   "stats.noCategoryBreakdown": "Ce rapport ne présente pas la répartition par catégorie.",
   "stats.noIncomePeriod": "Aucun revenu sur cette période.",

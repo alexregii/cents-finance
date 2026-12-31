@@ -832,6 +832,7 @@ export const es = {
   "stats.viewTxOfMonth": "Ver movimientos de {month}",
   "stats.trendLabel": "Evolución mensual y detalle",
   "stats.netFlowTitle": "Flujo neto mensual",
+  "stats.flowHidden": "Importes y evolución ocultos",
   "stats.netFlowChartTitle": "Flujo neto mensual: ingresos, gasto neto y resultado",
   "stats.noCategoryBreakdown": "Este informe no incluye el desglose por categoría.",
   "stats.noIncomePeriod": "No hay ingresos en este periodo.",

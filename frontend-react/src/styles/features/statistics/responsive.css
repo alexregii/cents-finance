@@ -22,7 +22,7 @@
   }
 }
 
-@media (max-width: 52rem) {
+@container statistics (max-width: 46rem) {
   .stats-month-controls {
     display: flex;
     flex-wrap: wrap;
@@ -290,11 +290,14 @@
   .stats-month-totals dd { text-align: end; }
 }
 
-@media (max-width: 22.5rem) {
+@container statistics (max-width: 20.5rem) {
   .stats-month-controls { display: grid; grid-template-columns: minmax(0, 1fr); }
   .stats-month-picker { width: 100%; }
   .stats-month-select { max-width: none; }
+  .stats-month-controls .stats-month-table-trigger { flex-wrap: wrap; }
+}
 
+@media (max-width: 22.5rem) {
   .stats-preset-label-full {
     display: none;
   }

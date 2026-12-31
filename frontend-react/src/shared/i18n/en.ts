@@ -834,6 +834,7 @@ export const en: Record<MessageKey, string> = {
   "stats.viewTxOfMonth": "View transactions for {month}",
   "stats.trendLabel": "Monthly trend and details",
   "stats.netFlowTitle": "Monthly net flow",
+  "stats.flowHidden": "Amounts and trends hidden",
   "stats.netFlowChartTitle": "Monthly net flow: income, net spending, and result",
   "stats.noCategoryBreakdown": "This report does not include a category breakdown.",
   "stats.noIncomePeriod": "No income in this period.",

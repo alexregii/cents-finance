@@ -815,6 +815,36 @@ addStatisticsStep("shared", "las categorías conservan colores únicos y el dril
   await expect(page.getByRole("button", {name: "Quitar filtro Reembolsos: Por fecha de compra"})).toBeVisible();
 });
 
+addStatisticsStep("shared", "ocultar el flujo mensual conserva las fechas, el foco y el detalle sin dibujar cantidades", async (page) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await openApp(page, seededStatistics);
+  const chart = page.locator(".stats-trend-panel .svg-flow-shell");
+  const marks = chart.locator(".svg-flow-bar-income, .svg-flow-bar-expense, .svg-flow-net-dot, .svg-flow-net-line, .svg-flow-tick");
+  const months = chart.locator("[data-chart-point]");
+  await expect(months).toHaveCount(12);
+  const visible = await marks.count();
+  expect(visible).toBeGreaterThan(0);
+  await monthSelector(page).selectOption("2026-06");
+  await chart.focus();
+  await toggleAmounts(page, true);
+  await expect(chart).toBeFocused();
+  await expect(chart).toHaveAccessibleName(/Importes y evolución ocultos/);
+  await expect(marks).toHaveCount(0);
+  await expect(months).toHaveCount(12);
+  await expect(monthSelector(page)).toHaveValue("2026-06");
+  await chart.press("ArrowRight");
+  await expect(chart).toHaveAccessibleDescription(/jul 26/i);
+  await expect(chart).not.toHaveAccessibleDescription(/\d[\d.,\s]*€/);
+  await chart.press("Enter");
+  await expect(monthSelector(page)).toHaveValue("2026-07");
+  await expect(page.locator(".stats-month-totals")).toContainText("••••");
+  await toggleAmounts(page, false);
+  await expect(chart).toBeFocused();
+  await expect(marks).toHaveCount(visible);
+  await expect(monthSelector(page)).toHaveValue("2026-07");
+  await expect(page.locator(".stats-month-totals")).not.toContainText("••••");
+});
+
 addStatisticsStep("shared", "los informes a 320px conservan privacidad, vínculos y foco al ver más resultados", async (page) => {
   await page.setViewportSize({width: 320, height: 667});
   await openPresetStatistics(page);
