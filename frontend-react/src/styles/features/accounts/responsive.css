@@ -11,6 +11,76 @@
   .account-card-detail.ui-button { min-height: 174px; }
   .account-card-detail.ui-button { padding: 23px 26px; }
   .account-card > .ui-overflow-menu { inset-inline-end: 14px; bottom: 10px; }
+
+  .accounts-portfolio:has(.accounts-display),
+  .accounts-registry:has(.accounts-display) { gap: 2px; }
+  .accounts-display ~ .inactive-accounts { margin-top: 12px; }
+  .accounts-display {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    padding-inline-start: 3px;
+    color: var(--ink-2);
+    font-size: .9rem;
+  }
+  .accounts-display .sr-only { position: static; width: auto; height: auto; margin: 0; }
+  .accounts-display .ui-text-button { display: inline-flex; min-height: 44px; }
+  .accounts-display svg { width: 1rem; height: 1rem; }
+
+  .accounts-registry[data-list] .account-grid { gap: 0; border-top: 1px solid var(--rule); }
+  .accounts-registry[data-list] .account-card {
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid var(--rule);
+  }
+  .accounts-registry[data-list] .account-card-detail {
+    flex: 1;
+    min-width: 0;
+    min-height: 78px;
+    padding: 14px 10px 14px 58px;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 6px 12px;
+    background: transparent;
+    color: var(--ink);
+    border-radius: var(--ui-radius-control);
+  }
+  .accounts-registry[data-list] .account-card-detail:not(:disabled):hover { background: var(--ui-faint); }
+  .accounts-registry[data-list] .account-card-identity {
+    display: grid;
+    flex: 1 1 9rem;
+    min-width: 0;
+    gap: 4px;
+  }
+  .accounts-registry[data-list] strong { display: block; font-size: .97rem; }
+  .accounts-registry[data-list] strong svg:first-child {
+    position: absolute;
+    left: 13px;
+    top: calc(50% - 10px);
+    color: var(--accent-ink);
+  }
+  .accounts-registry[data-list] strong svg:last-child { display: none; }
+  .accounts-registry[data-list] small { padding: 0; color: var(--ink-2); }
+  .accounts-registry[data-list] b { margin-inline-start: auto; font-size: min(1.075rem, 8cqi); letter-spacing: -.024em; }
+  .accounts-registry[data-list] .ui-money-amount { white-space: nowrap; }
+  .accounts-registry[data-list] .ui-money-amount__decimals { font-size: .9em; }
+  .accounts-registry[data-list] .account-cover-shape {
+    inset: calc(50% - 17px) auto auto 2px;
+    width: 44px;
+    height: 34px;
+    border-radius: 7px;
+    color: var(--accent-ink);
+    background: var(--account-cover);
+    mask-image: none;
+    transform: none;
+  }
+  .accounts-registry[data-list] .account-cover-shape i { border-width: 4px; }
+  .accounts-registry[data-list] .account-card > .ui-overflow-menu { position: relative; inset: auto; }
+  .accounts-registry[data-list] .ui-overflow-menu__trigger { color: var(--ink-2); }
+  .accounts-registry[data-list] .ui-overflow-menu__trigger:focus-visible { outline-color: var(--focus-ring); }
+  .accounts-registry[data-list] .ui-overflow-menu__trigger:hover,
+  .accounts-registry[data-list] .is-open > .ui-overflow-menu__trigger { background: var(--accent-surface); color: var(--ink); }
 }
 
 @media (max-width: 48rem) {

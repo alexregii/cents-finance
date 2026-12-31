@@ -1,6 +1,6 @@
 import {type ComponentProps, type MouseEvent, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from "react";
 import {useReducedMotion} from "motion/react";
-import {Building2, ChevronRight, FileSpreadsheet, FileUp, Plus, Save} from "lucide-react";
+import {Building2, ChevronRight, FileSpreadsheet, FileUp, GalleryVerticalEnd, List, Plus, Save} from "lucide-react";
 import {bankingApi} from "../../shared/api/banking";
 import {areAmountsPrivate, maskedEuro} from "../../format";
 import {navigateRoute} from "../../shared/lib/navigation";
@@ -67,6 +67,13 @@ export function AccountsView({
   const {t: tr} = useI18n();
   const hideBalance = useContext(MoneyAmountPrivacy) || privateAmounts || areAmountsPrivate();
   const [showBankConnect, setShowBankConnect] = useState(false);
+  const [listView, setListView] = useState(() => window.history.state?.accountList === true);
+  const switchLayout = () => {
+    // Accounts unmounts while inspecting the ledger. Keep the return view on
+    // this history entry without adding a Back step or storing account data.
+    window.history.replaceState({...window.history.state, accountList: !listView}, "");
+    setListView(!listView);
+  };
   const [notice, setNotice] = useState<{area: NoticeArea; message: string}>({area: "page", message: ""});
   const setStatus = (message: string, area: NoticeArea = "page") => setNotice({message, area});
   const [error, setError] = useState("");
@@ -203,10 +210,16 @@ export function AccountsView({
               <Plus aria-hidden="true" />
             </IconButton>}
           </section>
-          <section className="accounts-registry" aria-labelledby="accounts-registry-title">
+          <section className="accounts-registry" aria-labelledby="accounts-registry-title" data-list={listView && activeCount > 0 ? true : undefined}>
             <h2 className="sr-only" id="accounts-registry-title">{tr("accounts.balancesByAccount")}</h2>
             {activeCount ? <>
-              <span className="sr-only">{tr(activeCount === 1 ? "accounts.activeOne" : "accounts.activeMany", {count: activeCount})}</span>
+              <div className="accounts-display">
+                <span className="sr-only">{tr(activeCount === 1 ? "accounts.activeOne" : "accounts.activeMany", {count: activeCount})}</span>
+                <TextButton onClick={switchLayout}>
+                  {listView ? <GalleryVerticalEnd aria-hidden="true" /> : <List aria-hidden="true" />}
+                  {tr(listView ? "accounts.showCards" : "accounts.showList")}
+                </TextButton>
+              </div>
               <div className="account-grid">{activeAccounts.map(card)}</div>
             </> : <div className="accounts-first">
               <h3>{tr("accounts.noActive")}</h3>

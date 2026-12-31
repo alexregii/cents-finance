@@ -117,6 +117,25 @@ describe("AccountsView", () => {
     expect(screen.queryByRole("button", {name: "Sincronizar Prueba"})).not.toBeInTheDocument();
   });
 
+  it("switches the existing accounts in place and preserves their actions, order and privacy", () => {
+    const accounts = [account, {...account, id: 2, name: "Otra", balance: -890.12, active: false}];
+    render(<AccountsView {...props} accounts={accounts} totalBalance={53.8} privateAmounts />);
+    const registry = screen.getByRole("region", {name: "Saldos por cuenta"});
+    const entries = () => within(registry).getAllByRole("button", {name: /^Abrir detalle de/});
+    const [first, other] = entries();
+    expect(registry).not.toHaveAttribute("data-list");
+    fireEvent.click(screen.getByRole("button", {name: "Ver lista"}));
+    expect(entries()[0]).toBe(first);
+    expect(entries()[1]).toBe(other);
+    expect(within(registry).getAllByLabelText("Importe oculto")).toHaveLength(2);
+    expect(registry).not.toHaveTextContent(/53,80|890,12/);
+    fireEvent.click(other);
+    expect(props.onNavigateAccount).toHaveBeenCalledWith(2);
+    fireEvent.click(screen.getByRole("button", {name: "Ver tarjetas"}));
+    expect(entries()[0]).toBe(first);
+    expect(props.refresh).not.toHaveBeenCalled();
+  });
+
   it("uses the authoritative active balance and keeps bank and CSV queues separate", () => {
     const accounts = [account, {...account, id: 2, name: "Otra", balance: 980, active: false}];
     const view = render(<AccountsView {...props} accounts={accounts} connections={[connection]} totalBalance={870.23} pendingBankReviewCount={2} pendingCsvReviewCount={1} />);

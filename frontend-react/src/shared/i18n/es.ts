@@ -646,6 +646,8 @@ export const es = {
   "accounts.hiddenAmount": "Importe oculto",
   "accounts.addAccount": "Añadir cuenta",
   "accounts.balancesByAccount": "Saldos por cuenta",
+  "accounts.showList": "Ver lista",
+  "accounts.showCards": "Ver tarjetas",
   "accounts.activeOne": "{count} activa",
   "accounts.activeMany": "{count} activas",
   "accounts.noActive": "Aún no hay cuentas activas.",

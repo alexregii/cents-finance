@@ -119,6 +119,46 @@ addAccountStep("@chromium-only", "separa la carga de otro archivo de la revisió
   await page.getByRole("button", {name: "Cerrar carga CSV"}).click();
 });
 
+test("la lista de Cuentas alinea los saldos y permite volver a la misma cuenta", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 768});
+  await page.route("**/api/bootstrap/", async (route) => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.accounts[0].name = "Cuenta de gastos compartidos y suministros de la vivienda habitual";
+    payload.accounts[0].balance = -999999999999.99;
+    await route.fulfill({response, json: payload});
+  });
+  await openApp(page, "/?tab=accounts");
+  const cards = page.locator(".account-card-detail");
+  const list = page.getByRole("button", {name: "Ver lista"});
+  const showCards = page.getByRole("button", {name: "Ver tarjetas"});
+  await expect(cards).toHaveCount(2);
+  const initial = (await cards.last().boundingBox())!.height;
+  await list.press("Enter");
+  await expect(showCards).toBeFocused();
+  await page.evaluate(() => document.fonts.ready);
+  const balances = cards.locator(".ui-money-amount");
+  const edges = await balances.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().right));
+  expect(edges[0]).toBeCloseTo(edges[1]);
+  expect(await cards.evaluateAll((rows) => rows.every((row) => row.scrollWidth <= row.clientWidth + 1))).toBe(true);
+  await expect(balances.first()).toHaveCSS("white-space", "nowrap");
+  expect((await cards.last().boundingBox())!.height).toBeLessThan(initial);
+  await cards.last().press("Enter");
+  await page.locator(".account-detail-open-ledger").press("Enter");
+  await expect(page).toHaveURL(/tab=transactions/);
+  await page.goBack();
+  await page.getByRole("button", {name: "Volver a cuentas"}).press("Enter");
+  await expect(cards.last()).toBeFocused();
+  await expect(showCards).toBeVisible();
+  await page.setViewportSize({width: 390, height: 844});
+  await expect(showCards).toBeHidden();
+  await expect(cards.last()).toHaveCSS("flex-direction", "column");
+  await page.setViewportSize({width: 1024, height: 768});
+  await showCards.press("Enter");
+  await expect(list).toBeFocused();
+  expect((await cards.last().boundingBox())!.height).toBeCloseTo(initial);
+});
+
 test("una cuenta inactiva se puede recuperar sin mezclar su saldo con el total", async ({page}, testInfo) => {
   await page.setViewportSize(testInfo.project.name === "webkit" ? {width: 375, height: 667} : {width: 1280, height: 800});
   await openApp(page, "/?tab=accounts");

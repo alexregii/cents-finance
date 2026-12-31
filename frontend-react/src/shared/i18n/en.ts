@@ -648,6 +648,8 @@ export const en: Record<MessageKey, string> = {
   "accounts.hiddenAmount": "Hidden amount",
   "accounts.addAccount": "Add account",
   "accounts.balancesByAccount": "Balances by account",
+  "accounts.showList": "Show list",
+  "accounts.showCards": "Show cards",
   "accounts.activeOne": "{count} active",
   "accounts.activeMany": "{count} active",
   "accounts.noActive": "No active accounts yet.",

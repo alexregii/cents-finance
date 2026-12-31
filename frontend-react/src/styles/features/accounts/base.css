@@ -257,6 +257,10 @@
   gap: 14px;
 }
 
+.accounts-display,
+.account-card-identity { display: contents; }
+.accounts-display .ui-text-button { display: none; }
+
 .accounts-first {
   display: grid;
   justify-items: start;
@@ -347,7 +351,7 @@
   background: color-mix(in srgb, var(--account-cover) 94%, var(--ink));
 }
 
-.account-card-detail > :is(strong, small, b) {
+.account-card-detail :is(strong, small, b) {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
@@ -381,6 +385,7 @@
 }
 
 .account-card-detail small {
+  order: 1;
   display: flex;
   align-items: center;
   gap: 6px;
