@@ -1,6 +1,6 @@
 import {undoCategoryRule} from "../../shared/api/categoryRules";
 import {t} from "../../shared/i18n/catalog";
-import {jsonBody, request} from "../../shared/api/client";
+import {downloadZip, jsonBody, request} from "../../shared/api/client";
 import type {PublicKeyCredentialCreationOptionsJSON, RegistrationResponseJSON} from "../../shared/lib/webauthn";
 import type {Category} from "../../shared/model/categories";
 import type {CategoryRule, CategoryRuleApplication, CategoryRuleApplyResult, CategoryRulePreview} from "./types";
@@ -14,7 +14,7 @@ export type ScheduledBackupStatus = {
   last_failure_at: string | null;
   last_success_at: string | null;
 };
-export type RecoveryPayload = {ok: true; demo_mode?: boolean; latest_backup: {name: string; created_at: string; size: number} | null; backup_status: ScheduledBackupStatus; restore: {available: boolean; status: {status: RestoreStatus; message: string} | null}};
+export type RecoveryPayload = {ok: true; demo_mode?: boolean; can_download?: boolean; latest_backup: {name: string; created_at: string; size: number} | null; backup_status: ScheduledBackupStatus; restore: {available: boolean; status: {status: RestoreStatus; message: string} | null}};
 
 export type MergePreview = {
   ok: true;
@@ -107,6 +107,7 @@ export const settingsApi = {
   categoryRuleConflicts: () => request<{conflicts: Array<Record<string, unknown>>}>("/api/category-rules/conflicts/"),
   recovery: () => request<RecoveryPayload>("/api/recovery/"),
   runtimeHealth: () => request<RuntimeHealth>("/health/", {cache: "no-store"}),
+  downloadBackup: () => downloadZip("/api/recovery/download/"),
   createBackup: () => request<RecoveryPayload>("/api/recovery/", {method: "POST"}),
   previewRestore: (archive: File) => { const body = new FormData(); body.set("archive", archive); return request<{ok: true; token: string; impact: {files: number; media_files: number; size: number}}>("/api/recovery/restore/preview/", {method: "POST", body}); },
   restore: (token: string, confirmation: string) => request<{ok: true; message: string}>("/api/recovery/restore/", {method: "POST", body: jsonBody({token, confirmation})}),

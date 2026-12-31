@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Download a fresh backup with encrypted ledger and attachment contents from
+  Settings. Keep the original key separately and [restore into a new installation](docs/operations.md#recover-a-downloaded-backup).
+
 - Choose where each new bank account goes before its first download.
   A matching bank name can no longer link an existing account automatically.
 - Repeat a manual expense from Transactions. Adjust its split down to the

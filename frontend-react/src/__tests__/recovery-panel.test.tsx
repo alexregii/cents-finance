@@ -6,6 +6,7 @@ import {RecoveryPanel} from "../features/settings/RecoveryPanel";
 
 const apiMock = vi.hoisted(() => ({
   createBackup: vi.fn(),
+  downloadBackup: vi.fn(),
   recovery: vi.fn(),
 }));
 vi.mock("../features/settings/api", () => ({settingsApi: apiMock}));
@@ -35,13 +36,43 @@ beforeEach(resetScenario);
 
 describe("RecoveryPanel", () => {
   it("keeps backup creation unavailable while checking the installation and in the disposable demo", async () => {
-    apiMock.recovery.mockResolvedValueOnce({...emptyRecovery, demo_mode: true});
+    apiMock.recovery.mockResolvedValueOnce({...emptyRecovery, can_download: true, demo_mode: true});
     render(<RecoveryPanel />);
     expect(screen.queryByRole("button", {name: "Crear copia ahora"})).not.toBeInTheDocument();
     expect(await screen.findByText(/Modo demo/)).toBeInTheDocument();
     expect(screen.queryByRole("button", {name: "Crear copia ahora"})).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(apiMock.createBackup).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", {name: "Descargar copia cifrada"})).toBeNull();
+  });
+
+  it("explains key custody and downloads once without creating a server copy, including after a retry", async () => {
+    apiMock.recovery.mockResolvedValueOnce({...populatedRecovery, can_download: true});
+    apiMock.downloadBackup.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(new Blob(["zip"]));
+    const create = vi.fn(() => "blob:backup");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = create; });
+    try {
+      render(<RecoveryPanel />);
+      const download = await screen.findByRole("button", {name: "Descargar copia cifrada"});
+      expect(download).toHaveAccessibleDescription(/storage.key/);
+      fireEvent.click(screen.getByRole("button", {name: "Cómo recuperar tus datos"}));
+      expect(screen.getByRole("dialog")).toHaveTextContent("Tu contraseña no la sustituye");
+      fireEvent.click(screen.getByRole("button", {name: "Cerrar"}));
+      fireEvent.click(download);
+      expect(await screen.findByRole("alert")).toHaveTextContent("verificar o descargar");
+      expect(create).not.toHaveBeenCalled();
+      fireEvent.click(download);
+      fireEvent.click(download);
+      await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+      expect(click.mock.instances[0]).toHaveAttribute("download", expect.stringMatching(/^cents-.*\.zip$/));
+      expect(apiMock.downloadBackup).toHaveBeenCalledTimes(2);
+      expect(apiMock.createBackup).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    } finally {
+      vi.unstubAllGlobals();
+      click.mockRestore();
+    }
   });
 
   it("renders export links, hides maintenance restore actions, distinguishes loading from missing backup, and surfaces stale workers and failures", async () => {
@@ -112,6 +143,7 @@ describe("RecoveryPanel", () => {
     expect(pending).toHaveAttribute("aria-disabled", "true");
     expect(pending).not.toBeDisabled();
     expect(pending).toHaveFocus();
+    expect(screen.getByRole("alert")).toBe(alert);
     fireEvent.click(pending);
     expect(apiMock.recovery).toHaveBeenCalledTimes(2);
     resolveRetry(emptyRecovery);

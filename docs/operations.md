@@ -225,6 +225,60 @@ When done, stop the test with
 copy of the ledger. Secure it like the original. Close that shell to clear the
 test environment variables.
 
+### Recover a downloaded backup
+
+On an encrypted personal installation, sign in and open **Settings → Data and
+backups → Download encrypted backup**. Choose where to save the ZIP. Each
+download creates a fresh snapshot and checks it before sending it. It does
+not add to or rotate the server's backups. **Save on server** still makes a
+local copy. Excel and portable exports contain readable data.
+
+The database and attachment contents are encrypted. The ZIP directory and
+manifest, including filenames and dates, are visible. The download must fit
+the restore limits (2 GiB and 10,000 entries) and the device needs room for
+the file. Keep a previous working copy until you have tested its replacement.
+
+**Save the original key separately before you lose access to the server.**
+Run this once in the original installation directory, on a private device
+or filesystem. Store the resulting file offline, away from the ZIP. The
+owner password cannot replace this key. Never send it to a website.
+
+```sh
+(
+  set -eC
+  umask 077
+  docker compose exec -T app cat /app/keys/storage.key > storage.key
+  test "$(wc -c < storage.key)" -eq 64
+)
+```
+
+For a recovery or rehearsal, use a **new project** on a trusted host with the
+unmodified public Compose file for the image that made the download. Use an
+unused port, an unused project name and empty volumes. Older releases without
+the two recovery commands require the manual procedure above. Use a shell
+that supports binary input redirection. Substitute your own file paths.
+
+```sh
+(
+  set -eu
+  export CENTS_PORT=18080 APP_INTERNAL_WORKERS=false APP_SETUP_ENABLED=false
+  recover() { docker compose -p cents-recovery -f compose.yml "$@"; }
+  recover run --rm -T --no-deps app restore-key < /mnt/private/storage.key
+  recover run --rm -T --no-deps app restore-backup < /mnt/backups/cents.zip
+  recover run --rm -T --no-deps app audit_finances \
+    --database /app/state/data/db.sqlite3 --all-history --fail-on-drift
+  recover up -d --wait
+)
+```
+
+Stop on any error. The commands refuse to replace a key or restore over
+existing data. If you picked the wrong key, start with another unused project.
+Keep the original volumes and backup intact. In a separate browser profile,
+open http://localhost:18080, sign in with the password in use at backup time
+and check balances, the latest movement and a receipt. A new signing secret
+invalidates old sessions and passkeys. Change the password before reopening
+access. Reconnect banking separately. Leave workers disabled during a test.
+
 ## Updates
 
 The installer pins an exact container image. If you downloaded an earlier

@@ -136,7 +136,14 @@ const isSessionAuthRoute = (route: string, result: {challenge_id?: string} | nul
   ["/api/auth/login/", "/api/auth/setup/", "/api/auth/logout/"].includes(route)
   || (route === "/api/auth/passkeys/login/" && typeof result?.challenge_id !== "string");
 
-async function send<T>(path: string, init: RequestInit, method: string): Promise<T> {
+export async function downloadZip(path: string) {
+  const signal = sessionLifetime();
+  const file = await send<Blob>(path, {method: "POST", cache: "no-store", signal}, "POST", true);
+  signal.throwIfAborted();
+  return file;
+}
+
+async function send<T>(path: string, init: RequestInit, method: string, zip = false): Promise<T> {
   const started = session;
   const {signal, body} = init;
   const route = path.split("?", 1)[0];
@@ -146,6 +153,12 @@ async function send<T>(path: string, init: RequestInit, method: string): Promise
   if (unsafe) headers.set("X-CSRFToken", readCsrfCookie(mobileReviewPreview) || csrfToken);
 
   const response = await fetch(path, {...init, headers, credentials: "same-origin"});
+  if (zip && response.ok) {
+    if (response.headers.get("Content-Type") !== "application/zip") throw new Error(t("shared.api.operationFailed"));
+    const file = await response.blob();
+    if (!file.size) throw new Error(t("shared.api.operationFailed"));
+    return file as T;
+  }
   const payload = await response.json().catch(() => null);
   signal?.throwIfAborted();
   if (!response.ok) {

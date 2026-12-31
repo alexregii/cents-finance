@@ -75,6 +75,9 @@ def check(base, mode, credentials):
         denied = 403 if mode == "demo" and path == "/api/mcp/summary/" else 401
         headers, _ = request(path, expected=(denied,))
         assert "no-store" in headers["Cache-Control"]
+    download = "/api/recovery/download/"
+    request(download, {}, expected=(401, 403))
+    downloaded = None
     if mode == "first":
         forwarded = urllib.request.Request(base + "/api/auth/session/", headers={"X-Forwarded-For": "192.0.2.1"})
         with urllib.request.urlopen(forwarded, timeout=5) as response:
@@ -96,8 +99,14 @@ def check(base, mode, credentials):
     request("/api/bootstrap/")
     request("/exportar/excel/?account=1", expected=(400,))
     if mode == "demo":
-        assert json.loads(request("/api/recovery/")[1])["demo_mode"]
+        status = json.loads(request("/api/recovery/")[1])
+        assert status["demo_mode"] and not status["can_download"]
+        request(download, {}, session["csrf_token"], (403,))
         request("/api/recovery/", {}, session["csrf_token"], (403,))
+    if mode == "restored":
+        row, = json.loads(request("/api/transactions/")[1])["results"]
+        assert row["notes"] == "Saved"
+        assert Decimal(str(json.loads(accounts)["accounts"][0]["balance"])) == Decimal("97.20")
     if mode in ("first", "restart"):
         # Exercise the authenticated adapters, including a retry after the container restarts.
         account = json.loads(accounts)["accounts"][0]["id"]
@@ -121,28 +130,66 @@ def check(base, mode, credentials):
         else:
             assert row["notes"] == "Saved"
     if mode == "first":
-        assert not json.loads(request("/api/recovery/")[1])["restore"]["available"]
+        status = json.loads(request("/api/recovery/")[1])
+        assert not status["restore"]["available"] and status["can_download"]
+        request(download, {}, expected=(403,))
+        headers, downloaded = request(download, {}, session["csrf_token"])
+        assert headers.get_content_type() == "application/zip"
+        assert headers.get_content_disposition() == "attachment"
+        assert headers.get_filename().endswith(".zip") and "no-store" in headers["Cache-Control"]
         backup = request("/api/recovery/", {}, session["csrf_token"], (200, 201))
         assert not json.loads(backup[1])["restore"]["available"]
     request("/api/auth/logout/", {}, session["csrf_token"])
     request("/api/accounts/", expected=(401,))
     print(mode, "OK")
+    return downloaded
 
 
-def verify_snapshot(image, cid, keys):
-    # This fixture has no attachments. Test a ZIP-only recovery with the original key.
-    archive = subprocess.check_output(
-        ["docker", "exec", cid, "sh", "-ec", "cat /app/state/backups/manual/*.zip"])
+def check_encrypted_zip(archive):
     with zipfile.ZipFile(io.BytesIO(archive)) as backup:
         assert set(backup.namelist()) == {"db.sqlite3", "manifest.json"}
         assert json.loads(backup.read("manifest.json"))["encrypted"] is True
         database = backup.read("db.sqlite3")
         assert database and not database.startswith(b"SQLite format")
-    subprocess.run(
-        ["docker", "run", "--rm", "-i", "--network", "none", "-v", keys + ":/app/keys:ro",
-         image, "sh", "-ec", "mkdir -p /app/state/data/media && cat > /app/state/data/db.sqlite3 "
-         "&& backend-rust verify_restore_database"],
-        input=database, check=True, timeout=30)
+
+
+def verify_download(image, cid, archive, credentials):
+    # Only the explicit save on server should have created a persistent manual ZIP.
+    manual = subprocess.check_output(
+        ["docker", "exec", cid, "sh", "-ec",
+         'set -- /app/state/backups/manual/*.zip; test "$#" -eq 1; cat "$1"'])
+    check_encrypted_zip(manual)
+    check_encrypted_zip(archive)
+    key = subprocess.check_output(["docker", "exec", cid, "cat", "/app/keys/storage.key"])
+    assert len(key) == 64 and key not in archive
+    state = docker("volume", "create")
+    keys = docker("volume", "create")
+    try:
+        def offline(command, data, success):
+            result = subprocess.run(
+                ["docker", "run", "--rm", "-i", "--network", "none", "-v", state + ":/app/state",
+                 "-v", keys + ":/app/keys", image, command], input=data, capture_output=True, timeout=30)
+            assert (result.returncode == 0) == success, (command, result.returncode, result.stderr[:200])
+
+        offline("restore-backup", archive, False)
+        offline("restore-key", key[:-1], False)
+        offline("restore-key", secrets.token_bytes(64), True)
+        offline("restore-backup", archive, False)
+        docker("volume", "rm", keys)
+        keys = docker("volume", "create")
+        offline("restore-key", key, True)
+        offline("restore-key", secrets.token_bytes(64), False)
+        offline("restore-backup", archive[:100], False)
+        offline("restore-backup", archive, True)
+        offline("restore-backup", archive, False)
+        docker("run", "--rm", "--network", "none", "-v", state + ":/app/state",
+               "-v", keys + ":/app/keys:ro", image, "audit_finances",
+               "--database", "/app/state/data/db.sqlite3", "--all-history", "--fail-on-drift")
+        with container(image, "-e", "APP_SETUP_ENABLED=false", "-e", "APP_INTERNAL_WORKERS=false",
+                       "-v", state + ":/app/state", "-v", keys + ":/app/keys") as (_, restored):
+            check(restored, "restored", credentials)
+    finally:
+        docker("volume", "rm", state, keys)
 
 
 def check_examples(image, language, samples):
@@ -194,7 +241,7 @@ def run(image):
         for mode in ("first", "restart"):
             with container(image, "-e", "APP_SETUP_ENABLED=loopback", "-v", volume + ":/app/state",
                            "-v", keys + ":/app/keys") as (cid, base):
-                check(base, mode, credentials)
+                downloaded = check(base, mode, credentials)
                 docker("exec", cid, "sh", "-ec",
                        'test "$(stat -c %a /app/keys/storage.key)" = 600 && '
                        'test "$(stat -c %s /app/keys/storage.key)" = 64 && '
@@ -204,7 +251,7 @@ def run(image):
                 digest = docker("exec", cid, "sha256sum", key)
                 if mode == "first":
                     original = digest
-                    verify_snapshot(image, cid, keys)
+                    verify_download(image, cid, downloaded, credentials)
                 else:
                     assert original == digest
                 assert ".zip" in docker("exec", cid, "ls", "/app/state/backups/manual")
