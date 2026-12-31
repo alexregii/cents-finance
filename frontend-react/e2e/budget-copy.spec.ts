@@ -79,7 +79,7 @@ test("M15 la vista previa muestra nuevos, existentes e inactivos sin escribir y 
     const category = await createExpenseCategory(`M15 base ${String(index + 1).padStart(2, "0")}`);
     await createBudget(targetMonth, category, "10.00");
   }
-  await openApp(page, `/?tab=planning&plan_month=${targetMonth}`);
+  await openApp(page, `/?tab=planning&plan_month=${targetMonth}#planning-budgets`);
   await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
 
   const composer = page.getByRole("region", {name: "Añadir elementos al seguimiento"});
@@ -138,7 +138,7 @@ test("M15 la vista previa muestra nuevos, existentes e inactivos sin escribir y 
 
 test("M15 el overwrite existente requiere selección expresa y respeta la privacidad", async ({page}) => {
   await page.setViewportSize({width: 320, height: 900});
-  await openApp(page, `/?tab=planning&plan_month=${targetMonth}`);
+  await openApp(page, `/?tab=planning&plan_month=${targetMonth}#planning-budgets`);
   await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
 
   const {createExpenseCategory, createBudget} = await budgetSetup(page);
@@ -172,7 +172,7 @@ test("M15 el overwrite existente requiere selección expresa y respeta la privac
 
 test("M15 una vista previa obsoleta no aplica parcialmente y permite regenerarla @chromium-only", async ({page}) => {
   await page.setViewportSize({width: 1280, height: 900});
-  await openApp(page, `/?tab=planning&plan_month=${targetMonth}`);
+  await openApp(page, `/?tab=planning&plan_month=${targetMonth}#planning-budgets`);
   await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
 
   const {headers, createExpenseCategory, createBudget} = await budgetSetup(page);

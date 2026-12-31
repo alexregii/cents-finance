@@ -15,12 +15,13 @@ import {useTransactionFilters} from "./useTransactionFilters";
 import {TransactionsLedgerSection} from "./TransactionsLedgerSection";
 
 export function TransactionsView({
-  options, bootstrap, onChanged, openComposerToken = 0, privateAmounts = false, isActive = true, routeKey = "", onNewRule, onOpenSavedView,
+  options, bootstrap, onChanged, openComposerToken = 0, newMovementDate, privateAmounts = false, isActive = true, routeKey = "", onNewRule, onOpenSavedView,
 }: {
   options: OptionsPayload;
   bootstrap: BootstrapPayload;
   onChanged: () => Promise<void>;
   openComposerToken?: number;
+  newMovementDate?: string;
   privateAmounts?: boolean;
   isActive?: boolean;
   routeKey?: string;
@@ -68,8 +69,8 @@ export function TransactionsView({
   useEffect(() => {
     if (!openComposerToken) return;
     const key = newIdempotencyKey();
-    setComposers((current) => current.manual ? current : {...current, manual: {key}});
-  }, [openComposerToken]);
+    setComposers((current) => current.manual ? current : {...current, manual: {key, date: newMovementDate}});
+  }, [openComposerToken, newMovementDate]);
   const previous = useRef(composers);
   useLayoutEffect(() => {
     const closed = previous.current;

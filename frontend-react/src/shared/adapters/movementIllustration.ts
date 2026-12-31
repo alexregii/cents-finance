@@ -7,6 +7,8 @@ const motifs: readonly [RegExp, IllustrationKind][] = [
   [/\b(panader|pasteler|bread|bolleri)/, "bread"],
   [/\b(cafe|coffee|cafeter|desayuno)/, "brew"],
   [/\b(bici|bike|ciclis)/, "bike"],
+  [/\b(piscinas?|natacion|piscines?|natation|swimming|schwimmen|schwimmbad)\b/, "pool"],
+  [/\b(yoga|yogakurs|yogastudio)\b/, "yoga"],
   [/\b(libr|book|papeler|educacion|estudios|formacion)/, "book"],
   [/\b(ceramica|artesan|arte\b|pintura)/, "art"],
   [/\b(farmacia|medic|pill|clinica|hospital|salud|dentist)/, "pill"],

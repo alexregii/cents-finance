@@ -1,5 +1,6 @@
 import {t} from "../i18n/catalog";
 import {movementIllustration} from "./movementIllustration";
+import type {Category} from "../model/categories";
 import type {Transaction} from "../model/transactions";
 import type {LedgerItem} from "../../ui/finance/LedgerItem";
 
@@ -9,8 +10,22 @@ export function transactionSourceLabel({source, source_display}: Transaction) {
   return source_display;
 }
 
-function isTransfer(transaction: Transaction) {
+type IllustrationSource = {
+  kind: string;
+  is_transfer: boolean;
+  is_refund?: boolean;
+  description: string;
+  category?: Pick<Category, "display_name" | "icon"> | null;
+};
+
+function isTransfer(transaction: IllustrationSource) {
   return transaction.is_transfer || transaction.kind === "transfer_in" || transaction.kind === "transfer_out";
+}
+
+export function transactionIllustration(transaction: IllustrationSource) {
+  if (isTransfer(transaction)) return "shift";
+  if (transaction.is_refund) return "back";
+  return movementIllustration(transaction.description, transaction.category?.display_name, transaction.category?.icon);
 }
 
 /**
@@ -31,8 +46,7 @@ export function toLedgerItem(transaction: Transaction): LedgerItem {
     date: transaction.date,
     description: transaction.description,
     signedAmount: Number(transaction.signed_amount),
-    illustration: transfer ? "shift" : transaction.is_refund ? "back"
-      : movementIllustration(transaction.description, transaction.category?.display_name, transaction.category?.icon),
+    illustration: transactionIllustration(transaction),
     kind: transfer ? "transfer" : transaction.kind === "income" ? "income" : "expense",
     account: {name: transaction.account.name, color: transaction.account.color},
     category: allocationCategoryLabel

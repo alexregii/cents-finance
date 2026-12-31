@@ -25,6 +25,16 @@
     <path stroke="var(--paint)" d="m9 26 6-11h11l-7 11H9m10 0-5-15h-4m21 15L25 8h6"/>
     </g>
   </symbol>
+  <symbol id="pool" viewBox="0 0 40 40">
+    <path fill="none" stroke="var(--deep)" stroke-width="3" d="M12 25V9a4 4 0 0 1 8 0m5 16V9a4 4 0 0 1 8 0M12 13h13M12 19h13"/>
+    <path fill="var(--paint)" d="M3 23q4 4 8.5 0t8.5 0 8.5 0 8.5 0v10q-4-4-8.5 0t-8.5 0-8.5 0-8.5 0Z"/>
+    <path fill="none" stroke="var(--light)" stroke-width="2.4" d="M4 29q4 3 8-1t8 0 8 0 8 0"/>
+  </symbol>
+  <symbol id="yoga" viewBox="0 0 40 40">
+    <path fill="var(--deep)" d="M20 34Q4 35 2 17q14 1 18 17Q24 18 38 17 36 35 20 34Z"/>
+    <path fill="var(--pastel)" d="M20 33Q6 26 9 10q8 3 11 12 3-9 11-12 3 16-11 23Z"/>
+    <path fill="var(--paint)" d="M20 32Q8 19 20 4q12 15 0 28Z"/>
+  </symbol>
   <symbol id="shop" viewBox="0 0 40 40">
     <path fill="var(--pastel)" d="M6 17h28v16q0 2-2 2H8q-2 0-2-2z"/>
     <path fill="var(--deep)" d="M10 23h10v12H10z"/>

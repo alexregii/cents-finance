@@ -530,6 +530,7 @@ addClosureStep("core-chromium", "G8 Plan matriz pairwise global", async (page, t
   expect(await page.evaluate(() => window.scrollY)).toBe(emptyDayScrollBefore);
   expect((await emptyDay.boundingBox())?.y).toBeCloseTo(emptyDayTopBefore!, 0);
 
+  await page.getByRole("link", {name: /Ahorro y metas/}).click();
   const savingsGoal = page.locator(".planning-savings-goal");
   await savingsGoal.getByRole("button", {name: "Editar objetivo de ahorro", exact: true}).click();
   await expect(page.getByLabel("Mínimo mensual")).toHaveCSS("-webkit-text-security", "disc");
@@ -561,6 +562,7 @@ addClosureStep("core-webkit", "G12-A Ajustes guarda tema y privacidad al volver 
 
   await navigateToTabFromShell(page, "Plan");
   await waitForSection(page, "Plan");
+  await page.getByRole("link", {name: /Ahorro y metas/}).click();
   const savingsGoal = page.locator(".planning-savings-goal");
   await savingsGoal.getByRole("button", {name: "Editar objetivo de ahorro", exact: true}).click();
   await expect(page.getByLabel("Mínimo mensual")).toHaveCSS("-webkit-text-security", "disc");

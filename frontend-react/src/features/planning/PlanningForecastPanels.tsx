@@ -142,9 +142,10 @@ function SubscriptionReviewSheet({candidate, today, draft, pendingAction, error,
   </ActionSheet>;
 }
 
-export function PlanningAutomationPanel({planning, load, setError, setStatus, navigateToSettings, isActive = true}: {
+export function PlanningAutomationPanel({planning, load, setError, setStatus, navigateToSettings, isActive = true, showSubscriptionLink}: {
   planning: PlanningPayload;
   isActive?: boolean;
+  showSubscriptionLink?: boolean;
   load: () => Promise<void>;
   setError: (message: string) => void;
   setStatus: (message: string) => void;
@@ -253,6 +254,8 @@ export function PlanningAutomationPanel({planning, load, setError, setStatus, na
           <h2 id="planning-candidates-heading" tabIndex={-1}>{t("planning.sub.title")}</h2>
           {pendingCandidates.length ? <p>{t("planning.sub.intro")}</p> : null}
         </div>
+        {showSubscriptionLink &&
+          <TextLink href="#planning-subscriptions">{t("planning.cal.viewSubscriptions")}</TextLink>}
         {needsRefresh && <Button variant="secondary" aria-busy={Boolean(pendingAction)}
           onClick={() => void execute({key: "", action: "refresh"}, refreshSaved)}>{t("planning.sub.refresh")}</Button>}
       </div>

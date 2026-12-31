@@ -73,12 +73,12 @@ export function usePlanRoute(key: string | undefined, isActive: boolean, navigat
     return () => {active.current = null;};
   }, [visit, search]);
 
-  function selectMonth(next: string) {
+  function selectMonth(next: string, hash = "") {
     if (active.current?.search !== search || next === selectedMonth || !isValidPlanMonth(next)) return;
     const params = new URLSearchParams(search);
     if (next === ledgerMonth() && !params.has("budget_category")) params.delete("plan_month");
     else params.set("plan_month", next);
-    navigate("planning", {search: params, hash: "", history: "replace"});
+    navigate("planning", {search: params, hash, history: "replace"});
   }
 
   function clearPreparedBudgetRoute() {

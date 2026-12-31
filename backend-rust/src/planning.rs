@@ -18,7 +18,7 @@ use crate::{
 use chrono::NaiveDate;
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 mod calendar;
 pub use calendar::calendar;
@@ -104,7 +104,7 @@ pub fn month(
     let schedule = Schedule::load(connection, &references, start, end, today)?;
     let goal = savings_goal::planned(connection, metrics.savings_goal)?;
     let (objectives, summary) = savings_objectives::list(connection, metrics.total_balance, today)?;
-    let subscription_candidates = subscriptions::candidates(
+    let subscriptions = subscriptions::candidates(
         connection,
         today,
         &references.accounts,
@@ -131,7 +131,8 @@ pub fn month(
         "margin":{"expected_income":money(metrics.expected_income),"confirmed_expense":money(metrics.expense),"pending_recurring":money(metrics.commitments),"savings_goal":money(metrics.savings_goal),"available":money(metrics.safe_to_spend)},
         "metrics":metrics.api_metrics_json(),
         "projection":projection,
-        "subscription_candidates":subscription_candidates,
+        "subscription_candidates":subscriptions.cards,
+        "calendar_subscriptions":subscriptions.calendar,
         "budget_progress":metrics.budget_items_json(),
         "budgets":budgets,
         "rules":schedule.rules,
@@ -173,7 +174,7 @@ struct References<'a> {
 struct Schedule {
     rules: Vec<Value>,
     occurrences: Vec<Value>,
-    active_expenses: HashSet<(i64, String)>,
+    active_expenses: HashMap<(i64, String), Vec<i64>>,
 }
 
 struct RuleProjection {
@@ -237,12 +238,17 @@ impl Schedule {
     ) -> rusqlite::Result<Self> {
         let mut rules = Vec::new();
         let mut by_id = HashMap::new();
-        let mut active_expenses = HashSet::new();
+        let mut active_expenses = HashMap::new();
         let mut stmt = db.prepare(&format!("{RULES} ORDER BY day_of_month,name,id"))?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let rule = RuleProjection::read(row, references, start, end, today)?;
-            active_expenses.extend(rule.active_expense);
+            if let Some(identity) = rule.active_expense {
+                active_expenses
+                    .entry(identity)
+                    .or_insert_with(Vec::new)
+                    .push(rule.id);
+            }
             by_id.insert(rule.id, (rules.len(), rule.affects_current));
             rules.push(rule.payload);
         }

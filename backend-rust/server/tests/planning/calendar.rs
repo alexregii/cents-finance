@@ -94,6 +94,7 @@ fn future_calendar_and_liquidity_include_todays_pending_override_once() {
     assert_eq!(july["days"][22]["date"], "2026-07-20");
     assert_eq!(july["days"][22]["projected_expense"], 12.25);
     assert_eq!(july["days"][22]["ending_balance"], 87.75);
+    assert_eq!(july["days"][22]["forecast"][0]["rule_id"], 1);
     assert_eq!(db.total_changes(), changes);
 }
 
@@ -121,6 +122,32 @@ fn inactive_accounts_do_not_contribute_opening_amounts_or_visible_forecasts() {
 }
 
 #[test]
+fn confirmed_items_keep_historical_category_and_refund_hints() {
+    let (_dir, db) = ledger();
+    db.execute_batch(
+        "INSERT INTO ledger_category
+             (id,name,kind,color,icon,active,exclude_from_analytics,sort_order,is_favorite,parent_id)
+         VALUES (2,'Cuotas','expense','#ccc','ticket',0,0,2,0,1);
+         INSERT INTO ledger_transaction
+             (id,kind,amount,date,description,notes,source,fingerprint,archived,created_at,updated_at,
+              account_id,category_id,allocation_revision,refund_for_id)
+         VALUES (1,'expense',10,'2026-07-20','Club','','manual','',0,'2026-07-20','2026-07-20',1,2,0,NULL),
+                (2,'income',10,'2026-07-21','Club','','manual','',0,'2026-07-21','2026-07-21',1,NULL,0,1);",
+    )
+    .unwrap();
+    let july = calendar(&db, "2026-07-01");
+    let charge = &july["days"][22]["confirmed"][0];
+    assert_eq!(
+        charge["category"],
+        json!({"display_name":"Servicios · Cuotas","icon":"ticket"})
+    );
+    assert_eq!(charge["is_refund"], false);
+    let refund = &july["days"][23]["confirmed"][0];
+    assert_eq!(refund["category"], Value::Null);
+    assert_eq!(refund["is_refund"], true);
+}
+
+#[test]
 fn resolved_dates_do_not_add_a_second_expense_to_the_grid() {
     let (_dir, mut db) = ledger();
     july_rule(&db, 1, 1);
@@ -141,6 +168,7 @@ fn resolved_dates_do_not_add_a_second_expense_to_the_grid() {
     assert_eq!(july["confirmed_count"], 1);
     assert_eq!(july["forecast_count"], 0);
     assert_eq!(july["days"][22]["ending_balance"], 87.75);
+    assert_eq!(july["days"][22]["confirmed"][0]["rule_id"], 1);
     let august = calendar(&db, "2026-08-01");
     assert_eq!(august["confirmed_count"], 0);
     assert_eq!(august["forecast_count"], 0);
@@ -165,6 +193,7 @@ fn projections_keep_rule_order_for_adjustments_and_date_order_for_the_calendar()
     .unwrap();
     let july = calendar(&db, "2026-07-01");
     let forecast = july["days"][22]["forecast"].as_array().unwrap();
+    assert_eq!(forecast[0]["rule_id"], 2);
     assert_eq!(
         forecast
             .iter()

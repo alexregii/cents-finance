@@ -1,0 +1,58 @@
+import {Pause, Pencil, Play, SkipForward} from "lucide-react";
+import {currency, formatDate} from "../../format";
+import {useI18n} from "../../shared/i18n/catalog";
+import {transactionIntentHref} from "../../shared/lib/transactionIntent";
+import type {PlanningCalendarItem, PlanningPayload} from "../../shared/model/planning";
+import {Button, TextLink} from "../../ui/controls/Button";
+import {ActionSheet} from "../../ui/layout/ActionSheet";
+import {PaymentIcon} from "./CalendarPayments";
+import type {ComposerRequest} from "./PlanningForms";
+import type {CalendarActions} from "./PlanningResults";
+
+export function CalendarPaymentSheet({item, planning, code, actions, onEdit, onClose}: {
+  item: PlanningCalendarItem;
+  planning: PlanningPayload;
+  code: string;
+  actions?: CalendarActions;
+  onEdit?: (request: ComposerRequest) => void;
+  onClose: () => void;
+}) {
+  const {t} = useI18n();
+  const confirmed = item.state === "confirmed";
+  const rule = planning.rules.find(rule => rule.id === item.rule_id);
+  const occurrence = !confirmed && planning.occurrences.find(o => o.rule.id === item.rule_id && o.due_date === item.date);
+  const subscription = planning.calendar_subscriptions?.find(s => s.transaction_ids.includes(item.id) ||
+    (item.rule_id != null && s.rule_ids.includes(item.rule_id)));
+  // The review list is capped. A tracked rule can still open its history using
+  // the ledger's subscription matcher and the rule's account.
+  const history = subscription && rule
+    ? transactionIntentHref({account: rule.account.id, exact_description: item.description,
+        kind: "expense", analytics: "included", match_subscription: 1})
+    : undefined;
+  const state = confirmed ? "planning.cal.confirmed" : item.date < planning.period.as_of ? "planning.cal.verify" : "planning.cal.forecast";
+  return <ActionSheet title={item.description} icon={<PaymentIcon item={item} />} onClose={onClose}>
+    <dl className="planning-calendar-totals">
+      <div><dt>{formatDate(item.date)} · {t(state)}</dt><dd className="money">{currency(item.amount, code)}</dd></div>
+      <div><dt>{t("planning.forms.account")}</dt><dd>{item.account}</dd></div>
+      {subscription && <div><dt>{t("planning.sub.annualEstimate")}</dt><dd className="money">{currency(subscription.annual_cost, code)}</dd></div>}
+    </dl>
+    {subscription?.changed_id === item.id && <p>{t("planning.cal.different", {amount: currency(subscription.previous_median, code)})}</p>}
+    <div className="planning-payment-actions">
+      {occurrence && <Button variant="secondary" disabled={!actions} onClick={() => {
+        onClose();
+        actions?.skip(occurrence.id, occurrence.rule.name);
+      }}><SkipForward aria-hidden="true" />{t(item.kind === "expense" ? "planning.cal.skip" : "planning.occurrences.skip")}</Button>}
+      {rule && onEdit && <Button variant="secondary" disabled={!actions} onClick={() => {
+        onClose();
+        onEdit({kind: "recurring", edit: rule});
+      }}><Pencil aria-hidden="true" />{t("planning.forms.editRecurring")}</Button>}
+      {rule && rule.lifecycle !== "expired" && <Button variant="secondary" disabled={!actions} onClick={() => {
+        onClose();
+        actions?.toggle(rule.id, !rule.active);
+      }}>{rule.active ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+        {t(rule.active ? "planning.rules.pause" : "planning.rules.reactivate")}</Button>}
+      {(history || confirmed) && <TextLink href={history ?? transactionIntentHref({date_from: item.date, date_to: item.date})}
+        onClick={onClose}>{t("nav.viewTransactions")}</TextLink>}
+    </div>
+  </ActionSheet>;
+}

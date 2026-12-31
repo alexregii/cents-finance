@@ -10,7 +10,7 @@ import {de} from "../src/shared/i18n/de";
 const planningFixture = JSON.parse(readFileSync(new URL("./fixtures/planning-2026-09-08.json", import.meta.url), "utf8"));
 
 async function marginText(page: Page) {
-  return page.locator(".planning-margin-lead strong, .planning-margin-breakdown, .planning-margin-details p").allTextContents();
+  return page.locator(".planning-calendar-margin strong, .planning-calendar-summary strong").allTextContents();
 }
 
 async function openSavingsGoal(page: Page) {
@@ -189,7 +189,7 @@ for (const [locale, text, status, asOf, partial, method] of [
     await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {
       ...planningFixture, period: {...planningFixture.period, status, as_of: asOf, partial},
     }}));
-    await openApp(page, "/?tab=planning&plan_month=2026-09");
+    await openApp(page, "/?tab=planning&plan_month=2026-09#planning-forecast");
     await expect(page.locator(".planning-projection-panel")).toContainText(text[method]);
     await page.evaluate(async () => {
       document.documentElement.style.fontSize = "125%";
@@ -197,7 +197,8 @@ for (const [locale, text, status, asOf, partial, method] of [
     });
     for (const width of [320, 360, 390, 1280]) {
       await page.setViewportSize({width, height: 844});
-      for (const name of [text["planning.obj.addGoal"], text["planning.rules.addEmpty"]]) {
+      for (const [hash, name] of [["savings", text["planning.obj.addGoal"]], ["recurring-rules", text["planning.rules.addEmpty"]]]) {
+        await page.evaluate(hash => {location.hash = "planning-" + hash;}, hash);
         const action = page.getByRole("button", {name, exact: true});
         await expect(action).toBeVisible();
         await expect.poll(() => action.evaluate(button => {
@@ -213,7 +214,7 @@ for (const [locale, text, status, asOf, partial, method] of [
 test("Plan calcula la liquidez con la fecha del servidor aunque el dispositivo vaya atrasado", appStep(scenarioTimeout, async (page) => {
   await page.clock.setFixedTime(new Date(Date.now() - 2 * 86_400_000));
   const plan = page.waitForResponse(/\/api\/planning\/\?month=/);
-  await openApp(page, "/?tab=planning&plan_month=2026-07");
+  await openApp(page, "/?tab=planning&plan_month=2026-07#planning-forecast");
   const today = (await (await plan).json()).period.as_of;
   await page.getByRole("button", {name: "Cambiar cuenta, fechas y escenario"}).click();
   const filters = page.getByRole("dialog", {name: "Previsión diaria"});
@@ -235,16 +236,20 @@ test("Plan recibe el foco por suscripciones y recurrentes sin recuperarlo al cal
   await expect(candidates).toBeFocused();
   await expect(candidates).toBeInViewport({ratio: 1});
 
+  await page.getByRole("link", {name: "Volver al calendario"}).click();
+  await page.getByRole("link", {name: /Previsión y liquidez/}).click();
   const calculate = page.getByRole("button", {name: "Calcular previsión"});
   await calculate.click();
   await expect(page.locator(".planning-liquidity-outcome")).toBeVisible();
   await expect(page.getByRole("button", {name: "Actualizar previsión"})).toBeInViewport();
-  await expect(candidates).not.toBeFocused();
+  await expect(candidates).toBeHidden();
+  await expect(page.locator("#planning-candidates-heading")).not.toBeFocused();
   expect(new URL(page.url()).hash).toBe("");
 
   await openApp(page, "/?tab=planning#planning-recurring-rules");
   await expect(page.locator("#planning-recurring-rules")).toBeFocused();
   await expect(page.getByRole("heading", {name: "Recurrentes configurados"})).toBeInViewport();
+  await page.locator(".planning-calendar-margin").click();
   await page.getByRole("link", {name: "Revisar objetivo de ahorro"}).click();
   await expect(page.locator("#planning-savings-goal")).toBeFocused();
   await expect(page.getByRole("button", {name: "Editar objetivo de ahorro"})).toBeInViewport();
@@ -259,7 +264,7 @@ addPlanningStep("@chromium-only", "La previsión permite revisar las cinco categ
     ...planningFixture, projection: {...planningFixture.projection, category_watchlist: watchlist},
   }}));
   await page.setViewportSize({width: 320, height: 700});
-  await openApp(page, "/?tab=planning&plan_month=2026-09");
+  await openApp(page, "/?tab=planning&plan_month=2026-09#planning-forecast");
   const links = page.locator(".planning-watchlist").getByRole("link");
   await expect(links).toHaveCount(5);
   await links.last().click();
@@ -286,7 +291,7 @@ test("el acceso a Añadir meta lleva al propósito y al guardar muestra la meta 
   await expect(form).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", {name: "Gestionar meta Viaje de fin de curso"})).toBeFocused();
-  await expect(page).toHaveURL((url) => url.searchParams.get("tab") === "planning" && !url.hash);
+  await expect(page).toHaveURL((url) => url.searchParams.get("tab") === "planning" && url.hash === "#planning-savings");
   await openCreation(page, "Añadir al plan");
   await page.getByRole("button", {name: "Meta de ahorro", exact: true}).click();
   await expect(name).toBeFocused();
@@ -295,7 +300,7 @@ test("el acceso a Añadir meta lleva al propósito y al guardar muestra la meta 
   await page.keyboard.press("Escape");
   const addGoal = page.getByRole("button", {name: "Añadir meta", exact: true});
   await expect(addGoal).toBeFocused();
-  await expect(page).toHaveURL((url) => url.searchParams.get("tab") === "planning" && !url.hash);
+  await expect(page).toHaveURL((url) => url.searchParams.get("tab") === "planning" && url.hash === "#planning-savings");
   await addGoal.press("Enter");
   await expect(name).toHaveValue("Otro viaje");
   await expect(name).toBeFocused();
@@ -322,7 +327,7 @@ test("Plan muestra el límite del presupuesto preparado al entrar por enlace @we
 
 test("Calendario de Plan mantiene los días y el detalle legibles con movimientos reales @chromium-only", appStep(scenarioTimeout, async (page) => {
   await page.setViewportSize({width: 320, height: 700});
-  await openApp(page, "/?tab=planning&plan_month=2026-07");
+  await openApp(page, "/?tab=planning&plan_month=2026-07#planning-recurring-rules");
   await page.getByRole("button", {name: "Añadir un ingreso o pago recurrente"}).click();
   const name = page.locator(".planning-composers").getByRole("textbox", {name: "Nombre", exact: true});
   await expect(name).toBeFocused();
@@ -340,6 +345,8 @@ test("Calendario de Plan mantiene los días y el detalle legibles con movimiento
   await day.click();
   await expect(page.locator(".planning-calendar-item")).toContainText("Nómina mensual E2E");
   await expect(page.locator(".planning-calendar-item strong")).toHaveText(/2\.?310,00\s*€/);
+  await page.keyboard.press("Escape");
+  await expect(day).toBeFocused();
   await page.locator('.planning-calendar-day[data-date="2026-07-12"]').click();
   const detail = page.locator("#planning-calendar-detail-2026-07-12");
   await expect(detail.locator(".planning-calendar-item")).toHaveCount(2);
@@ -355,24 +362,29 @@ addPlanningStep("@webkit-only", "Plan conserva la geometría, previsión y tecla
   await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
 
   await expect(page.locator('.planning-calendar-day[aria-current="date"]')).toHaveAttribute("data-date", planningFixture.period.as_of);
+  await page.locator(".planning-calendar-margin").click();
   await expect(page.getByRole("link", {name: "Revisar objetivo de ahorro"})).toHaveAttribute("href", "#planning-savings-goal");
   // The fixed month has no overdue occurrences or over-budget projections.
   await expect(page.locator(".planning-decisions-section")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".planning-calendar-margin")).toBeFocused();
+  await expect(page.locator(".planning-sections a")).toHaveCount(5);
   for (const width of [320, 390, 768, 1280]) {
     await page.setViewportSize({width, height: 900});
     const geometry = await page.evaluate(() => {
       const view = document.querySelector<HTMLElement>(".planning-view");
-      const margin = document.querySelector<HTMLElement>(".planning-margin-panel");
-      const liquidity = document.querySelector<HTMLElement>(".planning-liquidity-panel");
-      const composers = document.querySelector<HTMLElement>(".planning-composers");
+      const margin = document.querySelector<HTMLElement>(".planning-calendar-margin");
+      const grid = document.querySelector<HTMLElement>(".planning-calendar-month");
+      const links = document.querySelector<HTMLElement>(".planning-sections");
       const controls = [...document.querySelectorAll<HTMLElement>(".planning-view button, .planning-view input, .planning-view select, .planning-view textarea")]
         .filter((item) => item.getClientRects().length && getComputedStyle(item).visibility !== "hidden")
         .map((item) => ({control: item.getAttribute("aria-label") || item.id || item.className, height: item.getBoundingClientRect().height}));
       return {
         overflow: view ? view.scrollWidth - view.clientWidth : -1,
-        hierarchy: Boolean(margin && liquidity && composers
-          && margin.getBoundingClientRect().bottom <= liquidity.getBoundingClientRect().top
-          && liquidity.getBoundingClientRect().bottom <= composers.getBoundingClientRect().top),
+        hierarchy: Boolean(margin && grid && links && margin.offsetHeight <= 50
+          && margin.getBoundingClientRect().bottom <= grid.getBoundingClientRect().top
+          && (grid.getBoundingClientRect().bottom <= links.getBoundingClientRect().top
+            || grid.getBoundingClientRect().right <= links.getBoundingClientRect().left)),
         controls,
         legacyControls: view?.querySelectorAll(".button, .icon-button, .text-button, details, summary, .disclosure-button").length ?? -1,
       };
@@ -390,6 +402,7 @@ addPlanningStep("@webkit-only", "Plan conserva la geometría, previsión y tecla
     }
   }
 
+  await page.getByRole("link", {name: /Previsión y liquidez/}).click();
   const panel = page.locator(".planning-liquidity-panel");
   await page.setViewportSize({width: 320, height: 900});
   const change = panel.getByRole("button", {name: "Cambiar cuenta, fechas y escenario"});
@@ -459,7 +472,7 @@ addPlanningStep("@chromium-only", "Plan conserva sus capturas completas en móvi
   for (const width of [320, 1280]) {
     await page.setViewportSize({width, height: 900});
     await expect(page.getByRole("heading", {name: "Plan", exact: true})).toBeVisible();
-    await expect(page.locator(".planning-margin-panel")).toBeVisible();
+    await expect(page.locator(".planning-calendar-margin")).toBeVisible();
     await expect(page.locator('.planning-calendar-day[aria-current="date"]')).toHaveAttribute("data-date", planningFixture.period.as_of);
     await expect(page).toHaveScreenshot(planningSnapshot(width, testInfo), planningScreenshotOptions);
   }
@@ -491,7 +504,7 @@ addPlanningStep("@chromium-only", "Plan conserva escenario y detalle en URL y en
   await page.setViewportSize({width: 390, height: 844});
   await page.addInitScript(() => window.localStorage.setItem("app.preferences.v1", JSON.stringify({version: 1, theme: "basalt", privacyMode: true})));
   await page.emulateMedia({reducedMotion: "reduce"});
-  await openApp(page, "/?tab=planning");
+  await openApp(page, "/?tab=planning#planning-forecast");
   await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
   await expect(page.locator(".app-frame")).toHaveAttribute("data-theme", "basalt");
   await expect(page.locator(".app-frame")).toHaveClass(/is-privacy-mode/);
@@ -556,6 +569,7 @@ addPlanningStep("@chromium-only", "Plan conserva escenario y detalle en URL y en
   await recurringLink.click();
   await expect(page).toHaveURL(/liquidity_scenario=conservador/);
   await expect(page.locator("#planning-recurring-10")).toBeFocused();
+  await page.evaluate(() => {location.hash = "planning-forecast";});
   await panel.getByRole("button", {name: /Ver detalle diario/}).click();
   const days = panel.getByRole("dialog", {name: "Cierres diarios"});
   const rent = days.getByRole("listitem").filter({hasText: "Alquiler previsto"}).getByRole("link", {name: "Ver recurrente"});
@@ -599,7 +613,7 @@ for (const viewport of [{label: "móvil", width: 390, height: 844}, {label: "esc
       await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({ok: true, goal: {...planningFixture.goal, ...submittedGoal}})});
     });
 
-    await openApp(page, "/?tab=planning");
+    await openApp(page, "/?tab=planning#planning-savings");
     const goal = page.locator(".planning-savings-goal");
     await openSavingsGoal(page);
     const percentage = goal.getByLabel("Porcentaje");
@@ -704,7 +718,7 @@ addPlanningStep("@webkit-only", "M20 prepara una reserva anual desde un gasto re
     });
   });
   await page.setViewportSize({width: 390, height: 844});
-  await openApp(page, "/?tab=planning");
+  await openApp(page, "/?tab=planning#planning-savings");
   const panel = page.locator(".planning-savings-objectives");
   await expect(panel).toBeVisible();
   const prepareButton = panel.getByRole("button", {name: "Preparar reserva anual", exact: true}).first();
@@ -772,7 +786,8 @@ addPlanningStep("@webkit-only", "M19 conserva geometría móvil, teclado y priva
   };
   await page.route(/\/api\/planning\/\?month=/, (route) => route.fulfill({json: fixture}));
   await page.setViewportSize({width: 390, height: 844});
-  await openApp(page, "/?tab=planning");
+  await openApp(page, "/?tab=planning#planning-savings");
+  await page.locator(".planning-calendar-margin").click();
   const bar = page.locator(".planning-margin-bar");
   await expect(bar).toBeVisible();
   await expect(bar.locator("span")).toHaveCount(4);
@@ -782,6 +797,7 @@ addPlanningStep("@webkit-only", "M19 conserva geometría móvil, teclado y priva
   expect(Math.min(...widths)).toBeGreaterThan(0);
   for (const [index, ratio] of [4, 1, 2, 3].entries()) expect(Math.abs(widths[index] - widths[1] * ratio)).toBeLessThan(1);
   await expect(page.locator(".planning-margin-breakdown")).toContainText("Ingresos esperados, incluidos pendientes");
+  await page.keyboard.press("Escape");
   const panel = page.locator(".planning-savings-objectives");
   const row = panel.locator(".planning-objective-row");
   await expect(row.getByRole("heading", {name: "Fondo de emergencia familiar"})).toBeVisible();
@@ -830,8 +846,11 @@ addPlanningStep("@webkit-only", "M19 conserva geometría móvil, teclado y priva
   await createDialog.getByRole("button", {name: "Cerrar creación de meta"}).click();
   await expect(create).toBeFocused();
   await toggleAmounts(page, true);
+  await page.locator(".planning-calendar-margin").click();
   await expect(page.locator(".planning-margin-bar")).toHaveCount(0);
-  await expect(page.locator(".planning-margin-lead strong")).toHaveText("•••• €");
+  await expect(page.locator(".planning-margin-breakdown .money").first()).toHaveText("•••• €");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".planning-calendar-margin strong")).toHaveText("•••• €");
   await expect(manage.locator(".money .ui-money-amount")).toHaveText("•••• €");
   await create.click();
   await expect(createDialog.getByLabel("Nombre de la meta")).toHaveValue("Reserva familiar");
@@ -893,10 +912,11 @@ addPlanningStep("@chromium-only", "el margen pendiente respeta el borrado del mi
   });
 
   try {
-    await openApp(page, "/?tab=planning");
+    await openApp(page, "/?tab=planning#planning-budgets");
     await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
     await expect(page.getByRole("button", {name: "Eliminar presupuesto Comida E2E"})).toBeVisible();
     const goal = page.locator(".planning-savings-goal");
+    await page.evaluate(() => {location.hash = "planning-savings";});
     await openSavingsGoal(page);
     await page.getByLabel("Porcentaje").fill("25");
     await page.getByRole("button", {name: "Guardar objetivo"}).press("Enter");
@@ -904,6 +924,7 @@ addPlanningStep("@chromium-only", "el margen pendiente respeta el borrado del mi
     await goal.getByRole("button", {name: "Cerrar objetivo de ahorro"}).click();
     await expect(goal.getByRole("dialog")).toHaveCount(0);
 
+    await page.evaluate(() => {location.hash = "planning-budgets";});
     await page.getByRole("button", {name: "Eliminar presupuesto Comida E2E"}).press("Enter");
     const dialog = page.getByRole("dialog", {name: /Eliminar el presupuesto de Comida E2E/});
     await expect(dialog).toBeVisible();
@@ -912,7 +933,7 @@ addPlanningStep("@chromium-only", "el margen pendiente respeta el borrado del mi
     await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
     await expect(page.getByText("Presupuesto eliminado.", {exact: true})).toBeVisible();
     await expect(page.locator("#planning-budget-42")).toHaveCount(0);
-    await expect(page.locator(".planning-margin-lead strong").getByLabel("Importe: 4321,09 €", {exact: true})).toBeVisible();
+    await expect(page.locator(".planning-calendar-margin strong")).toHaveText(/4\.?321,09\s*€/);
 
     expect(readsAfterDelete).toBe(1);
     const preparesBeforeRelease = prepares;
@@ -923,8 +944,9 @@ addPlanningStep("@chromium-only", "el margen pendiente respeta el borrado del mi
     await expect(page.getByText("Objetivo guardado y margen actualizado.", {exact: true})).toBeVisible();
     await expect(page.getByText("No se pudo revalidar el plan. Se mantienen los últimos datos cargados.", {exact: true})).toHaveCount(0);
     await expect(page.locator("#planning-budget-42")).toHaveCount(0);
-    await expect(page.locator(".planning-margin-lead strong").getByLabel("Importe: 4321,09 €", {exact: true})).toBeVisible();
+    await expect(page.locator(".planning-calendar-margin strong")).toHaveText(/4\.?321,09\s*€/);
     await expect(goal.getByRole("dialog")).toHaveCount(0);
+    await page.evaluate(() => {location.hash = "planning-savings";});
     await expect.poll(() => goal.ariaSnapshot()).toMatch(/Activo · 2\s*5 %/);
     expect(readsAfterDelete).toBe(2);
     expect(prepares).toBe(preparesBeforeRelease);
@@ -967,7 +989,7 @@ addPlanningStep("@chromium-only", "la confirmación de presupuesto retiene foco 
   });
 
   try {
-    await openApp(page, "/?tab=planning");
+    await openApp(page, "/?tab=planning#planning-budgets");
     const deleteBudget = page.getByRole("button", {name: "Eliminar presupuesto Comida E2E"});
     await deleteBudget.scrollIntoViewIfNeeded();
     await deleteBudget.focus();
@@ -1221,7 +1243,7 @@ for (const {viewport, reducedMotion, kind} of [
       };
 
       try {
-        await openApp(page, "/?tab=planning");
+        await openApp(page, "/?tab=planning#planning-tracking-title");
         await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
         await removeLastRow(kind);
       } finally {
@@ -1389,7 +1411,7 @@ for (const {viewport, reducedMotion, kind} of [
       };
 
       try {
-        await openApp(page, "/?tab=planning");
+        await openApp(page, "/?tab=planning#planning-tracking-title");
         await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
         await runComposer(kind);
       } finally {
@@ -1445,10 +1467,12 @@ addPlanningStep("@webkit-only", "Plan aplica el mes del historial sin remount ni
     await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify(augustPlan)});
   });
   await page.setViewportSize({width: 390, height: 700});
+  await page.emulateMedia({reducedMotion: "reduce"});
   await openApp(page, "/?tab=planning");
   await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
 
-  await page.getByRole("button", {name: "Nuevo presupuesto", exact: true}).click();
+  await openCreation(page, "Añadir al plan");
+  await page.getByRole("button", {name: "Presupuesto", exact: true}).click();
   const limit = page.getByLabel("Límite");
   await limit.fill("240");
   await limit.focus();
@@ -1562,7 +1586,7 @@ addPlanningStep("@chromium-only", "Plan conserva datos actuales y cerrados ante 
   await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
   await expect(page.getByRole("alert")).toContainText("Se mantienen los últimos datos cargados.");
   await expect(month).toHaveValue("2026-08");
-  await expect(page.locator(".planning-period-note").first()).toContainText("septiembre de 2026");
+  await expect(page.locator(".planning-month-notice .planning-period-note")).toContainText("septiembre de 2026");
   await expect(limit).toHaveValue("240");
   expect(await marginText(page)).toEqual(previousPlan);
   await expect(month).toBeFocused();
@@ -1578,7 +1602,7 @@ addPlanningStep("@chromium-only", "Plan conserva datos actuales y cerrados ante 
   expect(augustRequests).toBe(2);
   await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
   await expect(month).toHaveValue("2026-08");
-  const note = page.locator(".planning-period-note").first();
+  const note = page.locator(".planning-month-notice .planning-period-note");
   await expect(note).toHaveText("Periodo cerrado");
   const noteHeightBefore = await note.evaluate((element) => element.getBoundingClientRect().height);
   const closedScrollBefore = await positionMonth();
@@ -1617,7 +1641,7 @@ addPlanningStep("@webkit-only", "omitir una previsión devuelve el foco y el scr
     body: JSON.stringify(fixture),
   }));
   await page.setViewportSize({width: 390, height: 700});
-  await openApp(page, "/?tab=planning");
+  await openApp(page, "/?tab=planning#planning-occurrences");
   await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
 
   const skip = page.getByRole("button", {name: "Omitir", exact: true});
@@ -1684,7 +1708,7 @@ for (const {viewport, reducedMotion, chromiumOnly = false} of [
       });
 
       try {
-        await openApp(page, "/?tab=planning");
+        await openApp(page, "/?tab=planning#planning-candidates-heading");
         const suggestion = page.getByRole("article", {name: "Alquiler mensual E2E"});
         const open = suggestion.getByRole("button", {name: "Revisar Alquiler mensual E2E"});
         await expect(suggestion.locator("input")).toHaveCount(0);
@@ -1807,7 +1831,7 @@ for (const {viewport, reducedMotion, chromiumOnly = false} of [
         await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({ok: true, rule: updatedRule})});
       });
 
-      await openApp(page, "/?tab=planning");
+      await openApp(page, "/?tab=planning#planning-recurring-rules");
       await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
       const ruleRow = page.locator("#planning-recurring-53");
       const toggle = ruleRow.locator("[data-rule-lifecycle-toggle]");
@@ -1861,3 +1885,182 @@ for (const {viewport, reducedMotion, chromiumOnly = false} of [
       }
   });
 }
+
+for (const [locale, text] of [["es", es], ["en", en], ["fr", fr], ["de", de]] as const) {
+  test("Calendario de suscripciones y desglose de pagos · " + locale, appStep(scenarioTimeout, async page => {
+    await page.addInitScript(lang => localStorage.setItem("app.locale.v1", lang), locale);
+    await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {
+      ...planningFixture, calendar_subscriptions: [
+        {rule_ids: [702], transaction_ids: ["701"], changed_id: "701", previous_median: 6.99, annual_cost: 83.88},
+      ],
+    }}));
+    await page.route("**/api/planning/calendar/?month=2026-09", async route => {
+      const response = await route.fetch();
+      const calendar = await response.json();
+      const item = {description: "Música del Sur", account: "Principal", kind: "expense", is_transfer: false};
+      const day = (date: string) => calendar.days.find((d: {date: string}) => d.date === date);
+      day("2026-09-04").confirmed.push({...item, id: "701", date: "2026-09-04", state: "confirmed", amount: 7.01});
+      day("2026-09-16").forecast.push({...item, id: "forecast:702", date: "2026-09-16", state: "forecast", rule_id: 702, amount: 6.99});
+      await route.fulfill({response, json: {...calendar, period: planningFixture.period}});
+    });
+    await openApp(page, "/?tab=planning&plan_month=2026-09#planning-candidates-heading");
+    const calendar = page.locator(".planning-calendar");
+    await page.getByRole("link", {name: text["planning.cal.viewSubscriptions"]}).click();
+    await expect(calendar.getByRole("heading", {name: text["planning.cal.subscriptions"], exact: true})).toBeVisible();
+    const charge = calendar.locator('[data-date="2026-09-04"]');
+    await expect(charge.locator(".ui-movement-illustration svg")).toBeVisible();
+    await expect(charge.locator(".ui-movement-illustration use")).toHaveAttribute("href", /#theater$/);
+    await charge.click();
+    await expect(calendar.locator(".planning-calendar-change")).toContainText(/6[.,]99/);
+    await page.keyboard.press("Escape");
+    await expect(charge).toBeFocused();
+    const pending = calendar.getByRole("button", {name: new RegExp(text["planning.cal.pending"])});
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({width, height: 844});
+      await expect(calendar.locator(".planning-calendar-summary")).toContainText(/6[.,]99/);
+      expect(await calendar.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await pending.click();
+      const dialog = calendar.getByRole("dialog");
+      await expect(dialog.locator(".planning-calendar-totals")).toContainText(/7[.,]01.*6[.,]99.*83[.,]88/);
+      await expect(dialog.getByRole("listitem")).toContainText("Música del Sur");
+      await expect(dialog.locator(".ui-movement-illustration use")).toHaveAttribute("href", /#theater$/);
+      await expect(dialog.locator("time")).toHaveAttribute("datetime", "2026-09-16");
+      await page.keyboard.press("Escape");
+      await expect(pending).toBeFocused();
+    }
+  }));
+}
+
+test("Calendario de Plan abre la fecha elegida sin sustituir el borrador y mantiene el filtro al navegar", appStep(scenarioTimeout, async page => {
+  await page.setViewportSize({width: 360, height: 800});
+  await openApp(page, "/?tab=planning&plan_month=2027-01#planning-recurring");
+  const calendar = page.locator(".planning-calendar");
+  await calendar.getByRole("button", {name: "Mes anterior"}).click();
+  await expect(calendar.locator(".planning-calendar-navigation")).toContainText("diciembre de 2026");
+  await expect(calendar.getByRole("heading", {name: "Recurrentes", exact: true})).toBeInViewport({ratio: 1});
+  const empty = calendar.getByRole("group", {name: /Calendario de diciembre/}).locator(".planning-calendar-day:not(.outside-month):not(.has-amounts)");
+  const date = await empty.first().getAttribute("data-date");
+  await empty.first().click();
+  const create = calendar.getByRole("button", {name: "Nuevo recurrente"});
+  await create.click();
+  const form = page.locator(".planning-composers");
+  await expect(form.locator('[name="start_date"]')).toHaveValue(date!);
+  await expect(form.locator('[name="day_of_month"]')).toHaveValue(String(Number(date!.slice(-2))));
+  await form.locator('[name="name"]').fill("Borrador");
+  await form.getByRole("button", {name: "Cerrar recurrente"}).click();
+  await empty.last().click();
+  await create.click();
+  await expect(form.locator('[name="name"]')).toHaveValue("Borrador");
+  await expect(form.locator('[name="start_date"]')).toHaveValue(date!);
+  await expect(form).toContainText(es["planning.cal.draftKept"]);
+}));
+
+test("Suscripciones muestra el mes y permite ver tres cargos sin desplazar las semanas", appStep(scenarioTimeout, async page => {
+  await page.setViewportSize({width: 402, height: 874});
+  const entries = [
+    [2, "Piscina", 2800], [5, "Clases de música", 1800], [9, "Nube", 349],
+    [12, "Club de cine", 999], [12, "Club de lectura", 750], [12, "Herramientas", 1400],
+    [18, "Yoga", 1600], [22, "Piano", 899], [27, "Fotos", 450],
+  ] as const;
+  await page.route("**/api/planning/?month=2027-01", async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, json: {...await response.json(), calendar_subscriptions: entries.map(([, , cents], index) => ({
+      rule_ids: [700 + index], transaction_ids: [], annual_cost: cents * 12 / 100, changed_id: null, previous_median: cents / 100,
+    }))}});
+  });
+  await page.route("**/api/planning/calendar/?month=2027-01", async route => {
+    const response = await route.fetch();
+    const calendar = await response.json();
+    calendar.period.as_of = "2026-12-29";
+    for (const day of calendar.days) {
+      day.confirmed = [];
+      day.forecast = entries.flatMap(([n, description, cents], i) => Number(day.date.slice(-2)) === n ? [{
+        id: "forecast:" + (700 + i) + ":" + day.date, date: day.date, rule_id: 700 + i, state: "forecast", amount: cents / 100,
+        kind: "expense", is_transfer: false, description, account: "Principal",
+      }] : []);
+    }
+    await route.fulfill({response, json: calendar});
+  });
+  await openApp(page, "/?tab=planning&plan_month=2027-01#planning-subscriptions");
+  const calendar = page.locator(".planning-calendar");
+  await expect(calendar.getByRole("heading", {name: "Suscripciones", exact: true})).toBeVisible();
+  await expect(calendar.locator(".planning-calendar-summary")).toContainText(/110,47/);
+  const rows = calendar.locator(".planning-calendar-agenda li");
+  await expect(rows.first()).toContainText(/Piscina.*28,00/);
+  await expect(calendar.locator(".outside-month .planning-calendar-services")).toHaveCount(0);
+  const day = calendar.locator('[data-date="2027-01-12"]');
+  await expect(day).toContainText("+2");
+  const bar = page.locator(".bottom-nav");
+  await page.evaluate(() => document.fonts.ready);
+  const bottom = (await bar.boundingBox())!.y;
+  const edge = (locator: typeof day) => locator.evaluate(el => el.getBoundingClientRect().bottom);
+  await expect(rows).toHaveCount(3);
+  expect(await edge(rows.nth(2))).toBeLessThanOrEqual(bottom);
+  const before = await edge(day);
+  await day.click();
+  const detail = calendar.locator(".planning-calendar-detail");
+  await expect(detail).toContainText(/31,49.*Club de cine.*Club de lectura.*Herramientas/);
+  await expect(detail).toBeInViewport({ratio: 1});
+  expect(await edge(detail)).toBeLessThanOrEqual(bottom);
+  expect(await edge(day)).toBeCloseTo(before, 0);
+  await page.keyboard.press("Escape");
+  await expect(day).toBeFocused();
+  await expect(detail).toHaveCount(0);
+  await calendar.locator(".planning-calendar-summary button").click();
+  await expect(calendar.getByRole("dialog")).toContainText(/110,47/);
+  await expect(calendar.getByRole("dialog").getByRole("listitem")).toHaveCount(9);
+  await page.keyboard.press("Escape");
+  await calendar.getByRole("link", {name: "Calendario financiero"}).click();
+  await expect(calendar.getByRole("heading", {name: "Calendario financiero"})).toBeVisible();
+}));
+
+test("El margen del calendario cambia al omitir un pago y la regla sigue en el mes siguiente", async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await openApp(page);
+  const csrf = (await page.context().cookies()).find(({name}) => name === "csrftoken")?.value;
+  expect(csrf).toBeTruthy();
+  const bootstrap = await page.request.get("/api/bootstrap/").then(response => response.json());
+  const account = bootstrap.accounts.find(({active}: {active: boolean}) => active);
+  const category = bootstrap.categories.find(({display_name}: {display_name: string}) => display_name === "Comida E2E");
+  const response = await page.request.post("/api/recurring-rules/", {
+    headers: {"X-CSRFToken": csrf!},
+    data: {name: "Club de cine", kind: "expense", account: String(account.id), amount: "9.99", category: String(category.id),
+      frequency: "monthly", day_of_month: 12, start_date: "2099-01-12", active: true},
+  });
+  expect(response.status()).toBe(201);
+
+  await openApp(page, "/?tab=planning&plan_month=2099-01");
+  const calendar = page.locator(".planning-calendar");
+  const margin = calendar.locator(".planning-calendar-margin");
+  const totals = calendar.locator(".planning-calendar-summary");
+  await expect(totals).toContainText("9,99");
+  const getMargin = async () => (await (await page.request.get("/api/planning/?month=2099-01")).json()).margin.available;
+  const before = await getMargin();
+  await margin.click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.locator('[data-item="pending_recurring"] dd')).toContainText("9,99");
+  await sheet.getByRole("button", {name: "Revisar pagos"}).click();
+  await sheet.getByRole("button", {name: "Club de cine"}).click();
+  await sheet.getByRole("button", {name: "Omitir solo este pago"}).click();
+  await sheet.getByRole("button", {name: "Cancelar"}).click();
+  await expect(totals).toContainText("9,99");
+
+  const day = calendar.locator('[data-date="2099-01-12"]');
+  await day.click();
+  await calendar.getByRole("article").getByRole("button", {name: "Club de cine"}).click();
+  await sheet.getByRole("button", {name: "Omitir solo este pago"}).click();
+  await sheet.getByRole("button", {name: "Omitir previsión"}).click();
+  await expect(totals).toContainText("0,00");
+  await expect(day).toBeFocused();
+  expect(Math.round(100 * (await getMargin() - before))).toBe(999);
+  await calendar.getByRole("button", {name: "Mes siguiente"}).click();
+  await expect(totals).toContainText("9,99");
+  await calendar.locator(".planning-calendar-agenda").getByRole("button", {name: /Club de cine/}).click();
+  await sheet.getByRole("button", {name: "Editar recurrente"}).click();
+  const form = page.locator(".planning-composers form");
+  await expect(form.locator('[name="name"]')).toHaveValue("Club de cine");
+  await form.locator('[name="name"]').press("Escape");
+  await calendar.locator('[data-date="2099-02-13"]').click();
+  await calendar.getByRole("button", {name: "Añadir movimiento"}).click();
+  await expect(page.locator('.transaction-composer-open input[type="date"]')).toHaveValue("2099-02-13");
+});

@@ -14,6 +14,8 @@ export interface AppNavigationState extends AppNavigation {
   cachedRoutes: Readonly<Partial<Record<Tab, string>>>;
   routeKey: string;
   newMovementToken: number;
+  newMovementDate?: string;
+  openMovementOn?: (date: string) => void;
   planningComposerToken: number;
 }
 

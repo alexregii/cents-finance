@@ -31,6 +31,10 @@ function focusPlanningResult(kind: ComposerKind, id: number) {
     result.focus({preventScroll: true});
     return;
   }
+  if (trackingHeading?.closest('[data-section="closed"]')) {
+    document.querySelector<HTMLElement>(".planning-calendar-day[tabindex='0']")?.focus();
+    return;
+  }
   const target = [trackingHeading, nearbyAction, create].find(inViewport) ?? create ?? trackingHeading;
   target?.focus({preventScroll: true});
 }
@@ -42,11 +46,13 @@ export function useFocusPlanningRouteTarget(routeKey: string, isActive: boolean,
   useEffect(() => {
     const recurring = /^#planning-recurring-\d+$/.test(hash);
     if (!ready || !(recurring || [
-      "#rules-expired", "#planning-budgets", "#planning-occurrences", "#planning-tracking-title",
-      "#planning-recurring-rules", "#planning-candidates-heading", "#planning-savings-goal", "#planning-margin-title",
+      "#planning-savings", "#planning-forecast", "#rules-expired", "#planning-budgets", "#planning-occurrences", "#planning-tracking-title",
+      "#planning-recurring-rules", "#planning-calendar-title", "#planning-subscriptions", "#planning-recurring", "#planning-all", "#planning-candidates-heading", "#planning-savings-goal", "#planning-margin-title",
     ].includes(hash))) return;
+    // A month change must not take focus from an editor or the native picker.
+    if (document.activeElement?.closest(".planning-composers form, .planning-month-control")) return;
     const target = document.getElementById(hash.slice(1));
     target?.scrollIntoView?.({block: recurring ? "nearest" : "start"});
-    target?.focus({preventScroll: true});
+    if (!target?.contains(document.activeElement)) target?.focus({preventScroll: true});
   }, [ready, hash, routeKey]);
 }

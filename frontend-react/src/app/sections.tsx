@@ -51,12 +51,12 @@ export const sectionDefinitions: readonly SectionDefinition[] = [
   {
     id: "transactions", get label() { return t("nav.transactions"); }, Icon: MovementsIcon, navigationGroup: "primary",
     action: addMovementAction,
-    render: ({options, bootstrap, reload, newMovementToken, privacyMode, isActive, routeKey, navigate}) => options ? (
+    render: ({options, bootstrap, reload, newMovementToken, newMovementDate, privacyMode, isActive, routeKey, navigate}) => options ? (
       <TransactionsView
         options={options}
         bootstrap={bootstrap}
         onChanged={reload}
-        openComposerToken={newMovementToken}
+        openComposerToken={newMovementToken} newMovementDate={newMovementDate}
         privateAmounts={privacyMode}
         isActive={isActive}
         routeKey={routeKey}
@@ -83,7 +83,7 @@ export const sectionDefinitions: readonly SectionDefinition[] = [
       Icon: PiggyBank,
       onClick: ({openPlanningComposer}) => openPlanningComposer(),
     },
-    render: ({planningComposerToken, routeKey, isActive, navigate}) => <PlanningView openComposerToken={planningComposerToken} routeKey={routeKey} isActive={isActive} navigate={navigate} navigateToSettings={(search) => navigate("settings", {search})} />,
+    render: ({planningComposerToken, routeKey, isActive, navigate, openMovementOn}) => <PlanningView onMovement={openMovementOn} openComposerToken={planningComposerToken} routeKey={routeKey} isActive={isActive} navigate={navigate} navigateToSettings={(search) => navigate("settings", {search})} />,
     preload: loadPlanningView,
   },
   {
