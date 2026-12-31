@@ -375,7 +375,11 @@ export const fr: Record<MessageKey, string> = {
   "settings.themeBasalt": "Basalte",
   "settings.themeBasaltDesc": "Sombre",
   "settings.prefsSaved": "Préférences enregistrées sur cet appareil.",
-  "settings.prefsTemporary": "Impossible d’enregistrer les préférences. La modification restera active pour cette session.",
+  "settings.hiddenTemporary": "Montants masqués jusqu’au rechargement.",
+  "settings.visibleTemporary": "Montants visibles jusqu’au rechargement.",
+  "settings.themeTemporary": "Le thème ne s’applique qu’à cette session.",
+  "settings.languageTemporary": "La langue ne s’applique qu’à cette session.",
+  "settings.themeLanguageTemporary": "Le thème et la langue ne s’appliquent qu’à cette session.",
   "settings.prefsFailed": "Impossible de mettre à jour les préférences. Réessayez.",
 
   "settings.automations.embeddedTitle": "Règles de classement",

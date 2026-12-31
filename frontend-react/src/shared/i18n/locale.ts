@@ -64,6 +64,12 @@ function applyDocumentLocale(locale: AppLocale): void {
   }
 }
 
+// Keep the initial or last saved language across settings screen unmounts.
+let savedLocale: AppLocale;
+export function isTemporaryLocale(locale: AppLocale): boolean {
+  return locale !== savedLocale;
+}
+
 export function setLocale(
   next: AppLocale,
   options: {persist?: boolean; storage?: LocaleStorage | null} = {},
@@ -81,6 +87,7 @@ export function setLocale(
       }
     }
   }
+  if (persisted) savedLocale = next;
   applyDocumentLocale(next);
   setUiLocale(next);
   return persisted;

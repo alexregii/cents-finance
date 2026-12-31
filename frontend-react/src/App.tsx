@@ -58,6 +58,7 @@ function AuthenticatedApp({onLogout, demoMode}: {onLogout: () => Promise<void>; 
   const inputModalityRef = useInputModality<HTMLDivElement>();
   const [railCollapsed, setRailCollapsed] = useStoredBoolean("app.desktop-rail.collapsed", false);
   const [appPreferences, setAppPreferences] = useState(() => readAppPreferences().preferences);
+  const [savedPreferences, setSavedPreferences] = useState(appPreferences);
   const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null);
   const openCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -76,8 +77,10 @@ function AuthenticatedApp({onLogout, demoMode}: {onLogout: () => Promise<void>; 
     };
   }, [appPreferences.theme]);
   const updateAppPreferences = useCallback((next: typeof appPreferences) => {
+    const result = writeAppPreferences(next);
     setAppPreferences(next);
-    return writeAppPreferences(next);
+    if (result.persisted) setSavedPreferences(next);
+    return result;
   }, []);
   setPrivacyMode(privacyMode);
   const togglePrivacyMode = () => updateAppPreferences({...appPreferences, privacyMode: !privacyMode});
@@ -87,8 +90,8 @@ function AuthenticatedApp({onLogout, demoMode}: {onLogout: () => Promise<void>; 
   const pendingReviews = bootstrap?.review.total_pending_count ?? 0;
   const actionRuntime = useMemo(() => ({...navigation, reload}), [navigation, reload]);
   const runtime = useMemo<SectionRuntime | null>(() => bootstrap && ({
-    ...actionRuntime, bootstrap, options, privacyMode, demoMode, appPreferences, updateAppPreferences,
-  }), [actionRuntime, bootstrap, options, privacyMode, demoMode, appPreferences, updateAppPreferences]);
+    ...actionRuntime, bootstrap, options, privacyMode, demoMode, appPreferences, savedPreferences, updateAppPreferences,
+  }), [actionRuntime, bootstrap, options, privacyMode, demoMode, appPreferences, savedPreferences, updateAppPreferences]);
   const {action} = activeSection;
   const sectionAction = activeSection.id === "planning" || activeSection.id === "accounts" ? (
     <button className="app-section-action" type="button" onClick={async () => {

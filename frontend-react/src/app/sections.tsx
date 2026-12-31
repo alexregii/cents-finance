@@ -126,13 +126,13 @@ export const sectionDefinitions: readonly SectionDefinition[] = [
   {
     id: "settings", get label() { return t("nav.settings"); }, Icon: Settings, navigationGroup: "secondary",
     action: addMovementAction,
-    render: ({bootstrap, reload, appPreferences, updateAppPreferences, routeKey, navigate, isActive, demoMode}) => <SettingsView isActive={isActive}
+    render: ({bootstrap, reload, appPreferences, savedPreferences, updateAppPreferences, routeKey, navigate, isActive, demoMode}) => <SettingsView isActive={isActive}
       categories={bootstrap.categories} accounts={bootstrap.accounts} connections={bootstrap.connections} routeKey={routeKey} demoMode={demoMode}
       navigateSettings={(search, history) => navigate("settings", {search, history})}
       onReviewRule={(id) => navigate("review", {search: new URLSearchParams({focus: "review-rules", rule: String(id)})})}
       onViewCategory={(id) => navigate("transactions", {search: new URLSearchParams({category: String(id)})})}
       onImport={() => navigate("review", {search: new URLSearchParams("focus=csv-import")})}
-      onCategoriesChanged={reload} globalPreferences={{preferences: appPreferences, onChange: updateAppPreferences}}
+      onCategoriesChanged={reload} globalPreferences={{preferences: appPreferences, savedPreferences, onChange: updateAppPreferences}}
     />,
     preload: loadSettingsView,
   },

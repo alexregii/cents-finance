@@ -179,6 +179,48 @@ for (const [browserTag, widths] of [["@chromium-only", [320, 1024]], ["@webkit-o
   });
 }
 
+test("Ajustes conserva los avisos temporales al volver y reintenta sin invertir la privacidad", async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await openApp(page, "/?tab=settings");
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "app.preferences.v1" && !sessionStorage.getItem("allow-write")) {
+        throw new DOMException("Full", "QuotaExceededError");
+      }
+      write.call(this, key, value);
+    };
+  });
+  const panel = page.locator(".settings-appearance");
+  const privacy = panel.getByRole("switch");
+  const retry = panel.getByRole("button", {name: /Reintentar/});
+  await privacy.press("Space");
+  await expect(panel.getByRole("alert")).toContainText("Importes ocultos");
+  await page.getByRole("button", {name: "Resumen", exact: true}).first().click();
+  await expect(page.locator(".dashboard-shell")).toBeVisible();
+  await page.getByRole("button", {name: "Ajustes", exact: true}).first().click();
+  await expect(privacy).toHaveAccessibleDescription(/Importes ocultos/);
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await retry.click();
+  await expect(privacy).toBeChecked();
+  await expect(panel.getByRole("alert")).toHaveCount(1);
+  await panel.getByRole("button", {name: "Basalt Oscuro"}).click();
+  await expect(panel.getByRole("alert")).toContainText(/Importes ocultos.*tema/i);
+  await panel.getByRole("button", {name: "English"}).click();
+  await expect(panel.getByRole("switch")).toHaveAccessibleDescription(/hidden/i);
+  await expect(panel.getByRole("status")).toHaveCount(0);
+  await panel.getByRole("button", {name: "Español"}).click();
+  await page.evaluate(() => sessionStorage.setItem("allow-write", "1"));
+  await retry.press("Enter");
+  await expect(privacy).toBeFocused();
+  await expect(retry).toHaveCount(0);
+  await expect(panel.getByRole("status")).toContainText("guardadas");
+  await page.reload();
+  await expect(privacy).toBeChecked();
+  await expect(panel.getByRole("button", {name: "Basalt Oscuro"})).toHaveAttribute("aria-pressed", "true");
+  await expect(retry).toHaveCount(0);
+});
+
 test("Ajustes legacy de Automatizaciones sin parámetros abre el índice @chromium-only", async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await openApp(page, "/?tab=automations");

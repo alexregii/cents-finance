@@ -164,7 +164,7 @@ export function SettingsView({
     <div className="view-stack settings-view" aria-busy={section === "imports" && loading}>
       {status && <StatusBanner message={status} />}
       <div className="settings-index" {...hidden(section !== null)}>
-        {globalPreferences && <QuickPreferences {...globalPreferences} />}
+        {globalPreferences && <QuickPreferences {...globalPreferences} active={isActive && section === null} />}
         <nav aria-label={t("settings.navLabel")}>
           <h2>{t("settings.preferences")}</h2>
           <div className="settings-options">

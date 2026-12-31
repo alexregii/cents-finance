@@ -25,6 +25,7 @@ export interface SectionRuntime extends SectionActionRuntime, AppNavigationState
   privacyMode: boolean;
   demoMode?: boolean;
   appPreferences: AppPreferences;
+  savedPreferences: AppPreferences;
   updateAppPreferences: (preferences: AppPreferences) => AppPreferencesWriteResult;
 }
 

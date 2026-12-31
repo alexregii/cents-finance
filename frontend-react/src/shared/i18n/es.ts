@@ -373,7 +373,11 @@ export const es = {
   "settings.themeBasalt": "Basalt",
   "settings.themeBasaltDesc": "Oscuro",
   "settings.prefsSaved": "Preferencias guardadas en este dispositivo.",
-  "settings.prefsTemporary": "No se pudieron guardar las preferencias. El cambio se mantiene durante esta sesión.",
+  "settings.hiddenTemporary": "Importes ocultos hasta que recargues.",
+  "settings.visibleTemporary": "Importes visibles hasta que recargues.",
+  "settings.themeTemporary": "El tema se aplica solo durante esta sesión.",
+  "settings.languageTemporary": "El idioma se aplica solo durante esta sesión.",
+  "settings.themeLanguageTemporary": "El tema y el idioma se aplican solo durante esta sesión.",
   "settings.prefsFailed": "No se pudieron actualizar las preferencias. Inténtalo otra vez.",
 
   "settings.automations.embeddedTitle": "Reglas de categoría",

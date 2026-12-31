@@ -375,7 +375,11 @@ export const de: Record<MessageKey, string> = {
   "settings.themeBasalt": "Basalt",
   "settings.themeBasaltDesc": "Dunkel",
   "settings.prefsSaved": "Einstellungen auf diesem Gerät gespeichert.",
-  "settings.prefsTemporary": "Die Einstellungen konnten nicht gespeichert werden. Die Änderung bleibt für diese Sitzung aktiv.",
+  "settings.hiddenTemporary": "Beträge bleiben bis zum Neuladen ausgeblendet.",
+  "settings.visibleTemporary": "Beträge bleiben bis zum Neuladen sichtbar.",
+  "settings.themeTemporary": "Das Design gilt nur für diese Sitzung.",
+  "settings.languageTemporary": "Die Sprache gilt nur für diese Sitzung.",
+  "settings.themeLanguageTemporary": "Design und Sprache gelten nur für diese Sitzung.",
   "settings.prefsFailed": "Die Einstellungen konnten nicht aktualisiert werden. Versuche es erneut.",
 
   "settings.automations.embeddedTitle": "Kategorieregeln",

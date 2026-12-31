@@ -195,8 +195,15 @@
 }
 
 .settings-appearance .settings-preferences-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-sm);
+  align-items: center;
+  justify-content: space-between;
+  line-height: 1.45;
   margin: var(--space-sm) 3px 0;
 }
+.settings-preferences-feedback > span { flex: 1 1 14rem; }
 
 @container settings (min-width: 42rem) {
   .settings-index {
