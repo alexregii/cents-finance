@@ -24,7 +24,8 @@
 
 .dashboard-tools:not(.dashboard-tools--back) .dashboard-more-trigger,
 .dashboard-tools:not(.dashboard-tools--back) .dashboard-customize-trigger {
-  color: var(--muted);
+  color: var(--ink-2);
+  color: light-dark(var(--ink-2), var(--muted));
   font-size: 0.8125rem;
   font-weight: 500;
 }
