@@ -674,6 +674,8 @@ export const de: Record<MessageKey, string> = {
   "accounts.newManualAccount": "Neues manuelles Konto",
   "accounts.closeEditor": "Kontobearbeitung schließen",
   "accounts.name": "Name",
+  "accounts.nameTooLong": "Kürze den Namen auf höchstens 80 Zeichen.",
+  "accounts.nameBlank": "Der Name darf nicht nur aus Leerzeichen bestehen.",
   "accounts.type": "Kontoart",
   "accounts.checking": "Girokonto",
   "accounts.savings": "Sparkonto",

@@ -672,6 +672,8 @@ export const es = {
   "accounts.newManualAccount": "Nueva cuenta manual",
   "accounts.closeEditor": "Cerrar editor de cuenta",
   "accounts.name": "Nombre",
+  "accounts.nameTooLong": "Acorta el nombre a 80 caracteres o menos.",
+  "accounts.nameBlank": "Escribe un nombre que no sea solo espacios.",
   "accounts.type": "Tipo",
   "accounts.checking": "Cuenta corriente",
   "accounts.savings": "Cuenta de ahorro",

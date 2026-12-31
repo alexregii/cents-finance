@@ -219,8 +219,11 @@
   overflow-wrap: anywhere;
 }
 
+.account-name-field .ui-input[aria-invalid="true"] { border-color: var(--danger); }
+.account-name-field .field-error,
 .account-form-note[role="alert"] {
-  color: var(--expense);
+  color: color-mix(in srgb, var(--danger) 80%, var(--ink));
+  line-height: 1.4;
 }
 
 .accounts-attention {

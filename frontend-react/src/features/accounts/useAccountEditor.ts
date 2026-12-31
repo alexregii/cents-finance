@@ -1,4 +1,4 @@
-import {useCallback, useState, type FormEvent} from "react";
+import {useCallback, useRef, useState, type FormEvent} from "react";
 import {useAsyncAction} from "../../shared/hooks/useAsyncAction";
 import {errorMessage} from "../../shared/lib/errors";
 import type {Account} from "../../shared/model/accounts";
@@ -21,6 +21,11 @@ export function useAccountEditor(refresh: () => Promise<void>, setStatus: (value
   const editing = target && target !== "new" ? target : null;
   const key = editing?.id ?? "new";
   const form = drafts[key] ?? (editing ? accountForm(editing) : emptyAccount);
+  const nameInput = useRef<HTMLInputElement>(null);
+  // The server counts Unicode code points after trimming, not UTF-16 units.
+  const nameLength = Array.from(form.name.trim()).length;
+  const nameError = nameLength > 80 ? t("accounts.nameTooLong")
+    : form.name && !nameLength ? t("accounts.nameBlank") : "";
 
   const clearCreated = useCallback(() => setCreatedId(null), []);
   const open = useCallback((account?: Account) => {
@@ -39,6 +44,13 @@ export function useAccountEditor(refresh: () => Promise<void>, setStatus: (value
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (nameError) {
+      // The first field can be behind the sheet's sticky heading at high zoom.
+      nameInput.current?.focus({preventScroll: true});
+      const sheet = event.currentTarget.closest("dialog");
+      if (sheet) sheet.scrollTop = 0;
+      return;
+    }
     const submitted = event.currentTarget;
     return save(async () => {
       setError("");
@@ -58,5 +70,5 @@ export function useAccountEditor(refresh: () => Promise<void>, setStatus: (value
     });
   };
 
-  return {editing, opened: target !== null, form, open, close, change, submit, saving, error, createdId, clearCreated};
+  return {editing, opened: target !== null, form, nameInput, nameError, open, close, change, submit, saving, error, createdId, clearCreated};
 }

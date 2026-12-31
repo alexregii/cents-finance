@@ -291,8 +291,12 @@ export function AccountsView({
           </section>
           {accountPanelOpen && <ActionSheet title={tr(editor.editing ? "accounts.editAccount" : "accounts.newManualAccount")} closeLabel={tr("accounts.closeEditor")} onClose={editor.close}>
             <form id="accounts-manual-form" className="entry-form" aria-busy={savingAccount || undefined} onSubmit={editor.submit}>
-              <FormField label={tr("accounts.name")} fullWidth>
-                <Input type="text" required value={form.name} readOnly={savingAccount} onChange={(event) => editor.change({name: event.target.value})} />
+              <FormField label={tr("accounts.name")} className="account-name-field" fullWidth>
+                <Input ref={editor.nameInput} type="text" required value={form.name} readOnly={savingAccount}
+                  aria-label={tr("accounts.name")} aria-invalid={editor.nameError ? true : undefined}
+                  aria-describedby={editor.nameError ? "account-name-error" : undefined}
+                  onChange={(event) => editor.change({name: event.target.value})} />
+                {editor.nameError && <span id="account-name-error" className="field-error" role="alert">{editor.nameError}</span>}
               </FormField>
               <FormField label={tr("accounts.type")}>
                 <Select value={form.kind} disabled={savingAccount} onChange={(event) => editor.change({kind: event.target.value})}>

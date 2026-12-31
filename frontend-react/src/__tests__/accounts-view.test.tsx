@@ -206,6 +206,30 @@ describe("AccountsView", () => {
     expect(screen.getByRole("button", {name: "Añadir cuenta"})).not.toHaveTextContent("Añadir cuenta");
   });
 
+  it("keeps the full account name while validating the server's trimmed Unicode limit", async () => {
+    api.createAccount.mockResolvedValueOnce({account});
+    render(<AccountsView {...props} />);
+    fireEvent.click(screen.getByRole("button", {name: "Añadir cuenta"}));
+    const field = screen.getByRole("textbox", {name: "Nombre"});
+    const save = screen.getByRole("button", {name: "Guardar cuenta"});
+    const limit = "A".repeat(79) + "🏠";
+    for (const invalid of ["   ", limit + "a"]) {
+      fireEvent.change(field, {target: {value: invalid}});
+      fireEvent.click(save);
+      expect(field).toHaveFocus();
+      expect(field).toHaveValue(invalid);
+      expect(field).toHaveAttribute("aria-invalid", "true");
+      expect(field).toHaveAccessibleDescription(screen.getByRole("alert").textContent!);
+      expect(api.createAccount).not.toHaveBeenCalled();
+    }
+    fireEvent.change(field, {target: {value: `  ${limit}  `}});
+    expect(field).not.toHaveAttribute("aria-invalid");
+    expect(field).not.toHaveAttribute("aria-describedby");
+    fireEvent.click(save);
+    expect(await screen.findByText("Cuenta creada.")).toBeVisible();
+    expect(api.createAccount).toHaveBeenCalledOnce();
+  });
+
   it("returns focus to the compact add button when the first active account replaces the empty state", async () => {
     api.createAccount.mockResolvedValueOnce({account});
     const view = render(<AccountsView {...props} accounts={[]} />);

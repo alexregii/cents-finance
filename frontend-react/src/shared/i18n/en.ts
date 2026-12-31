@@ -674,6 +674,8 @@ export const en: Record<MessageKey, string> = {
   "accounts.newManualAccount": "New manual account",
   "accounts.closeEditor": "Close account editor",
   "accounts.name": "Name",
+  "accounts.nameTooLong": "Shorten the name to 80 characters or fewer.",
+  "accounts.nameBlank": "Enter a name that contains more than just spaces.",
   "accounts.type": "Type",
   "accounts.checking": "Checking account",
   "accounts.savings": "Savings account",

@@ -159,6 +159,36 @@ test("la lista de Cuentas alinea los saldos y permite volver a la misma cuenta",
   expect((await cards.last().boundingBox())!.height).toBeCloseTo(initial);
 });
 
+test("al corregir un nombre largo se conserva el borrador y solo se guarda la edición válida", async ({page}) => {
+  await openApp(page, "/?tab=accounts");
+  await page.getByRole("button", {name: "Acciones de Cuenta diaria E2E"}).click();
+  await page.getByRole("button", {name: "Editar", exact: true}).click();
+  const field = page.getByRole("textbox", {name: "Nombre", exact: true});
+  const balance = page.getByLabel("Saldo inicial");
+  const save = page.getByRole("button", {name: "Guardar cuenta"});
+  const valid = "Casa ".repeat(15) + "2026🏠";
+  const updates: string[] = [];
+  page.on("request", (req) => {if (req.method() === "PATCH") updates.push(req.url());});
+  await page.setViewportSize({width: 320, height: 640});
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  await balance.fill("45.63");
+  await field.fill(valid + "x");
+  await save.scrollIntoViewIfNeeded();
+  await save.press("Enter");
+  await expect(field).toBeFocused();
+  await expect(field).toBeInViewport({ratio: 1});
+  await expect(page.getByRole("alert").filter({hasText: "80 caracteres"})).toBeInViewport();
+  await expect(field).toHaveValue(valid + "x");
+  await expect(field).toHaveAccessibleDescription(/80 caracteres/);
+  await expect(balance).toHaveValue("45.63");
+  expect(updates).toHaveLength(0);
+  await field.fill(valid);
+  await expect(field).not.toHaveAttribute("aria-invalid");
+  await save.press("Enter");
+  await expect(page.getByRole("button", {name: `Abrir detalle de ${valid}`})).toBeVisible();
+  expect(updates).toHaveLength(1);
+});
+
 test("una cuenta inactiva se puede recuperar sin mezclar su saldo con el total", async ({page}, testInfo) => {
   await page.setViewportSize(testInfo.project.name === "webkit" ? {width: 375, height: 667} : {width: 1280, height: 800});
   await openApp(page, "/?tab=accounts");
