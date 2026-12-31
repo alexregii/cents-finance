@@ -29,6 +29,8 @@
 **/target/
 **/node_modules/
 **/.env*
+**/*.env
+**/*.zip.cents
 **/*.pem
 **/*.key
 **/*.sqlite*

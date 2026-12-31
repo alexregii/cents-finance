@@ -11,6 +11,7 @@
 *.db
 *.db-*
 *.zip
+*.zip.cents
 *.tar*
 *.log
 core
