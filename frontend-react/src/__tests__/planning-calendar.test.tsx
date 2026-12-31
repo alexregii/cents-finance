@@ -154,16 +154,16 @@ it("sorts the agenda without changing the calendar and opens the corresponding d
   expect(agenda.getAllByRole("listitem")[0]).toHaveTextContent("Video");
 });
 
-it("shows paid charges when nothing remains due and keeps long agendas collapsible", () => {
+it("shows three paid charges and opens the complete month without stretching the agenda", () => {
   const calendar = activityMonth();
   const day = calendar.days[1];
   day.confirmed = Array.from({length: 10}, (_, index) => ({...day.confirmed[0], id: String(index), rule_id: 7}));
   for (const d of calendar.days) d.forecast = [];
   render(<PlanningCalendar calendar={calendar} filter="subscriptions" subscriptions={subscriptions} />);
   expect(screen.getByRole("button", {name: /Pagado este mes.*100,10/})).toBeVisible();
-  expect(screen.getAllByRole("listitem")).toHaveLength(9);
-  fireEvent.click(screen.getByRole("button", {name: "Ver todos los pagos"}));
-  expect(screen.getAllByRole("listitem")).toHaveLength(10);
-  fireEvent.click(screen.getByRole("button", {name: "Ver menos"}));
-  expect(screen.getAllByRole("listitem")).toHaveLength(9);
+  expect(screen.getAllByRole("listitem")).toHaveLength(3);
+  fireEvent.click(screen.getByRole("button", {name: "Ver los 10 pagos"}));
+  expect(within(screen.getByRole("dialog")).getAllByRole("listitem")).toHaveLength(10);
+  fireEvent(screen.getByRole("dialog"), new Event("cancel"));
+  expect(screen.getAllByRole("listitem")).toHaveLength(3);
 });

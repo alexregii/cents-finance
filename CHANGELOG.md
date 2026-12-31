@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-- Open the calendar from subscriptions or recurring entries in Plan.
-  Sort payments by date or amount, select a day to see its charges and
-  open the monthly total to check paid and pending amounts. Tracked
-  subscriptions also show an annual estimate. Pick an empty day to
-  start a recurring entry with that date.
+- Plan opens on the monthly calendar. Tap the forecast margin for its
+  breakdown or the payment total for the full list. Select a payment to
+  skip one occurrence, edit its rule or pause it. Choose a day to start a
+  transaction or recurring entry. Budgets, savings goals, forecasts,
+  recurring rules and subscriptions each have a separate section.
 - Choose where each new bank account goes before its first download.
   A matching bank name can no longer link an existing account automatically.
 - Repeat a manual expense from Transactions. Adjust its split down to the

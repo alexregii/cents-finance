@@ -28,11 +28,11 @@ export const emptyTransactionFilters: TransactionUrlFilters = {
   category: "", categoryFamily: "", source: "", analytics: "all", statisticsAttribution: "", page: 1,
 };
 
-export const emptyTransaction = (account = ""): TransactionInput => ({
+export const emptyTransaction = (account = "", date = todayInputValue()): TransactionInput => ({
   kind: "expense",
   amount: "",
   account,
-  date: todayInputValue(),
+  date,
   description: "",
   category: "",
   refund_for: "",

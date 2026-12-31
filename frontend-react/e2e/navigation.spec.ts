@@ -217,9 +217,10 @@ test("el menú permanece en su sitio y las ayudas del lateral se pueden descarta
 
 test("Añadir al plan muestra las opciones aunque se esté leyendo el calendario", async ({page}) => {
   for (const width of [375, 1280]) {
-    await page.setViewportSize({width, height: 720});
+    await page.setViewportSize({width, height: 520});
     await openApp(page, "/?tab=planning");
-    await page.locator(".planning-calendar-month").scrollIntoViewIfNeeded();
+    await expect(page.locator(".planning-calendar-month")).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
     await openCreation(page, "Añadir al plan");
     const choice = page.getByRole("group", {name: "¿Qué quieres añadir?"});

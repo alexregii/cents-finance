@@ -1,4 +1,4 @@
-import {useState, type CSSProperties} from "react";
+import type {CSSProperties, ReactNode} from "react";
 import {
   ArrowDownWideNarrow, BookOpen, BusFront, CalendarDays, Cloud, CreditCard, Dumbbell, HeartPulse,
   Flower2, House, Images, Music, Piano, Play, Waves, Wrench, Wifi, Zap, type LucideIcon,
@@ -42,43 +42,45 @@ export function PaymentIcon({description}: {description: string}) {
   </span>;
 }
 
-export function CalendarAgenda({items, today, code, onSelect}: {
+export function CalendarAgenda({items, today, code, onSelect, onOpen, summary, byAmount, onSort}: {
   items: PlanningCalendarItem[];
   today: string;
   code: string;
-  onSelect: (date: string) => void;
+  onSelect: (item: PlanningCalendarItem) => void;
+  onOpen: () => void;
+  summary: ReactNode;
+  byAmount: boolean;
+  onSort: () => void;
 }) {
   const {t} = useI18n();
-  const [byAmount, setByAmount] = useState(false);
   const paid = items[0]?.state === "confirmed";
-  const [expanded, setExpanded] = useState(false);
-  const limit = 9;
+  const limit = 3;
   const order = t(byAmount ? "planning.cal.byAmount" : "planning.cal.byDate");
-  const sorted = byAmount ? [...items].sort((a, b) => b.amount - a.amount) : items;
   return <div className="planning-calendar-agenda">
     <div>
       <h3>{t(paid ? "planning.cal.paid" : "planning.cal.upcoming")}</h3>
-      {items.length > 1 && <TextButton aria-label={order + ". " + t(byAmount ? "planning.cal.sortDate" : "planning.cal.sortAmount")}
-        onClick={() => setByAmount(!byAmount)}>
-        {byAmount ? <ArrowDownWideNarrow aria-hidden="true" /> : <CalendarDays aria-hidden="true" />}
-        {order}
-      </TextButton>}
+      {summary}
     </div>
-    <ul>{(expanded ? sorted : sorted.slice(0, limit)).map(item =>
+    <ul>{items.slice(0, limit).map(item =>
       <li key={item.id}>
-        <button type="button" onClick={() => onSelect(item.date)}>
+        <button type="button" onClick={event => {event.currentTarget.focus({preventScroll: true}); onSelect(item);}}>
           <PaymentIcon description={item.description} />
           <span>{item.description}
-            <time dateTime={item.date}>{planningDate.row(item.date)}
-              {!paid && item.date < today && <> · {t("planning.cal.verify")}</>}
-            </time>
+            <time dateTime={item.date}>{planningDate.row(item.date)} · {t(paid ? "planning.cal.confirmed" :
+              item.date < today ? "planning.cal.verify" : "planning.cal.forecast")}</time>
           </span>
           <strong className="money">{currency(item.amount, code)}</strong>
         </button>
       </li>)}
     </ul>
-    {items.length > limit && <TextButton aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      {t(expanded ? "planning.cal.less" : "planning.cal.more")}
-    </TextButton>}
+    {items.length > 1 && <div>
+      {items.length > limit && <TextButton aria-haspopup="dialog" onClick={onOpen}>
+        {t("planning.cal.more", {count: items.length})}
+      </TextButton>}
+      <TextButton aria-label={order + ". " + t(byAmount ? "planning.cal.sortDate" : "planning.cal.sortAmount")} onClick={onSort}>
+        {byAmount ? <ArrowDownWideNarrow aria-hidden="true" /> : <CalendarDays aria-hidden="true" />}
+        {order}
+      </TextButton>
+    </div>}
   </div>;
 }

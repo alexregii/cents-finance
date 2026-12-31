@@ -48,6 +48,7 @@ export function useAppNavigation({ready, onNavigate, onOpenNewMovement, onPreloa
   // replaced while another tab was being prefetched.
   const locations = useRef(cachedRoutes);
   useLayoutEffect(() => {locations.current = cachedRoutes;}, [cachedRoutes]);
+  const [newMovementDate, setNewMovementDate] = useState<string>();
   const [newMovementToken, setNewMovementToken] = useState(0);
   const [planningComposerToken, setPlanningComposerToken] = useState(0);
 
@@ -83,11 +84,14 @@ export function useAppNavigation({ready, onNavigate, onOpenNewMovement, onPreloa
     onNavigate();
   }, [visit, onNavigate, preload]);
 
-  const openNewMovement = useCallback(() => {
+  const openMovementOn = useCallback((date?: string) => {
+    setNewMovementDate(date);
     setNewMovementToken((token) => token + 1);
     visit("transactions");
     onOpenNewMovement();
   }, [visit, onOpenNewMovement]);
+
+  const openNewMovement = useCallback(() => openMovementOn(), [openMovementOn]);
 
   const openPlanningComposer = useCallback(() => {
     setPlanningComposerToken((token) => token + 1);
@@ -118,7 +122,7 @@ export function useAppNavigation({ready, onNavigate, onOpenNewMovement, onPreloa
 
   return useMemo(() => ({
     activeTab, navigate, openNewMovement, openPlanningComposer, openTransactionIntent,
-    newMovementToken, planningComposerToken, preload, cachedTabs, cachedRoutes, routeKey,
+    newMovementDate, openMovementOn, newMovementToken, planningComposerToken, preload, cachedTabs, cachedRoutes, routeKey,
   }), [activeTab, navigate, openNewMovement, openPlanningComposer, openTransactionIntent,
-    newMovementToken, planningComposerToken, preload, cachedTabs, cachedRoutes, routeKey]);
+    newMovementDate, openMovementOn, newMovementToken, planningComposerToken, preload, cachedTabs, cachedRoutes, routeKey]);
 }

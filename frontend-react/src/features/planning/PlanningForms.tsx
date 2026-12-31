@@ -135,7 +135,10 @@ export function PlanningForms({planning, selectedMonth, preparedBudget, request,
     if (active || !returnTo.current) return;
     const trigger = document.getElementById(`planning-new-${returnTo.current}`);
     returnTo.current = null;
-    if (trigger && !trigger.closest("[inert]")) trigger.focus();
+    if (trigger?.closest("[inert]")) return;
+    if (trigger?.closest('[data-section="closed"]')) {
+      document.querySelector<HTMLElement>(".planning-calendar-day[tabindex='0']")?.focus();
+    } else trigger?.focus();
   }, [active]);
 
   const close = (kind: ComposerKind, keepDraft = false) => {

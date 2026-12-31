@@ -1,0 +1,33 @@
+import {ChartNoAxesCombined, ChevronRight, CreditCard, Repeat2, Target, WalletCards} from "lucide-react";
+import {useI18n} from "../../shared/i18n/catalog";
+import type {PlanningPayload} from "../../shared/model/planning";
+
+export function planSection(routeKey: string) {
+  const {hash, searchParams} = new URL(routeKey, location.origin);
+  if (hash === "#planning-margin-title") return "margin";
+  if (hash === "#planning-tracking-title") return "tracking";
+  if (hash === "#planning-budgets" || searchParams.has("budget_category")) return "budget";
+  if (hash === "#planning-savings" || hash === "#planning-savings-goal" || hash === "#planning-objective-create") return "savings";
+  if (hash === "#planning-forecast" || (!hash && searchParams.has("liquidity_account"))) return "forecast";
+  if (hash === "#planning-occurrences") return "occurrences";
+  if (hash === "#rules-expired" || hash.startsWith("#planning-recurring-")) return "recurring";
+  if (hash === "#planning-candidates-heading") return "subscriptions";
+  return "calendar";
+}
+
+export function PlanningSections({planning}: {planning: PlanningPayload}) {
+  const {t} = useI18n();
+  const links = [
+    ["#planning-budgets", WalletCards, t("planning.sections.budgets"), planning.budget_progress.length],
+    ["#planning-savings", Target, t("planning.sections.savings"), planning.savings_objectives.items.length],
+    ["#planning-forecast", ChartNoAxesCombined, t("planning.sections.forecast")],
+    ["#planning-recurring-rules", Repeat2, t("planning.cal.recurring"), planning.rules.length],
+    ["#planning-candidates-heading", CreditCard, t("planning.cal.subscriptions"), planning.calendar_subscriptions?.length],
+  ] as const;
+  return <nav className="planning-sections" aria-label={t("planning.title")}>
+    {links.map(([href, Icon, label, count]) => <a key={href} href={href}>
+      <Icon aria-hidden="true" /><span>{label}</span>
+      {count ? <small>{count}</small> : null}<ChevronRight aria-hidden="true" />
+    </a>)}
+  </nav>;
+}

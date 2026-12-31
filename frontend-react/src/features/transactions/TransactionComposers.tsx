@@ -15,7 +15,7 @@ type Editor = "manual" | "transfer" | "allocation";
 
 export type Composers = {
   status?: string;
-  manual?: {editing?: Transaction; repeat?: Transaction; key: string};
+  manual?: {date?: string; editing?: Transaction; repeat?: Transaction; key: string};
   transfer?: string;
   allocation?: {movement: Transaction; key: string};
 };
@@ -67,7 +67,7 @@ export function TransactionComposers({
   }
   const initial = editing ? transactionToInput(editing) : manual?.repeat
     ? repeatedExpense(manual.repeat, accounts)
-    : emptyTransaction(String(accounts[0]?.id || ""));
+    : emptyTransaction(String(accounts[0]?.id || ""), manual?.date);
 
   return (
     <>

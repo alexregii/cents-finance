@@ -1,13 +1,16 @@
-import {useMemo, useRef, useState, type KeyboardEvent} from "react";
+import {useMemo, useRef, useState, type KeyboardEvent, type ReactNode} from "react";
 import {ArrowLeft, Check, ChevronLeft, ChevronRight, CircleAlert, X} from "lucide-react";
 import {currency, formatMonth} from "../../format";
 import {CalendarDetail} from "./CalendarDetail";
 import {CalendarAgenda, PaymentIcon} from "./CalendarPayments";
-import type {CalendarSubscription, PlanningCalendarItem, PlanningCalendarPayload} from "../../shared/model/planning";
+import type {CalendarSubscription, PlanningCalendarItem, PlanningCalendarPayload, PlanningPayload} from "../../shared/model/planning";
 import {joinClasses} from "../../ui/controls/joinClasses";
 import {IconButton, TextButton, TextLink} from "../../ui/controls/Button";
 import {useI18n} from "../../shared/i18n/catalog";
-import {MoneyAmount} from "../../ui/finance/MoneyAmount";
+import {PlanningMarginPanel} from "./PlanningMarginPanel";
+import type {CalendarActions} from "./PlanningResults";
+import type {ComposerRequest} from "./PlanningForms";
+import {CalendarPaymentSheet} from "./CalendarPaymentSheet";
 import {ActionSheet} from "../../ui/layout/ActionSheet";
 import {calendarActivity, type CalendarFilter} from "./calendarActivity";
 import {planningDate} from "./planningDates";
@@ -33,12 +36,21 @@ type Props = {
   filter?: CalendarFilter;
   subscriptions?: CalendarSubscription[];
   onMonth?: (month: string) => void;
-  onCreate?: (date: string) => void;
+  planning?: PlanningPayload;
+  children?: ReactNode;
+  monthControl?: ReactNode;
+  periodNote?: ReactNode;
+  actions?: CalendarActions;
+  onEdit?: (request: ComposerRequest) => void;
+  onMovement?: (date: string) => void;
 };
 
-export function PlanningCalendar({calendar, subscriptions = [], onMonth, onCreate, filter = "all"}: Props) {
+export function PlanningCalendar({
+  calendar, subscriptions = [], onMonth, planning, children, monthControl, periodNote, actions, onEdit, onMovement, filter = "all",
+}: Props) {
   const {t} = useI18n();
-  const [breakdown, setBreakdown] = useState(false);
+  const [sheet, setSheet] = useState<"month" | "margin" | Pick<PlanningCalendarItem, "date" | "id" | "state">>();
+  const [byAmount, setByAmount] = useState(false);
   const touch = useRef<{clientX: number; clientY: number} | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const {currency: code, month} = calendar;
@@ -50,7 +62,7 @@ export function PlanningCalendar({calendar, subscriptions = [], onMonth, onCreat
   const [cursor, setCursor] = useState(initial);
   if (cursor.month !== month || cursor.filter !== filter) {
     setCursor(initial);
-    setBreakdown(false);
+    setSheet(undefined);
   }
 
   function changeMonth(offset: number) {
@@ -83,7 +95,17 @@ export function PlanningCalendar({calendar, subscriptions = [], onMonth, onCreat
   ].filter(Boolean).join(t("planning.cal.and"));
   const tracked = filter === "subscriptions";
   const paidOnly = !pending.length && payments.length > 0;
-  const agenda = paidOnly ? payments : pending;
+  const charges = paidOnly ? payments : pending;
+  const agenda = byAmount ? [...charges].sort((a, b) => b.amount - a.amount) : charges;
+  const openMonth = () => {dismiss(false); setSheet("month");};
+  const selectedItem = typeof sheet === "object" ? days.find(day => day.date === sheet.date)
+    ?.[sheet.state === "confirmed" ? "confirmed" : "forecast"].find(item => item.id === sheet.id) : undefined;
+  const close = () => setSheet(undefined);
+  const openPayment = (item: PlanningCalendarItem) => {
+    if (!planning) return openFromAgenda(item.date);
+    if (cursor.selected) dismiss(true);
+    setSheet({id: item.id, date: item.date, state: item.state});
+  };
   const items = (list: PlanningCalendarItem[], label: string, showDate = false) => list.length ? (
     <ul className="planning-calendar-items" aria-label={label}>{list.map(item => {
       const confirmed = item.state === "confirmed";
@@ -92,7 +114,9 @@ export function PlanningCalendar({calendar, subscriptions = [], onMonth, onCreat
       return <li className={"planning-calendar-item " + item.state + " " + item.kind} key={item.id}>
         <PaymentIcon description={item.description} />
         <div>
-          <span className="planning-calendar-item-description">{item.description}</span>
+          {planning ? <button className="planning-calendar-item-description" type="button" aria-haspopup="dialog"
+            onClick={() => openPayment(item)}>{item.description}</button> :
+            <span className="planning-calendar-item-description">{item.description}</span>}
           <small>{showDate && <time dateTime={item.date}>{planningDate.short(item.date)} · </time>}
             <span className="planning-calendar-item-state">{t(state)}</span> · {item.account}</small>
         </div>
@@ -106,7 +130,7 @@ export function PlanningCalendar({calendar, subscriptions = [], onMonth, onCreat
     <div className="planning-calendar-navigation">
       <IconButton variant="subtle" aria-label={t("planning.cal.previous")} aria-disabled={!onMonth || month === "0001-01"}
         onClick={() => changeMonth(-1)}><ChevronLeft aria-hidden="true" /></IconButton>
-      <strong aria-live="polite">{monthLabel}</strong>
+      {monthControl ?? <strong aria-live="polite">{monthLabel}</strong>}
       <IconButton variant="subtle" aria-label={t("planning.cal.next")} aria-disabled={!onMonth || month === "9999-12"}
         onClick={() => changeMonth(1)}><ChevronRight aria-hidden="true" /></IconButton>
     </div>
@@ -115,14 +139,35 @@ export function PlanningCalendar({calendar, subscriptions = [], onMonth, onCreat
   const title = t(tracked ? "planning.cal.subscriptions" : filter === "recurring" ? "planning.cal.recurring" : "planning.cal.title");
   const amount = paidOnly ? paid : due;
   const label = t(paidOnly ? "planning.cal.paid" : "planning.cal.pending");
+  const summary = <div className="planning-calendar-summary">
+    <button type="button" aria-haspopup="dialog" aria-label={label + " · " + money(amount)}
+      onClick={event => {event.currentTarget.focus({preventScroll: true}); openMonth();}}>
+      <strong className="money">{money(amount)}</strong><ChevronRight aria-hidden="true" />
+    </button>
+  </div>;
+  const warning = planning && (planning.margin.available < 0 ||
+    planning.occurrences.some(item => item.due_date < today) ||
+    planning.budget_progress.some(item => item.actual_percent > 100 || item.projected_percent > 100));
   return <section className="planning-calendar" id={"planning-" + filter} tabIndex={-1} aria-labelledby="planning-calendar-title">
-    <div className="planning-calendar-heading">
+    <div className={filter === "all" ? "sr-only" : "planning-calendar-heading"}>
       {filter !== "all" && <TextLink href="#planning-calendar-title" aria-label={t("planning.cal.title")}>
         <ArrowLeft aria-hidden="true" />
       </TextLink>}
       <h2 id="planning-calendar-title" tabIndex={-1}>{title}</h2>
     </div>
-    {breakdown && <ActionSheet title={t("planning.cal.monthSummary", {month: monthLabel})} onClose={() => setBreakdown(false)}>
+    {sheet === "margin" && planning && <ActionSheet className="planning-margin-sheet" title={t("planning.margin.title")} onClose={close}>
+      <div onClick={event => {if ((event.target as Element).closest("a")) close();}}>
+        <PlanningMarginPanel planning={planning} inSheet periodNote={<>{monthLabel} · {periodNote}</>} />
+        <div className="inline-actions">
+          <TextButton onClick={openMonth}>{t("planning.cal.review")}</TextButton>
+          {!(planning.margin.available < 0 && planning.margin.pending_recurring > 0 && planning.rules.length) &&
+            <TextLink href="#planning-recurring-rules">{t("planning.cal.manage")}</TextLink>}
+        </div>
+      </div>
+    </ActionSheet>}
+    {selectedItem && planning && <CalendarPaymentSheet item={selectedItem} planning={planning}
+      code={code} actions={actions} onEdit={onEdit} onClose={close} />}
+    {sheet === "month" && <ActionSheet title={t("planning.cal.monthSummary", {month: monthLabel})} onClose={close}>
       <dl className="planning-calendar-totals">
         <div><dt>{t("planning.cal.paid")}</dt><dd className="money">{money(paid)}</dd></div>
         <div><dt>{t("planning.cal.pending")}</dt><dd className="money">{money(due)}</dd></div>
@@ -132,20 +177,16 @@ export function PlanningCalendar({calendar, subscriptions = [], onMonth, onCreat
       {tracked && <p className="planning-period-note">{t("planning.cal.patterns")}</p>}
       {calendar.warning && <p className="planning-period-note">{t("planning.cal.warning")}</p>}
     </ActionSheet>}
-    <div className={"planning-calendar-layout" + (agenda.length ? " has-agenda" : "")}>
+    <div className="planning-calendar-layout">
       <div className="planning-calendar-card">
-        <div className="planning-calendar-lead">
-          <div className="planning-calendar-summary">
-            <button type="button" aria-haspopup="dialog" aria-label={label + " · " + money(amount)}
-              onClick={event => {dismiss(false); event.currentTarget.focus({preventScroll: true}); setBreakdown(true);}}>
-              <span>{label} <ChevronRight aria-hidden="true" /></span>
-              <strong className="money">
-                {code === "EUR" ? <MoneyAmount value={amount} tone="inherit" animated={false} separateDecimals /> : money(amount)}
-              </strong>
-            </button>
-          </div>
-          {navigation}
-        </div>
+        {navigation}
+        {planning && <button className="planning-calendar-margin" type="button" aria-haspopup="dialog"
+          onClick={event => {dismiss(false); event.currentTarget.focus({preventScroll: true}); setSheet("margin");}}>
+          <span>{t("planning.cal.margin")}</span>
+          {warning && <CircleAlert className="planning-calendar-warning" aria-label={t("planning.margin.attention")} />}
+          <strong className={planning.margin.available < 0 ? "money negative" : "money"}>{money(planning.margin.available)}</strong>
+          <ChevronRight aria-hidden="true" />
+        </button>}
         <div ref={grid} className="planning-calendar-month" role="group" aria-label={t("planning.cal.monthAria", {month: monthLabel})}
           onTouchStart={event => {touch.current = event.touches.length === 1 ? event.touches[0] : null;}}
           onTouchCancel={() => {touch.current = null;}}
@@ -202,7 +243,7 @@ export function PlanningCalendar({calendar, subscriptions = [], onMonth, onCreat
                   </span> : null}
                 </button>;
               })}</div>
-              {detail && <CalendarDetail date={detail.date} floating={filter !== "all"} onDismiss={dismiss}>
+              {detail && <CalendarDetail date={detail.date} onDismiss={dismiss}>
                 <header>
                   <h3 id={"planning-calendar-detail-title-" + detail.date}>
                     {filter === "all" ? t("planning.cal.detailTitle", {date: planningDate.long(detail.date)}) : planningDate.long(detail.date)}
@@ -212,22 +253,29 @@ export function PlanningCalendar({calendar, subscriptions = [], onMonth, onCreat
                 </header>
                 {!detail.confirmed.length && !detail.forecast.length && <>
                   <p>{t(filter === "all" ? "planning.cal.emptyDay" : "planning.cal.emptyFiltered")}</p>
-                  {detail.in_month && onCreate && <TextButton onClick={() => {dismiss(false); onCreate(detail.date);}}>{t("planning.forms.newRecurring")}</TextButton>}
                 </>}
                 {!tracked && detail.confirmed.length + detail.forecast.length > 1 && (detail.income > 0 || detail.expense !== 0) &&
                   <p>{t("planning.cal.inTotal", {totals: totals(detail.income, detail.expense)})}</p>}
                 {items(detail.confirmed, t("planning.cal.confirmedList"))}
                 {items(detail.forecast, t("planning.cal.forecastList"))}
                 {filter === "all" && <p className="planning-calendar-balance">{t("planning.cal.closingBalance")} <strong className="money">{money(detail.ending_balance)}</strong></p>}
+                {detail.in_month && actions && <div className="inline-actions">
+                  {onEdit && <TextButton onClick={() => {dismiss(true); onEdit({kind: "recurring", date: detail.date});}}>{t("planning.forms.newRecurring")}</TextButton>}
+                  {onMovement && <TextButton onClick={() => {dismiss(true); onMovement(detail.date);}}>{t("nav.addMovement")}</TextButton>}
+                </div>}
               </CalendarDetail>}
             </div>;
           })}
         </div>
       </div>
-      {agenda.length > 0 && <CalendarAgenda items={agenda} today={today} code={code} onSelect={openFromAgenda} />}
+      <div className="planning-calendar-side">
+        <CalendarAgenda items={agenda} today={today} code={code} onSelect={openPayment} summary={summary}
+          byAmount={byAmount} onSort={() => setByAmount(!byAmount)} onOpen={openMonth} />
+        {tracked && !subscriptions.length ? <p className="planning-period-note">
+          {t("planning.cal.none")} <TextLink href="#planning-candidates-heading">{t("planning.sub.title")}</TextLink>
+        </p> : !agenda.length && <p className="planning-period-note">{t("planning.cal.noPending")}</p>}
+        {children}
+      </div>
     </div>
-    {tracked && !subscriptions.length ? <p className="planning-period-note">
-      {t("planning.cal.none")} <TextLink href="#planning-candidates-heading">{t("planning.sub.title")}</TextLink>
-    </p> : !agenda.length && <p className="planning-period-note">{t("planning.cal.noPending")}</p>}
   </section>;
 }

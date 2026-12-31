@@ -116,7 +116,7 @@ test("M16 conserva un borrador de Plan al volver desde Statistics y recorrer atr
   const spike = await createSpike(page, String(Date.now()));
   const draftCategoryId = await createExpenseCategory(page, `Borrador M16 ${Date.now()}`);
   const budgetWrites = trackBudgetWrites(page);
-  await openApp(page, `/?tab=planning&plan_month=${spike.month}`);
+  await openApp(page, `/?tab=planning&plan_month=${spike.month}#planning-budgets`);
   await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
 
   const composer = page.getByRole("region", {name: "Añadir elementos al seguimiento"});

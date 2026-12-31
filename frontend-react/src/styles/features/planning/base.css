@@ -757,6 +757,7 @@ a.planning-margin-alert:hover {
 .planning-tracking {
   grid-template-columns: minmax(0, 1fr);
   overflow-anchor: none;
+  padding-block-end: var(--space-lg);
 }
 
 .planning-view :where(button, a, input, select, textarea) {
@@ -838,3 +839,21 @@ a.planning-margin-alert:hover {
 .budget-copy-item-copy strong { overflow-wrap:anywhere; }
 .budget-copy-item-copy small { color:var(--ink-2); font-size:.78rem; }
 .budget-copy-warning { font-weight:700; }
+
+.planning-sections { display: grid; }
+.planning-sections a[href] {
+  min-height: 52px;
+  gap: var(--space-sm);
+  border-top: 1px solid var(--rule);
+  text-decoration: none;
+}
+.planning-sections a span { margin-inline-end: auto; color: var(--ink); font-weight: 550; }
+.planning-sections a small { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.planning-sections a svg:first-child { width: 1.15rem; height: 1.15rem; }
+.planning-back { justify-self: start; }
+.planning-tracking[data-section="closed"]:not(:has(form)) { display: none; }
+.planning-tracking[data-section="closed"] .planning-tracking-heading,
+.planning-tracking[data-section="closed"] .planning-composer-actions .ui-button,
+.planning-tracking[data-section="budget"] #planning-new-recurring,
+.planning-tracking[data-section="occurrences"] #planning-new-budget,
+.planning-tracking[data-section="recurring"] #planning-new-budget { display: none; }

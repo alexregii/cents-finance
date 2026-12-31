@@ -1,9 +1,8 @@
 import {useLayoutEffect, useRef, type ReactNode} from "react";
 
 // The panel shares the week's coordinates. Scrolling moves the anchor and panel together.
-export function CalendarDetail({date, floating, children, onDismiss}: {
+export function CalendarDetail({date, children, onDismiss}: {
   date: string;
-  floating: boolean;
   children: ReactNode;
   onDismiss: (restoreFocus: boolean) => void;
 }) {
@@ -11,7 +10,7 @@ export function CalendarDetail({date, floating, children, onDismiss}: {
   useLayoutEffect(() => {
     const card = panel.current;
     const day = card?.parentElement?.querySelector<HTMLButtonElement>(".planning-calendar-day.selected");
-    if (!card || !day || !floating) return;
+    if (!card || !day) return;
     const place = () => {
       const anchor = day.getBoundingClientRect();
       const bounds = getComputedStyle(document.documentElement);
@@ -28,7 +27,7 @@ export function CalendarDetail({date, floating, children, onDismiss}: {
     place();
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
-  }, [floating, date]);
+  }, [date]);
 
   useLayoutEffect(() => {
     const card = panel.current;
@@ -39,17 +38,17 @@ export function CalendarDetail({date, floating, children, onDismiss}: {
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && card?.isConnected && !card.closest("[inert]")) onDismiss(true);
     };
-    if (floating) document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("pointerdown", dismiss);
     document.addEventListener("keydown", escape);
     return () => {
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("keydown", escape);
     };
-  }, [floating, onDismiss]);
+  }, [onDismiss]);
 
   return <article ref={panel} id={"planning-calendar-detail-" + date}
     aria-labelledby={"planning-calendar-detail-title-" + date}
-    className={"planning-calendar-detail" + (floating ? " is-floating" : "")}>
+    className="planning-calendar-detail">
     <div className="planning-calendar-detail-content">{children}</div>
   </article>;
 }

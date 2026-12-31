@@ -1,20 +1,22 @@
 import {useNamedAction} from "../../shared/hooks/useAsyncAction";
-import {useCallback, useEffect, useState} from "react";
+import {Activity, useCallback, useEffect, useState} from "react";
 import {createPortal} from "react-dom";
 import {motion, useReducedMotion} from "motion/react";
-import {CalendarRange, Repeat2, Target, WalletCards, X} from "lucide-react";
+import {ArrowLeft, CalendarRange, Repeat2, Target, WalletCards, X} from "lucide-react";
 import {formatDate, formatMonth} from "../../format";
 import {ViewLoadError} from "../../shared/components/ViewLoadError";
 import {ErrorBanner, LoadingPanel, StatusBanner} from "../../shared/components/ui";
 import {useMonthlyPlan} from "./useMonthlyPlan";
 import {navigateRoute, type AppNavigation, type Tab} from "../../shared/lib/navigation";
 import {PlanningForms, type ComposerRequest} from "./PlanningForms";
-import {PlanningAutomationPanel} from "./PlanningForecastPanels";
+import {PlanningAutomationPanel, PlanningProjectionPanel} from "./PlanningForecastPanels";
 import {PlanningResults, PlanningTracking} from "./PlanningResults";
 import {motionEase} from "../../shared/lib/motion";
 import {PlanningSavingsGoal} from "./PlanningSavingsGoal";
+import {PlanningMarginPanel} from "./PlanningMarginPanel";
+import {PlanningSections, planSection} from "./PlanningSections";
 import {PlanningCalendar} from "./PlanningCalendar";
-import {Button, IconButton} from "../../ui/controls/Button";
+import {Button, IconButton, TextLink} from "../../ui/controls/Button";
 import {useFocusPlanningRouteTarget, type ComposerKind} from "./focusPlanningResult";
 import {isValidPlanMonth, usePlanRoute} from "./usePlanRoute";
 import {PlanningLiquidityPanel} from "./PlanningLiquidityPanel";
@@ -26,7 +28,8 @@ function formatShortMonth(month: string) {
   return new Intl.DateTimeFormat(getIntlLocale(), {month: "short", year: "numeric"}).format(new Date(`${month}-01T00:00:00`));
 }
 
-function PlanningMonthControl({month, disabled, onChange}: {
+function PlanningMonthControl({month, disabled, onChange, centered}: {
+  centered?: boolean;
   month: string;
   disabled: boolean;
   onChange: (month: string) => void;
@@ -36,8 +39,10 @@ function PlanningMonthControl({month, disabled, onChange}: {
   const [draft, setDraft] = useState<{month: string; text: string}>();
   const text = draft?.month === month ? draft.text : month;
   return <label className="planning-month-control" title={formatMonth(`${month}-01`)}>
-    <CalendarRange aria-hidden="true" />
-    <span aria-hidden="true">{formatShortMonth(month)}</span>
+    {centered ? <strong aria-live="polite">{formatMonth(month + "-01")}</strong> : <>
+      <CalendarRange aria-hidden="true" />
+      <span aria-hidden="true">{formatShortMonth(month)}</span>
+    </>}
     <input aria-label={t("planning.monthLabel")} type="month" placeholder={t("planning.monthPlaceholder")} value={text} disabled={disabled}
       onBlur={() => setDraft(undefined)}
       onChange={({currentTarget}) => {
@@ -62,6 +67,7 @@ function focusChoice(group: HTMLDivElement | null) {
 
 type Props = {
   openComposerToken?: number;
+  onMovement?: (date: string) => void;
   routeKey?: string;
   isActive?: boolean;
   navigate?: AppNavigation["navigate"];
@@ -69,7 +75,7 @@ type Props = {
 };
 
 export function PlanningView({
-  openComposerToken = 0, routeKey: suppliedRoute, isActive = true, navigate = fallbackNavigate,
+  openComposerToken = 0, onMovement, routeKey: suppliedRoute, isActive = true, navigate = fallbackNavigate,
   navigateToSettings = (search) => navigateRoute({tab: "settings", search}),
 }: Props) {
   const {t} = useI18n();
@@ -77,7 +83,7 @@ export function PlanningView({
     usePlanRoute(suppliedRoute, isActive, navigate);
   const calendarFilter = routeKey.endsWith("#planning-subscriptions") ? "subscriptions"
     : routeKey.endsWith("#planning-recurring") ? "recurring" : "all";
-  const clearCreateLink = useCallback(() => navigate("planning", {hash: "", history: "replace"}), [navigate]);
+  const clearCreateLink = useCallback(() => navigate("planning", {hash: "#planning-savings", history: "replace"}), [navigate]);
   const {
     planning, calendar, loading, error, setError, savedResult, setSavedResult, showSaved, retry, load, reload, refreshMargin,
   } = useMonthlyPlan(isActive, selectedMonth);
@@ -121,6 +127,25 @@ export function PlanningView({
     if (issue?.categoryId) navigateToSettings(new URLSearchParams({settings_section: "classification", category: String(issue.categoryId)}));
   };
 
+  const section = planSection(routeKey);
+  const tracking = !calendar || section === "tracking" ? "all"
+    : section === "budget" || section === "recurring" || section === "occurrences" ? section : "closed";
+  const changeMonth = (month: string) => {
+    setStatus("");
+    selectMonth(month, new URL(routeKey, location.origin).hash);
+  };
+  const monthControl = <PlanningMonthControl centered={Boolean(calendar)} month={selectedMonth}
+    disabled={actions[0] === "budget-copy"} onChange={changeMonth} />;
+  const periodNote = <span className="planning-period-note"><strong>{label}</strong>{details && <span> · {details}</span>}</span>;
+  const goals = <>
+    <PlanningSavingsObjectives objectives={planning.savings_objectives} rules={planning.rules}
+      clearCreateLink={clearCreateLink}
+      routeKey={routeKey} isActive={isActive} refreshPlan={reload} {...feedback} />
+    <div id="planning-savings-goal" tabIndex={-1}>
+      <PlanningSavingsGoal goal={planning.goal} refreshMargin={refreshMargin} {...feedback} />
+    </div>
+  </>;
+
   return (
     <div className="view-stack planning-view" aria-busy={loading}>
       {pending && <StatusBanner message={t("planning.checkingPreparedBudget")} />}
@@ -158,20 +183,32 @@ export function PlanningView({
         </div>
       </div> : null}
 
-      <PlanningResults planning={planning}
-        monthControl={<PlanningMonthControl month={selectedMonth} disabled={actions[0] === "budget-copy"}
-          onChange={(month) => {setStatus(""); selectMonth(month);}} />}
-        periodNote={<span className="planning-period-note"><strong>{label}</strong>{details && <span> · {details}</span>}</span>}
-      >
-        <PlanningSavingsObjectives objectives={planning.savings_objectives} rules={planning.rules}
-          clearCreateLink={clearCreateLink}
-          routeKey={routeKey} isActive={isActive} refreshPlan={reload} {...feedback} />
-        <div id="planning-savings-goal" tabIndex={-1}>
-          <PlanningSavingsGoal goal={planning.goal} refreshMargin={refreshMargin} {...feedback} />
-        </div>
-      </PlanningResults>
-      <PlanningLiquidityPanel accounts={planning.accounts} today={as_of} routeKey={routeKey} navigate={navigate} isActive={isActive} />
       <PlanningTracking
+        section={tracking}
+        overview={(calendarActions) => <>
+          {calendar ? <>
+            <PlanningCalendar calendar={calendar} subscriptions={planning.calendar_subscriptions}
+              planning={planning} monthControl={monthControl} periodNote={periodNote}
+              filter={calendarFilter} onMonth={loading || retained || actions[0] ? undefined : changeMonth}
+              actions={loading || retained || actions[0] ? undefined : calendarActions}
+              onEdit={openComposer} onMovement={onMovement}>
+              {section === "calendar" && <PlanningSections planning={planning} />}
+            </PlanningCalendar>
+            {(retained || period === "past") && <div className="planning-month-notice">{periodNote}</div>}
+            {section !== "calendar" &&
+              <TextLink className="planning-back" href="#planning-all"><ArrowLeft aria-hidden="true" />{t("planning.sections.back")}</TextLink>}
+          </> : <PlanningResults planning={planning} monthControl={monthControl} periodNote={periodNote}>{goals}</PlanningResults>}
+          {calendar && section === "margin" && <PlanningMarginPanel planning={planning} periodNote={periodNote} />}
+          {calendar && <Activity mode={section === "savings" ? "visible" : "hidden"}>
+            <div className="planning-goals" id="planning-savings" tabIndex={-1}>{goals}</div>
+          </Activity>}
+          <Activity mode={!calendar || section === "forecast" ? "visible" : "hidden"}>
+            <div id="planning-forecast" className="view-stack" tabIndex={-1}>
+              {calendar && <PlanningProjectionPanel planning={planning} />}
+              <PlanningLiquidityPanel accounts={planning.accounts} today={as_of} routeKey={routeKey} navigate={navigate} isActive={isActive} />
+            </div>
+          </Activity>
+        </>}
         showRecurringLink={Boolean(calendar && planning.rules.length) && calendarFilter !== "recurring"}
         planning={planning} selectedMonth={selectedMonth} loading={loading} load={load} isActive={isActive}
         actions={actions} onEdit={openComposer} savedResult={savedResult} {...feedback}
@@ -187,13 +224,11 @@ export function PlanningView({
           }}
         />
       </PlanningTracking>
-      {calendar && <PlanningCalendar calendar={calendar} subscriptions={planning.calendar_subscriptions}
-        filter={calendarFilter}
-        onMonth={loading || retained || actions[0] === "budget-copy" ? undefined : (month) => selectMonth(month, "#planning-" + calendarFilter)}
-        onCreate={loading || retained || actions[0] ? undefined : (date) => openComposer({kind: "recurring", date})} />}
-      <PlanningAutomationPanel planning={planning} load={reload} navigateToSettings={navigateToSettings} isActive={isActive}
-        showSubscriptionLink={Boolean(calendar && planning.calendar_subscriptions?.length) && calendarFilter !== "subscriptions"}
-        {...feedback} />
+      <Activity mode={!calendar || section === "subscriptions" ? "visible" : "hidden"}>
+        <PlanningAutomationPanel planning={planning} load={reload} navigateToSettings={navigateToSettings} isActive={isActive}
+          showSubscriptionLink={Boolean(calendar && planning.calendar_subscriptions?.length) && calendarFilter !== "subscriptions"}
+          {...feedback} />
+      </Activity>
     </div>
   );
 }

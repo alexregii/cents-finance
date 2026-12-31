@@ -502,7 +502,7 @@ describe("PlanningView", () => {
       apiMock.calendar.mockResolvedValue({...calendarPayload, days: [
         {...day, date: "2026-07-15"}, {...day, date: "2026-07-16"},
       ]});
-      render(<PlanningView />);
+      render(<PlanningView routeKey="/?tab=planning#planning-forecast" />);
       await screen.findByRole("heading", {name: "Calendario financiero"});
       fireEvent.click(screen.getByRole("button", {name: "Cambiar cuenta, fechas y escenario"}));
       expect(screen.getByLabelText("Desde")).toHaveValue("2026-07-16");
@@ -558,7 +558,7 @@ describe("PlanningView", () => {
       ],
     });
     const {rerender} = render(<PlanningView routeKey={window.location.href} />);
-    await screen.findByRole("heading", {name: "Margen mensual previsto"});
+    await screen.findByRole("button", {name: /Margen previsto/});
     fireEvent.click(screen.getByRole("button", {name: /abrir detalle del .*1 de julio/i}));
     expect(screen.getByRole("heading", {name: /detalle del 1 de julio/i})).toBeInTheDocument();
     const month = screen.getByLabelText("Mes del plan");
@@ -1000,12 +1000,12 @@ describe("PlanningView", () => {
     fireEvent.change(screen.getByLabelText("Mes del plan"), {target: {value: "2026-08"}});
     await waitFor(() => expect(apiMock.planning.mock.calls.some(([month]) => month === "2026-08")).toBe(true));
     await waitFor(() => expect(document.querySelector('.planning-view[aria-busy="false"]')).not.toBeNull());
-    expect(document.querySelector(".planning-margin-lead strong")).toHaveTextContent("1234,56");
+    expect(document.querySelector(".planning-margin-lead strong, .planning-calendar-margin strong")).toHaveTextContent("1234,56");
     expect(document.querySelector(".planning-calendar-navigation strong")).toHaveTextContent("agosto de 2026");
     await act(async () => {oldSeptemberRead.resolve(septemberPlan);});
     expect(await screen.findByRole("status")).toHaveTextContent("Objetivo guardado y margen actualizado.");
     expect(screen.getByLabelText("Mes del plan")).toHaveValue("2026-08");
-    expect(document.querySelector(".planning-margin-lead strong")).toHaveTextContent("1234,56");
+    expect(document.querySelector(".planning-margin-lead strong, .planning-calendar-margin strong")).toHaveTextContent("1234,56");
     expect(screen.getByText("Periodo cerrado")).toBeInTheDocument();
 
     expect(apiMock.prepare.mock.calls.map(([month]) => month)).toEqual(["2026-09", "2026-08"]);
@@ -1046,11 +1046,11 @@ describe("PlanningView", () => {
     fireEvent.change(screen.getByLabelText("Porcentaje"), {target: {value: "25"}});
     fireEvent.click(screen.getByRole("button", {name: "Guardar objetivo"}));
     expect(await screen.findByRole("status")).toHaveTextContent("Objetivo guardado y margen actualizado.");
-    expect(document.querySelector(".planning-margin-lead strong")).toHaveTextContent("1234,56");
+    expect(document.querySelector(".planning-margin-lead strong, .planning-calendar-margin strong")).toHaveTextContent("1234,56");
     await act(async () => {oldAugustRead.resolve(staleAugustPlan);});
     await waitFor(() => expect(document.querySelector('.planning-view[aria-busy="false"]')).not.toBeNull());
     expect(screen.getByLabelText("Mes del plan")).toHaveValue("2026-08");
-    expect(document.querySelector(".planning-margin-lead strong")).toHaveTextContent("1234,56");
+    expect(document.querySelector(".planning-margin-lead strong, .planning-calendar-margin strong")).toHaveTextContent("1234,56");
     expect(document.querySelector(".planning-calendar-navigation strong")).toHaveTextContent("agosto de 2026");
     expect(document.querySelector(".planning-savings-goal")).toHaveTextContent(/Activo.*25\s*%/);
   });
