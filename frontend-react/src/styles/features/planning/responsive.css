@@ -16,6 +16,7 @@
   .planning-candidate { grid-template-columns: minmax(0, 1fr) minmax(10rem, max-content) auto; gap: var(--space-lg); }
   .planning-candidate > .ui-button { grid-column: 3; grid-row: 1; }
   .planning-candidate-cost { text-align: end; }
+  .planning-candidates-panel .section-heading p span { display: block; }
 }
 
 @media (min-width: 40rem) {
@@ -90,6 +91,7 @@
   .planning-tracking .ui-text-button,
   .planning-rule-groups .ui-button,
   .planning-candidates-panel .ui-text-button,
+  .planning-candidates-panel > .ui-button,
   .planning-liquidity-summary > .ui-button {
     max-width: 100%;
     white-space: normal;
@@ -97,6 +99,11 @@
     line-height: 1.25;
   }
   .planning-rule-groups .ui-button { flex-wrap: wrap; padding-inline: var(--space-2xs); }
+  .planning-candidates-panel > .ui-button {
+    padding: var(--space-2xs);
+    border-radius: var(--ui-radius-control);
+    text-wrap: balance;
+  }
   .planning-candidate { grid-template-columns: minmax(0, 1fr); }
   .planning-candidate > .ui-button { grid-area: auto; }
 }

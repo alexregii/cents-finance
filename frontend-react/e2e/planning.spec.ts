@@ -294,6 +294,34 @@ test("Plan cuenta las suscripciones por revisar y mantiene el foco al mostrar la
   await expect(link).toBeFocused();
 }));
 
+test("Plan permite abrir las decisiones guardadas con texto al doble sin recortar el panel", appStep(scenarioTimeout, async page => {
+  await preparePlanningPage(page);
+  const [pending, saved] = planningFixture.subscription_candidates;
+  await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {
+    ...planningFixture, subscription_candidates: [
+      pending, {...saved, review_status: "dismissed", reviewed_status: "dismissed", review_reason: ""},
+    ],
+  }}));
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page, "/?tab=planning&plan_month=2026-09#planning-candidates-heading");
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  const panel = page.locator(".planning-candidates-panel");
+  const decisions = panel.getByRole("button", {name: /Decisiones guardadas/});
+  await expect(decisions).toBeVisible();
+  await expect.poll(() => panel.evaluate(section => {
+    const bounds = section.getBoundingClientRect();
+    return [...section.querySelectorAll(".section-heading p, button")].every(control => {
+      const {left, right} = control.getBoundingClientRect();
+      return left >= bounds.left && right <= bounds.right && control.scrollWidth <= control.clientWidth;
+    });
+  })).toBe(true);
+  await decisions.press("Enter");
+  const dialog = page.getByRole("dialog", {name: "Decisiones guardadas"});
+  await expect(dialog.getByRole("listitem")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(decisions).toBeFocused();
+}));
+
 test("Plan vuelve al enlace de origen al regresar al calendario o usar Atrás", appStep(scenarioTimeout, async (page) => {
   await preparePlanningPage(page);
   await page.setViewportSize({width: 390, height: 844});

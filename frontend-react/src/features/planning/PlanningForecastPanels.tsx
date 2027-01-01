@@ -253,7 +253,9 @@ export function PlanningAutomationPanel({planning, load, setError, setStatus, na
       <div className="section-header">
         <div className="section-heading">
           <h2 id="planning-candidates-heading" tabIndex={-1} aria-describedby={sectionPeriod}>{t("planning.sub.title")}</h2>
-          {pendingCandidates.length ? <p>{t("planning.sub.intro", {month: formatMonth(planning.period.as_of)})}</p> : null}
+          {pendingCandidates.length ? <p>
+            {t("planning.sub.intro", {month: formatMonth(planning.period.as_of)})} <span>{t("planning.sub.acceptHint")}</span>
+          </p> : null}
         </div>
         {showSubscriptionLink &&
           <TextLink href="#planning-subscriptions">{t("planning.cal.viewSubscriptions")}</TextLink>}

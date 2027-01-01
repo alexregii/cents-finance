@@ -722,6 +722,7 @@ a.planning-margin-alert:hover {
 .planning-candidate-sheet .inline-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); }
 .planning-candidate-sheet .planning-candidate-automation { padding-block-start: var(--space-md); border-block-start: 1px solid var(--rule); }
 .planning-candidate-reviewed { --sheet-width: 38rem; }
+.planning-candidates-panel > .ui-button { display: block; }
 .planning-candidates-panel > :is(.ui-button, .ui-text-button),
 .planning-objectives-content > .ui-text-button,
 .planning-annual-reserve-options > .ui-text-button { justify-self: start; }
