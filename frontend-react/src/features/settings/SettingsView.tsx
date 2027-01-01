@@ -162,7 +162,7 @@ export function SettingsView({
       : error ? <ViewLoadError title={t("settings.csvImport")} message={error} onRetry={retryImports} /> : <LoadingPanel label={t("settings.loadingCsvProfiles")} />,
     data: <>
       <OperationalStatusPanel connections={connections} />
-      <OfflineDataPanel setStatus={setStatus} />
+      {section === "data" && <OfflineDataPanel />}
       <RecoveryPanel />
     </>,
     security: isActive && section === "security" ? <SecurityPanel setStatus={setStatus} /> : null,

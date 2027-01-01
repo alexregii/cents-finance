@@ -26,8 +26,9 @@ function focusFallbacksFrom(element: HTMLElement | null) {
   return candidates;
 }
 
-function firstFocusable(element: HTMLElement) {
-  const candidates = element.matches(focusableSelector)
+function firstFocusable(element: HTMLElement, preferred: boolean) {
+  // Only an explicit return destination may be outside the tab order.
+  const candidates = element.matches(focusableSelector) || (preferred && element.hasAttribute("tabindex"))
     ? [element, ...Array.from(element.querySelectorAll<HTMLElement>(focusableSelector))]
     : Array.from(element.querySelectorAll<HTMLElement>(focusableSelector));
   return candidates.find((candidate) => {
@@ -94,7 +95,7 @@ export function ConfirmDialog({
         if (hasOpenDialog()) return;
         const preferred = preferredTarget();
         for (const candidate of [preferred, ...(focusTargets.current ?? [])]) {
-          const target = candidate && firstFocusable(candidate);
+          const target = candidate && firstFocusable(candidate, candidate === preferred);
           if (target) {
             target.focus({preventScroll: true});
             return;

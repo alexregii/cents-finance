@@ -11,9 +11,10 @@ function resetScenario() {
 afterEach(resetScenario);
 
 describe("ConfirmDialog", () => {
-  it("uses the current callbacks and restores focus to the latest destination under StrictMode", async () => {
+  it.each(["button", "message"])("uses the latest %s destination and callbacks under StrictMode", async (destination) => {
     const opener = document.createElement("button");
-    const replacement = document.createElement("button");
+    const replacement = document.createElement(destination === "button" ? "button" : "div");
+    if (destination === "message") replacement.tabIndex = -1;
     for (const target of [opener, replacement]) {
       target.dataset.dialogTrigger = "true";
       document.body.append(target);

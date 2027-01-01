@@ -476,6 +476,19 @@
 .csv-profile-list .list-card:focus-visible { outline-offset: 3px; border-radius: var(--ui-radius-control); }
 .settings-view .settings-operational-status__row:last-child { border: 0; padding-bottom: .125rem; }
 .settings-view .settings-offline-data { margin-bottom: var(--space-md); }
+.settings-offline-result {
+  font-size: .9rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.settings-offline-result > svg {
+  width: 1.1em;
+  height: 1.1em;
+  margin-inline-end: .4em;
+  vertical-align: -.2em;
+  color: var(--accent);
+}
+.settings-offline-result[role="alert"] > svg { color: var(--warning); }
 .settings-view .recovery-status[data-attention="true"] { border-radius: var(--ui-radius-control); border-bottom: 0; }
 @container settings (min-width: 58rem) {
   .rule-catalog .rule-catalog-item { grid-template-columns: minmax(0,1fr) auto; align-items: center; }
