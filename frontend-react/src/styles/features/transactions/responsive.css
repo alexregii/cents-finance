@@ -1,3 +1,11 @@
+@media (width < 45rem) {
+  /* Match the shell's .75rem inset when WebKit reveals the focused results
+     during a retry. The root already reserves .5rem below the header. */
+  .transactions-page .ui-ledger-archetype__results {
+    scroll-margin-top: .25rem;
+  }
+}
+
 @media (max-width: 40rem) {
   /* Keep the search field in place when a long ledger becomes empty. */
   .transactions-page .ui-ledger-archetype__results:has(.ui-ledger-state--empty) {
