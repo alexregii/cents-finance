@@ -72,7 +72,7 @@ const ReviewIdentity = memo(function ReviewIdentity({prepared, privateAmounts, e
   return <>
     <MovementIllustration kind={illustration} />
     <strong data-review-inline-field="description">{item.description}</strong>
-    <span data-review-inline-field="amount"><MoneyAmount value={item.signedAmount} showPlus privateAmounts={privateAmounts}
+    <span data-review-inline-field="amount"><MoneyAmount value={item.signedAmount} showPlus fitToRow privateAmounts={privateAmounts}
       animated={false} tone={item.signedAmount > 0 ? "income" : "neutral"} /></span>
     <span className="review-origin">
       <small data-review-inline-field="account">{t(source === "csv" ? "review.csv" : "review.bank")} · {item.account?.name || t("review.noAccount")}

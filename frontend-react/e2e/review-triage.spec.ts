@@ -140,6 +140,36 @@ test("Revisión mantiene el filtro enfocado y las acciones accesibles al ampliar
   await expect(page.locator("[data-review-item]")).toHaveCount(4);
 });
 
+test("Revisión mantiene legibles el concepto y el importe completo al ampliar la letra", async ({page}) => {
+  await page.route(/\/api\/imports\/\d+\/rows\//, async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.results[0].amount = 8888888888888.88;
+    await route.fulfill({response, json: data});
+  });
+  await openApp(page, "/?tab=review");
+  const rows = page.locator(".review-identity");
+  await expect(rows).toHaveCount(4);
+  await expect(rows.locator(".ui-money-amount").filter({hasText: /888/})).toHaveCount(1);
+  for (const [width, fontSize] of [[1440, 16], [1024, 32], [720, 32], [390, 32], [320, 32]]) {
+    await page.setViewportSize({width, height: 768});
+    await page.evaluate(async size => {
+      document.documentElement.style.fontSize = size + "px";
+      await document.fonts.ready;
+    }, fontSize);
+    await expect.poll(() => rows.evaluateAll(items =>
+      document.documentElement.scrollWidth <= innerWidth && items.length === 4 && items.every(item => {
+        const label = item.querySelector("strong")!.getBoundingClientRect();
+        const bounds = item.getBoundingClientRect();
+        const amount = document.createRange();
+        amount.selectNodeContents(item.querySelector(".ui-money-amount")!);
+        const rect = amount.getBoundingClientRect();
+        return label.width >= 120 && amount.getClientRects().length === 1 &&
+          rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+      }))).toBe(true);
+  }
+});
+
 test("Reintentar el banco conserva la selección del CSV disponible", async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.route("**/api/bank-review/", route => route.abort());

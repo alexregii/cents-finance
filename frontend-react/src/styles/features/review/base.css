@@ -346,6 +346,7 @@
 }
 
 .review-identity {
+  container: review-identity / inline-size;
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: var(--illustration-size) minmax(0, 1fr) fit-content(52%);

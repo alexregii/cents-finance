@@ -50,6 +50,63 @@
   .review-warning small { font-size: 0.7rem; }
 }
 
+@container review-page (width < 16rem) {
+  .review-list .ui-review-transaction-card[data-review-layout="compact"] {
+    --illustration-size: min(2rem, 40px);
+    padding-inline: 12px;
+  }
+
+  .review-card-main {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 12px;
+  }
+
+  .review-identity {
+    grid-template-columns: var(--illustration-size) minmax(0, 1fr);
+    column-gap: 10px;
+  }
+
+  .review-identity .ui-movement-illustration { grid-row: 1; }
+
+  .review-identity [data-review-inline-field="amount"] {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+
+  .review-identity .review-origin {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    gap: 4px 12px;
+  }
+
+  .review-identity time { margin-inline-start: auto; }
+
+  .review-card-main .ui-button {
+    max-width: 100%;
+    min-width: 0;
+    padding-inline: 12px;
+    gap: 6px;
+  }
+}
+
+@container review-identity (width < 39rem) {
+  .review-identity [data-review-inline-field="amount"]:has([data-amount-width="long"]) {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+  .review-identity [data-amount-width="long"] { font-size: min(1.025rem, 7.6cqi); }
+}
+
+@container review-identity (width < 29rem) {
+  .review-identity [data-review-inline-field="amount"]:has([data-amount-width="medium"]) {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+  .review-identity [data-amount-width="medium"] { font-size: min(1.025rem, 9.9cqi); }
+}
+
 @media (min-width: 45rem) {
   .app-section-tools:has(.review-tools) {
     container: review-actions / inline-size;
@@ -70,46 +127,48 @@
     margin-inline: auto;
   }
 
-  .review-list .ui-review-transaction-card[data-review-layout="compact"] {
-    --illustration-size: 2.4375rem;
-    padding-inline: 1.375rem;
-  }
+  @container review-page (min-width: 42rem) {
+    .review-list .ui-review-transaction-card[data-review-layout="compact"] {
+      --illustration-size: 2.4375rem;
+      padding-inline: 1.375rem;
+    }
 
-  .review-list .ui-review-transaction-card[data-review-layout="compact"]:not([data-review-exiting]) {
-    padding-block: 1.25rem;
-  }
+    .review-list .ui-review-transaction-card[data-review-layout="compact"]:not([data-review-exiting]) {
+      padding-block: 1.25rem;
+    }
 
-  .review-card-main {
-    grid-template-columns: minmax(0, 1fr) minmax(9rem, 22%) minmax(9rem, 15.5%);
-    gap: 0.875rem;
-    min-height: 3rem;
-  }
+    .review-card-main {
+      grid-template-columns: minmax(0, 1fr) minmax(9rem, 22%) minmax(9rem, 15.5%);
+      gap: 0.875rem;
+      min-height: 3rem;
+    }
 
-  .review-identity {
-    grid-column: 1;
-    grid-template-columns: var(--illustration-size) minmax(0, 1fr) fit-content(42%);
-    font-size: 1.075rem;
-    column-gap: 1rem;
-  }
+    .review-identity {
+      grid-column: 1;
+      grid-template-columns: var(--illustration-size) minmax(0, 1fr) max-content;
+      font-size: 1.075rem;
+      column-gap: 1rem;
+    }
 
-  .review-identity .review-origin {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    grid-column: 2 / -1;
-    grid-row: 2;
-    gap: 0.375rem;
-  }
+    .review-identity .review-origin {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      grid-column: 2 / -1;
+      grid-row: 2;
+      gap: 0.375rem;
+    }
 
-  .review-identity :is(small, time) { font-size: 0.875rem; }
-  .review-identity time::before { content: "·"; padding-inline-end: 0.375rem; }
-  .review-identity [data-review-inline-field="amount"] {
-    padding-inline-end: clamp(0rem, 3.8vw, 3rem);
-  }
+    .review-identity :is(small, time) { font-size: 0.875rem; }
+    .review-identity time::before { content: "·"; padding-inline-end: 0.375rem; }
+    .review-identity [data-review-inline-field="amount"] {
+      padding-inline-end: clamp(0rem, 3.8vw, 3rem);
+    }
 
-  .review-identity .ui-money-amount { font-size: 1.09rem; }
-  .review-decision .ui-button { min-width: 9rem; }
-  .review-card-expanded { padding-left: 3.4375rem; }
+    .review-identity .ui-money-amount { font-size: 1.09rem; }
+    .review-decision .ui-button { min-width: 9rem; }
+    .review-card-expanded { padding-left: 3.4375rem; }
+  }
 }
 
 @media (hover: hover) {
