@@ -222,6 +222,52 @@ test("al ampliar la letra, las cinco etiquetas y el contador caben sin tapar el 
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingBottom)).toBe("auto");
 });
 
+test("Más mantiene el cierre y cada acción enfocada visibles con texto al doble", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await page.addInitScript(() => localStorage.setItem("app.locale.v1", "de"));
+  await openApp(page, "/?tab=transactions");
+  await expect(page.locator(".transactions-page .ui-statement-ledger")).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  const more = page.locator(".bottom-nav button").last();
+  const sheet = page.locator("#more-sheet");
+  const close = sheet.locator(".sheet-header button");
+  const list = sheet.locator(".sheet-nav");
+  const actions = list.getByRole("button");
+  for (const [width, height] of [[320, 640], [512, 384], [568, 320]]) {
+    await page.setViewportSize({width, height});
+    const top = await page.evaluate(() => {
+      window.scrollTo(0, 200);
+      return window.scrollY;
+    });
+    expect(top).toBeGreaterThan(0);
+    await more.press("Enter");
+    await expect(close).toBeFocused();
+    await expect(actions).toHaveCount(6);
+    expect(await list.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    await page.keyboard.press("Shift+Tab");
+    await expect(actions.last()).toBeFocused();
+    await expect(actions.last()).toBeInViewport({ratio: .99});
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    for (const action of await actions.all()) {
+      await page.keyboard.press("Tab");
+      await expect(action).toBeFocused();
+      await expect(action).toBeInViewport({ratio: .99});
+      await expect(close).toBeInViewport({ratio: 1});
+    }
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(more).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top);
+  }
+});
+
 test("las rutas secundarias tardan dos pulsaciones como máximo y la hoja anuncia la activa @chromium-only", async ({page}) => {
   test.setTimeout(60_000);
   await page.setViewportSize({width: 320, height: 844});
