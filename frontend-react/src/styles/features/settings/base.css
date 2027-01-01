@@ -745,3 +745,35 @@
   .settings-theme.ui-button { gap: 6px; padding-inline: 8px; }
   .settings-theme-sample { width: 38px; height: 38px; padding: 5px; }
 }
+
+@media (min-width: 64rem) {
+  .view-stack.settings-view[data-desktop] {
+    display: grid;
+    grid-template-columns: clamp(13rem, 23%, 17rem) minmax(0, 1fr);
+    gap: 1rem clamp(1.5rem, 3vw, 3.75rem);
+    align-items: start;
+  }
+  .settings-view[data-desktop] > :not(.settings-secondary-nav, .settings-index, .settings-detail-shell) { grid-column: 1 / -1; }
+  .settings-view[data-desktop] .settings-back { display: none; }
+  .settings-view[data-desktop] .settings-detail-layout { display: block; }
+  .settings-view[data-desktop] .settings-index { grid-template-columns: minmax(0, 1fr); max-width: 43rem; }
+  .settings-view[data-desktop] .settings-secondary-nav {
+    display: grid;
+    top: calc(var(--app-header-height) + 1rem);
+    max-height: calc(100dvh - var(--app-header-height) - 2rem);
+    padding: .375rem;
+    overflow: auto;
+  }
+  .settings-view[data-desktop] .settings-secondary-nav h2 { font-size: 1rem; margin: 0 .875rem 1rem; }
+  .settings-view[data-desktop] .settings-secondary-nav button {
+    min-height: 2.75rem;
+    border: 0;
+    border-radius: var(--ui-radius-control);
+    padding: .75rem .875rem;
+    line-height: 1.4;
+    font-size: .9375rem;
+    overflow-wrap: anywhere;
+  }
+  .settings-view[data-desktop] .settings-secondary-nav button:hover { background: var(--ui-faint); }
+  .settings-view[data-desktop] .settings-secondary-nav button[aria-current] { color: var(--accent-text); background: var(--accent-surface); }
+}

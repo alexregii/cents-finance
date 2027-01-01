@@ -11,8 +11,10 @@ async function verifySettingsDestinations(page: Page, testInfo: TestInfo, width:
   const settings = main.locator(".settings-view");
   const index = settings.locator(".settings-index");
   const wide = width >= 1024;
+  const destinations = wide ? settings.locator(".settings-secondary-nav") : index;
+  const appearance = settings.getByRole("button", {name: wide ? "Apariencia y privacidad" : "Volver a Ajustes"});
   await expect(index.getByRole("heading", {name: wide ? "Apariencia y privacidad" : "Apariencia", exact: true})).toBeVisible();
-  await expect(index.getByRole("heading", {name: wide ? "Gestión" : "Más ajustes", exact: true})).toBeVisible();
+  await expect(destinations.getByRole("heading", {name: wide ? "Gestión" : "Más ajustes", exact: true})).toBeVisible();
   const mineral = index.getByRole("button", {name: "Mineral Claro"});
   const basalt = index.getByRole("button", {name: "Basalt Oscuro"});
   const privacy = index.getByRole("switch", {name: "Ocultar importes"});
@@ -26,9 +28,10 @@ async function verifySettingsDestinations(page: Page, testInfo: TestInfo, width:
   expect(light.y).toBe(dark.y);
   expect(light.right).toBeLessThan(dark.x);
   if (wide) {
-    const destinations = await index.locator("nav .settings-options").boundingBox();
-    expect(destinations!.x).toBeGreaterThan(dark.right);
-    expect(destinations!.y).toBeLessThan(light.y);
+    const menu = await destinations.boundingBox();
+    expect(menu!.x + menu!.width).toBeLessThan(light.x);
+    expect(menu!.y).toBeLessThan(light.y);
+    await expect(appearance).toHaveAttribute("aria-current", "page");
     await expect(mineral.locator(".settings-theme-sample")).toBeVisible();
     expect((await mineral.locator(".settings-theme-sample").boundingBox())!.height).toBeLessThanOrEqual(56);
     await mineral.press("Tab");
@@ -38,12 +41,12 @@ async function verifySettingsDestinations(page: Page, testInfo: TestInfo, width:
     await expect(mineral).toHaveAttribute("aria-pressed", "true");
     await expect(mineral.locator(".lucide-circle-check")).toBeVisible();
   }
-  await expect(index.getByRole("button", {name: /General/})).toHaveCount(0);
-  await expect(index.getByRole("button", {name: /^Seguridad/})).toBeVisible();
-  await expect(index.getByRole("button", {name: /MCP/})).toBeVisible();
-  await expect(index.getByRole("button", {name: /Clasificación/})).toBeVisible();
-  await expect(index.getByRole("button", {name: /Importación/})).toBeVisible();
-  await expect(index.getByRole("button", {name: /Datos y copias/})).toBeVisible();
+  await expect(destinations.getByRole("button", {name: /General/})).toHaveCount(0);
+  await expect(destinations.getByRole("button", {name: /^Seguridad/})).toBeVisible();
+  await expect(destinations.getByRole("button", {name: /MCP/})).toBeVisible();
+  await expect(destinations.getByRole("button", {name: /Clasificación/})).toBeVisible();
+  await expect(destinations.getByRole("button", {name: /Importación/})).toBeVisible();
+  await expect(destinations.getByRole("button", {name: /Datos y copias/})).toBeVisible();
   await expect(settings.locator('input[type="file"]')).toHaveCount(0);
   await expect(settings.getByLabel("Porcentaje")).toHaveCount(0);
 
@@ -84,7 +87,7 @@ async function verifySettingsDestinations(page: Page, testInfo: TestInfo, width:
   await expect(mineral).toHaveAttribute("aria-pressed", "true");
   await expect(browserColor).toHaveAttribute("content", mineralColor);
 
-  await index.getByRole("button", {name: /Clasificación/}).click();
+  await destinations.getByRole("button", {name: /Clasificación/}).click();
   await expect(page).toHaveURL(/settings_section=classification/);
   await expect(settings.getByRole("heading", {name: "Categorías", exact: true})).toBeVisible();
   const createCategory = settings.getByRole("button", {name: "Nueva categoría", exact: true});
@@ -141,10 +144,10 @@ async function verifySettingsDestinations(page: Page, testInfo: TestInfo, width:
   await page.keyboard.press("Escape");
   await expect(newRule).toBeFocused();
 
-  await settings.getByRole("button", {name: "Volver a Ajustes"}).click();
+  await appearance.click();
   await expect(settings.locator(".settings-index")).toBeVisible();
-  await expect(settings.locator('.settings-index-link[data-settings-index-section="classification"]')).toBeFocused();
-  await index.getByRole("button", {name: /Clasificación/}).click();
+  await expect(wide ? appearance : settings.locator('.settings-index-link[data-settings-index-section="classification"]')).toBeFocused();
+  await destinations.getByRole("button", {name: /Clasificación/}).click();
   await createCategory.click();
   await expect(categoryName).toHaveValue("Categoría borrador E2E");
   await settings.getByRole("button", {name: "Cerrar editor de categoría"}).click();
@@ -161,10 +164,10 @@ async function verifySettingsDestinations(page: Page, testInfo: TestInfo, width:
   await expect(ruleDescription).toHaveValue("Borrador de regla E2E");
   await page.keyboard.press("Escape");
 
-  await settings.getByRole("button", {name: "Volver a Ajustes"}).click();
+  await appearance.click();
   await expect(settings.locator(".settings-index")).toBeVisible();
 
-  await settings.locator(".settings-index").getByRole("button", {name: /Importación/}).click();
+  await destinations.getByRole("button", {name: /Importación/}).click();
   await expect(settings.getByRole("button", {name: "Nuevo perfil"})).toBeVisible();
   await expect(settings.locator('input[type="file"]')).toHaveCount(0);
   await expectNoOverflow();
@@ -174,8 +177,8 @@ async function verifySettingsDestinations(page: Page, testInfo: TestInfo, width:
   const profileName = importSection.getByLabel("Nombre");
   await profileName.fill("Perfil borrador E2E");
   await page.keyboard.press("Escape");
-  await settings.getByRole("button", {name: "Volver a Ajustes"}).click();
-  await settings.locator(".settings-index").getByRole("button", {name: /Importación/}).click();
+  await appearance.click();
+  await destinations.getByRole("button", {name: /Importación/}).click();
   await importSection.getByRole("button", {name: "Nuevo perfil"}).click();
   await expect(profileName).toHaveValue("Perfil borrador E2E");
 
@@ -225,8 +228,9 @@ test("Ajustes mantiene visible el destino del teclado cuando el detalle ocupa un
   await page.setViewportSize({width: 1024, height: 768});
   await openApp(page, "/?tab=settings");
   const index = page.locator('[data-settings-index-section="imports"]');
-  await expect(index).toBeVisible();
+  await expect(page.locator('[data-settings-section="imports"]')).toBeVisible();
   await page.evaluate(() => {document.documentElement.style.fontSize = "32px";});
+  await expect(index).toBeVisible();
   await index.press("Enter");
   const back = page.locator(".settings-back");
   await expect(page.locator(".settings-secondary-nav")).toBeHidden();
