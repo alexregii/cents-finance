@@ -2376,6 +2376,48 @@ test("Plan abre la ficha con el foco y el importe visibles en una ventana baja",
   await expect(day).toBeFocused();
 }));
 
+test("Al cerrar el último pago, el día y la fecha siguiente quedan entre las barras", appStep(scenarioTimeout, async page => {
+  const date = "2026-09-04";
+  const charges = Array.from({length: 12}, (_, i) => ({
+    id: String(701 + i), date, state: "confirmed", amount: 7.01, description: "Pago " + (i + 1),
+    account: "Principal", kind: "expense", is_transfer: false,
+  }));
+  await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {
+    ...planningFixture, calendar_subscriptions: charges.map(({id}) => ({
+      rule_ids: [], transaction_ids: [id], changed_id: null, previous_median: 6.99, annual_cost: 83.88,
+    })),
+  }}));
+  await page.route("**/api/planning/calendar/?month=2026-09", async route => {
+    const response = await route.fetch();
+    const calendar = await response.json();
+    calendar.days.find((day: {date: string}) => day.date === date).confirmed.push(...charges);
+    await route.fulfill({response, json: {...calendar, period: planningFixture.period}});
+  });
+  await page.setViewportSize({width: 568, height: 320});
+  await openApp(page, "/?tab=planning&plan_month=2026-09#planning-subscriptions");
+  const day = page.locator('[data-date="' + date + '"]');
+  await expect(day).toContainText("+11");
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  await day.press("Enter");
+  const last = page.locator(".planning-calendar-detail").getByRole("button", {name: "Pago 12"});
+  await last.focus();
+  await last.evaluate(element => element.scrollIntoView({block: "center", behavior: "instant"}));
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", {name: "Pago 12"})).toBeVisible();
+  await page.keyboard.press("Escape");
+  for (const cell of [day, page.locator('[data-date="2026-09-05"]')]) {
+    if (cell !== day) await page.keyboard.press("ArrowRight");
+    await expect(cell).toBeFocused();
+    await expect.poll(() => cell.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      const header = document.querySelector(".app-header")!.getBoundingClientRect();
+      const nav = document.querySelector(".bottom-nav")!.getBoundingClientRect();
+      return rect.top >= header.bottom - 1 && rect.bottom <= nav.top + 1 &&
+        element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    })).toBe(true);
+  }
+}));
+
 test("Plan mantiene visible el día enfocado al recorrer semanas con otro día abierto", appStep(scenarioTimeout, async page => {
   for (const width of [390, 1366]) {
     await page.setViewportSize({width, height: 768});

@@ -351,6 +351,9 @@
   .planning-calendar-services { grid-column: 1 / -1; }
   .planning-calendar-day.has-service .planning-calendar-day-signals { grid-area: 3 / 1 / auto / -1; }
   .planning-calendar-day-signals i { font-size: min(.65rem, 5.8cqi); }
+  @media (height < 480px) {
+    .planning-calendar-day-signals i { line-height: 1.1; }
+  }
 
   .planning-calendar-item, .planning-calendar-agenda li button {
     --illustration-size: 32px;

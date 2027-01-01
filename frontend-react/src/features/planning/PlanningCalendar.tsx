@@ -14,6 +14,7 @@ import type {ComposerRequest} from "./PlanningForms";
 import {CalendarPaymentSheet} from "./CalendarPaymentSheet";
 import {ActionSheet} from "../../ui/layout/ActionSheet";
 import {annualCostLabel, calendarActivity, type CalendarFilter} from "./calendarActivity";
+import {focusPlanningControl} from "./focusPlanningResult";
 import {planningDate} from "./planningDates";
 
 const weekdayKeys = [
@@ -29,7 +30,7 @@ function moveFocus(event: KeyboardEvent<HTMLButtonElement>, index: number) {
   if (typeof distance !== "number") return;
   event.preventDefault();
   const days = event.currentTarget.closest(".planning-calendar-month")?.querySelectorAll<HTMLButtonElement>(".planning-calendar-day");
-  if (days) days[Math.min(days.length - 1, Math.max(0, index + distance))]?.focus();
+  if (days) focusPlanningControl(days[Math.min(days.length - 1, Math.max(0, index + distance))]);
 }
 
 type Props = {
@@ -75,7 +76,7 @@ export function PlanningCalendar({
   }
 
   function dismiss(restoreFocus: boolean) {
-    if (restoreFocus) grid.current?.querySelector<HTMLButtonElement>(".planning-calendar-day.selected")?.focus({preventScroll: true});
+    if (restoreFocus) focusPlanningControl(grid.current?.querySelector<HTMLButtonElement>(".planning-calendar-day.selected"));
     setCursor(current => ({...current, focused: restoreFocus ? current.selected : current.focused, selected: ""}));
   }
 

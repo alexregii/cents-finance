@@ -40,20 +40,26 @@ function focusPlanningResult(kind: ComposerKind, id: number) {
   target?.focus({preventScroll: true});
 }
 
+export function focusPlanningControl(control: HTMLElement | null | undefined, top?: number) {
+  if (!control) return;
+  control.focus({preventScroll: true});
+  const bounds = getComputedStyle(document.documentElement);
+  const rect = control.getBoundingClientRect();
+  const first = parseFloat(bounds.scrollPaddingTop) || 0;
+  const last = window.innerHeight - (parseFloat(bounds.scrollPaddingBottom) || 0) - rect.height;
+  // When the extra scroll padding won't fit, center the control between the bars.
+  const target = last < first ? (first + last) / 2 : Math.max(first, Math.min(top ?? rect.top, last));
+  const delta = rect.top - target;
+  if (Math.abs(delta) > .5) window.scrollBy({top: delta, behavior: "instant"});
+}
+
 function restoreSectionLink(link: HTMLAnchorElement, top: number, fromHistory: boolean) {
   const previous = document.activeElement;
   function restore() {
     // Hiding a section may leave focus on the document before hashchange.
     const active = document.activeElement;
     if (active !== previous && active !== document.body && active !== document.getElementById(location.hash.slice(1))) return;
-    link.focus({preventScroll: true});
-    const bounds = getComputedStyle(document.documentElement);
-    const rect = link.getBoundingClientRect();
-    const first = parseFloat(bounds.scrollPaddingTop) || 0;
-    const last = window.innerHeight - (parseFloat(bounds.scrollPaddingBottom) || 0) - rect.height;
-    const target = last < first ? (first + last) / 2 : Math.max(first, Math.min(top, last));
-    const delta = rect.top - target;
-    if (Math.abs(delta) > .5) window.scrollBy({top: delta, behavior: "instant"});
+    focusPlanningControl(link, top);
   }
   if (!fromHistory) return restore();
   // Back restores the old scroll position and may focus the fragment after
