@@ -3,6 +3,13 @@ import {historyEntryId, parseRoute, subscribeRoute, type Tab} from "../../shared
 
 type Position = {y: number; anchor?: {selector: string; top: number}; trigger?: string};
 
+// Motion translates ledger rows while an insertion settles. A resize or a
+// second update during that animation must not turn its offset into a scroll.
+function restingTop(row: Element, top: number) {
+  const transform = getComputedStyle(row).transform;
+  return transform && transform !== "none" ? top - new DOMMatrixReadOnly(transform).m42 : top;
+}
+
 function capture(tab: Tab): Position {
   // Más locks the body at the reading position while the window itself is at zero.
   const {position, top} = document.body.style;
@@ -17,7 +24,7 @@ function capture(tab: Tab): Position {
     if (rect.top >= window.innerHeight) break;
     const id = row.getAttribute(key);
     if (rect.bottom > inset && id) {
-      return {y, anchor: {selector: `[${key}="${CSS.escape(id)}"]`, top: rect.top}};
+      return {y, anchor: {selector: `[${key}="${CSS.escape(id)}"]`, top: restingTop(row, rect.top)}};
     }
   }
   return {y};
@@ -26,8 +33,9 @@ function capture(tab: Tab): Position {
 function restore(tab: Tab, {y, anchor}: Position) {
   const page = anchor && document.querySelector(`[data-cached-tab="${tab}"]`);
   const align = () => {
-    const row = anchor && page?.querySelector(anchor.selector)?.getBoundingClientRect();
-    const top = anchor && row?.height ? window.scrollY + row.top - anchor.top : y;
+    const row = anchor && page?.querySelector(anchor.selector);
+    const rect = row?.getBoundingClientRect();
+    const top = anchor && row && rect?.height ? window.scrollY + restingTop(row, rect.top) - anchor.top : y;
     if (Math.abs(window.scrollY - top) > 0.5) window.scrollTo({top, behavior: "instant"});
   };
   align();

@@ -429,6 +429,23 @@ test("Movimientos y Revisión conservan filtros, detalle y fila de lectura al ca
   await expect(page.getByText("Nueva operación E2E", {exact: true})).toBeVisible();
   await expect(expanded).toHaveAttribute("data-ledger-item-id", id!);
   await expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(1);
+  // Hold a frame of the row animation while the list resizes. A second
+  // alignment must not persist the temporary translation as a scroll.
+  const drift = await expanded.evaluate(async row => {
+    const list = row.closest("ol")!;
+    const y = window.scrollY;
+    const padding = list.style.paddingBottom;
+    const frame = row.animate({transform: ["translateY(-16px)", "none"]}, 180);
+    frame.pause();
+    frame.currentTime = 0;
+    list.style.paddingBottom = "1px";
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const shift = window.scrollY - y;
+    frame.cancel();
+    list.style.paddingBottom = padding;
+    return shift;
+  });
+  expect(Math.abs(drift)).toBeLessThanOrEqual(1);
   await review.click();
   await expectReviewDetail();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(reviewTop);
