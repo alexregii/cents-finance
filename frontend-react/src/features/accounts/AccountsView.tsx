@@ -1,13 +1,13 @@
 import {type ComponentProps, type MouseEvent, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from "react";
 import {useReducedMotion} from "motion/react";
-import {Building2, ChevronRight, FileSpreadsheet, FileUp, GalleryVerticalEnd, List, Plus, Save} from "lucide-react";
+import {Building2, ChevronRight, FileSpreadsheet, FileUp, GalleryVerticalEnd, List, Plus} from "lucide-react";
 import {bankingApi} from "../../shared/api/banking";
 import {areAmountsPrivate, maskedEuro} from "../../format";
 import {navigateRoute} from "../../shared/lib/navigation";
 import {accountsApi as api} from "./api";
 import {AccountDetailView} from "./AccountDetailView";
 import {AccountCard} from "./AccountCard";
-import {useAccountEditor} from "./useAccountEditor";
+import {AccountEditor, useAccountEditor} from "./AccountEditor";
 import {BankReturnNotice, hasBankReturn} from "./BankReturnNotice";
 import {BankSetup} from "./BankSetup";
 import {BankConnectForm, useBankConnectionConnect} from "./BankConnectForm";
@@ -19,7 +19,6 @@ import {ConfirmDialog} from "../../shared/components/ConfirmDialog";
 import {ErrorBanner, StatusBanner} from "../../shared/components/ui";
 import type {Account, BankChoice, Connection} from "../../shared/model/accounts";
 import {Button, IconButton, TextButton} from "../../ui/controls/Button";
-import {DecimalInput, FormField, Input, Select} from "../../ui/controls/FormField";
 import {BankConnectionRow, ConnectionsAttentionNotice, connectionNeedsAttention} from "./connectionStatus";
 import {t, useI18n} from "../../shared/i18n/catalog";
 
@@ -80,7 +79,6 @@ export function AccountsView({
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
   const reduceMotion = useReducedMotion();
   const editor = useAccountEditor(refresh, (text) => setStatus(text, "registry"));
-  const {form, saving: savingAccount, opened: accountPanelOpen} = editor;
   const bank = useBankConnectionSync({connections, refresh, setStatus, status: notice.message});
   const preserveConnectionAnchor = useBankConnectionRemovalAnchor(connections);
   const {searchParams, hash} = new URL(routeKey || window.location.href, window.location.origin);
@@ -239,7 +237,7 @@ export function AccountsView({
             </div>}
           </section>
           {statusAt("registry")}
-          {!accountPanelOpen && editor.error && <ErrorBanner message={editor.error} />}
+          {!editor.opened && editor.error && <ErrorBanner message={editor.error} />}
         </div>
         <div className="accounts-management-grid">
           <section id="bank-connections" tabIndex={-1} className="bank-connections-panel" aria-labelledby="bank-connections-title">
@@ -292,40 +290,7 @@ export function AccountsView({
               </Button>
             </div>
           </section>
-          {accountPanelOpen && <ActionSheet title={tr(editor.editing ? "accounts.editAccount" : "accounts.newManualAccount")} closeLabel={tr("accounts.closeEditor")} onClose={editor.close}>
-            <form id="accounts-manual-form" className="entry-form" aria-busy={savingAccount || undefined} onSubmit={editor.submit}>
-              <FormField label={tr("accounts.name")} className="account-name-field" fullWidth>
-                <Input ref={editor.nameInput} type="text" required value={form.name} readOnly={savingAccount}
-                  aria-label={tr("accounts.name")} aria-invalid={editor.nameError ? true : undefined}
-                  aria-describedby={editor.nameError ? "account-name-error" : undefined}
-                  onChange={(event) => editor.change({name: event.target.value})} />
-                {editor.nameError && <span id="account-name-error" className="field-error" role="alert">{editor.nameError}</span>}
-              </FormField>
-              <FormField label={tr("accounts.type")}>
-                <Select value={form.kind} disabled={savingAccount} onChange={(event) => editor.change({kind: event.target.value})}>
-                  <option value="checking">{tr("accounts.checking")}</option>
-                  <option value="savings">{tr("accounts.savings")}</option>
-                </Select>
-              </FormField>
-              <FormField label={tr("accounts.openingBalance")}>
-                <DecimalInput range="signed" value={form.opening_balance} readOnly={savingAccount} onChange={(event) => editor.change({opening_balance: event.target.value})} />
-              </FormField>
-              <label>
-                {tr("accounts.color")}
-                <input type="color" disabled={savingAccount} value={form.color} onChange={(event) => editor.change({color: event.target.value})} />
-              </label>
-              <label className="check-row">
-                <input type="checkbox" disabled={savingAccount} checked={form.active} onChange={(event) => editor.change({active: event.target.checked})} />
-                {tr("accounts.activeAccount")}
-              </label>
-              <p className="account-form-note" role={editor.error ? "alert" : undefined}>
-                {editor.error || tr("accounts.totalBalanceNote")}
-              </p>
-              <Button aria-label={tr("accounts.saveAccount")} variant="primary" fullWidth type="submit" aria-disabled={savingAccount || undefined} aria-busy={savingAccount || undefined} onClick={(event) => event.currentTarget.focus({preventScroll: true})}>
-                <Save aria-hidden="true" /> {tr(savingAccount ? "accounts.savingAccount" : "accounts.saveAccount")}
-              </Button>
-            </form>
-          </ActionSheet>}
+          {editor.opened && <AccountEditor editor={editor} />}
         </div>
       </div>
       {pendingConfirmation ? <ConfirmDialog {...pendingConfirmation} onCancel={() => setPendingConfirmation(null)} /> : null}
