@@ -242,7 +242,7 @@
   font-size: inherit;
 }
 
-.app-section-tools:has([data-selection-detail]) {
+.app-section-tools:has(.app-selection-header) {
   container: selection / inline-size;
 }
 
@@ -254,7 +254,7 @@
 }
 
 @container selection (width < 32rem) {
-  .app-selection-header strong {
+  .app-selection-header[data-selection-detail] strong {
     text-align: center;
     line-height: 1.2;
   }
@@ -286,6 +286,19 @@
 
   .app-selection-header .ui-button {
     padding-inline: 0.375rem;
+  }
+
+  .app-selection-header:not([data-selection-detail]) {
+    --control-height: 44px;
+    font-size: min(.91rem, 8cqi);
+    row-gap: 4px;
+  }
+
+  .app-selection-header:not([data-selection-detail]) strong {
+    font-size: min(.84rem, 8cqi);
+    text-align: center;
+    line-height: 1.2;
+    padding-block-end: 0;
   }
 }
 

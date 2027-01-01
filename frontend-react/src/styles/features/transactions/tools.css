@@ -74,6 +74,12 @@
 .transactions-menu .ui-sheet__menu > button > svg { flex: none; }
 
 @media (width < 45rem) {
+  .app-header-line:has(.transactions-tools:not([data-finding])) {
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 4px;
+  }
+
   .app-header-line:has(.transactions-tools[data-finding]) .app-header-context,
   .transactions-tools[data-finding] .transactions-tools__open {
     display: none;
@@ -89,6 +95,10 @@
   }
 
   @container transaction-width (width < 18rem) {
+    .header-actions:has(.transactions-tools:not([data-finding])) {
+      margin-inline: auto -6px;
+    }
+
     .transactions-menu {
       --sheet-inset: min(5.34vw, 1.5rem);
     }
@@ -96,12 +106,12 @@
     .transactions-menu .ui-sheet__heading { gap: 10px; }
 
     .transactions-menu .ui-sheet__close,
-    .header-actions:has(.transactions-tools[data-finding]) .ui-icon-button {
+    .header-actions:has(.transactions-tools) .ui-icon-button {
       --control-height: 44px;
     }
 
     .transactions-menu .ui-sheet__close svg,
-    .header-actions:has(.transactions-tools[data-finding]) .ui-icon-button svg {
+    .header-actions:has(.transactions-tools) .ui-icon-button svg {
       max-width: 28px;
       max-height: 28px;
     }

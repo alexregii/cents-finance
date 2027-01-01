@@ -817,7 +817,7 @@ test("Movimientos mantiene el signo y la moneda con la cifra y alinea las column
   await expect.poll(geometry).toEqual(before);
 });
 
-test("Movimientos mantiene legibles el concepto y el importe con letra doble al seleccionar", async ({page}) => {
+test("Movimientos mantiene legibles la cabecera, el concepto y el importe con letra doble al seleccionar", async ({page}) => {
   await page.setViewportSize({width: 320, height: 640});
   await openApp(page, "/?tab=transactions");
   const rows = ledgerRows(page);
@@ -834,13 +834,26 @@ test("Movimientos mantiene legibles el concepto y el importe con letra doble al 
     const lines = new Set([...ink.getClientRects()].map(rect => Math.round(rect.top)));
     return lines.size === 1 && label.width >= item.clientWidth / 2 && amount.getBoundingClientRect().top >= label.bottom;
   }));
+  const title = page.getByRole("heading", {name: "Movimientos", level: 1});
+  await expect(title).toBeInViewport();
+  expect(await title.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expect.poll(readable).toBe(true);
   await selectRows(page);
   const last = rows.last().getByRole("checkbox");
   await last.press("Space");
   await expect(last).toBeChecked();
   await expect.poll(readable).toBe(true);
-  await page.getByRole("button", {name: "Cancelar selección"}).press("Enter");
+  const cancel = page.getByRole("button", {name: "Cancelar selección"});
+  const actions = page.getByRole("button", {name: "Acciones", exact: true});
+  await cancel.focus();
+  await page.keyboard.press("Tab");
+  await expect(actions).toBeFocused();
+  await expect(actions).toBeInViewport({ratio: 1});
+  await expect(cancel).toBeInViewport({ratio: 1});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  await expect(cancel).toBeFocused();
+  await cancel.press("Enter");
   await expect(last).toBeHidden();
   await expect.poll(readable).toBe(true);
 });
