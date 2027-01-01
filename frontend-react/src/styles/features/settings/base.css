@@ -456,7 +456,8 @@
 .settings-profiles { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; }
 .settings-view .settings-back,
 .settings-import-profiles > .ui-button,
-.settings-import-profiles .section-header .ui-button {
+.settings-import-profiles .section-header .ui-button,
+.settings-detail-content :is(.settings-offline-data, .recovery-panel, .settings-security, .settings-mcp) .ui-button {
   max-width: 100%;
   padding-block: .375rem;
   white-space: normal;
@@ -590,6 +591,37 @@
 }
 .settings-passkey-form > .ui-button {
   justify-self: start;
+}
+.settings-mcp,
+.settings-security,
+.settings-security-passkeys,
+.settings-passkey-form,
+.settings-passkey-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container settings (width < 15rem) {
+  .settings-detail-content :is(.settings-operational-status, .settings-offline-data, .recovery-panel, .settings-security, .settings-mcp) {
+    padding-inline: 8px;
+    hyphens: auto;
+    hyphenate-limit-chars: 14 5 5;
+  }
+  .settings-detail-content :is(.settings-offline-data, .recovery-panel, .settings-security, .settings-mcp) .ui-button {
+    width: 100%;
+    padding-inline: 8px;
+    border-radius: 16px;
+    gap: .2rem;
+    hyphens: manual;
+  }
+  .settings-security-status,
+  .settings-operational-status__row,
+  .recovery-status,
+  .settings-passkey-item__meta {
+    flex-direction: column;
+    gap: .2rem;
+  }
+  .recovery-status[data-attention="true"],
+  .settings-security-status[data-state="attention"] { padding-inline: 8px; }
+  .settings-mcp form { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 34rem) {
   .settings-passkey-form > .ui-button {

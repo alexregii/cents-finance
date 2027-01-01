@@ -243,6 +243,32 @@ test("Ajustes mantiene visible el destino del teclado cuando el detalle ocupa un
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
+test("las acciones de datos, seguridad y asistentes caben con texto ampliado", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await page.route("**/api/auth/passkeys/", route => route.fulfill({json: {
+    enabled: true, encrypted: true, keys: [{id: 1, name: "Equipo de prueba", created_at: "2026-03-16T12:00:00Z"}],
+  }}));
+  await openApp(page, "/?tab=settings");
+  await page.locator('.settings-language [lang="de"]').press("Enter");
+  await page.evaluate(() => {document.documentElement.style.fontSize = "32px";});
+  for (const [section, panel] of [
+    ["data", ".recovery-panel .recovery-actions"],
+    ["security", ".settings-passkey-item"],
+    ["mcp", ".settings-mcp"],
+  ]) {
+    await page.locator(`[data-settings-index-section="${section}"]`).press("Enter");
+    await expect(page.locator(panel).first()).toBeVisible();
+    const actions = page.locator(".settings-detail-content > section:visible .ui-button:visible");
+    await expect(actions.first()).toBeVisible();
+    await expect.poll(() => actions.evaluateAll(buttons => buttons.every(button => {
+      const {left, right} = button.getBoundingClientRect();
+      return left >= 0 && right <= document.documentElement.clientWidth && button.scrollWidth <= button.clientWidth;
+    }))).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await page.locator(".settings-back").press("Enter");
+  }
+});
+
 test("Ajustes conserva los avisos temporales al volver y reintenta sin invertir la privacidad", async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await openApp(page, "/?tab=settings");
