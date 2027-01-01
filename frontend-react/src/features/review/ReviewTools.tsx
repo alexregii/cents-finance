@@ -1,4 +1,4 @@
-import {useContext, useLayoutEffect, useRef, useSyncExternalStore} from "react";
+import {useCallback, useContext, useLayoutEffect, useRef, useState} from "react";
 import {CheckCheck, ChevronRight, Ellipsis, FileUp, Files, ListChecks, RefreshCw, Search, WandSparkles} from "lucide-react";
 import {SectionTools, SectionToolsHost, SelectionHeader} from "../../shared/components/SectionTools";
 import {Button, IconButton, TextButton} from "../../ui/controls/Button";
@@ -8,13 +8,37 @@ import {ReviewSelectionActions, SafeReviewAction, WholeFileAction} from "./Revie
 import type {ReviewQueue} from "./useReviewQueue";
 import {t, useI18n} from "../../shared/i18n/catalog";
 
-const desktop = "(min-width: 45rem)";
-function onResize(notify: () => void) {
-  const size = window.matchMedia?.(desktop);
-  size?.addEventListener?.("change", notify);
-  return () => size?.removeEventListener?.("change", notify);
+const desktop = () => window.matchMedia?.("(min-width: 45rem)").matches ?? false;
+
+function useReviewLayout() {
+  const [layout, setLayout] = useState<"inline" | "stacked" | "mobile">(() => desktop() ? "inline" : "mobile");
+  const pendingFocus = useRef(-1);
+  const measure = useCallback((tools: HTMLDivElement | null) => {
+    if (!tools || typeof ResizeObserver === "undefined") return;
+    const update = () => {
+      if (!tools.clientWidth) return;
+      // Measure the slot left by the title and rail, keeping Select available on desktop.
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const next = !desktop() ? "mobile" : tools.clientWidth >= 37 * rem ? "inline" : "stacked";
+      if (Boolean(tools.querySelector("[data-review-filters]")) !== (next === "inline")) {
+        const filters = document.querySelectorAll("[data-review-filters] button");
+        pendingFocus.current = Array.from(filters).findIndex(button => button === document.activeElement);
+      }
+      setLayout(next);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(tools);
+    return () => observer.disconnect();
+  }, []);
+  const inline = layout === "inline";
+  useLayoutEffect(() => {
+    if (pendingFocus.current < 0) return;
+    document.querySelectorAll<HTMLButtonElement>("[data-review-filters] button")[pendingFocus.current]?.focus();
+    pendingFocus.current = -1;
+  }, [inline]);
+  return {measure, inline, wide: layout !== "mobile"};
 }
-const isWide = () => window.matchMedia?.(desktop)?.matches ?? false;
 
 export type ReviewFilter = "all" | "bank" | "csv";
 export type ReviewSheet = "menu" | "actions" | "upload" | "batches" | "sync" | "safe" | "rules" | "suggestion" | null;
@@ -42,7 +66,7 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
 }) {
   const {t: tr} = useI18n();
   const host = useContext(SectionToolsHost);
-  const wide = useSyncExternalStore(onResize, isWide, () => false);
+  const {measure, inline, wide} = useReviewLayout();
   const {review, selectionMode} = bank;
   const wasSelecting = useRef(selectionMode);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -85,7 +109,7 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
     mixed ? tr("review.readyBySource", {bank: bankCount, csv: csvCount}) : sources[bankCount ? "bank" : "csv"];
   const later = (action: () => void) => {close(); action();};
   const begin = () => later(() => changeSelection(true));
-  const segments = <SegmentedControl aria-label={tr("review.filterLabel")} className="review-segments">
+  const segments = <SegmentedControl data-review-filters aria-label={tr("review.filterLabel")} className="review-segments">
     <SegmentedItem selected={!warningsOnly} onClick={() => onWarnings(false)}>
       {tr(history ? "common.allFeminine" : "review.pending")} {total !== undefined && <span>{total}</span>}
     </SegmentedItem>
@@ -95,8 +119,8 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
   return <>
     <SectionTools active={review.isActive}>
       {selectionMode ? <SelectionHeader count={count} detail={detail} pending={busy} onCancel={() => changeSelection(false)} onActions={() => show("actions")} /> :
-        <div className="review-tools">
-          {wide && segments}
+        <div className="review-tools" ref={measure}>
+          {inline && segments}
           <TextButton className="review-rules-trigger" aria-haspopup="dialog" aria-expanded={sheet === "rules"}
             onClick={(event) => {event.currentTarget.focus({preventScroll: true}); show("rules");}}>
             {wide && <WandSparkles aria-hidden="true" />}{tr("review.rules")}
@@ -107,7 +131,7 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
             onClick={(event) => {event.currentTarget.focus({preventScroll: true}); show("menu");}}><Ellipsis aria-hidden="true" /></IconButton>
         </div>}
     </SectionTools>
-    {!wide && !selectionMode && segments}
+    {!inline && !selectionMode && segments}
     {!selectionMode && canReview && <div className="review-primary-bar" role="region" aria-label={tr("review.quickConfirm")}>
       <span className="review-primary-bar__copy">
         <strong>{file ? tr("review.safeScope") :

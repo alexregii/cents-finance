@@ -16,7 +16,7 @@
 
 @media (width < 45rem) {
   /* Let the title and the global actions take separate lines when needed. */
-  .app-header-line:has(.app-section-tools:empty, [data-header-additive]):not(:has(.app-section-action)) {
+  .app-header-line:has(.app-section-tools:empty, [data-header-additive], .review-tools):not(:has(.app-section-action)) {
     container: page-heading / inline-size;
     flex-wrap: wrap;
     align-content: center;

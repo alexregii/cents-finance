@@ -1,3 +1,23 @@
+.review-page {
+  container: review-page / inline-size;
+}
+
+@container review-page (width < 18rem) {
+  .review-page > .review-segments {
+    flex-wrap: wrap;
+    border-radius: 24px;
+  }
+
+  .review-page > .review-segments .ui-segmented__item {
+    flex: 1 0 max-content;
+    max-width: 100%;
+    min-height: 44px;
+    gap: 8px;
+    padding: 6px 12px;
+    font-size: min(.91rem, 8.75cqi);
+  }
+}
+
 @media (width < 45rem) {
   .review-page > .review-segments {
     margin-top: -0.5rem;
@@ -31,6 +51,20 @@
 }
 
 @media (min-width: 45rem) {
+  .app-section-tools:has(.review-tools) {
+    container: review-actions / inline-size;
+  }
+
+  @container review-actions (width < 18rem) {
+    .review-tools .ui-text-button { padding-inline: .375rem; }
+    .review-tools .ui-text-button svg { display: none; }
+  }
+
+  .review-page > .review-segments {
+    width: min(100%, 30rem);
+    justify-self: center;
+  }
+
   .review-tools > .review-segments {
     max-width: 22rem;
     margin-inline: auto;

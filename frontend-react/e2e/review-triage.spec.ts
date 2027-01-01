@@ -104,6 +104,42 @@ test("Revisión no presenta una lectura fallida como terminada y recupera el foc
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+test("Revisión mantiene el filtro enfocado y las acciones accesibles al ampliar la letra", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 768});
+  await openApp(page, "/?tab=review");
+  const header = page.locator(".app-header");
+  const filters = page.getByRole("group", {name: "Filtrar revisión"});
+  const warnings = filters.getByRole("button", {name: "Con aviso 2"});
+  await expect(header.getByRole("button", {name: "Pendientes 4"})).toBeVisible();
+  await warnings.focus();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  await expect(page.locator(".review-page").getByRole("button", {name: "Con aviso 2"})).toBeVisible();
+  await expect(filters).toHaveCount(1);
+  await expect(warnings).toBeFocused();
+  await expect(header.getByRole("button", {name: "Seleccionar", exact: true})).toBeVisible();
+  expect((await header.boundingBox())!.height).toBeLessThanOrEqual(128);
+  await page.keyboard.press("Enter");
+  await expect(warnings).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-review-item]")).toHaveCount(2);
+  await page.setViewportSize({width: 320, height: 640});
+  const pending = filters.getByRole("button", {name: "Pendientes 4"});
+  await expect(pending).toBeInViewport({ratio: 1});
+  await expect(warnings).toBeInViewport({ratio: 1});
+  expect(await pending.evaluate(button => {
+    const text = document.createRange();
+    text.selectNodeContents(button.firstChild!);
+    return text.getClientRects().length === 1;
+  })).toBe(true);
+  await pending.press("Enter");
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
+  await expect(header.getByRole("button", {name: "Pendientes 4"})).toBeFocused();
+  await expect(page.locator("[data-review-item]")).toHaveCount(4);
+});
+
 test("Reintentar el banco conserva la selección del CSV disponible", async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.route("**/api/bank-review/", route => route.abort());
