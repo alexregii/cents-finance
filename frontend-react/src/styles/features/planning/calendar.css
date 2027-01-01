@@ -69,6 +69,7 @@
   flex: 1;
   white-space: normal;
 }
+.planning-calendar-navigation input { min-height: 0; }
 .planning-calendar-navigation strong {
   font-size: .95rem;
   color: var(--accent-strong);
@@ -271,6 +272,29 @@
   .planning-calendar-margin { font-size: .84rem; gap: 3px; }
   .planning-calendar-margin > strong { font-size: .94rem; }
   .planning-calendar-services { --illustration-size: 20px; }
+  .planning-calendar-mark { column-gap: 0; }
+}
+/* Keep the whole date inside its seventh of the calendar, even with large text. */
+@container planning (width < 18rem) {
+  .planning-calendar-navigation .ui-icon-button { width: 44px; }
+  .planning-calendar-navigation strong { font-size: min(.95rem, 10cqi); }
+  .planning-calendar-navigation input:focus-visible { font-size: min(.77rem, 7cqi); }
+  .planning-calendar-detail header { align-items: flex-start; }
+  .planning-calendar-detail header .ui-icon-button { width: 44px; min-height: 44px; }
+  .planning-calendar-detail h3 { font-size: min(1rem, 8.5cqi); line-height: 1.25; overflow-wrap: anywhere; }
+  .planning-calendar-detail .ui-text-button { white-space: normal; overflow-wrap: anywhere; }
+  .planning-calendar-margin { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+  .planning-calendar-margin > span { grid-column: 1 / -1; }
+  .planning-calendar-margin > strong { grid-column: 2; }
+  .planning-calendar-weekdays { font-size: min(.74rem, 5.8cqi); }
+  .planning-calendar-day { min-height: clamp(48px, 23cqi, 3rem); }
+  .planning-calendar-mark { grid-template-rows: min(1.5rem, 12.5cqi) auto; font-size: min(.89rem, 8.3cqi); }
+  .planning-calendar-day-number { min-width: min(1.5rem, 12.5cqi); min-height: min(1.5rem, 12.5cqi); }
+  .planning-calendar-agenda > div { flex-wrap: wrap; }
+  .planning-calendar-summary { margin-inline-start: auto; }
+  .planning-calendar-services { grid-column: 1 / -1; }
+  .planning-calendar-day.has-service .planning-calendar-day-signals { grid-area: 3 / 1 / auto / -1; }
+  .planning-calendar-day-signals i { font-size: min(.65rem, 5.8cqi); }
 }
 @container planning (min-width: 46rem) {
   .planning-calendar-layout {

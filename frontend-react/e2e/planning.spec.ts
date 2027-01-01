@@ -1931,6 +1931,42 @@ for (const [locale, text] of [["es", es], ["en", en], ["fr", fr], ["de", de]] as
   }));
 }
 
+test("Plan abre el día pulsado hasta el borde de la última cifra con el texto al doble", appStep(scenarioTimeout, async page => {
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page, "/?tab=planning&plan_month=2026-12");
+  const days = page.locator(".planning-calendar-day");
+  const tenth = page.locator('.planning-calendar-day[data-date="2026-12-10"]');
+  await expect(tenth).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  for (const width of [320, 390, 1366]) {
+    await page.setViewportSize({width, height: 640});
+    expect(await page.locator(".planning-calendar-navigation").evaluate(nav => {
+      const input = nav.querySelector("input")!.getBoundingClientRect();
+      return input.height >= 44 && input.bottom <= nav.getBoundingClientRect().bottom;
+    })).toBe(true);
+    await tenth.evaluate(day => day.scrollIntoView({block: "center", behavior: "instant"}));
+    const point = await tenth.locator(".planning-calendar-day-number").evaluate(number => {
+      const range = document.createRange();
+      range.selectNodeContents(number);
+      const rect = range.getBoundingClientRect();
+      return {x: rect.right - 2, y: rect.y + rect.height / 2};
+    });
+    await page.mouse.click(point.x, point.y);
+    await expect(tenth).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(tenth).toHaveAttribute("aria-expanded", "false");
+    expect(await days.evaluateAll(buttons => buttons.every(button => {
+      const cell = button.getBoundingClientRect();
+      const marker = button.querySelector(".planning-calendar-mark")!.getBoundingClientRect();
+      return marker.left >= cell.left && marker.right <= cell.right;
+    }))).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+}));
+
 test("Plan mantiene visible el día enfocado al recorrer semanas con otro día abierto", appStep(scenarioTimeout, async page => {
   for (const width of [390, 1366]) {
     await page.setViewportSize({width, height: 768});
