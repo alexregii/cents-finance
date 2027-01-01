@@ -921,7 +921,8 @@ test("Movimientos mantiene el signo y la moneda con la cifra y alinea las column
     ink.selectNodeContents(value);
     const amount = value.getBoundingClientRect();
     return {
-      columns: [field("concept").left, field("category").left, field("account").left, amount.right],
+      columns: [field("concept").left, field("category").left, field("account").left],
+      amountRight: amount.right,
       lines: new Set([...ink.getClientRects()].map(rect => Math.round(rect.top))).size,
       fits: amount.right <= row.getBoundingClientRect().right && amount.left >= field("account").right,
     };
@@ -932,6 +933,10 @@ test("Movimientos mantiene el signo y la moneda con la cifra y alinea las column
     expect(readings.every(row => row.lines === 1 && row.fits)).toBe(true);
     if (width === 390) continue;
     expect(new Set(readings.map(row => row.columns.join())).size).toBe(1);
+    // In Firefox, DOMRect.right adds a separately rounded x and width.
+    // Compare the full spread across rows, keeping raw values for state changes.
+    const edges = readings.map(row => row.amountRight);
+    expect(Math.max(...edges) - Math.min(...edges)).toBeCloseTo(0, 3);
     await openRowActions(rows.nth(1));
     await expect.poll(geometry).toEqual(readings);
     await page.keyboard.press("Escape");
