@@ -75,6 +75,31 @@ test("el acceso global del lateral conserva la consulta de Movimientos y la fila
   expect(await page.evaluate(() => window.scrollY)).toBe(y);
 });
 
+test("los atajos no abren otro diálogo detrás de Más opciones", async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  for (const tab of ["transactions", "review"]) {
+    await openApp(page, `/?tab=${tab}`);
+    const menu = page.locator(`#${tab}-menu-trigger`);
+    await menu.press("Enter");
+    const sheet = page.locator("dialog[open]");
+    await expect(sheet).toBeVisible();
+    for (const shortcut of ["Control+k", "Meta+k"]) {
+      await page.keyboard.press(shortcut);
+      await expect(page.locator(".command-palette")).toHaveCount(0);
+      await expect(sheet.locator(":focus")).toHaveCount(1);
+    }
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(menu).toBeFocused();
+    await menu.press("Enter");
+    await sheet.getByRole("button", {name: /^Buscar/}).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.locator(".command-palette input")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeFocused();
+  }
+});
+
 test("al abrir Plan se anuncia la sección y Atrás recupera la consulta, el foco y la fila", async ({page}) => {
   for (const width of [1366, 390]) {
     await page.setViewportSize({width, height: 700});

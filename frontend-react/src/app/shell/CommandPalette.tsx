@@ -6,6 +6,7 @@ import {commandShortcut} from "./commandShortcut";
 import {useDebouncedValue} from "../../shared/hooks/useDebouncedValue";
 import {wrapTabFocus} from "../../ui/controls/wrapTabFocus";
 import {isComposing} from "../../ui/foundations/isComposing";
+import {hasOpenDialog} from "../../shared/lib/dialogFocus";
 import {ensureCurrentHistoryEntryId, historyEntryId, historyParentEntryId, subscribeRoute} from "../../shared/lib/navigation";
 import type {SectionActionRuntime, SectionDefinition} from "../contracts";
 import type {CommandSearchGroup} from "../../shared/model/search";
@@ -100,6 +101,7 @@ export function CommandPalette({
       if (isComposing(event)) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
+        if (hasOpenDialog()) return;
         showSearch();
       }
     };

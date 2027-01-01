@@ -50,6 +50,26 @@ function resetScenario() {
 afterEach(resetScenario);
 
 describe("CommandPalette", () => {
+  it.each(["native", "aria"])("leaves shortcuts with the active %s dialog until it closes", kind => {
+    const palette = renderPalette(false);
+    const sheet = render(kind === "native"
+      ? <dialog open><input defaultValue="Borrador" /></dialog>
+      : <div role="dialog" aria-modal="true"><input defaultValue="Borrador" /></div>);
+    const draft = screen.getByDisplayValue("Borrador");
+    draft.focus();
+    for (const modifier of [{ctrlKey: true}, {metaKey: true}]) {
+      expect(fireEvent.keyDown(draft, {key: "k", ...modifier})).toBe(false);
+      expect(draft).toHaveFocus();
+      expect(draft).toHaveValue("Borrador");
+      expect(palette.onOpen).not.toHaveBeenCalled();
+    }
+    sheet.unmount();
+    expect(fireEvent.keyDown(window, {key: "k", metaKey: true, isComposing: true})).toBe(true);
+    expect(palette.onOpen).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, {key: "k", metaKey: true});
+    expect(screen.getByRole("searchbox")).toHaveFocus();
+  });
+
   it.each([{isComposing: true}, {keyCode: 229}])("leaves keyboard commands to the IME during composition (%j)", (composition) => {
     const palette = renderPalette();
     const input = screen.getByRole("searchbox");

@@ -3,6 +3,7 @@ import {createPortal} from "react-dom";
 import {Button} from "../../ui/controls/Button";
 import {wrapTabFocus} from "../../ui/controls/wrapTabFocus";
 import {useAsyncAction} from "../hooks/useAsyncAction";
+import {hasOpenDialog} from "../lib/dialogFocus";
 import {errorMessage} from "../lib/errors";
 import {t, useI18n} from "../i18n/catalog";
 
@@ -90,7 +91,7 @@ export function ConfirmDialog({
       document.removeEventListener("keydown", onKeyDown);
       // Let same-commit removals settle before choosing a surviving focus target.
       queueMicrotask(() => {
-        if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+        if (hasOpenDialog()) return;
         const preferred = preferredTarget();
         for (const candidate of [preferred, ...(focusTargets.current ?? [])]) {
           const target = candidate && firstFocusable(candidate);
