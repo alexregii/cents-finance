@@ -100,7 +100,7 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
   const bankCount = visibleQueues.includes(bank) ? bank.selectable.size : 0;
   const csvCount = visibleQueues.includes(csv) ? csv.selectable.size : 0;
   const canSelect = !warningsOnly && bankCount + csvCount > 0;
-  const file = visibleQueues.includes(csv) && !csv.loading && review.rows && review.rows.num_pages > 1 &&
+  const file = visibleQueues.includes(csv) && !csv.categoriesOutdated && review.rows && review.rows.num_pages > 1 &&
     review.rows.batch.pending_count > 0 ? review.rows.batch : null;
   const ready = visibleQueues.filter((queue) => queue.selectable.size || (queue === csv && file));
   const canReview = !warningsOnly && ready.length > 0;

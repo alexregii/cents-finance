@@ -3148,6 +3148,27 @@ describe("ReviewView", () => {
     expect(apiMock.confirmImportBatch).toHaveBeenCalledWith(61, 1);
   });
 
+  it("keeps the whole-file count while paging and blocks confirmation until the page settles", async () => {
+    let finish!: (value: ImportRowsPayload) => void;
+    const first = {...csvRows, batch: twoPendingRows.batch, count: 2, num_pages: 2, has_next: true};
+    apiMock.imports.mockResolvedValue({...csvImports, batches: [first.batch]});
+    apiMock.importRows.mockResolvedValueOnce(first).mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+    render(<ReviewView connections={[]} />);
+    fireEvent.click(await screen.findByRole("button", {name: "Página siguiente CSV"}));
+    const bar = screen.getByRole("region", {name: "Confirmación rápida"});
+    expect(bar).toHaveTextContent("Todas las páginas del CSV");
+    fireEvent.click(within(bar).getByRole("button", {name: "Revisar lote"}));
+    const submit = await screen.findByRole("button", {name: "Importar 2 del CSV"});
+    expect(submit).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(submit);
+    expect(apiMock.confirmImportBatch).not.toHaveBeenCalled();
+    await act(async () => finish({...first, results: [secondRow], page: 2, has_previous: true, has_next: false}));
+    expect(submit).not.toHaveAttribute("aria-disabled");
+    expect(apiMock.previewSafeBatch).toHaveBeenCalledOnce();
+    await act(async () => {fireEvent.click(submit);});
+    expect(apiMock.confirmImportBatch).toHaveBeenCalledWith(61, 2);
+  });
+
   it("never substitutes a visible or mismatched count if the file preview fails", async () => {
     mockCsvPagination();
     apiMock.previewSafeBatch.mockResolvedValueOnce({batch: {id: 62, pending_count: 2}, safe_count: 2})
