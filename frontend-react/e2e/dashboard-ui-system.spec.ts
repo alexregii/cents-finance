@@ -284,9 +284,15 @@ for (const width of [320, 375, 390, 1024, 1280]) {
       expect(review.x).toBeCloseTo(balance.x);
       expect(review.y).toBeGreaterThan(balance.y + balance.height);
     } else {
-      expect(review.y).toBeCloseTo(balance.y);
-      expect(review.x).toBeGreaterThan(balance.x + balance.width);
-      expect(Math.abs(review.width - balance.width)).toBeLessThan(1);
+      const results = (await main.locator(".dashboard-results").boundingBox())!;
+      const recent = (await main.locator(".dashboard-recent").boundingBox())!;
+      expect(results.y).toBeCloseTo(balance.y);
+      expect(results.x).toBeGreaterThan(balance.x + balance.width);
+      expect(review.x).toBeCloseTo(results.x);
+      expect(review.y).toBeGreaterThan(results.y + results.height);
+      expect(recent.x).toBeCloseTo(balance.x);
+      expect(recent.width).toBeCloseTo(results.x + results.width - balance.x, 0);
+      await expect(main.locator(".dashboard-movement-meta").first()).toBeVisible();
     }
     await expect(page.getByRole("button", {name: "Añadir movimiento", exact: true})).toBeVisible();
     await expect(main.locator(".dashboard-add-trigger")).toHaveCount(0);

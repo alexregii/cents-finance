@@ -61,12 +61,11 @@ export function DashboardView({data, isActive = true, validatingCache, onRefresh
     origin.opened = moreOpen;
     const trigger = !moreOpen && origin.alerts ? alerts.current : null;
     (trigger ?? details.current)?.focus({preventScroll: true});
-    if (desktop && moreOpen) {
-      details.current?.scrollIntoView?.({block: "start", behavior: "instant"});
-      return;
-    }
     const top = moreOpen ? 0 : origin.top;
     if (window.scrollY !== top) window.scrollTo({top, behavior: "instant"});
+    if (desktop && moreOpen && details.current && details.current.getBoundingClientRect().bottom > window.innerHeight) {
+      details.current.scrollIntoView?.({block: "start", behavior: "instant"});
+    }
     if (!moreOpen) beforeDetails.current = null;
   }, [desktop, isActive, moreOpen]);
   const privateAmounts = hiddenAmounts || areAmountsPrivate();
@@ -167,7 +166,7 @@ export function DashboardView({data, isActive = true, validatingCache, onRefresh
             <PlanLink start={data.metrics.start} count={history.overview?.savings_objective_count} onOpenPlanning={onOpenPlanning} />
           </motion.div>
         </div>
-        {desktop && recent}
+        {desktop && !moreOpen && recent}
         {visible.includes("activation") && renderWidget("activation")}
       </div>
       <div className={moreOpen ? "dashboard-tools dashboard-tools--back" : "dashboard-tools"}>
@@ -214,6 +213,7 @@ export function DashboardView({data, isActive = true, validatingCache, onRefresh
             {showMargin && <CardAction href={marginHref(data.metrics.start)}>{t("dashboard.viewBreakdownInPlan")}</CardAction>}
           </div>}
           {visible.map((id) => {
+            if (id === "recent" && desktop) return <RecentMovements key={id} movements={data.recent} privateAmounts={privateAmounts} onOpenTransactions={onOpenTransactions} />;
             if (id === "recent" && data.recent.length > previewCount) return <RecentMovements key={id} movements={data.recent.slice(previewCount)} privateAmounts={privateAmounts} />;
             return id === "accounts" || dashboardWidgetDefinition(id)?.region === "more" ? renderWidget(id) : null;
           })}
