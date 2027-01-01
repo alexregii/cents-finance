@@ -150,6 +150,43 @@
   }
 }
 
+/* In a short viewport keep the connection notice beside the active tools.
+   The bottom slot is already occupied by the two recovery actions. */
+@media (height < 480px) and (width < 64rem) {
+  .app-frame:has(.motion-page:not([inert]) .ui-ledger-state--error[data-compact]) .app-header:has(.app-connection-state) {
+    --control-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  .app-frame:has(.motion-page:not([inert]) .ui-ledger-state--error[data-compact]) .app-header-status:has(.app-connection-state) {
+    position: static;
+    flex: none;
+    margin-right: 8px;
+    box-shadow: none;
+    background: transparent;
+  }
+
+  .app-frame:has(.motion-page:not([inert]) .ui-ledger-state--error[data-compact]) .app-header .app-connection-state {
+    padding: 6px 8px;
+    max-width: 37vw;
+    white-space: normal;
+    line-height: 1.15;
+  }
+
+  .app-frame:has(.motion-page:not([inert]) .ui-ledger-state--error[data-compact]) .app-header .app-connection-state svg {
+    width: 24px;
+    height: 24px;
+    flex: none;
+  }
+}
+
+@media (height < 480px) and (width < 32rem) {
+  .app-frame:has(.motion-page:not([inert]) .ui-ledger-state--error[data-compact]) .app-connection-state .app-offline-indicator-label {
+    display: none;
+  }
+}
+
 @media (min-width: 45rem) {
   .transactions-tools {
     flex: 1;

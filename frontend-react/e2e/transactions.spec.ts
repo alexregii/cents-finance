@@ -574,6 +574,51 @@ test("Movimientos conserva el listado y el foco al reintentar una búsqueda inte
   expect(attempts).toBe(3);
 }));
 
+test("Movimientos separa el aviso sin conexión del reintento en horizontal", appStep(scenarioTimeout, async (page) => {
+  await page.setViewportSize({width: 568, height: 320});
+  await openApp(page, "/?tab=transactions&q=E2E");
+  const row = ledgerRows(page).first();
+  await expect(row).toBeVisible();
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  await page.waitForLoadState("networkidle");
+  const search = page.getByRole("searchbox", {name: "Búsqueda"});
+  await search.focus();
+  const top = (await row.boundingBox())!.y;
+  await page.context().setOffline(true);
+  const offline = page.getByRole("status", {name: /Sin conexión/});
+  await expect(offline).toBeVisible();
+  await replaceControlledInput(search, "Compra con adjuntos E2E");
+  const retry = page.getByRole("button", {name: "Reintentar"});
+  await expect(retry).toBeInViewport({ratio: 1});
+  await expect(search).toBeFocused();
+  await expect(offline).toHaveText("Sin conexión");
+  expect((await row.boundingBox())!.y).toBeCloseTo(top, 0);
+  for (const width of [568, 720, 390]) {
+    await page.setViewportSize({width, height: width === 390 ? 400 : 338});
+    await expect.poll(() => offline.evaluate(el => {
+      const status = el.getBoundingClientRect();
+      const input = document.querySelector("#transactions-query")!.getBoundingClientRect();
+      return status.left >= input.right && status.right <= innerWidth && status.bottom <= input.bottom + 1
+        && input.width >= 100 && document.documentElement.scrollWidth <= innerWidth;
+    })).toBe(true);
+    await expect(retry).toBeInViewport({ratio: 1});
+  }
+  await page.setViewportSize({width: 568, height: 320});
+  await selectRows(page);
+  await row.getByRole("checkbox").press("Space");
+  const actions = page.getByRole("button", {name: "Acciones", exact: true});
+  await expect(actions).toBeEnabled();
+  await expect.poll(async () => (await offline.boundingBox())!.x - await actions.evaluate(el => el.getBoundingClientRect().right))
+    .toBeGreaterThanOrEqual(0);
+  await expect(retry).toBeInViewport({ratio: 1});
+  await page.getByRole("button", {name: "Cancelar selección"}).click();
+  await page.context().setOffline(false);
+  await expect(offline).toHaveCount(0);
+  await retry.press("Enter");
+  await expect(page.locator("[data-transaction-count]")).toHaveText("1 resultado en el registro");
+  await expect(search).toHaveValue("Compra con adjuntos E2E");
+}));
+
 test("Movimientos deja leer el error entero y reintentar con texto al 200 %", appStep(scenarioTimeout, async (page) => {
   const query = "Compra con adjuntos E2E";
   const message = "Consulta interrumpida. Referencia ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890.";
