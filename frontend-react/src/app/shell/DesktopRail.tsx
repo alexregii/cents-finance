@@ -90,7 +90,7 @@ export function DesktopRail({navigation, pendingReviews, offlineMessage, pwaUpda
           <addMovementAction.Icon aria-hidden="true" />
           <span className="nav-label">{addMovementAction.label}</span>
         </button>
-        <button className="rail-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k"
+        <button id="rail-command-trigger" className="rail-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k"
           aria-label={t("nav.searchAndRun")} data-tooltip={collapsed ? t("nav.searchAndRun") : undefined}
           onClick={(event) => {
             event.currentTarget.focus({preventScroll: true});

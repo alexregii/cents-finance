@@ -1,4 +1,4 @@
-import {useEffect, useEffectEvent, useId, useRef, useState} from "react";
+import {useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState} from "react";
 import {createPortal} from "react-dom";
 import {CornerDownLeft, Search} from "lucide-react";
 import {commandSearchApi} from "../commandSearchApi";
@@ -12,6 +12,7 @@ import type {CommandSearchGroup} from "../../shared/model/search";
 import {t, useI18n} from "../../shared/i18n/catalog";
 
 const recentCommandsKey = "app.command-palette.recent";
+const sectionTitle = "app-section-title";
 const focusableSelector = "button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex='-1'])";
 const childAfterAncestor = (parentByEntry: Map<string, string>, ancestorId: string, descendantId: string): string | null => {
   let childId = descendantId;
@@ -79,6 +80,9 @@ export function CommandPalette({
   const listRef = useRef<HTMLDivElement>(null);
   const skipFocusReturnRef = useRef(false);
   const categoryQueriesByEntryRef = useRef(new Map<string, string>());
+  const sectionOrigins = useRef(new Map<string, string>());
+  const openerId = useRef("");
+  const pendingFocus = useRef<string | null>(null);
   const listboxId = useId();
   const showSearch = useEffectEvent((text?: string) => {
     if (text !== undefined) setQuery(text);
@@ -117,8 +121,31 @@ export function CommandPalette({
       const query = child && searches.get(child);
       if (query != null) showSearch(query);
       else if (searches.has(active) && childAfterAncestor(parents, previous, active)) closeSearch(true);
+      else if (parents.get(previous) === active && sectionOrigins.current.has(previous)) {
+        pendingFocus.current = sectionOrigins.current.get(previous)!;
+      } else if (parents.get(active) === previous && sectionOrigins.current.has(active)) {
+        pendingFocus.current = sectionTitle;
+      }
     });
   }, []);
+
+  // Section tools are remounted in the header when returning to a cached screen.
+  // Resolve the original control only after the new section is in the DOM.
+  useLayoutEffect(() => {
+    if (open || !pendingFocus.current) return;
+    const target = document.getElementById(pendingFocus.current);
+    pendingFocus.current = null;
+    const heading = document.getElementById(sectionTitle);
+    const tools = document.querySelector(".app-section-tools");
+    const visible = [target, heading, tools?.querySelector<HTMLInputElement>('input[type="search"]'),
+      tools?.querySelector<HTMLButtonElement>("button:enabled")].find(element => {
+      if (!element || element.closest("[inert]") || element.matches(":disabled")) return false;
+      const rect = element.getBoundingClientRect();
+      return rect.width > 1 && rect.height > 1 && rect.top >= 0 && rect.bottom <= window.innerHeight
+        && element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    });
+    (visible ?? document.getElementById("main-content"))?.focus({preventScroll: true});
+  }, [open, runtime.activeTab]);
 
   useEffect(() => {
     if (!open) {
@@ -126,6 +153,7 @@ export function CommandPalette({
       return;
     }
     const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    openerId.current = returnFocus?.id || sectionTitle;
     inputRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (isComposing(event)) return;
@@ -250,9 +278,15 @@ export function CommandPalette({
         // Storage can be disabled or full; the selected action must still run.
       }
     }
+    const changesSection = item.id.startsWith("section:") && item.id !== `section:${runtime.activeTab}`;
+    if (changesSection) {
+      skipFocusReturnRef.current = true;
+      pendingFocus.current = sectionTitle;
+    }
     onClose();
     item.run();
     const destination = historyEntryId();
+    if (destination && changesSection) sectionOrigins.current.set(destination, openerId.current);
     if (destination && item.id.startsWith("category:") && new URL(window.location.href).searchParams.has("category")) {
       categoryQueriesByEntryRef.current.set(destination, query);
     }

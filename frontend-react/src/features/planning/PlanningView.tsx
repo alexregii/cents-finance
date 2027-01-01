@@ -61,8 +61,8 @@ const fallbackNavigate: AppNavigation["navigate"] = (tab: Tab, transition = {}) 
   navigateRoute({tab, ...transition});
 
 function focusChoice(group: HTMLDivElement | null) {
-  group?.scrollIntoView?.({block: "nearest", behavior: "instant"});
   group?.querySelector("button")?.focus({preventScroll: true});
+  group?.scrollIntoView?.({block: "nearest", behavior: "instant"});
 }
 
 type Props = {

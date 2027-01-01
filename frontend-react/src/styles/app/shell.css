@@ -5,7 +5,7 @@
 
 /* The sticky header does not cover its own controls or the rail. Reserving
    its height here scrolls the list when tabbing between those controls. */
-:root:has(.app-header input[type="search"]:focus, .app-selection-header[data-selection-detail] :focus, .desktop-rail :focus) {
+:root:has(.app-header :focus, .desktop-rail :focus) {
   scroll-padding-top: 0;
 }
 
@@ -64,6 +64,13 @@
   letter-spacing: -0.039em;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A keyboard command can follow a click in a text field without a Tab. */
+#app-section-title:focus-visible {
+  border-radius: .2rem;
+  outline: var(--ui-focus-ring-width) solid var(--focus);
+  outline-offset: .2rem;
 }
 
 .brand-button {

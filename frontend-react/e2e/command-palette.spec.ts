@@ -75,6 +75,84 @@ test("el acceso global del lateral conserva la consulta de Movimientos y la fila
   expect(await page.evaluate(() => window.scrollY)).toBe(y);
 });
 
+test("al abrir Plan se anuncia la sección y Atrás recupera la consulta, el foco y la fila", async ({page}) => {
+  for (const width of [1366, 390]) {
+    await page.setViewportSize({width, height: 700});
+    await openApp(page, "/?tab=transactions&q=E2E");
+    const local = page.locator(".transactions-tools__find input");
+    const rows = page.locator(".ui-statement-ledger__summary");
+    const title = page.getByRole("heading", {name: "Plan", exact: true});
+    const dialog = page.getByRole("dialog", {name: "Buscar y ejecutar"});
+    await expect(rows.first()).toBeVisible();
+    await expect(local).toHaveValue("E2E");
+    const results = await rows.allTextContents();
+    await local.click();
+    const top = await page.evaluate(() => {window.scrollTo(0, 200); return window.scrollY;});
+    expect(top).toBeGreaterThan(0);
+    await page.keyboard.press("Control+k");
+    await dialog.getByRole("searchbox").fill("Plan");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveTitle("Plan · Cents");
+    await expect(title).toBeFocused();
+    await expect(title).toBeInViewport({ratio: 1});
+    await expect(title).toHaveCSS("outline-style", "solid");
+    await expect(page.locator('.planning-view[aria-busy="false"]')).toBeVisible();
+    const reading = await page.evaluate(() => {window.scrollTo(0, 200); return window.scrollY;});
+    if (width === 390) expect(reading).toBeGreaterThan(0);
+    await page.keyboard.press("Tab");
+    await expect(page.locator(width === 390 ? ".app-command-trigger" : ".app-section-action")).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(reading);
+    await page.goBack();
+    await expect(page).toHaveTitle("Movimientos · Cents");
+    await expect(dialog).toBeHidden();
+    await expect(local).toBeFocused();
+    await expect(local).toHaveValue("E2E");
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top);
+    expect(await rows.allTextContents()).toEqual(results);
+    expect(await page.evaluate(() => JSON.stringify(history.state))).not.toMatch(/Plan|E2E/);
+    await page.goForward();
+    await expect(title).toBeFocused();
+  }
+});
+
+test("al regresar del buscador a Revisión se conserva la fila tras actualizar los dos orígenes", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 470});
+  await openApp(page, "/?tab=review");
+  const menu = page.locator("#review-menu-trigger");
+  const rows = page.locator("[data-review-item]");
+  const actions = page.locator(".review-primary-bar");
+  await expect(rows).toHaveCount(4);
+  await expect(actions).toBeVisible();
+  await menu.focus();
+  const top = await page.evaluate(() => {window.scrollTo(0, 100); return window.scrollY;});
+  expect(top).toBeGreaterThan(0);
+  const first = await rows.first().boundingBox();
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog").getByRole("button", {name: "Buscar", exact: true}).click();
+  await page.getByRole("dialog").getByRole("searchbox").fill("Plan");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", {name: "Plan", exact: true})).toBeFocused();
+  const returnToReview = async (position: number) => {
+    const bank = page.waitForResponse("**/api/bank-review/");
+    await page.goBack();
+    await bank;
+    await expect(menu).toBeFocused();
+    await expect(rows).toHaveCount(4);
+    await expect(actions).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(position);
+  };
+  await returnToReview(top);
+  expect((await rows.first().boundingBox())!.y).toBeCloseTo(first!.y, 0);
+
+  await page.mouse.move(750, 300);
+  await page.mouse.wheel(0, -50);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(top);
+  const adjusted = await page.evaluate(() => {window.scrollTo(0, 20); return window.scrollY;});
+  await page.goForward();
+  await expect(page.getByRole("heading", {name: "Plan", exact: true})).toBeFocused();
+  await returnToReview(adjusted);
+});
+
 test("las flechas muestran la opción que ejecutará Intro incluso si llegan más resultados", async ({page}) => {
   await page.setViewportSize({width: 1024, height: 470});
   await openApp(page, "/?tab=transactions");

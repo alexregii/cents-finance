@@ -102,7 +102,7 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
             {wide && <WandSparkles aria-hidden="true" />}{tr("review.rules")}
           </TextButton>
           {wide && <TextButton disabled={!canSelect} onClick={begin}><ListChecks aria-hidden="true" />{tr("tx.select")}</TextButton>}
-          <IconButton ref={menuButton} aria-label={tr("review.moreOptions")} aria-haspopup="dialog" aria-expanded={sheet === "menu"}
+          <IconButton id="review-menu-trigger" ref={menuButton} aria-label={tr("review.moreOptions")} aria-haspopup="dialog" aria-expanded={sheet === "menu"}
             data-filtered={filter !== "all" || undefined}
             onClick={(event) => {event.currentTarget.focus({preventScroll: true}); show("menu");}}><Ellipsis aria-hidden="true" /></IconButton>
         </div>}

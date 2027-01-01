@@ -319,27 +319,26 @@ export function TransactionsLedgerSection({
       <Button onClick={() => setActionFeedback(null)} aria-label={tr("tx.closeNotice")}>{tr("common.close")}</Button>
     </div> : announcement && !undo && <p className="transaction-notice">{announcement.message}</p>}
     {attachments && <TransactionAttachmentsDialog movement={attachments} onClose={() => setAttachments(null)} />}
-    <Activity mode={isActive ? "visible" : "hidden"}>
-      <LedgerArchetype
-        header={<TransactionTools filterState={filterState} payload={payload} bootstrap={bootstrap} isActive={isActive}
-          onOpenSavedView={onOpenSavedView} onAdd={() => onManual()} onTransfer={onTransfer} selection={selection} selectionSlot={selectionSlot}
-          resultsRef={resultsRef} updating={updating} filterCount={filterCount}
-          searchCount={countBySearch ? resultCount(true) : undefined}
-          totals={payload ? <LedgerHeader summary={ledgerSummary} privateAmounts={privateAmounts} details={attribution ? <>
-          {attributedAmounts.map(([label, amount]) => amount == null ? null : <span key={label}>
-            {label} <MoneyAmount value={amount} privateAmounts={privateAmounts} label={label} />
-          </span>)}
-          {!privateAmounts && "savings_rate" in attribution ? <span>
-            {tr("stats.savingsRate")} {attribution.savings_rate == null ? tr("common.unavailable") : <AnimatedNumber value={attribution.savings_rate} format={{maximumFractionDigits: 1}} suffix=" %" />}
-          </span> : null}
-          </> : undefined} /> : null}
-        />}
-        selection={selectionMode && <span className="sr-only">{tr("tx.selectionLockedFilters")}</span>}
-        filterSlot={filterSlot}
-        results={ledger}
-        resultsRef={resultsRef}
-        pagination={pagination}
-      />
-    </Activity>
+    {/* The shared header must leave with the route, even while the ledger is being hidden. */}
+    <LedgerArchetype
+      header={<TransactionTools filterState={filterState} payload={payload} bootstrap={bootstrap} isActive={isActive}
+        onOpenSavedView={onOpenSavedView} onAdd={() => onManual()} onTransfer={onTransfer} selection={selection} selectionSlot={selectionSlot}
+        resultsRef={resultsRef} updating={updating} filterCount={filterCount}
+        searchCount={countBySearch ? resultCount(true) : undefined}
+        totals={payload ? <LedgerHeader summary={ledgerSummary} privateAmounts={privateAmounts} details={attribution ? <>
+        {attributedAmounts.map(([label, amount]) => amount == null ? null : <span key={label}>
+          {label} <MoneyAmount value={amount} privateAmounts={privateAmounts} label={label} />
+        </span>)}
+        {!privateAmounts && "savings_rate" in attribution ? <span>
+          {tr("stats.savingsRate")} {attribution.savings_rate == null ? tr("common.unavailable") : <AnimatedNumber value={attribution.savings_rate} format={{maximumFractionDigits: 1}} suffix=" %" />}
+        </span> : null}
+        </> : undefined} /> : null}
+      />}
+      selection={selectionMode && <span className="sr-only">{tr("tx.selectionLockedFilters")}</span>}
+      filterSlot={filterSlot}
+      results={<Activity mode={isActive ? "visible" : "hidden"}>{ledger}</Activity>}
+      resultsRef={resultsRef}
+      pagination={pagination}
+    />
   </>;
 }

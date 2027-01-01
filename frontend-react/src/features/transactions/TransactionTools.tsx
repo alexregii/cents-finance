@@ -1,4 +1,4 @@
-import {useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject} from "react";
+import {Activity, useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject} from "react";
 import {ArrowLeft, ArrowLeftRight, Bookmark, Ellipsis, ListChecks, Plus, Rows3, Search, SlidersHorizontal, X} from "lucide-react";
 import {SectionTools, SectionToolsHost, SelectionHeader} from "../../shared/components/SectionTools";
 import type {BootstrapPayload} from "../../shared/model/bootstrap";
@@ -123,7 +123,7 @@ export function TransactionTools({filterState, payload, bootstrap, isActive, onO
             <IconButton className="transactions-tools__back" aria-label={t("tx.closeSearch")} onClick={endSearch}><ArrowLeft aria-hidden="true" /></IconButton>
             <label>
               <Search aria-hidden="true" />
-              <input ref={search} type="search" autoComplete="off" enterKeyHint="search" aria-label={t("tx.searchLabel")}
+              <input id="transactions-query" ref={search} type="search" autoComplete="off" enterKeyHint="search" aria-label={t("tx.searchLabel")}
                 placeholder={t("tx.searchPlaceholder")} value={query}
                 onChange={(event) => {
                   rememberPosition();
@@ -149,37 +149,40 @@ export function TransactionTools({filterState, payload, bootstrap, isActive, onO
               <Bookmark aria-hidden="true" />{t("tx.viewsShort")}
             </TextButton>
           </div>
-          <IconButton className="transactions-tools__menu" ref={menuButton} aria-label={t("tx.moreOptions")} aria-haspopup="dialog"
-            aria-expanded={sheet === "menu"} onClick={() => open("menu")}><Ellipsis aria-hidden="true" /></IconButton>
+          <IconButton id="transactions-menu-trigger" className="transactions-tools__menu" ref={menuButton} aria-label={t("tx.moreOptions")}
+            aria-haspopup="dialog" aria-expanded={sheet === "menu"}
+            onClick={event => {event.currentTarget.focus({preventScroll: true}); open("menu");}}><Ellipsis aria-hidden="true" /></IconButton>
         </div>}
     </SectionTools>
-    {sheet === "menu" && <ActionSheet title={t("nav.transactions")} className="transactions-menu" onClose={close}>
-      <div className="ui-sheet__menu">
-        <Button disabled={!payload?.count} onClick={() => {close(); selection.toggle();}}><ListChecks aria-hidden="true" />{t("tx.select")}</Button>
-        <Button variant="secondary" className="transactions-page__transfer-trigger" onClick={() => {close(); onTransfer();}}>
-          <ArrowLeftRight aria-hidden="true" />{t("tx.registerTransfer")}
-        </Button>
-        <Button variant="secondary" className="transactions-tools__add" onClick={() => {close(); onAdd();}}><Plus aria-hidden="true" />{t("nav.addMovement")}</Button>
-        <Button className="transactions-tools__compact" onClick={() => open("views")}><Bookmark aria-hidden="true" />{t("tx.savedViews")}</Button>
-        <Button className="transactions-tools__compact" disabled={!payload} onClick={() => open("totals")}><Rows3 aria-hidden="true" />{t("tx.viewTotals")}</Button>
-        {host && <Button onClick={() => {close(); host.openCommandPalette();}}><Search aria-hidden="true" />{t("nav.searchAllApp")}</Button>}
-      </div>
-    </ActionSheet>}
-    {sheet === "filters" && <TransactionFilterSheet initial={{...filters, query}} bootstrap={bootstrap} payload={payload}
-      onApply={(criteria) => {
-        if (applyFilters(criteria)) pendingScroll.current = "top";
-        close();
-      }}
-      onClear={() => {clearFilters(); close();}} onClose={close} />}
-    {sheet === "totals" && <ActionSheet title={t("tx.viewTotals")} className="transactions-totals" onClose={close}>
-      <span>{t((payload?.count ?? 0) === 1 ? "accounts.movementOne" : "accounts.movementMany", {count: payload?.count ?? 0})}</span>
-      {totals}
-    </ActionSheet>}
-    {sheet === "actions" && selection.active && <ActionSheet title={t("common.actions")} onClose={close}>
-      {selectionSlot}
-    </ActionSheet>}
-    <SavedTransactionViewsPanel filters={{...filters, query, statisticsAttribution: query.trim() ? "" : filters.statisticsAttribution}}
-      bootstrap={bootstrap} isActive={isActive} onOpenView={onOpenSavedView} open={sheet === "views"} onClose={close} />
+    <Activity mode={isActive ? "visible" : "hidden"}>
+      {sheet === "menu" && <ActionSheet title={t("nav.transactions")} className="transactions-menu" onClose={close}>
+        <div className="ui-sheet__menu">
+          <Button disabled={!payload?.count} onClick={() => {close(); selection.toggle();}}><ListChecks aria-hidden="true" />{t("tx.select")}</Button>
+          <Button variant="secondary" className="transactions-page__transfer-trigger" onClick={() => {close(); onTransfer();}}>
+            <ArrowLeftRight aria-hidden="true" />{t("tx.registerTransfer")}
+          </Button>
+          <Button variant="secondary" className="transactions-tools__add" onClick={() => {close(); onAdd();}}><Plus aria-hidden="true" />{t("nav.addMovement")}</Button>
+          <Button className="transactions-tools__compact" onClick={() => open("views")}><Bookmark aria-hidden="true" />{t("tx.savedViews")}</Button>
+          <Button className="transactions-tools__compact" disabled={!payload} onClick={() => open("totals")}><Rows3 aria-hidden="true" />{t("tx.viewTotals")}</Button>
+          {host && <Button onClick={() => {close(); host.openCommandPalette();}}><Search aria-hidden="true" />{t("nav.searchAllApp")}</Button>}
+        </div>
+      </ActionSheet>}
+      {sheet === "filters" && <TransactionFilterSheet initial={{...filters, query}} bootstrap={bootstrap} payload={payload}
+        onApply={(criteria) => {
+          if (applyFilters(criteria)) pendingScroll.current = "top";
+          close();
+        }}
+        onClear={() => {clearFilters(); close();}} onClose={close} />}
+      {sheet === "totals" && <ActionSheet title={t("tx.viewTotals")} className="transactions-totals" onClose={close}>
+        <span>{t((payload?.count ?? 0) === 1 ? "accounts.movementOne" : "accounts.movementMany", {count: payload?.count ?? 0})}</span>
+        {totals}
+      </ActionSheet>}
+      {sheet === "actions" && selection.active && <ActionSheet title={t("common.actions")} onClose={close}>
+        {selectionSlot}
+      </ActionSheet>}
+      <SavedTransactionViewsPanel filters={{...filters, query, statisticsAttribution: query.trim() ? "" : filters.statisticsAttribution}}
+        bootstrap={bootstrap} isActive={isActive} onOpenView={onOpenSavedView} open={sheet === "views"} onClose={close} />
+    </Activity>
     {selection.feedback && sheet !== "actions" && <div role="region" aria-label={t("tx.selectionRegion")}>
       <p className="transaction-notice" role={selection.feedback.kind === "error" ? "alert" : "status"}>{selection.feedback.message}</p>
     </div>}
