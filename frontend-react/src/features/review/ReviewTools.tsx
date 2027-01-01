@@ -10,8 +10,10 @@ import {t, useI18n} from "../../shared/i18n/catalog";
 
 const desktop = () => window.matchMedia?.("(min-width: 45rem)").matches ?? false;
 
-function useReviewLayout() {
+function useReviewLayout(menuOpen: boolean) {
   const [layout, setLayout] = useState<"inline" | "stacked" | "mobile">(() => desktop() ? "inline" : "mobile");
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const selectButton = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef(-1);
   const measure = useCallback((tools: HTMLDivElement | null) => {
     if (!tools || typeof ResizeObserver === "undefined") return;
@@ -20,6 +22,9 @@ function useReviewLayout() {
       // Measure the slot left by the title and rail, keeping Select available on desktop.
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
       const next = !desktop() ? "mobile" : tools.clientWidth >= 37 * rem ? "inline" : "stacked";
+      if (next === "mobile" && selectButton.current && document.activeElement === selectButton.current) {
+        menuButton.current?.focus({preventScroll: true});
+      }
       if (Boolean(tools.querySelector("[data-review-filters]")) !== (next === "inline")) {
         const filters = document.querySelectorAll("[data-review-filters] button");
         pendingFocus.current = Array.from(filters).findIndex(button => button === document.activeElement);
@@ -37,7 +42,11 @@ function useReviewLayout() {
     document.querySelectorAll<HTMLButtonElement>("[data-review-filters] button")[pendingFocus.current]?.focus();
     pendingFocus.current = -1;
   }, [inline]);
-  return {measure, inline, wide: layout !== "mobile"};
+  // Keep the action in the open dialog if the screen widens while it has focus.
+  const [keepSelect, setKeepSelect] = useState(false);
+  const selectInMenu = menuOpen && (layout === "mobile" || keepSelect);
+  if (keepSelect !== selectInMenu) setKeepSelect(selectInMenu);
+  return {measure, inline, wide: layout !== "mobile", menuButton, selectButton, selectInMenu};
 }
 
 export type ReviewFilter = "all" | "bank" | "csv";
@@ -66,10 +75,9 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
 }) {
   const {t: tr} = useI18n();
   const host = useContext(SectionToolsHost);
-  const {measure, inline, wide} = useReviewLayout();
+  const {measure, inline, wide, menuButton, selectButton, selectInMenu} = useReviewLayout(sheet === "menu");
   const {review, selectionMode} = bank;
   const wasSelecting = useRef(selectionMode);
-  const menuButton = useRef<HTMLButtonElement>(null);
   const reading = useRef<{row: Element; top: number} | null>(null);
   function changeSelection(active: boolean) {
     // Warning rows can change height when their buttons become individual-review labels.
@@ -125,7 +133,7 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
             onClick={(event) => {event.currentTarget.focus({preventScroll: true}); show("rules");}}>
             {wide && <WandSparkles aria-hidden="true" />}{tr("review.rules")}
           </TextButton>
-          {wide && <TextButton disabled={!canSelect} onClick={begin}><ListChecks aria-hidden="true" />{tr("tx.select")}</TextButton>}
+          {wide && <TextButton ref={selectButton} disabled={!canSelect} onClick={begin}><ListChecks aria-hidden="true" />{tr("tx.select")}</TextButton>}
           <IconButton id="review-menu-trigger" ref={menuButton} aria-label={tr("review.moreOptions")} aria-haspopup="dialog" aria-expanded={sheet === "menu"}
             data-filtered={filter !== "all" || undefined}
             onClick={(event) => {event.currentTarget.focus({preventScroll: true}); show("menu");}}><Ellipsis aria-hidden="true" /></IconButton>
@@ -150,7 +158,7 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
           onClick={() => later(() => onFilter(value))}>{sources[value]}</SegmentedItem>)}
       </SegmentedControl>
       <div className="ui-sheet__menu">
-        {!wide && <Button disabled={!canSelect} onClick={begin}><ListChecks aria-hidden="true" />{tr("tx.select")}</Button>}
+        {selectInMenu && <Button disabled={!canSelect} onClick={begin}><ListChecks aria-hidden="true" />{tr("tx.select")}</Button>}
         <Button disabled={csv.batchBusy} onClick={() => show("upload")}><FileUp aria-hidden="true" />{tr("nav.importCsv")}</Button>
         <Button onClick={() => show("batches")}><Files aria-hidden="true" />{tr("review.csvBatches")}</Button>
         <Button onClick={() => show("sync")}><RefreshCw aria-hidden="true" />{tr("review.syncBank")}</Button>

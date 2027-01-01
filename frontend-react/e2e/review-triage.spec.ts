@@ -178,6 +178,33 @@ test("Revisión mantiene el filtro enfocado y las acciones accesibles al ampliar
   await expect(page.locator("[data-review-item]")).toHaveCount(4);
 });
 
+test("Seleccionar conserva su destino entre la cabecera y el menú de Revisión al girar", async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await openApp(page, "/?tab=review");
+  const select = {name: "Seleccionar", exact: true};
+  const headerAction = page.locator(".app-header").getByRole("button", select);
+  const menuAction = page.getByRole("dialog").getByRole("button", select);
+  const menu = reviewMenu(page);
+  await expect(headerAction).toBeEnabled();
+  await headerAction.focus();
+  await page.setViewportSize({width: 568, height: 320});
+  await page.evaluate(() => document.documentElement.style.fontSize = "32px");
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Enter");
+  await menuAction.focus();
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
+  await expect(page.locator(".review-tools > .ui-text-button")).toHaveCount(2);
+  await expect(menuAction).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(menuAction).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+});
+
 test("Revisión mantiene legibles el concepto y el importe completo al ampliar la letra", async ({page}) => {
   await page.route(/\/api\/imports\/\d+\/rows\//, async route => {
     const response = await route.fetch();
