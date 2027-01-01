@@ -141,7 +141,7 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
           </TextButton>
           {wide && <TextButton ref={selectButton} disabled={!canSelect} onClick={begin}><ListChecks aria-hidden="true" />{tr("tx.select")}</TextButton>}
           <IconButton id="review-menu-trigger" ref={menuButton} aria-label={tr("review.moreOptions")} aria-haspopup="dialog" aria-expanded={sheet === "menu"}
-            data-filtered={filter !== "all" || undefined}
+            data-filtered={!permanentSources && filter !== "all" || undefined}
             onClick={(event) => {event.currentTarget.focus({preventScroll: true}); show("menu");}}><Ellipsis aria-hidden="true" /></IconButton>
         </div>}
     </SectionTools>
@@ -153,9 +153,9 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
         event.currentTarget.focus({preventScroll: true});
         show("upload");
       }}><FileUp aria-hidden="true" />{tr("nav.importCsv")}</TextButton>
-      <TextButton aria-haspopup="dialog" onClick={event => {
+      <TextButton aria-haspopup="dialog" aria-expanded={sheet === "batches"} onClick={event => {
         event.currentTarget.focus({preventScroll: true});
-        show("batches");
+        show(sheet === "batches" ? null : "batches");
       }}><Files aria-hidden="true" />{tr("review.csvBatches")}</TextButton>
     </div>}
     {!selectionMode && canReview && <div className="review-primary-bar" role="region" aria-label={tr("review.quickConfirm")}>

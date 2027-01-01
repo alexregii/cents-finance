@@ -1001,11 +1001,12 @@ addReviewMotion("Revisión CSV sin filas pendientes conserva lectura al mostrar 
     await origin(page, "CSV");
     const csv = page.getByRole("region", {name: "Importaciones CSV"});
     await expect(csv.getByText("Sin filas pendientes.")).toBeVisible();
-    const menu = reviewMenu(page);
+    const batches = page.getByRole("button", {name: "Lotes CSV", exact: true});
+    const menu = viewport.width >= 1024 ? batches : reviewMenu(page);
     const menuTop = (await menu.boundingBox())!.y;
     await menu.focus();
     await menu.press("Enter");
-    await page.getByRole("button", {name: "Lotes CSV"}).press("Enter");
+    if (viewport.width < 1024) await batches.press("Enter");
     const allRows = page.getByRole("dialog").getByRole("button", {name: /^Todas/});
     await allRows.press("Enter");
     await allRowsRequest.started;
@@ -1258,13 +1259,13 @@ addReviewMotion("Revisión CSV vacía conserva foco y scroll en", "@webkit-only"
   const importsLoaded = page.waitForResponse((response) => response.url().endsWith("/api/imports/") && response.ok());
   await openApp(page, "/?tab=review");
   await Promise.all([bankReviewLoaded, importsLoaded]);
-  const toggle = reviewMenu(page);
+  const toggle = viewport.width >= 1024 ? page.getByRole("button", {name: "Lotes CSV"}) : reviewMenu(page);
   await toggle.focus();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   const top = (await toggle.boundingBox())!.y;
   const scroll = await page.evaluate(() => window.scrollY);
   await toggle.press("Enter");
-  await page.getByRole("button", {name: "Lotes CSV"}).press("Enter");
+  if (viewport.width < 1024) await page.getByRole("button", {name: "Lotes CSV"}).press("Enter");
   const batches = page.getByRole("dialog", {name: "Lotes CSV"});
   await expect(batches.getByText("No hay lotes CSV en revisión.")).toBeVisible();
   await expect(batches.getByRole("button", {name: "Cerrar"})).toBeFocused();
@@ -1275,4 +1276,40 @@ addReviewMotion("Revisión CSV vacía conserva foco y scroll en", "@webkit-only"
   expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
   await expect(page.locator('[data-review-item^="bank:"]')).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});
+
+test("Revisión en PC permite contrastar los dos orígenes, los avisos y los lotes sin tapar la cola", async ({page}, testInfo) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await openApp(page, "/?tab=review");
+  const rows = page.locator("[data-review-item]");
+  const sources = page.locator(".review-sources");
+  await expect(rows).toHaveCount(4);
+  await expect(page.getByRole("button", {name: "Con aviso 2"})).toBeVisible();
+  await expect(page.locator(".review-primary-bar")).toBeVisible();
+  for (const [width, height] of [[1056, 768], [1440, 900], [1920, 1080]]) {
+    await page.setViewportSize({width, height});
+    await page.evaluate(() => document.fonts.ready);
+    await expect(sources).toBeVisible();
+    await expect.poll(() => rows.evaluateAll(items => {
+      const edges = items.map(item => item.querySelector('[data-review-inline-field="amount"]')!.getBoundingClientRect().right);
+      return Math.max(...edges) - Math.min(...edges);
+    })).toBeLessThan(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.screenshot({path: testInfo.outputPath(`review-queue-${width}.png`)});
+  }
+  await sources.getByRole("button", {name: "CSV", exact: true}).press("Enter");
+  await expect(page.locator('[data-review-item^="bank:"]')).toHaveCount(0);
+  await expect(page.locator('[data-review-item^="csv:"]')).toHaveCount(2);
+  await expect(reviewMenu(page)).not.toHaveAttribute("data-filtered", "true");
+  const batches = sources.getByRole("button", {name: "Lotes CSV"});
+  await batches.press("Enter");
+  await expect(page.locator(".review-batches[open]:not(:modal)")).toBeVisible();
+  await expect(rows.first()).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(batches).toBeFocused();
+  await sources.getByRole("button", {name: "Todos"}).press("Enter");
+  await expect(rows).toHaveCount(4);
+  await page.locator(".review-rules-trigger").press("Enter");
+  await expect(page.locator(".review-rules[open]:not(:modal)")).toBeVisible();
+  await page.screenshot({path: testInfo.outputPath("review-rules-1920.png")});
 });

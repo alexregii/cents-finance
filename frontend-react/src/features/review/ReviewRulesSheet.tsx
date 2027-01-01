@@ -1,3 +1,4 @@
+import {useDesktop} from "../../shared/hooks/useDesktop";
 import {useLayoutEffect, useMemo, useRef, useState} from "react";
 import {ArrowLeft, Check, ChevronRight, Layers, List, Plus, Undo2} from "lucide-react";
 import {formatDate} from "../../format";
@@ -140,6 +141,7 @@ export function ReviewRulesSheet({review, rows, requestedRule, scope, privateAmo
   onSettings: (search: URLSearchParams) => void;
 }) {
   const {t: tr} = useI18n();
+  const desktop = useDesktop();
   const choices = useMemo(() => pendingRules(rows), [rows]);
   const [target, setTarget] = useState(requestedRule);
   const visible = target ? choices.filter(({rule}) => rule.id === target) : choices;
@@ -175,7 +177,7 @@ export function ReviewRulesSheet({review, rows, requestedRule, scope, privateAmo
     void action.change({id: choice.rule.id, rows: selected}, () => select(null));
   }
 
-  return <ActionSheet className="review-rules" title={tr(message ? "review.rulesResult" : selection ? "review.rulesApply" : "review.rulesTitle")}
+  return <ActionSheet inline={desktop && !selection && !message} className="review-rules" title={tr(message ? "review.rulesResult" : selection ? "review.rulesApply" : "review.rulesTitle")}
     onClose={() => {if (!isPending()) onClose();}}>
     {message ? <RuleResult action={action} review={review} onClose={onClose} /> : selection ? <>
       <TextButton disabled={busy} onClick={back}><ArrowLeft aria-hidden="true" />{tr("review.rules")}</TextButton>

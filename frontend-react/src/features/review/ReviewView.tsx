@@ -1,3 +1,4 @@
+import {useDesktop} from "../../shared/hooks/useDesktop";
 import {Activity, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {RefreshCw, X} from "lucide-react";
 import {useRetryFocus} from "../../shared/hooks/useRetryFocus";
@@ -34,6 +35,7 @@ type ReviewViewProps = {
 export function ReviewView({connections, refreshConnections, privateAmounts = false, isActive = true, routeKey,
   onOpenBankConnections, navigateToSettings = () => undefined}: ReviewViewProps) {
   const {t} = useI18n();
+  const desktop = useDesktop();
   const routeUrl = routeKey || window.location.href;
   const params = new URL(routeUrl).searchParams;
   const focus = params.get("focus") === "bank" ? "bank-review" : params.get("focus");
@@ -212,9 +214,9 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
     {review.syncError && showBank && !selectionMode && <TextButton className="review-sync-notice" onClick={() => show("sync")}>
       <RefreshCw aria-hidden="true" />{t("review.checkBankConnection")}
     </TextButton>}
-    {!selectionMode && (filter !== "all" || (showCsv && (multiBatch || (rows && rows.num_pages > 1)))) &&
+    {!selectionMode && ((!desktop && filter !== "all") || (showCsv && (multiBatch || (rows && rows.num_pages > 1)))) &&
       <div className="review-scope">
-        {filter !== "all" && <TextButton onClick={() => filterBy("all")}>{t(filter === "bank" ? "review.bank" : "review.csv")}{" "}<X aria-label={t("review.removeFilter")} /></TextButton>}
+        {!desktop && filter !== "all" && <TextButton onClick={() => filterBy("all")}>{t(filter === "bank" ? "review.bank" : "review.csv")}{" "}<X aria-label={t("review.removeFilter")} /></TextButton>}
         {showCsv && rows && <TextButton onClick={() => show("batches")}>
           {multiBatch ? `${t("review.changeBatch")} · ` : ""}{rows.batch.filename}{rows.num_pages > 1 && ` · ${rows.page}/${rows.num_pages}`}
         </TextButton>}

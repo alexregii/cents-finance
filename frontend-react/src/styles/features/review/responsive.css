@@ -193,3 +193,13 @@
   .review-sources .ui-text-button { gap: .5rem; min-height: 2.75rem; }
   .review-sources .ui-text-button svg { width: 1.125rem; height: 1.125rem; }
 }
+
+@media (min-width: 64rem) {
+  .review-batches[data-inline] .review-segments { width: min(100%, 24rem); }
+  .review-batches[data-inline] .csv-batch-stack,
+  .review-rules[data-inline] :is(.review-rule-choices, .ui-sheet__menu) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    gap: .75rem 1.25rem;
+  }
+}
