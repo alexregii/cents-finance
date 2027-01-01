@@ -525,5 +525,5 @@
 }
 .stats-compare:has(.stats-report-sheet[data-inline]) :is(.stats-overview-secondary, .stats-period-reports) { display: contents; }
 .stats-compare:has(.stats-report-sheet[data-inline]) .stats-overview-primary { grid-row: 1 / 5; }
-.stats-compare .stats-report-sheet[data-inline] { grid-column: 1 / -1; margin-block-start: 1rem; }
+.stats-compare .stats-report-sheet[data-inline] { order: 1; grid-column: 1 / -1; margin-block-start: 1rem; }
 .stats-report-action[aria-expanded="true"] { text-decoration: underline; }

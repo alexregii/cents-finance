@@ -1626,3 +1626,36 @@ for (const [locale, text] of Object.entries({es, en, fr, de})) {
     await expect(table).toBeFocused();
   });
 }
+
+test("Los dos informes siguen juntos al desplegar el desglose en escritorio", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await openPresetStatistics(page);
+  const links = page.locator(".stats-period-reports .stats-report-action");
+  await links.first().press("Enter");
+  const breakdown = page.locator(".stats-period-reports dialog[open]:not(:modal)");
+  for (const width of [1440, 1920]) {
+    await page.setViewportSize({width, height: 900});
+    await expect(breakdown).toBeVisible();
+    const [table, analysis] = await links.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()));
+    expect(table.left).toBeCloseTo(analysis.left, 0);
+    expect(analysis.top).toBeGreaterThanOrEqual(table.bottom);
+    expect(analysis.bottom).toBeLessThanOrEqual((await breakdown.boundingBox())!.y);
+    expect((await breakdown.boundingBox())!.width).toBeGreaterThan(width * .7);
+  }
+  await page.keyboard.press("Escape");
+  await expect(links.first()).toBeFocused();
+});
+
+test("Al volver a Estadísticas el informe abierto respeta el foco de navegación", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await openPresetStatistics(page);
+  await page.locator(".stats-report-action").nth(1).press("Enter");
+  await expect(page.locator(".stats-matrix-scroll")).toBeInViewport();
+  const rail = page.locator(".desktop-rail");
+  await rail.getByRole("button", {name: "Resumen", exact: true}).press("Enter");
+  await expect(page.locator(".dashboard-shell")).toBeVisible();
+  await rail.getByRole("button", {name: "Estadísticas", exact: true}).press("Enter");
+  await expect(page.locator(".stats-view")).toBeVisible();
+  await expect(page.locator(".stats-advanced-analysis :focus")).toHaveCount(0);
+  await expect(page.locator(".stats-scope-toolbar")).toBeInViewport();
+});

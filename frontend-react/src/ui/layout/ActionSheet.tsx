@@ -38,16 +38,23 @@ function present(dialog: HTMLDialogElement | null) {
 
 // Keep the same subtree (including drafts and chart selection) when an open
 // sheet moves between the top layer and the page on a viewport change.
-function presentInline(dialog: HTMLDialogElement | null) {
-  if (!dialog) return;
+function presentInline(dialog: HTMLDialogElement) {
   const trigger = document.activeElement;
-  dialog.show();
-  initialFocus(dialog)?.focus({preventScroll: true});
-  dialog.scrollIntoView({block: "start", behavior: "instant"});
+  const resuming = dialog.hasAttribute("data-presented");
+  dialog.setAttribute("data-presented", "");
+  // Opening declaratively avoids the browser's automatic focus step on a
+  // retained page. Escape and focus ownership stay local to this panel.
+  dialog.setAttribute("open", "");
+  if (!resuming) {
+    initialFocus(dialog)?.focus({preventScroll: true});
+    dialog.scrollIntoView?.({block: "start", behavior: "instant"});
+  }
   return () => {
     const restore = dialog.contains(document.activeElement);
-    dialog.close();
-    if (restore && trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+    dialog.removeAttribute("open");
+    if (restore && trigger instanceof HTMLElement && trigger.isConnected && !trigger.closest("[inert]")) {
+      trigger.focus({preventScroll: true});
+    }
   };
 }
 
@@ -85,6 +92,7 @@ export function ActionSheet({title, onClose, children, icon, className, closeLab
   }, [inline]);
   return <dialog ref={mount} data-inline={inline || undefined}
     onKeyDown={inline ? event => {
+      if (event.target instanceof Element && event.target.closest("dialog") !== event.currentTarget) return;
       if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
       event.stopPropagation();
       event.preventDefault();
