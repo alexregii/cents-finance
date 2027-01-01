@@ -1,3 +1,5 @@
+import type {Account} from "../../shared/model/accounts";
+import {useDesktop} from "../../shared/hooks/useDesktop";
 import {balanceFromAttempt, bankGap, canSyncConnection, hasBankBalance} from "../../shared/adapters/bankConnection";
 import {useLatestRead} from "../../shared/hooks/useLatestRead";
 import {useAsyncAction} from "../../shared/hooks/useAsyncAction";
@@ -26,8 +28,25 @@ const bankBalanceTypeKeys: Record<string, "accounts.bankBalanceType.CLBD" | "acc
   CLAV: "accounts.bankBalanceType.CLAV",
   ITAV: "accounts.bankBalanceType.ITAV",
 };
-export function AccountDetailView(props: ComponentProps<typeof AccountDetails>) {
-  return <AccountDetails key={props.accountId} {...props} />;
+export function AccountDetailView({accounts = [], onSwitch, ...props}: ComponentProps<typeof AccountDetails> & {
+  accounts?: Account[];
+  onSwitch?: (id: number) => void;
+}) {
+  const desktop = useDesktop();
+  const {t} = useI18n();
+  return <div className="accounts-workspace">
+    {desktop && onSwitch && accounts.some(item => item.active) && <nav aria-label={t("accounts.balancesByAccount")} className="account-switcher">
+      {accounts.filter(item => item.active || item.id === props.accountId).map(item =>
+        <button type="button" key={item.id} aria-current={item.id === props.accountId ? "page" : undefined}
+          onClick={() => {if (item.id !== props.accountId) onSwitch(item.id);}}>
+          <i aria-hidden="true" style={{backgroundColor: item.color}} />
+          <strong>{item.name}{!item.active && ` · ${t("accounts.inactiveLabel")}`}</strong>
+          <MoneyAmount value={item.balance} animated={false} privateAmounts={props.privateAmounts} tone="inherit"
+            label={t("accounts.balanceOf", {name: item.name})} />
+        </button>)}
+    </nav>}
+    <AccountDetails key={props.accountId} {...props} />
+  </div>;
 }
 
 function AccountDetails({
