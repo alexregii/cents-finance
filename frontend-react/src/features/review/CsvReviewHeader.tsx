@@ -2,6 +2,7 @@ import {useLayoutEffect, useRef, useState, type FormEvent} from "react";
 import {ActionSheet} from "../../ui/layout/ActionSheet";
 import {useAsyncAction} from "../../shared/hooks/useAsyncAction";
 import {useLatestTask} from "../../shared/hooks/useLatestRead";
+import {useRetryFocus} from "../../shared/hooks/useRetryFocus";
 import {LoadingPanel} from "../../shared/components/ui";
 import {ApiError} from "../../shared/api/client";
 import {importsApi, previewImport} from "../../shared/api/imports";
@@ -42,14 +43,42 @@ function csvError(reason: unknown, preview = false) {
   return preview ? t("review.eu.previewError") : errorMessage(reason, t("review.csvUploadError"));
 }
 
+function csvChoice<T extends {id: number}>(items: T[] | undefined, id?: number, defaultId?: number | null) {
+  if (id !== undefined) return items?.find(item => item.id === id);
+  return items?.find(item => item.id === defaultId) ?? items?.[0];
+}
+
+function CsvSourceSelect({name, items, value, disabled, onChange}: {
+  name: "account" | "profile";
+  items: {id: number; name: string}[];
+  value?: number;
+  disabled: boolean;
+  onChange: (id: number) => void;
+}) {
+  const {t} = useI18n();
+  const label = t(name === "account" ? "dashboard.activationStepAccount" : "review.profile");
+  const missing = items.length > 0 && value === undefined;
+  const errorId = missing ? `review-csv-${name}-error` : undefined;
+  return <FormField label={label} errorId={errorId} error={missing && <span className="review-csv-upload-error" role="alert">
+    {t(name === "account" ? "review.csvAccountUnavailable" : "review.csvProfileUnavailable")}
+  </span>}>
+    <Select name={name} required disabled={disabled || !items.length} value={value ?? ""}
+      aria-label={label} aria-invalid={missing || undefined} aria-describedby={errorId}
+      onChange={event => onChange(Number(event.target.value))}>
+      {missing && <option value="" disabled>{t("common.unavailable")}</option>}
+      {items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+    </Select>
+  </FormField>;
+}
+
 export function CsvReviewHeader({queue, open, onClose, onReview, navigateToSettings}: CsvReviewProps) {
   const {t: tr} = useI18n();
-  const {imports, isActive, openCsvBatch} = queue.review;
+  const {imports, isActive, openCsvBatch, csvOptionsStatus} = queue.review;
   const inputRef = useRef<HTMLInputElement>(null);
   const refreshOnClose = useRef(false);
   const [file, setFile] = useState<File | null>(null);
   const [accountId, setAccountId] = useState<number>();
-  const [profileId, setProfileId] = useState<string>();
+  const [profileId, setProfileId] = useState<number>();
   const [mode, setMode] = useState<"saved" | "inspect" | "detect">("saved");
   const detect = mode === "detect";
   const [proposal, setProposal] = useState<{preview: CsvImportPreview; confirmed: boolean} | null>(null);
@@ -61,10 +90,15 @@ export function CsvReviewHeader({queue, open, onClose, onReview, navigateToSetti
   const [result, setResult] = useState<{batch: number; readError?: boolean} | {error: string} | null>(null);
   const uploaded = result && "batch" in result ? result : null;
   const ready = Boolean(imports);
-  const account = imports?.accounts.find(({id}) => id === accountId) ?? imports?.accounts[0];
-  const profile = detect ? undefined : imports?.profiles.find(p => p.id === Number(profileId ?? imports.default_profile_id)) ?? imports?.profiles[0];
+  const account = csvChoice(imports?.accounts, accountId);
+  const profile = detect ? undefined : csvChoice(imports?.profiles, profileId, imports?.default_profile_id);
   const inspecting = mode !== "saved";
-  const disabled = !file || !account || (!detect && !profile) || proposal?.confirmed === false;
+  const sourceReady = csvOptionsStatus === "ready" && !!account && (detect || !!profile);
+  const disabled = !file || !sourceReady || proposal?.confirmed === false;
+  const retryOptions = useRetryFocus(queue.review.reload, {
+    active: isActive && open, loading: csvOptionsStatus === "loading",
+    target: "#review-csv-upload [aria-invalid=true], #review-csv-upload input[type=file]",
+  });
   const busy = reading || uploading;
   const showHints = inspecting && !proposal && !uploaded;
   const submitLabel = inspecting ? (proposal?.preview.preview_id ? "review.eu.save" : "review.eu.preview") : "review.uploadCsv";
@@ -112,7 +146,7 @@ export function CsvReviewHeader({queue, open, onClose, onReview, navigateToSetti
   }
 
   function checkFile(file: File, next: Partial<CsvLayout>, editing = false) {
-    if (!account || uploading || (!editing && currentPreview.current?.())) return;
+    if (!sourceReady || uploading || (!editing && currentPreview.current?.())) return;
     setLayout(next);
     setResult(null);
     setProposal(previous => previous && {...previous, confirmed: false});
@@ -198,19 +232,11 @@ export function CsvReviewHeader({queue, open, onClose, onReview, navigateToSetti
   }}>
     {imports ? <form id="review-csv-upload" className="review-csv-upload" aria-busy={busy} onSubmit={submit}>
       <div className="review-csv-source" hidden={!!panel}>
-        {imports.accounts.length ? <FormField label={tr("dashboard.activationStepAccount")}>
-          <Select name="account" required disabled={uploading} value={account?.id}
-            onChange={(event) => {reset(); setAccountId(Number(event.target.value));}}>
-            {imports.accounts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </Select>
-        </FormField> : <p className="review-csv-profile-help">{tr("review.noActiveAccountsImport")}</p>}
-        {!detect && <FormField label={tr("review.profile")}>
-          <Select name="profile" required value={profile?.id ?? ""}
-            key={imports.profiles.length ? "profiles" : "empty"} disabled={uploading || !imports.profiles.length}
-            onChange={(event) => {reset(); setProfileId(event.target.value);}}>
-            {imports.profiles.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </Select>
-        </FormField>}
+        {imports.accounts.length ? <CsvSourceSelect name="account" items={imports.accounts} value={account?.id}
+          disabled={uploading} onChange={id => {reset(); setAccountId(id);}} />
+          : <p className="review-csv-profile-help">{tr("review.noActiveAccountsImport")}</p>}
+        {!detect && <CsvSourceSelect name="profile" items={imports.profiles} value={profile?.id}
+          disabled={uploading} onChange={id => {reset(); setProfileId(id);}} />}
         <Button variant="secondary" disabled={uploading} onClick={() => {reset(); setMode(detect ? "saved" : "detect");}}>
           {tr(detect ? "review.eu.manual" : "review.eu.detect")}
         </Button>
@@ -219,21 +245,30 @@ export function CsvReviewHeader({queue, open, onClose, onReview, navigateToSetti
           aria-describedby={detect && showHints ? "review-csv-hint" : undefined}
           required disabled={uploading} accept=".csv,text/csv" onChange={(event) => {
             reset();
-            setFile(event.target.files?.[0] ?? null);
+            const next = event.target.files?.[0] ?? null;
+            // Pin even the displayed defaults to this file across a catalog refresh.
+            if (next && account) setAccountId(account.id);
+            if (next && profile) setProfileId(profile.id);
+            setFile(next);
           }} />
+        {file && csvOptionsStatus === "loading" && <p role="status" className="review-csv-profile-help">{tr("review.loadingCsvMeta")}</p>}
+        {file && csvOptionsStatus === "error" && <div className="review-csv-profile-help">
+          <span className="review-csv-upload-error" role="alert">{tr("review.csvOptionsError")}</span>
+          <Button variant="secondary" onClick={retryOptions}>{tr("review.retryRead")}</Button>
+        </div>}
         {showHints && <small id="review-csv-preview-hint" className="review-csv-profile-help">{tr("review.eu.previewHint")}</small>}
-        {file && !inspecting && profile && <TextButton disabled={busy || !account}
+        {file && !inspecting && profile && <TextButton disabled={busy || !sourceReady}
           onClick={() => {setMode("inspect"); checkFile(file, {});}}>{tr("review.eu.preview")}</TextButton>}
       </div>
       {!panel && file && layout && !reading && <>
-        {suggestion && <Button variant="secondary" disabled={uploading}
+        {suggestion && <Button variant="secondary" disabled={uploading || !sourceReady}
           onClick={() => checkFile(file, {header: suggestion, delimiter: scan?.layout.delimiter}, true)}>
           {tr("review.eu.useHeader", {row: suggestion})}
         </Button>}
         <TextButton disabled={uploading} onClick={() => setPanel("columns")}>{tr("review.eu.columns")}</TextButton>
       </>}
       {panel === "columns" && file && layout && <CsvColumns request={layout} scan={proposal?.preview.inspection}
-        profile={profile} disabled={uploading} privateAmounts={queue.privateAmounts}
+        profile={profile} disabled={uploading || !sourceReady} privateAmounts={queue.privateAmounts}
         onChange={next => checkFile(file, next, true)} />}
       {proposal && !reading && <CsvPreview preview={proposal.preview} panel={panel} disabled={uploading}
         onCheck={() => setPanel("balance")} profile={profile} privateAmounts={queue.privateAmounts} />}

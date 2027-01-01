@@ -30,6 +30,8 @@ export function useCsvPages(csv: ReturnType<typeof useReviewRows>, setStatus: (m
   // A page can finish independently of its catalog. It cannot certify that
   // a previously empty catalog or a removed batch is still current.
   const [catalogStale, setCatalogStale] = useState(false);
+  // An upload depends on live accounts and profiles, independently of the bank and batch rows.
+  const [csvOptionsStatus, setCsvOptionsStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState<string | TypeError>("");
   const [imports, setImports] = useState<ImportPayload | null>(null);
   const importReads = useRequestScope();
@@ -118,12 +120,20 @@ export function useCsvPages(csv: ReturnType<typeof useReviewRows>, setStatus: (m
     if (isActive && hasBatches) followRoute();
   }, [isActive, hasBatches, route?.entry]);
 
+  function applyCatalog(payload: ImportPayload) {
+    const savedCopy = isOfflineCopy(payload);
+    setImports(payload);
+    setCatalogStale(savedCopy);
+    setCsvOptionsStatus(savedCopy ? "error" : "ready");
+  }
+
   function refreshCsv(afterWrite = false) {
     const current = cursor.current;
     if (!active.current || current.status === "opening") return Promise.resolve();
-    return readLatest(importReads, (signal) => afterPendingInvalidations(() => importsApi.imports({signal, cache})), async (payload) => {
-      setImports(payload);
-      setCatalogStale(isOfflineCopy(payload));
+    setCsvOptionsStatus("loading");
+    const catalogCache = cache ?? (imports ? "no-cache" : undefined);
+    return readLatest(importReads, (signal) => afterPendingInvalidations(() => importsApi.imports({signal, cache: catalogCache})), async (payload) => {
+      applyCatalog(payload);
       if (!payload.batches.length && !current.page) csv.setStale(false);
       if (cursor.current !== current || current.status === "paging" || !current.page) return;
       try {
@@ -141,6 +151,7 @@ export function useCsvPages(csv: ReturnType<typeof useReviewRows>, setStatus: (m
         if (!next) csv.setStale(false);
       }
     }).catch((reason) => {
+      setCsvOptionsStatus(status => status === "loading" ? "error" : status);
       setCatalogStale(true);
       throw reason;
     });
@@ -185,8 +196,7 @@ export function useCsvPages(csv: ReturnType<typeof useReviewRows>, setStatus: (m
       const [payload, uploaded] = await Promise.all([importsApi.imports({signal: rowReads.signal}), fetchRows(target, rowReads.signal)]);
       if (!current()) return false;
       if (!payload.batches.some((batch) => batch.id === batchId)) throw new Error(t("review.uploadedNotFound"));
-      setImports(payload);
-      setCatalogStale(isOfflineCopy(payload));
+      applyCatalog(payload);
       csv.setFeedback(null);
       let latest = uploaded;
       while (openingChanged.current) {
@@ -234,7 +244,7 @@ export function useCsvPages(csv: ReturnType<typeof useReviewRows>, setStatus: (m
   });
 
   return {
-    csvError: error, imports, rows, query, replacement, catalogStale, csvRowsPending: view.status !== "ready",
+    csvError: error, imports, rows, query, replacement, catalogStale, csvOptionsStatus, csvRowsPending: view.status !== "ready",
     openCsvBatch, refreshUploadedCsv, selectCsvBatch, deleteCsvBatch, refreshCsv, canEditRows, samePage, invalidateRows, refreshAfterWrite, suspend, resume,
   };
 }

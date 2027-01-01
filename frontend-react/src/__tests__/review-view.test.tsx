@@ -1569,6 +1569,82 @@ describe("ReviewView", () => {
     expect(apiMock.uploadImport).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a CSV file but requires new choices if its account or profile disappears", async () => {
+    const other = {...account, id: 700, name: "Otra cuenta"};
+    const custom = {...profile, id: 53, name: "Otro perfil"};
+    const pending = deferred<ImportPayload>();
+    apiMock.imports.mockResolvedValueOnce({...initialImports, accounts: [account, other], profiles: [profile, custom]})
+      .mockReturnValueOnce(pending.promise);
+    const view = (isActive: boolean) => <ReviewView connections={[]} isActive={isActive} navigateToSettings={vi.fn()} />;
+    const {rerender} = render(view(true));
+    reviewAction("Importar CSV");
+    const file = await screen.findByLabelText<HTMLInputElement>("Archivo CSV");
+    const destination = screen.getByRole("combobox", {name: "Cuenta"});
+    const format = screen.getByRole("combobox", {name: "Perfil"});
+    fireEvent.change(destination, {target: {value: "700"}});
+    fireEvent.change(format, {target: {value: "53"}});
+    const selected = new File(["datos"], "origen.csv", {type: "text/csv"});
+    fireEvent.change(file, {target: {files: [selected]}});
+    fireEvent.click(screen.getByRole("button", {name: "Gestionar perfiles CSV"}));
+    rerender(view(false));
+    apiMock.bankReview.mockRejectedValueOnce(new Error("Banco no disponible"));
+    await act(async () => rerender(view(true)));
+    const submit = screen.getByRole("button", {name: "Subir CSV"});
+    expect(submit).toBeDisabled();
+    expect(screen.getByRole("button", {name: "Ver vista previa"})).toBeDisabled();
+    fireEvent.submit(file.form!);
+    await act(async () => pending.resolve(initialImports));
+    expect(destination).toHaveValue("");
+    expect(destination).toHaveAccessibleDescription(/La cuenta elegida ya no está disponible/);
+    expect(format).toHaveValue("");
+    expect(format).toHaveAccessibleDescription(/El perfil elegido ya no está disponible/);
+    expect(submit).toBeDisabled();
+    fireEvent.change(destination, {target: {value: String(account.id)}});
+    fireEvent.submit(file.form!);
+    expect(apiMock.uploadImport).not.toHaveBeenCalled();
+    fireEvent.change(format, {target: {value: String(profile.id)}});
+    expect(submit).toBeEnabled();
+    expect(file.files?.[0]).toBe(selected);
+    fireEvent.submit(file.form!);
+    await waitFor(() => expect(apiMock.uploadImport).toHaveBeenCalledOnce());
+    const [data] = apiMock.uploadImport.mock.calls[0];
+    expect(data.get("account")).toBe(String(account.id));
+    expect(data.get("profile")).toBe(String(profile.id));
+    expect(data.get("file").name).toBe("origen.csv");
+  });
+
+  it.each(["error", "saved copy"])("holds the original CSV defaults through a catalog %s and retry", async (failure) => {
+    const updated = {...initialImports, accounts: [{...account, id: 700}, account],
+      profiles: [{...profile, id: 53}, profile], default_profile_id: 53};
+    apiMock.imports.mockResolvedValueOnce(initialImports);
+    if (failure === "error") apiMock.imports.mockRejectedValueOnce(new Error("No disponible"));
+    else apiMock.imports.mockResolvedValueOnce(offlineReview("/api/imports/", updated));
+    apiMock.imports.mockResolvedValue(updated);
+    const view = (isActive: boolean) => <ReviewView connections={[]} isActive={isActive} navigateToSettings={vi.fn()} />;
+    const {rerender} = render(view(true));
+    reviewAction("Importar CSV");
+    const file = await screen.findByLabelText<HTMLInputElement>("Archivo CSV");
+    fireEvent.change(file, {target: {files: [new File(["datos"], "anterior.csv")]}});
+    fireEvent.click(screen.getByRole("button", {name: "Gestionar perfiles CSV"}));
+    rerender(view(false));
+    await act(async () => rerender(view(true)));
+    const dialog = within(screen.getByRole("dialog", {name: "Importar CSV"}));
+    expect(dialog.getByRole("alert")).toHaveTextContent("No se pudieron comprobar las cuentas y los perfiles CSV.");
+    expect(dialog.getByRole("button", {name: "Subir CSV"})).toBeDisabled();
+    fireEvent.submit(file.form!);
+    expect(apiMock.uploadImport).not.toHaveBeenCalled();
+    const retry = dialog.getByRole("button", {name: "Volver a cargar"});
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(dialog.getByRole("button", {name: "Subir CSV"})).toBeEnabled());
+    expect(dialog.queryByRole("alert")).toBeNull();
+    expect(file).toHaveFocus();
+    expect(file.files?.[0].name).toBe("anterior.csv");
+    expect(dialog.getByRole("combobox", {name: "Cuenta"})).toHaveValue(String(account.id));
+    expect(dialog.getByRole("combobox", {name: "Perfil"})).toHaveValue(String(profile.id));
+    expect(apiMock.uploadImport).not.toHaveBeenCalled();
+  });
+
   it("ignores a late batch response after a CSV upload", async () => {
     const olderBatch = csvImports.batches[0];
     const twoBatchImports = {...csvImports, profiles: [profile], default_profile_id: profile.id, batches: [olderBatch, uploadedBatch]};
