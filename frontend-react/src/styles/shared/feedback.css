@@ -137,27 +137,37 @@
 }
 
 .load-error-panel.message {
+  --alert-gap: min(var(--space-xs), 2.5vw);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-xs) var(--space-md);
-  padding: var(--space-sm) var(--space-md);
+  gap: var(--alert-gap) var(--space-md);
+  padding: min(var(--space-sm), 5vw) min(var(--space-md), 5vw);
   color: var(--ink);
 }
 
 .load-error-panel [role="alert"] {
   display: flex;
-  gap: var(--space-xs);
+  gap: var(--alert-gap);
   flex: 1 1 22rem;
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: .92rem;
 }
 
+.load-error-panel .ui-button {
+  max-width: 100%;
+  padding: .375rem min(1rem, 5vw);
+  white-space: normal;
+  line-height: 1.25;
+}
+
 .load-error-panel svg {
+  --alert-icon-size: min(1.15rem, 6.25vw);
   flex: none;
-  width: 1.15rem;
-  height: 1.15rem;
+  width: var(--alert-icon-size);
+  height: var(--alert-icon-size);
+  margin-top: calc((1.15rem - var(--alert-icon-size)) / 2);
   color: var(--warning);
 }
 

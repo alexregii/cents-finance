@@ -224,6 +224,29 @@ test("Las flechas mantienen a la vista la categoría activa y Escape devuelve la
   }
 });
 
+test("El reintento de una fuente no rebasa el aviso al ampliar el texto en alemán", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await page.addInitScript(() => localStorage.setItem("app.locale.v1", "de"));
+  await page.route("**/api/imports/", route => route.abort());
+  await openApp(page, "/?tab=review");
+  const retry = page.getByRole("button", {name: "Erneut versuchen", exact: true});
+  await expect(retry).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  await expect.poll(() => retry.evaluate(button => {
+    const bounds = button.getBoundingClientRect();
+    const notice = button.parentElement!.getBoundingClientRect();
+    return bounds.left >= notice.left && bounds.right <= notice.right &&
+      button.scrollWidth <= button.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth;
+  })).toBe(true);
+  await page.unroute("**/api/imports/");
+  await retry.press("Enter");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.locator("[data-review-item]")).toHaveCount(4);
+});
+
 test("Reintentar el banco conserva la selección del CSV disponible", async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.route("**/api/bank-review/", route => route.abort());
