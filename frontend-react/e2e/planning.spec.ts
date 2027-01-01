@@ -289,14 +289,18 @@ test("Plan vuelve al enlace de origen al regresar al calendario o usar Atrás", 
   await expect(page).toHaveURL(url => url.searchParams.get("plan_month") === "2026-09" && url.hash === "#planning-all");
 }));
 
-test("Plan conserva el mes y la vuelta junto a cada destino incluso en listas largas", appStep(scenarioTimeout, async page => {
-  await preparePlanningPage(page);
-  const rules = Array.from({length: 12}, (_, id) => ({
-    id: id + 1, name: "Pago " + (id + 1), kind: "expense", amount: 25, account: planningFixture.accounts[0],
+function monthlyRule(id: number) {
+  return {
+    id, name: "Pago " + id, kind: "expense", amount: 25, account: planningFixture.accounts[0],
     category: planningFixture.categories.find((category: {kind: string}) => category.kind === "expense"),
     frequency: "monthly", frequency_display: "Mensual", day_of_month: 8, start_date: "2026-09-08",
     end_date: "", notes: "", active: true, lifecycle: "active", affects_selected_month: true,
-  }));
+  };
+}
+
+test("Plan conserva el mes y la vuelta junto a cada destino incluso en listas largas", appStep(scenarioTimeout, async page => {
+  await preparePlanningPage(page);
+  const rules = Array.from({length: 12}, (_, index) => monthlyRule(index + 1));
   await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {...planningFixture, rules}}));
   await openApp(page, "/?tab=planning&plan_month=2026-09");
   const note = page.locator("#planning-section-period");
@@ -335,6 +339,48 @@ test("Plan conserva el mes y la vuelta junto a cada destino incluso en listas la
     const rect = link.getBoundingClientRect();
     return rect.top >= header.bottom && rect.bottom <= nav.top;
   })).toBe(true);
+}));
+
+test("Plan conserva los enlaces y las acciones de cada panel con texto al 200 %", appStep(scenarioTimeout, async page => {
+  await preparePlanningPage(page);
+  await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {
+    ...planningFixture, rules: [monthlyRule(1)],
+    calendar_subscriptions: [{transaction_ids: [], rule_ids: [1], annual_cost: 300, changed_id: null, previous_median: 25}],
+  }}));
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page, "/?tab=planning&plan_month=2026-09");
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  for (const [section, selector, count] of [
+    ["recurring-rules", "#planning-recurring-rules a[href]", 2],
+    ["forecast", ".planning-liquidity-panel .ui-icon-button, .planning-liquidity-summary > button", 2],
+    ["candidates-heading", ".planning-candidates-panel a[href='#planning-subscriptions'], [data-candidate-action='review']", 3],
+  ] as const) {
+    await page.locator('.planning-sections a[href="#planning-' + section + '"]').press("Enter");
+    const controls = page.locator(selector);
+    await expect(controls).toHaveCount(count);
+    for (const control of await controls.all()) {
+      await control.evaluate(link => link.scrollIntoView({block: "center", behavior: "instant"}));
+      // A panel can clip its children without widening the document.
+      await expect.poll(() => control.evaluate(link => {
+        const {left, right, y, height} = link.getBoundingClientRect();
+        const panel = link.closest(".panel")!.getBoundingClientRect();
+        return left >= panel.left && right <= panel.right && link.scrollWidth <= link.clientWidth + 1 &&
+          [left + 6, right - 6].every(x => link.contains(document.elementFromPoint(x, y + height / 2)));
+      })).toBe(true);
+    }
+    if (section === "candidates-heading") {
+      const review = controls.last();
+      await review.focus();
+      await expect(review).toBeFocused();
+      expect(await review.evaluate(button => {
+        const style = getComputedStyle(button);
+        const edge = button.closest(".planning-candidate")!.getBoundingClientRect().right;
+        const width = parseFloat(style.outlineWidth);
+        return width > 0 && button.getBoundingClientRect().right + width + parseFloat(style.outlineOffset) <= edge;
+      })).toBe(true);
+    }
+    await page.locator(".planning-back").press("Enter");
+  }
 }));
 
 test("Plan explica los avisos con margen positivo y abre los presupuestos del mes", appStep(scenarioTimeout, async (page) => {
