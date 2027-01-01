@@ -868,7 +868,16 @@ test("el detalle recupera las comprobaciones por fecha sin recortar los importes
   expect(await result.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
   const activity = detail.locator(".account-detail-activity");
   await expect(activity.getByRole("heading", {name: "Movimientos recientes"})).toBeVisible();
-  expect(await activity.evaluate((node: HTMLElement) => node.parentElement!.clientWidth - node.offsetWidth)).toBeLessThanOrEqual(1);
+  if (mobile) {
+    expect(await activity.evaluate((node: HTMLElement) => node.parentElement!.clientWidth - node.offsetWidth)).toBeLessThanOrEqual(1);
+  } else {
+    await expect(page.locator(".account-switcher [aria-current]")).toContainText("Cuenta diaria E2E");
+    const reconciliation = await form.boundingBox();
+    const recent = await activity.boundingBox();
+    expect(recent!.x).toBeGreaterThan(reconciliation!.x + reconciliation!.width);
+    expect(recent!.y).toBeLessThan(reconciliation!.y);
+    expect(await activity.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  }
   await toggleAmounts(page, true);
   await expect(detail).not.toContainText(/4321,98|1234,56/);
   await historyTrigger.click();
