@@ -119,6 +119,35 @@ addAccountStep("@chromium-only", "separa la carga de otro archivo de la revisió
   await page.getByRole("button", {name: "Cerrar carga CSV"}).click();
 });
 
+test("los nombres largos de banca caben con la letra al doble y dejan Más al alcance", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await page.addInitScript(() => localStorage.setItem("app.locale.v1", "de"));
+  await openApp(page, "/?tab=accounts");
+  const heading = page.locator("#bank-connections-title");
+  await expect(heading).toHaveText("Bankverbindungen");
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  const actions = page.locator(".connection-main button");
+  await expect(actions.first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  for (const element of [heading, ...await actions.all()]) {
+    expect(await element.evaluate(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const bounds = node.getBoundingClientRect();
+      return [...range.getClientRects()].every(rect => rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1);
+    })).toBe(true);
+  }
+  const more = page.locator(".bottom-nav button").last();
+  await expect(more).toBeInViewport({ratio: 1});
+  await more.click();
+  await expect(page.locator("#more-sheet")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+});
+
 test("sin banca disponible Cuentas da prioridad a los saldos y mantiene las acciones de CSV", async ({page}) => {
   await page.setViewportSize({width: 1024, height: 768});
   await page.route("**/api/bootstrap/", async (route) => {

@@ -1,3 +1,18 @@
+@container accounts (width < 11rem) {
+  .connection-row .accounts-origin small,
+  .connection-main .ui-button { hyphens: auto; }
+
+  .connection-main .ui-button {
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 3px;
+    white-space: normal;
+    line-height: 1.3;
+  }
+
+  .connection-main .ui-button svg { width: 24px; height: 24px; }
+}
+
 @container accounts (min-width: 42rem) {
   .accounts-overview {
     grid-template-columns: repeat(2, minmax(0, 1fr));

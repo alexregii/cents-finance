@@ -145,6 +145,8 @@
   font-weight: 640;
   line-height: 1.22;
   letter-spacing: -.033em;
+  hyphens: auto;
+  overflow-wrap: anywhere;
 }
 
 .accounts-section-heading :is(.ui-icon-button, .ui-text-button) {
