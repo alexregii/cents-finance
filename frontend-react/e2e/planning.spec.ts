@@ -237,6 +237,7 @@ test("Plan recibe el foco por suscripciones y recurrentes sin recuperarlo al cal
   await expect(candidates).toBeInViewport({ratio: 1});
 
   await page.getByRole("link", {name: "Volver al calendario"}).click();
+  await expect(page.locator("#planning-all")).toBeFocused();
   await page.getByRole("link", {name: /Previsión y liquidez/}).click();
   const calculate = page.getByRole("button", {name: "Calcular previsión"});
   await calculate.click();
@@ -253,6 +254,29 @@ test("Plan recibe el foco por suscripciones y recurrentes sin recuperarlo al cal
   await page.getByRole("link", {name: "Revisar objetivo de ahorro"}).click();
   await expect(page.locator("#planning-savings-goal")).toBeFocused();
   await expect(page.getByRole("button", {name: "Editar objetivo de ahorro"})).toBeInViewport();
+}));
+
+test("Plan vuelve al enlace de origen al regresar al calendario o usar Atrás", appStep(scenarioTimeout, async (page) => {
+  await preparePlanningPage(page);
+  await page.setViewportSize({width: 390, height: 844});
+  await openApp(page, "/?tab=planning&plan_month=2026-09");
+  const subscriptions = page.locator('.planning-sections a[href="#planning-candidates-heading"]');
+  await subscriptions.press("Enter");
+  await expect(page.locator("#planning-candidates-heading")).toBeFocused();
+  await page.getByRole("link", {name: "Volver al calendario"}).press("Enter");
+  await expect(subscriptions).toBeFocused();
+  await expect.poll(() => subscriptions.evaluate(link => {
+    const bottom = document.querySelector(".bottom-nav")!.getBoundingClientRect().top;
+    return link.getBoundingClientRect().bottom - bottom;
+  })).toBeLessThanOrEqual(0);
+  const recurring = page.locator('.planning-sections a[href="#planning-recurring-rules"]');
+  await page.keyboard.press("Shift+Tab");
+  await expect(recurring).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#planning-recurring-rules")).toBeFocused();
+  await page.goBack();
+  await expect(recurring).toBeFocused();
+  await expect(page).toHaveURL(url => url.searchParams.get("plan_month") === "2026-09" && url.hash === "#planning-all");
 }));
 
 test("Plan explica los avisos con margen positivo y abre los presupuestos del mes", appStep(scenarioTimeout, async (page) => {

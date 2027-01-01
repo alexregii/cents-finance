@@ -100,7 +100,9 @@ export function PlanningView({
   const actions = useNamedAction("");
   const reduceMotion = useReducedMotion();
   const {preparedBudget, issue, pending} = budgetFor(planning, loading);
-  useFocusPlanningRouteTarget(routeKey, isActive && planning?.period.month === selectedMonth, planning?.period.month);
+  const followSection = useFocusPlanningRouteTarget(
+    routeKey, isActive && planning?.period.month === selectedMonth, planning?.period.month, navigate,
+  );
   useEffect(() => {
     if (!isActive || error || !status) return;
     const timer = window.setTimeout(() => setStatus(""), 5000);
@@ -220,11 +222,11 @@ export function PlanningView({
               filter={calendarFilter} onMonth={loading || retained || actions[0] ? undefined : changeMonth}
               actions={loading || retained || actions[0] ? undefined : calendarActions}
               onEdit={openComposer} onMovement={onMovement}>
-              {section === "calendar" && <PlanningSections planning={planning} />}
+              {section === "calendar" && <PlanningSections planning={planning} onOpen={followSection} />}
             </PlanningCalendar>
             {!showMonthNotice && period === "past" && <div className="planning-month-notice">{periodNote}</div>}
             {section !== "calendar" &&
-              <TextLink className="planning-back" href="#planning-all"><ArrowLeft aria-hidden="true" />{t("planning.sections.back")}</TextLink>}
+              <TextLink className="planning-back" href="#planning-all" onClick={followSection}><ArrowLeft aria-hidden="true" />{t("planning.sections.back")}</TextLink>}
           </> : <PlanningResults planning={planning} monthControl={monthControl} periodNote={periodNote}>{goals}</PlanningResults>}
           {calendar && section === "margin" && <PlanningMarginPanel planning={planning} periodNote={periodNote} />}
           {calendar && <Activity mode={section === "savings" ? "visible" : "hidden"}>

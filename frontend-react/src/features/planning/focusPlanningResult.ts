@@ -1,4 +1,5 @@
-import {useEffect, useLayoutEffect, useState} from "react";
+import {useEffect, useLayoutEffect, useRef, useState, type MouseEvent} from "react";
+import type {AppNavigation} from "../../shared/lib/navigation";
 
 export type ComposerKind = "budget" | "recurring";
 export type SavedResult = {kind: ComposerKind; id: number};
@@ -39,20 +40,70 @@ function focusPlanningResult(kind: ComposerKind, id: number) {
   target?.focus({preventScroll: true});
 }
 
-export function useFocusPlanningRouteTarget(routeKey: string, isActive: boolean, renderedMonth?: string) {
+function restoreSectionLink(link: HTMLAnchorElement, top: number, fromHistory: boolean) {
+  const previous = document.activeElement;
+  function restore() {
+    // Hiding a section may leave focus on the document before hashchange.
+    const active = document.activeElement;
+    if (active !== previous && active !== document.body && active !== document.getElementById(location.hash.slice(1))) return;
+    link.focus({preventScroll: true});
+    const bounds = getComputedStyle(document.documentElement);
+    const rect = link.getBoundingClientRect();
+    const first = parseFloat(bounds.scrollPaddingTop) || 0;
+    const last = window.innerHeight - (parseFloat(bounds.scrollPaddingBottom) || 0) - rect.height;
+    const target = last < first ? (first + last) / 2 : Math.max(first, Math.min(top, last));
+    const delta = rect.top - target;
+    if (Math.abs(delta) > .5) window.scrollBy({top: delta, behavior: "instant"});
+  }
+  if (!fromHistory) return restore();
+  // Back restores the old scroll position and may focus the fragment after
+  // popstate. Wait for that jump before focusing the section link once.
+  window.addEventListener("hashchange", restore, {once: true});
+  return () => window.removeEventListener("hashchange", restore);
+}
+
+export function useFocusPlanningRouteTarget(
+  routeKey: string, isActive: boolean, renderedMonth?: string, navigate?: AppNavigation["navigate"],
+) {
+  const origin = useRef<{route: string; month: string; href: string; top: number} | null>(null);
   const {hash, searchParams} = new URL(routeKey || window.location.href, window.location.origin);
   const month = searchParams.get("plan_month");
   const ready = isActive && Boolean(renderedMonth) && (!month || renderedMonth === month);
   useEffect(() => {
+    if (!ready || origin.current?.month !== renderedMonth) origin.current = null;
+    if (!ready) return;
+    // The section links unmount on entry. Only restore one that opened this visit.
+    const source = origin.current;
+    const returning = source && (hash === "#planning-all" || routeKey === source.route);
+    if (returning) origin.current = null;
+    // A month change must not take focus from an editor or the native picker.
+    if (document.activeElement?.closest(".planning-composers form, .planning-month-control")) return;
+    if (returning) {
+      const link = document.querySelector<HTMLAnchorElement>(`.planning-sections a[href="${source.href}"]`);
+      if (link) return restoreSectionLink(link, source.top, routeKey === source.route);
+    }
     const recurring = /^#planning-recurring-\d+$/.test(hash);
-    if (!ready || !(recurring || [
+    if (!(recurring || [
       "#planning-savings", "#planning-forecast", "#rules-expired", "#planning-budgets", "#planning-occurrences", "#planning-tracking-title",
       "#planning-recurring-rules", "#planning-calendar-title", "#planning-subscriptions", "#planning-recurring", "#planning-all", "#planning-candidates-heading", "#planning-savings-goal", "#planning-margin-title",
     ].includes(hash))) return;
-    // A month change must not take focus from an editor or the native picker.
-    if (document.activeElement?.closest(".planning-composers form, .planning-month-control")) return;
     const target = document.getElementById(hash.slice(1));
     target?.scrollIntoView?.({block: recurring ? "nearest" : "start"});
     if (!target?.contains(document.activeElement)) target?.focus({preventScroll: true});
-  }, [ready, hash, routeKey]);
+  }, [ready, renderedMonth, hash, routeKey]);
+
+  return (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!ready || !renderedMonth || event.defaultPrevented || event.button !== 0 ||
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.currentTarget;
+    if (link.hash === "#planning-all") {
+      // A native fragment jump would steal focus from the remounted source link.
+      if (origin.current && navigate) {
+        event.preventDefault();
+        navigate("planning", {hash: link.hash});
+      }
+      return;
+    }
+    origin.current = {route: routeKey, month: renderedMonth, href: link.hash, top: link.getBoundingClientRect().top};
+  };
 }

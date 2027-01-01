@@ -240,7 +240,12 @@ test("al ampliar la letra, las cinco etiquetas y el contador caben sin tapar el 
     if (size === 16) await expect(nav).toHaveCSS("height", "56px");
     if (size === 32) expect((await nav.boundingBox())!.height).toBeLessThanOrEqual(113);
   }
-  await page.evaluate(() => {document.documentElement.style.fontSize = "32px";});
+  const reserved = await page.evaluate(() => {
+    // A keyboard return can happen in the same frame, before the next resize notification.
+    document.documentElement.style.fontSize = "32px";
+    return parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom);
+  });
+  expect(reserved).toBeGreaterThanOrEqual((await nav.boundingBox())!.height);
   await buttons.first().focus();
   for (const button of (await buttons.all()).slice(1)) {
     await page.keyboard.press("Tab");

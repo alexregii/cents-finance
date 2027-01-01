@@ -1,3 +1,4 @@
+import type {MouseEventHandler} from "react";
 import {ChartNoAxesCombined, ChevronRight, CreditCard, Repeat2, Target, WalletCards} from "lucide-react";
 import {useI18n} from "../../shared/i18n/catalog";
 import type {PlanningPayload} from "../../shared/model/planning";
@@ -15,7 +16,7 @@ export function planSection(routeKey: string) {
   return "calendar";
 }
 
-export function PlanningSections({planning}: {planning: PlanningPayload}) {
+export function PlanningSections({planning, onOpen}: {planning: PlanningPayload; onOpen: MouseEventHandler<HTMLAnchorElement>}) {
   const {t} = useI18n();
   const links = [
     ["#planning-budgets", WalletCards, t("planning.sections.budgets"), planning.budget_progress.length],
@@ -25,7 +26,7 @@ export function PlanningSections({planning}: {planning: PlanningPayload}) {
     ["#planning-candidates-heading", CreditCard, t("planning.cal.subscriptions"), planning.calendar_subscriptions?.length],
   ] as const;
   return <nav className="planning-sections" aria-label={t("planning.title")}>
-    {links.map(([href, Icon, label, count]) => <a key={href} href={href}>
+    {links.map(([href, Icon, label, count]) => <a key={href} href={href} onClick={onOpen}>
       <Icon aria-hidden="true" /><span>{label}</span>
       {count ? <small>{count}</small> : null}<ChevronRight aria-hidden="true" />
     </a>)}

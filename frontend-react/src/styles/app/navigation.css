@@ -4,10 +4,14 @@
 
 @media (width < 64rem) {
   :root:has(.bottom-nav) {
-    --bottom-nav-min-height: calc(env(safe-area-inset-bottom) + 3.5rem);
-    --bottom-nav-height: var(--bottom-nav-measured, var(--bottom-nav-min-height));
+    --bottom-nav-size: 3.5;
+    --bottom-nav-min-height: calc(env(safe-area-inset-bottom) + var(--bottom-nav-size) * 1rem);
+    --bottom-nav-height: max(var(--bottom-nav-min-height), var(--bottom-nav-measured, 0px));
     --bottom-nav-gap: min(1.5rem, 5dvh);
-    scroll-padding-bottom: calc(var(--bottom-nav-height) + 0.5rem);
+    /* A focus jump can precede ResizeObserver after text enlargement.
+       On the root, em follows the enlarged text size in WebKit. */
+    scroll-padding-bottom: calc(max(var(--bottom-nav-measured, 0px),
+      env(safe-area-inset-bottom) + var(--bottom-nav-size) * 1em) + 0.5em);
   }
 }
 

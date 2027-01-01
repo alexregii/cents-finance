@@ -1,4 +1,4 @@
-import {act, render, renderHook, waitFor} from "@testing-library/react";
+import {act, fireEvent, render, renderHook, waitFor} from "@testing-library/react";
 import {expect, it, vi} from "vitest";
 import {navigateRoute} from "../shared/lib/navigation";
 import {usePlanRoute} from "../features/planning/usePlanRoute";
@@ -20,6 +20,58 @@ it("waits for the linked month before focusing a recurring rule, even if the pre
   expect(view.getByRole("article")).not.toHaveFocus();
   view.rerender(<Month month="2026-04" />);
   expect(view.getByRole("article")).toHaveFocus();
+});
+
+it("only returns to a section link for the same visit and month", () => {
+  function Plan({hash = "", month = "2026-04", active = true}) {
+    const remember = useFocusPlanningRouteTarget(`/?tab=planning&plan_month=${month}${hash}`, active, month);
+    return <section id="planning-all" tabIndex={-1}>
+      {hash === "#planning-savings" ? <article id="planning-savings" tabIndex={-1} /> :
+        <nav className="planning-sections"><a href="#planning-savings" onClick={event => {
+          remember(event);
+          event.preventDefault();
+        }}>Ahorro y metas</a></nav>}
+    </section>;
+  }
+  const view = render(<Plan />);
+  const link = () => view.getByRole("link");
+  const calendar = view.container.querySelector("#planning-all");
+  const open = () => view.rerender(<Plan hash="#planning-savings" />);
+  const back = () => view.rerender(<Plan hash="#planning-all" />);
+  const historyReturn = () => {
+    fireEvent.click(link());
+    open();
+    view.rerender(<Plan />);
+  };
+  historyReturn();
+  fireEvent(window, new HashChangeEvent("hashchange"));
+  expect(link()).toHaveFocus();
+  historyReturn();
+  view.rerender(<Plan month="2026-05" />);
+  fireEvent(window, new HashChangeEvent("hashchange"));
+  expect(link()).not.toHaveFocus();
+  view.rerender(<Plan />);
+  fireEvent.click(link());
+  open();
+  expect(view.getByRole("article")).toHaveFocus();
+  back();
+  expect(link()).toHaveFocus();
+  open();
+  back();
+  expect(calendar).toHaveFocus();
+  fireEvent.click(link(), {ctrlKey: true});
+  open();
+  back();
+  expect(calendar).toHaveFocus();
+  fireEvent.click(link());
+  open();
+  view.rerender(<Plan hash="#planning-savings" active={false} />);
+  back();
+  expect(calendar).toHaveFocus();
+  fireEvent.click(link());
+  open();
+  view.rerender(<Plan hash="#planning-all" month="2026-05" />);
+  expect(calendar).toHaveFocus();
 });
 
 it("starts from the route and cancels superseded plan and calendar reads without publishing stale errors", async () => {
