@@ -25,8 +25,9 @@ function revealFilter({target}: FocusEvent<HTMLElement>) {
   }
 }
 
-export function StatisticsFilters({controls, scope, isActive, reportPending, children}: {
+export function StatisticsFilters({controls, scope, isActive, wide, reportPending, children}: {
   isActive: boolean;
+  wide: boolean;
   controls: ReturnType<typeof useStatisticsData>["controls"];
   scope?: StatisticsScope;
   reportPending: boolean;
@@ -37,6 +38,19 @@ export function StatisticsFilters({controls, scope, isActive, reportPending, chi
   const submittedRange = useRef<HTMLFormElement | null>(null);
   const [openedFrom, setOpenedFrom] = useState<"header" | "toolbar" | null>(null);
   const open = openedFrom !== null;
+  // The toolbar can move to the other side of the overview after the sheet closes.
+  useLayoutEffect(() => {
+    const button = trigger.current;
+    if (open || !button || button !== document.activeElement) return;
+    const bounds = button.getBoundingClientRect();
+    const top = document.querySelector(".app-header")?.getBoundingClientRect().bottom ?? 0;
+    const bottom = document.querySelector(".bottom-nav")?.getBoundingClientRect().top || window.innerHeight;
+    if (bounds.top < top || bounds.bottom > bottom) {
+      const toolbar = button.parentElement;
+      const target = toolbar && toolbar.getBoundingClientRect().height <= bottom - top ? toolbar : button;
+      target.scrollIntoView?.({block: "center", behavior: "instant"});
+    }
+  }, [open, wide]);
   const showInvalidRange = useEffectEvent(() => {
     if (open || !isActive || !controls.rangeError) return;
     // An invalid link has no opener for the sheet to return focus to.
@@ -93,7 +107,7 @@ export function StatisticsFilters({controls, scope, isActive, reportPending, chi
         <strong>{scope?.label || (period === "custom" ? tr("stats.customPeriod") : tr("stats.monthsCount", {count: period}))}</strong>
         <span>{tr(basis === "analytics" ? "stats.analyticalCategories" : "stats.allCategories")}</span>
         {!open && rangeError ? <span className="field-error" role="alert">{rangeError}</span>
-          : !open && activeFilterCount ? <span className="status-chip">{filterLabel}</span> : null}
+          : activeFilterCount ? <span className="status-chip">{filterLabel}</span> : null}
         {scope?.is_partial ? <span className="status-chip">{tr("stats.includesPartial")}</span> : null}
       </div>
       <Button

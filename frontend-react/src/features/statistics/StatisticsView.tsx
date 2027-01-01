@@ -57,7 +57,7 @@ export function StatisticsView({categories, isActive = true, routeKey, privateAm
     <StatisticsOverview data={data} categoryColors={categoryColors} wide={wide} />
   </Activity> : null;
   const filters = (
-    <StatisticsFilters key="filters" isActive={isActive} controls={controls} scope={data?.scope} reportPending={reportPending}>
+    <StatisticsFilters key="filters" isActive={isActive} wide={wide} controls={controls} scope={data?.scope} reportPending={reportPending}>
       {reportError && !data ? <StatisticsLoadError message={reportError} onRetry={retryReport} /> : null}
       {reportError && data ? (
         <div className="stats-inline-error" role="alert">

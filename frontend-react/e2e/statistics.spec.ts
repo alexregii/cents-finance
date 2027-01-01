@@ -515,6 +515,33 @@ addStatisticsStep("shared", "los filtros ampliados caben en el diálogo y mantie
   }
 });
 
+addStatisticsStep("shared", "cerrar un informe filtrado conserva el botón incluso al cambiar de ancho", async page => {
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page, seededStatistics);
+  await waitForStatistics(page);
+  await waitForStableStatisticsLayout(page);
+  const trigger = page.locator(".stats-edit-scope");
+  const panel = filterSheet(page);
+  await trigger.evaluate(button => button.parentElement!.scrollIntoView({block: "start", behavior: "instant"}));
+  const before = await trigger.boundingBox();
+  await trigger.press("Enter");
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  expect(Math.abs((await trigger.boundingBox())!.y - before!.y)).toBeLessThanOrEqual(1);
+
+  for (const [width, height] of [[1366, 768], [390, 844]]) {
+    await trigger.press("Enter");
+    await page.setViewportSize({width, height});
+    await expect(panel).toBeVisible();
+    await panel.getByRole("button", {name: "Cerrar", exact: true}).click();
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toBeInViewport({ratio: 1});
+    await expect(page.locator(".stats-scope-meta")).toContainText("1 filtro activo");
+    await expect(page.locator(".stats-scope-meta strong")).toHaveText("01/12/2025 – 30/11/2026");
+  }
+});
+
 addStatisticsStep("webkit", "el editor de filtros conserva foco y scroll con movimiento reducido", async (page) => {
   await page.setViewportSize({width: 390, height: 844});
   await page.emulateMedia({reducedMotion: "reduce"});
