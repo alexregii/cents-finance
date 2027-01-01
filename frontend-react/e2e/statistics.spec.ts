@@ -1651,11 +1651,18 @@ test("Al volver a Estadísticas el informe abierto respeta el foco de navegació
   await openPresetStatistics(page);
   await page.locator(".stats-report-action").nth(1).press("Enter");
   await expect(page.locator(".stats-matrix-scroll")).toBeInViewport();
+  // Move away from the opening anchor so a second scrollIntoView cannot
+  // accidentally match the reading position restored by useTabPosition.
+  const reading = await page.evaluate(() => {
+    window.scrollBy({top: -180, behavior: "instant"});
+    return window.scrollY;
+  });
+  expect(reading).toBeGreaterThan(0);
   const rail = page.locator(".desktop-rail");
   await rail.getByRole("button", {name: "Resumen", exact: true}).press("Enter");
   await expect(page.locator(".dashboard-shell")).toBeVisible();
   await rail.getByRole("button", {name: "Estadísticas", exact: true}).press("Enter");
   await expect(page.locator(".stats-view")).toBeVisible();
   await expect(page.locator(".stats-advanced-analysis :focus")).toHaveCount(0);
-  await expect(page.locator(".stats-scope-toolbar")).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(reading);
 });
