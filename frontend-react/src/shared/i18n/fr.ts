@@ -1801,7 +1801,7 @@ export const fr: Record<MessageKey, string> = {
   "planning.sub.recurringError": "Impossible de créer l’automatisation.",
   "planning.sub.saveError": "Impossible d’enregistrer la vérification.",
   "planning.sub.title": "Abonnements à vérifier",
-  "planning.sub.intro": "Ces suggestions reposent sur vos paiements. En acceptant, vous planifiez uniquement la prochaine vérification.",
+  "planning.sub.intro": "Jusqu’à 8 suggestions d’après vos paiements de {month} et des 5 mois précédents. Accepter active le suivi et planifie la prochaine vérification.",
   "planning.sub.refresh": "Actualiser les suggestions",
   "planning.sub.materialChange": "Changements depuis la dernière vérification.",
   "planning.sub.reviewDue": "Date de vérification atteinte.",

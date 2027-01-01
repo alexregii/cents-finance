@@ -1799,7 +1799,7 @@ export const es = {
   "planning.sub.recurringError": "No se pudo crear la automatización.",
   "planning.sub.saveError": "No se pudo guardar la revisión.",
   "planning.sub.title": "Suscripciones por revisar",
-  "planning.sub.intro": "Sugerencias basadas en tus pagos. Aceptarlas solo programa la próxima revisión.",
+  "planning.sub.intro": "Hasta 8 sugerencias según tus pagos de {month} y los 5 meses anteriores. Aceptar activa el seguimiento y programa la próxima revisión.",
   "planning.sub.refresh": "Actualizar sugerencias",
   "planning.sub.materialChange": "Hay cambios desde la última revisión.",
   "planning.sub.reviewDue": "Ha llegado la fecha de revisión.",

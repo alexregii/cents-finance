@@ -1801,7 +1801,7 @@ export const en: Record<MessageKey, string> = {
   "planning.sub.recurringError": "Could not create automation.",
   "planning.sub.saveError": "Could not save review.",
   "planning.sub.title": "Subscriptions to review",
-  "planning.sub.intro": "Suggestions based on your payments. Accepting only schedules the next review.",
+  "planning.sub.intro": "Up to 8 suggestions based on your payments in {month} and the previous 5 months. Accept to track a subscription and schedule its next review.",
   "planning.sub.refresh": "Refresh suggestions",
   "planning.sub.materialChange": "Changes since last review.",
   "planning.sub.reviewDue": "Review date reached.",

@@ -305,6 +305,22 @@ it("keeps the savings link when every goal is archived and counts achieved goals
   expect(screen.getByRole("link", {name: /^Ahorro y metas\s*1$/})).toHaveAttribute("href", "#planning-savings");
 });
 
+it("counts the pending subscription reviews, including a due review, and keeps saved decisions reachable", () => {
+  const sections = (subscription_candidates: PlanningPayload["subscription_candidates"]) =>
+    <PlanningSections onOpen={vi.fn()} planning={{...planningPayload, subscription_candidates,
+      calendar_subscriptions: [{transaction_ids: ["1"], rule_ids: [], annual_cost: 144, changed_id: null, previous_median: 12}],
+    }} />;
+  const saved = {...videoCandidate, review_status: "accepted", reviewed_status: "accepted", review_reason: ""} as const;
+  const view = render(sections([saved]));
+  expect(screen.getByRole("link", {name: "Suscripciones"})).toHaveAttribute("href", "#planning-candidates-heading");
+  view.rerender(sections([
+    {...saved, review_status: "pending", review_reason: "review_due"},
+    {...videoCandidate, key: "music"},
+    {...videoCandidate, key: "ignored", review_status: "dismissed", review_reason: ""},
+  ]));
+  expect(screen.getByRole("link", {name: /^Suscripciones por revisar\s*2$/})).toHaveAttribute("href", "#planning-candidates-heading");
+});
+
 describe("PlanningView", () => {
   const routeKey = "http://localhost/?tab=planning&plan_month=2026-07&budget_category=2";
   const withCandidate = {...planningPayload, subscription_candidates: [videoCandidate]};

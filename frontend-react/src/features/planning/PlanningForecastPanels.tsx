@@ -8,7 +8,7 @@ import {useRef, useState, type MouseEvent} from "react";
 import {AnimatePresence, motion, useReducedMotion} from "motion/react";
 import {ChevronRight, Loader2} from "lucide-react";
 import {ApiError} from "../../shared/api/client";
-import {formatDate} from "../../format";
+import {formatDate, formatMonth} from "../../format";
 import {addDays} from "./planningDates";
 import {ErrorBanner, Panel, SectionHeader} from "../../shared/components/ui";
 import {storeCategoryRuleDraftHandoff} from "../../shared/lib/categoryRuleDraftHandoff";
@@ -253,7 +253,7 @@ export function PlanningAutomationPanel({planning, load, setError, setStatus, na
       <div className="section-header">
         <div className="section-heading">
           <h2 id="planning-candidates-heading" tabIndex={-1} aria-describedby={sectionPeriod}>{t("planning.sub.title")}</h2>
-          {pendingCandidates.length ? <p>{t("planning.sub.intro")}</p> : null}
+          {pendingCandidates.length ? <p>{t("planning.sub.intro", {month: formatMonth(planning.period.as_of)})}</p> : null}
         </div>
         {showSubscriptionLink &&
           <TextLink href="#planning-subscriptions">{t("planning.cal.viewSubscriptions")}</TextLink>}

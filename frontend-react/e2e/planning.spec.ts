@@ -266,6 +266,34 @@ test("Plan recibe el foco por suscripciones y recurrentes sin recuperarlo al cal
   await expect(page.getByRole("button", {name: "Editar objetivo de ahorro"})).toBeInViewport();
 }));
 
+test("Plan cuenta las suscripciones por revisar y mantiene el foco al mostrar las ocho", appStep(scenarioTimeout, async (page) => {
+  await preparePlanningPage(page);
+  const suggestions = Array.from({length: 8}, (_, index) => ({
+    ...planningFixture.subscription_candidates[0], key: "sub-" + index, description: "Servicio " + index,
+    review_status: "pending", reviewed_status: index ? null : "accepted", review_reason: index ? "new" : "review_due",
+  }));
+  await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {
+    ...planningFixture, period: {...planningFixture.period, status: "past", partial: false, as_of: "2026-10-01"},
+    subscription_candidates: suggestions,
+    calendar_subscriptions: [{transaction_ids: ["1"], rule_ids: [], annual_cost: 144, changed_id: null, previous_median: 12}],
+  }}));
+  await openApp(page, "/?tab=planning&plan_month=2026-09");
+  const link = page.getByRole("link", {name: "Suscripciones por revisar 8", exact: true});
+  await link.press("Enter");
+  const panel = page.locator(".planning-candidates-panel");
+  await expect(panel).toContainText("Hasta 8 sugerencias según tus pagos de octubre de 2026 y los 5 meses anteriores");
+  const rows = panel.locator(".planning-candidate");
+  await expect(rows).toHaveCount(3);
+  await panel.getByRole("button", {name: "Ver 3 más"}).press("Enter");
+  await expect(rows).toHaveCount(6);
+  await expect(rows.nth(3)).toBeFocused();
+  await panel.getByRole("button", {name: "Ver 2 más"}).press("Enter");
+  await expect(rows).toHaveCount(8);
+  await expect(rows.nth(6)).toBeFocused();
+  await page.getByRole("link", {name: "Volver al calendario"}).press("Enter");
+  await expect(link).toBeFocused();
+}));
+
 test("Plan vuelve al enlace de origen al regresar al calendario o usar Atrás", appStep(scenarioTimeout, async (page) => {
   await preparePlanningPage(page);
   await page.setViewportSize({width: 390, height: 844});
