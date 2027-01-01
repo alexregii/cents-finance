@@ -386,6 +386,40 @@ test("Borrar datos sin conexión elimina el borrador de reglas aunque Ajustes si
   await expect(text).toHaveValue("");
 });
 
+test("Una confirmación larga conserva el motivo y el foco al ampliar la letra y al girar", async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await openApp(page, "/?tab=settings&settings_section=data");
+  const trigger = page.getByRole("button", {name: "Borrar datos sin conexión"});
+  const dialog = page.getByRole("dialog", {name: "¿Borrar datos sin conexión?"});
+  const cancel = dialog.getByRole("button", {name: "Cancelar"});
+  const confirm = dialog.getByRole("button", {name: "Borrar datos", exact: true});
+  await trigger.press("Enter");
+  await expect(cancel).toBeFocused();
+  await page.setViewportSize({width: 568, height: 320});
+  await page.evaluate(() => document.documentElement.style.fontSize = "32px");
+  await expect(cancel).toBeInViewport({ratio: 1});
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+
+  await page.setViewportSize({width: 320, height: 640});
+  await trigger.press("Enter");
+  const title = dialog.getByRole("heading");
+  await expect(title).toBeFocused();
+  await expect(title).toBeInViewport({ratio: 1});
+  await page.keyboard.press("Enter");
+  await expect(title).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(confirm).toBeFocused();
+  await expect(confirm).toBeInViewport({ratio: 1});
+  await page.keyboard.press("Tab");
+  await expect(cancel).toBeFocused();
+  await expect(cancel).toBeInViewport({ratio: 1});
+  await page.keyboard.press("Enter");
+  await expect(trigger).toBeFocused();
+  await expect(page.locator(".settings-offline-result")).toHaveCount(0);
+});
+
 test("la preview de desactivación conserva el foco con click de puntero @webkit-only", async ({page}) => {
   await page.setViewportSize({width: 1024, height: 900});
   await openApp(page, "/?tab=settings&settings_section=classification");
