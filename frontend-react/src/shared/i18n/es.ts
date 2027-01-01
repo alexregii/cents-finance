@@ -2278,6 +2278,7 @@ export const es = {
   "settings.csv.saveError": "No se pudo guardar el perfil CSV. Inténtalo de nuevo.",
   "settings.csv.refreshError": "El perfil se creó, pero no se pudo actualizar la lista. Actualiza Ajustes para comprobarlo.",
   "settings.csv.title": "Perfiles CSV",
+  "settings.csv.importInReview": "Importar CSV en {section}",
   "settings.csv.countOne": "1 perfil guardado",
   "settings.csv.countMany": "{count} perfiles guardados",
   "settings.csv.emptyDetail": "Guarda un formato para cada tipo de extracto.",

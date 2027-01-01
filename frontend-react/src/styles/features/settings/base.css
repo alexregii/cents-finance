@@ -448,7 +448,17 @@
 }
 .rule-scope-examples li > span + span { flex: none; font-variant-numeric: tabular-nums; }
 .rule-preview-actions { display: grid; gap: var(--space-xs); }
-.settings-profiles { display: grid; gap: .875rem; }
+.settings-profiles { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; }
+.settings-import-profiles > .ui-button,
+.settings-import-profiles .section-header .ui-button {
+  max-width: 100%;
+  padding-block: .375rem;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+.settings-import-profiles .section-heading { overflow-wrap: anywhere; }
 .csv-profile-list:not(:empty) {
   padding: 0 1rem;
   border-radius: var(--ui-radius-surface);

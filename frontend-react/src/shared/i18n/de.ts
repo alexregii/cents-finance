@@ -2280,6 +2280,7 @@ export const de: Record<MessageKey, string> = {
   "settings.csv.saveError": "Das CSV-Profil konnte nicht gespeichert werden. Versuche es erneut.",
   "settings.csv.refreshError": "Profil erstellt, aber die Liste konnte nicht aktualisiert werden. Lade die Einstellungen neu, um das Profil zu prüfen.",
   "settings.csv.title": "CSV-Profile",
+  "settings.csv.importInReview": "CSV unter „{section}“ importieren",
   "settings.csv.countOne": "1 gespeichertes Profil",
   "settings.csv.countMany": "{count} gespeicherte Profile",
   "settings.csv.emptyDetail": "Speichere für jede Art von Kontoauszug ein eigenes Format.",

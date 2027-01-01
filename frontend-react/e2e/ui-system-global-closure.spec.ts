@@ -1114,6 +1114,7 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
 
     const csvPanel = page.locator(".settings-import-profiles");
     await expect(csvPanel.getByText("Guarda un formato para cada tipo de extracto.")).toBeVisible();
+    await expect(csvPanel.getByRole("button", {name: "Importar CSV en Revisión"})).toHaveCount(0);
     const newProfile = csvPanel.getByRole("button", {name: "Nuevo perfil"});
     await newProfile.click();
     await expect(csvPanel.getByLabel("Nombre")).toBeVisible();
@@ -1173,6 +1174,11 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
     await expect(populatedPanel.getByRole("button", {name: "Nuevo perfil"})).toBeVisible();
     await expect(populatedPanel.getByText("Perfil creado E2E")).toBeVisible();
     await assertNoDocumentOverflow(page);
+    await populatedPanel.getByRole("button", {name: "Importar CSV en Revisión", exact: true}).click();
+    await expect(page).toHaveURL(/[?&]tab=review(?:&|$)/);
+    const importer = page.getByRole("dialog", {name: "Importar CSV", exact: true});
+    await expect(importer.locator('input[type="file"]')).toBeFocused();
+    await expect(importer.locator('select[name="profile"]')).toHaveValue(String(csvProfile.id));
   });
 }
 

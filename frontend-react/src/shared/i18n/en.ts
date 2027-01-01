@@ -2280,6 +2280,7 @@ export const en: Record<MessageKey, string> = {
   "settings.csv.saveError": "Could not save CSV profile. Try again.",
   "settings.csv.refreshError": "Profile created, but the list could not be refreshed. Refresh Settings to verify.",
   "settings.csv.title": "CSV profiles",
+  "settings.csv.importInReview": "Import CSV in {section}",
   "settings.csv.countOne": "1 saved profile",
   "settings.csv.countMany": "{count} saved profiles",
   "settings.csv.emptyDetail": "Save a format for each statement type.",

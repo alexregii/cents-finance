@@ -2280,6 +2280,7 @@ export const fr: Record<MessageKey, string> = {
   "settings.csv.saveError": "Impossible d’enregistrer le profil CSV. Réessayez.",
   "settings.csv.refreshError": "Profil créé. Impossible d’actualiser la liste. Actualisez les paramètres pour vérifier l’ajout.",
   "settings.csv.title": "Profils CSV",
+  "settings.csv.importInReview": "Importer un CSV dans « {section} »",
   "settings.csv.countOne": "1 profil enregistré",
   "settings.csv.countMany": "{count} profils enregistrés",
   "settings.csv.emptyDetail": "Enregistrez un format pour chaque type de relevé.",
