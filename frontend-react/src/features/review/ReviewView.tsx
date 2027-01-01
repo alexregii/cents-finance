@@ -1,5 +1,6 @@
 import {Activity, useEffect, useEffectEvent, useMemo, useRef, useState} from "react";
-import {CircleAlert, RefreshCw, X} from "lucide-react";
+import {RefreshCw, X} from "lucide-react";
+import {useRetryFocus} from "../../shared/hooks/useRetryFocus";
 import {ViewLoadError} from "../../shared/components/ViewLoadError";
 import {LoadingPanel} from "../../shared/components/ui";
 import type {Connection} from "../../shared/model/accounts";
@@ -9,7 +10,7 @@ import {CsvPager, CsvReviewPanel} from "./CsvReviewPanel";
 import {CsvReviewHeader} from "./CsvReviewHeader";
 import {useReviewData} from "./useReviewData";
 import {hasUnsavedEdits} from "./useReviewRows";
-import {Button, IconButton, TextButton} from "../../ui/controls/Button";
+import {IconButton, TextButton} from "../../ui/controls/Button";
 import {ActionSheet} from "../../ui/layout/ActionSheet";
 import {ReviewTools, type ReviewSheet, type ReviewFilter} from "./ReviewTools";
 import {ReviewList, hasWarning} from "./ReviewList";
@@ -137,21 +138,13 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
       document.querySelector<HTMLElement>(".review-segments [aria-pressed=true]")?.focus({preventScroll: true});
     }
   }, [isActive, lostBatch]);
-  const retryFocus = useRef(false);
-  const retry = () => {
-    retryFocus.current = true;
-    review.reload();
-  };
-  useEffect(() => {
-    if (!isActive) retryFocus.current = false;
-    if (!retryFocus.current || review.refreshing || waitingForPage || loading) return;
-    retryFocus.current = false;
-    if (document.activeElement !== document.body) return;
-    const target = review.error ? ".review-retry, .load-error-panel button" :
-      selectionMode ? ".app-selection-header button[aria-haspopup], #review-workspace input:checked" :
-        ".review-segments [aria-pressed=true]";
-    document.querySelector<HTMLElement>(target)?.focus();
-  }, [isActive, loading, review.error, review.refreshing, selectionMode, waitingForPage]);
+  const retry = useRetryFocus(review.reload, {
+    active: isActive,
+    loading: review.refreshing || waitingForPage || loading,
+    target: review.error ? ".load-error-panel button" : selectionMode
+      ? ".app-selection-header button[aria-haspopup], #review-workspace input:checked"
+      : ".review-segments [aria-pressed=true]",
+  });
 
   if (sheet === "actions" && (!selectionMode || !(bank.selected.size || csv.selected.size))) show(null);
   if (!isActive && sheet && sheet !== "upload") show(null);
@@ -187,13 +180,8 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
     {sheet === "batches" && <CsvReviewPanel queue={csv} onClose={() => show(null)} onReview={viewBatch} />}
     <Activity mode={isActive && sheet === "upload" ? "visible" : "hidden"}><CsvReviewHeader queue={csv} open={sheet === "upload"} onClose={() => show(null)} onReview={viewBatch}
       navigateToSettings={(search) => {show(null); navigateToSettings(search);}} /></Activity>
-    {review.error && sheet !== "actions" && sheet !== "safe" && <div className="message review-read-error">
-      <div role="alert">
-        <CircleAlert aria-hidden="true" />
-        <span>{review.error}{partial && " " + t(review.bank ? "review.onlyBankCounts" : "review.onlyCsvCounts")}</span>
-      </div>
-      <Button className="review-retry" variant={partial ? "secondary" : "primary"} onClick={retry}>{t("common.retry")}</Button>
-    </div>}
+    {review.error && sheet !== "actions" && sheet !== "safe" && <ViewLoadError partial={partial} onRetry={retry}
+      message={review.error + (partial ? " " + t(review.bank ? "review.onlyBankCounts" : "review.onlyCsvCounts") : "")} />}
     {!review.error && retryCategories &&
       <TextButton onClick={review.reload}>{t("review.refreshCategories")}</TextButton>}
     {review.syncError && showBank && !selectionMode && <TextButton className="review-sync-notice" onClick={() => show("sync")}>

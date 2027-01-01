@@ -1,22 +1,21 @@
-import {RefreshCw} from "lucide-react";
+import {CircleAlert} from "lucide-react";
 import {Button} from "../../ui/controls/Button";
 import {PageHeader} from "../../ui/layout/PageHeader";
 import {useI18n} from "../i18n/catalog";
-import {ErrorBanner, Panel} from "./ui";
 
-export function ViewLoadError({title, message, onRetry}: {title: string; message: string; onRetry: () => void}) {
+export function ViewLoadError({title, message, onRetry, partial}: {
+  title?: string;
+  message: string;
+  onRetry: () => void;
+  partial?: boolean;
+}) {
   const {t} = useI18n();
-  return (
-    <div className="view-stack">
-      <PageHeader title={title} />
-      <ErrorBanner message={message} />
-      <Panel className="load-error-panel">
-        <p>{t("shared.sectionLoadError")}</p>
-        <Button variant="primary" onClick={onRetry}>
-          <RefreshCw aria-hidden="true" />
-          {t("common.retry")}
-        </Button>
-      </Panel>
+  const notice = <div className="message load-error-panel">
+    <div role="alert">
+      <CircleAlert aria-hidden="true" />
+      <span>{message || t("shared.sectionLoadError")}</span>
     </div>
-  );
+    <Button variant={partial ? "secondary" : "primary"} onClick={onRetry}>{t("common.retry")}</Button>
+  </div>;
+  return title ? <div className="view-stack"><PageHeader title={title} />{notice}</div> : notice;
 }

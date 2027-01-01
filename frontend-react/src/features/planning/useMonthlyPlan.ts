@@ -1,7 +1,8 @@
 import {t} from "../../shared/i18n/catalog";
 import {useCallback, useEffectEvent, useLayoutEffect, useRef, useState} from "react";
 import {useLatestTask, useRequestScope} from "../../shared/hooks/useLatestRead";
-import {errorMessage} from "../../shared/lib/errors";
+import {formatMonth} from "../../format";
+import {readErrorMessage} from "../../shared/lib/errors";
 import type {PlanningCalendarPayload, PlanningPayload} from "../../shared/model/planning";
 import {planningApi as api} from "./api";
 import {useSavedPlanningResult, type SavedResult} from "./focusPlanningResult";
@@ -52,11 +53,13 @@ export function useMonthlyPlan(isActive: boolean, selectedMonth: string) {
           // Cancel discarded reads before starting a non-cancellable write.
           await Promise.resolve();
           if (!current()) return;
-          await api.prepare(month);
+          const preparation = await api.prepare(month);
+          if (!preparation?.ok) throw new TypeError();
           if (!current()) return;
         }
         const plan = await api.planning(month, {signal, cache: mode ? "reload" : undefined}, acceptPlan);
         if (!current()) return;
+        if (!plan?.period) throw new TypeError();
         const days = await api.calendar(month, signal);
         if (!current()) return;
         const publish = sameMargin();
@@ -67,7 +70,7 @@ export function useMonthlyPlan(isActive: boolean, selectedMonth: string) {
         }
       } catch (reason) {
         if (!current()) return;
-        setError(errorMessage(reason, t("planning.loadError")));
+        setError(readErrorMessage(reason, t("planning.loadError", {month: formatMonth(month + "-01")})));
         throw reason;
       }
     });

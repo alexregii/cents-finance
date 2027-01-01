@@ -65,7 +65,7 @@ export const es = {
   "setup.rule.symbol": "Un símbolo",
   "api.demo_enter": "Entrar en la demo",
   "accounts.synced": "Última descarga completa",
-  "planning.loadError": "No se pudo cargar el plan.",
+  "planning.loadError": "No se ha podido cargar el plan de {month}.",
   "planning.confirmError": "No se pudo confirmar el plan actualizado.",
   "settings.csv.loadError": "No se pudieron cargar los perfiles CSV.",
   "brand.name": "Cents",

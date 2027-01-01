@@ -184,6 +184,18 @@ function selectCategoryFilter(name: string) {
 }
 
 describe("SettingsView", () => {
+  it("recovers from a missing profiles payload and keeps technical failures out of the notice", async () => {
+    resetSettingsScenario("/?tab=settings&settings_section=imports");
+    apiMock.imports.mockResolvedValueOnce(null).mockRejectedValueOnce(new TypeError("NetworkError"));
+    render(<SettingsView />);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await screen.findByRole("alert")).toHaveTextContent("No se pudieron cargar los perfiles CSV.");
+      fireEvent.click(screen.getByRole("button", {name: "Reintentar"}));
+    }
+    await waitFor(() => expect(screen.getByRole("button", {name: /Nuevo perfil/i})).toHaveFocus());
+    expect(apiMock.imports).toHaveBeenCalledTimes(3);
+  });
+
   beforeEach(() => {
     resetSettingsScenario();
   });
@@ -1961,6 +1973,15 @@ describe("CategoryEditor", () => {
 });
 
 describe("AutomationsView", () => {
+  it("offers a localized retry when a rule response is missing", async () => {
+    resetAutomationsScenario();
+    apiMock.categoryRules.mockResolvedValueOnce(null);
+    render(<AutomationsView categories={[category]} accounts={[account]} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudieron cargar las automatizaciones.");
+    fireEvent.click(screen.getByRole("button", {name: "Reintentar"}));
+    expect(await screen.findByText("Supermercado → Comida")).toBeVisible();
+  });
+
   beforeEach(() => resetAutomationsScenario());
 
   it("renders rules and conflicts without removed Ollama/LLM controls and supports retry", async () => {

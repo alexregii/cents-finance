@@ -136,6 +136,31 @@
   color: var(--income);
 }
 
+.load-error-panel.message {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  color: var(--ink);
+}
+
+.load-error-panel [role="alert"] {
+  display: flex;
+  gap: var(--space-xs);
+  flex: 1 1 22rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: .92rem;
+}
+
+.load-error-panel svg {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  color: var(--warning);
+}
+
 .loading-panel {
   display: flex;
   align-items: center;

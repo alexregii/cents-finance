@@ -1,4 +1,4 @@
-import {errorMessage} from "../../shared/lib/errors";
+import {readErrorMessage} from "../../shared/lib/errors";
 import {useLatestTask} from "../../shared/hooks/useLatestRead";
 import {useCallback, useEffect, useState} from "react";
 import {ruleDestination} from "./settingsRoute";
@@ -7,6 +7,7 @@ import type {RuleChange} from "./CategorySettingsModel";
 import {settingsApi as api} from "./api";
 import type {CategoryRule} from "./types";
 import {ErrorBanner, LoadingPanel, Panel, SectionHeader, StatusBanner} from "../../shared/components/ui";
+import {useRetryFocus} from "../../shared/hooks/useRetryFocus";
 import {ViewLoadError} from "../../shared/components/ViewLoadError";
 import type {Category} from "../../shared/model/categories";
 import type {Account} from "../../shared/model/accounts";
@@ -57,11 +58,15 @@ export function AutomationsView({
       if (current()) throw reason;
     }
   }), [read]);
-  const refresh = useCallback(() => load().catch((reason) => setError(errorMessage(reason, t("settings.automations.loadError")))), [load]);
+  const refresh = useCallback(() => load().catch((reason) => setError(readErrorMessage(reason, t("settings.automations.loadError")))), [load]);
   useEffect(() => {if (visible) void refresh();}, [refresh, visible]);
 
+  const retry = useRetryFocus(refresh, {
+    active: visible, loading: refreshing,
+    target: error ? ".load-error-panel button" : ".settings-category-rules-section button",
+  });
   if (!data) return error
-    ? <ViewLoadError title={tr("settings.automations.embeddedTitle")} message={error} onRetry={refresh} />
+    ? <ViewLoadError title={tr("settings.automations.embeddedTitle")} message={error} onRetry={retry} />
     : <LoadingPanel label={tr("settings.automations.loadingEmbedded")} />;
 
   const {rules, conflicts} = data;

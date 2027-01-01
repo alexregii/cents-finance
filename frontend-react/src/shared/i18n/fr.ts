@@ -67,7 +67,7 @@ export const fr: Record<MessageKey, string> = {
   "setup.rule.symbol": "Un symbole",
   "api.demo_enter": "Accéder à la démo",
   "accounts.synced": "Dernier téléchargement terminé",
-  "planning.loadError": "Impossible de charger le plan.",
+  "planning.loadError": "Impossible de charger le plan de {month}.",
   "planning.confirmError": "Impossible de confirmer la mise à jour du plan.",
   "settings.csv.loadError": "Impossible de charger les profils CSV.",
   "brand.name": "Cents",

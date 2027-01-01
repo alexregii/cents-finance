@@ -4,6 +4,7 @@ import {createPortal} from "react-dom";
 import {motion, useReducedMotion} from "motion/react";
 import {ArrowLeft, CalendarRange, Repeat2, Target, WalletCards, X} from "lucide-react";
 import {formatDate, formatMonth} from "../../format";
+import {useRetryFocus} from "../../shared/hooks/useRetryFocus";
 import {ViewLoadError} from "../../shared/components/ViewLoadError";
 import {ErrorBanner, LoadingPanel, StatusBanner} from "../../shared/components/ui";
 import {useMonthlyPlan} from "./useMonthlyPlan";
@@ -101,8 +102,12 @@ export function PlanningView({
     return () => window.clearTimeout(timer);
   }, [isActive, error, status]);
 
+  const retryLoad = useRetryFocus(retry, {
+    active: isActive, loading,
+    target: planning ? ".planning-month-control input" : ".load-error-panel button",
+  });
   if (!planning && loading) return <LoadingPanel label={t("planning.loading")} />;
-  if (!planning) return <ViewLoadError title={t("planning.title")} message={error} onRetry={retry} />;
+  if (!planning) return <ViewLoadError message={error} onRetry={retryLoad} />;
 
   const openComposer = (request: ComposerRequest) => setComposer({token: openComposerToken, request});
   const newBudget = () => openComposer({kind: "budget", month: selectedMonth});

@@ -1,6 +1,7 @@
 import {useLayoutEffect, useRef, useState, type ReactNode} from "react";
 import {ArrowLeft, Bot, ChevronRight, Database, FileSpreadsheet, Shield, Tag} from "lucide-react";
 import {LoadingPanel, StatusBanner} from "../../shared/components/ui";
+import {useRetryFocus} from "../../shared/hooks/useRetryFocus";
 import {ViewLoadError} from "../../shared/components/ViewLoadError";
 import {AdvancedCatalog} from "./AdvancedCatalog";
 import {AutomationsView} from "./AutomationsView";
@@ -69,6 +70,10 @@ export function SettingsView({
   const previous = useRef(section);
   const [status, setStatus] = useState("");
   const {imports, error, loading, load} = useSettingsData(visited.has("imports"));
+  const retryImports = useRetryFocus(load, {
+    active: isActive && section === "imports", loading,
+    target: error ? ".load-error-panel button" : ".settings-import-profiles .section-header button",
+  });
   const catalog = useSettingsCategories(page.categoryId, categories, onCategoriesChanged);
   const unavailable = catalog.status === "missing" || catalog.status === "error";
 
@@ -150,7 +155,7 @@ export function SettingsView({
     </>,
     imports: imports
       ? <CsvProfilesPanel visible={isActive && section === "imports"} onImport={onImport} imports={imports} load={load} setStatus={setStatus} />
-      : error ? <ViewLoadError title={t("settings.csvImport")} message={error} onRetry={load} /> : <LoadingPanel label={t("settings.loadingCsvProfiles")} />,
+      : error ? <ViewLoadError title={t("settings.csvImport")} message={error} onRetry={retryImports} /> : <LoadingPanel label={t("settings.loadingCsvProfiles")} />,
     data: <>
       <OperationalStatusPanel connections={connections} />
       <OfflineDataPanel setStatus={setStatus} />

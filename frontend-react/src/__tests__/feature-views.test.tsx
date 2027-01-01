@@ -542,6 +542,23 @@ describe("PlanningView", () => {
     await waitFor(() => expect(screen.queryByRole("heading", {name: /detalle del 1 de julio/i})).not.toBeInTheDocument());
   });
 
+  it("names the requested month on a network failure and keeps the retry and recovery reachable", async () => {
+    apiMock.planning.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(null);
+    render(<PlanningView />);
+    const message = "No se ha podido cargar el plan de julio de 2026.";
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    const retry = screen.getByRole("button", {name: "Reintentar"});
+    expect(alert.closest(".load-error-panel")).toContainElement(retry);
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByRole("button", {name: "Reintentar"})).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    fireEvent.click(screen.getByRole("button", {name: "Reintentar"}));
+    await waitFor(() => expect(screen.getByLabelText("Mes del plan")).toHaveFocus());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("retries a failed plan load", async () => {
     apiMock.planning.mockRejectedValueOnce(new Error("Plan no disponible"));
     render(<PlanningView />);

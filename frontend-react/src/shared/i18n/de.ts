@@ -67,7 +67,7 @@ export const de: Record<MessageKey, string> = {
   "setup.rule.symbol": "Ein Sonderzeichen",
   "api.demo_enter": "Demo starten",
   "accounts.synced": "Letzter vollständiger Abruf",
-  "planning.loadError": "Der Plan konnte nicht geladen werden.",
+  "planning.loadError": "Der Plan für {month} konnte nicht geladen werden.",
   "planning.confirmError": "Der aktualisierte Plan konnte nicht bestätigt werden.",
   "settings.csv.loadError": "Die CSV-Profile konnten nicht geladen werden.",
   "brand.name": "Cents",

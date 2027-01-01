@@ -24,6 +24,13 @@ describe("API cache", () => {
   beforeEach(resetScenario);
   afterEach(resetScenario);
 
+  it("rejects a broken or mismatched calendar before it replaces the visible month", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response("{"))
+      .mockResolvedValueOnce(Response.json({month: "2026-06", days: []})));
+    await expect(planningApi.calendar("2026-07")).rejects.toBeInstanceOf(TypeError);
+    await expect(planningApi.calendar("2026-07")).rejects.toBeInstanceOf(TypeError);
+  });
+
   it("invalidates cached financial reads on mutations and reuses/expires/invalidates screen prefetches", async () => {
     window.localStorage.setItem("miscuentas.api./api/bootstrap/", JSON.stringify({payload: {cached: true}, cachedAt: "2026-07-13T10:00:00.000Z"}));
     window.localStorage.setItem("miscuentas.session.transactions.saved-views.v1", "criteria only");
