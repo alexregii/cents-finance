@@ -124,6 +124,9 @@ function AuthenticatedApp({onLogout, demoMode}: {onLogout: () => Promise<void>; 
         collapsed={railCollapsed}
         toggleCollapsed={() => setRailCollapsed((current) => !current)}
         openCommandPalette={openCommandPalette}
+        privacyMode={privacyMode}
+        privacyPending={privacyMode !== savedPreferences.privacyMode}
+        togglePrivacyMode={togglePrivacyMode}
         onLogout={logout}
       />
       <AppHeader

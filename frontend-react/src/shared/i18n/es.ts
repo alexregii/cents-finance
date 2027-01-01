@@ -203,6 +203,8 @@ export const es = {
   "common.updatingApp": "Actualizando…",
   "common.showAmounts": "Mostrar importes",
   "common.hideAmounts": "Ocultar importes",
+  "nav.amountsVisible": "Importes visibles",
+  "nav.amountsHidden": "Importes ocultos",
   "common.logout": "Cerrar sesión",
   "common.errorInApp": "Error en app",
   "common.skipToContent": "Saltar al contenido",

@@ -1,5 +1,5 @@
-import {useEffect, useState} from "react";
-import {LogOut, Menu, RefreshCw, Search, WifiOff} from "lucide-react";
+import {type CSSProperties, useEffect, useLayoutEffect, useRef, useState} from "react";
+import {Eye, EyeOff, LogOut, Menu, RefreshCw, Search, WifiOff} from "lucide-react";
 import type {AppNavigationState, SectionDefinition} from "../contracts";
 import {addMovementAction, primarySections, secondarySections, sectionById} from "../sections";
 import {NavigationItem} from "./NavigationItem";
@@ -10,7 +10,7 @@ import {useI18n} from "../../shared/i18n/catalog";
 const otherSections = secondarySections.filter(({id}) => id !== "settings");
 
 function useRailHint() {
-  const [hint, setHint] = useState<{label: string; top: number; left: number; keyboard: boolean} | null>(null);
+  const [hint, setHint] = useState<{label: string; privacy: boolean; top: number; left: number; keyboard: boolean} | null>(null);
   const hide = () => setHint(null);
   const show = (target: EventTarget | null, keyboard = false) => {
     if (!(target instanceof Element) || target.closest(".rail-hint")) return;
@@ -19,7 +19,8 @@ function useRailHint() {
     if (keyboard) button.scrollIntoView?.({block: "nearest", behavior: "instant"});
     if (!button.dataset.tooltip) return hide();
     const rect = button.getBoundingClientRect();
-    setHint({label: button.dataset.tooltip, left: rect.right, top: rect.top + rect.height / 2, keyboard});
+    setHint({label: button.dataset.tooltip, privacy: button.classList.contains("rail-privacy"),
+      left: rect.right, top: rect.top + rect.height / 2, keyboard});
   };
   const onScroll = (rail: HTMLElement) => {
     // Tabbing can scroll the rail after focus has already moved.
@@ -43,7 +44,8 @@ function useRailHint() {
   return {hint, hide, show, onScroll};
 }
 
-export function DesktopRail({navigation, pendingReviews, offlineMessage, pwaUpdate, collapsed, toggleCollapsed, openCommandPalette, onLogout}: {
+export function DesktopRail({navigation, pendingReviews, offlineMessage, pwaUpdate, collapsed, toggleCollapsed, openCommandPalette,
+  privacyMode, privacyPending, togglePrivacyMode, onLogout}: {
   navigation: AppNavigationState;
   pendingReviews: number;
   offlineMessage: string;
@@ -51,11 +53,28 @@ export function DesktopRail({navigation, pendingReviews, offlineMessage, pwaUpda
   collapsed: boolean;
   toggleCollapsed: () => void;
   openCommandPalette: () => void;
+  privacyMode: boolean;
+  privacyPending: boolean;
+  togglePrivacyMode: () => void;
   onLogout: () => void;
 }) {
   const {t} = useI18n();
   const {hint, show, hide, onScroll} = useRailHint();
   const toggleLabel = t(collapsed ? "nav.expandRail" : "nav.collapseRail");
+  const privacyAction = t(privacyMode ? "common.showAmounts" : "common.hideAmounts");
+  const privacyStatus = privacyPending
+    ? t(privacyMode ? "settings.hiddenTemporary" : "settings.visibleTemporary")
+    : t(privacyMode ? "nav.amountsHidden" : "nav.amountsVisible");
+  const PrivacyIcon = privacyMode ? EyeOff : Eye;
+  const privacyAnchor = useRef<{button: HTMLButtonElement; top: number} | null>(null);
+  useLayoutEffect(() => {
+    // Keep the action under the pointer when the temporary status appears or clears.
+    const anchor = privacyAnchor.current;
+    privacyAnchor.current = null;
+    if (!anchor || anchor.button !== document.activeElement) return;
+    const rail = anchor.button.closest(".desktop-rail");
+    if (rail) rail.scrollTop += anchor.button.getBoundingClientRect().top - anchor.top;
+  }, [privacyMode]);
   const updateButton = updateButtonProps(pwaUpdate);
   const explainBlock = collapsed && updateButton.disabled;
   const renderSection = (section: SectionDefinition) => (
@@ -69,6 +88,12 @@ export function DesktopRail({navigation, pendingReviews, offlineMessage, pwaUpda
         if (hint?.keyboard && event.pointerType === "mouse" && (event.movementX || event.movementY)) show(event.target);
       }}
       onPointerLeave={hide} onFocus={(event) => show(event.target, true)} onBlur={hide} onClick={hide}
+      onKeyDown={event => {
+        if (hint && event.key === "Escape") {
+          event.stopPropagation();
+          hide();
+        }
+      }}
       onScroll={(event) => onScroll(event.currentTarget)}>
       <div className="rail-head">
         <button className="rail-collapse-toggle" type="button" onClick={(event) => {
@@ -99,6 +124,24 @@ export function DesktopRail({navigation, pendingReviews, offlineMessage, pwaUpda
           <Search aria-hidden="true" />
           <span className="nav-label">{t("common.search")}<kbd>{commandShortcut()}</kbd></span>
         </button>
+        <span id="rail-amount-status" className={privacyPending && !collapsed ? "rail-privacy-note" : "sr-only"}
+          aria-live={navigation.activeTab === "settings" ? undefined : "polite"} aria-atomic="true">{privacyStatus}</span>
+        <button className="rail-privacy" type="button" aria-label={privacyAction} aria-describedby="rail-amount-status"
+          data-masked={privacyMode || undefined} data-tooltip={collapsed ? privacyAction : undefined}
+          onClick={event => {
+            event.currentTarget.focus({preventScroll: true});
+            if (collapsed) {
+              event.stopPropagation();
+              show(event.currentTarget, event.detail === 0);
+            } else {
+              privacyAnchor.current = {button: event.currentTarget, top: event.currentTarget.getBoundingClientRect().top};
+            }
+            togglePrivacyMode();
+          }}>
+          <PrivacyIcon aria-hidden="true" />
+          <span className="nav-label">{privacyAction}</span>
+          {collapsed && privacyPending && <span className="nav-count" aria-hidden="true">!</span>}
+        </button>
         {renderSection(sectionById("settings"))}
       </nav>
       <div className="rail-actions">
@@ -123,8 +166,9 @@ export function DesktopRail({navigation, pendingReviews, offlineMessage, pwaUpda
           <span className="nav-label">{t("common.logout")}</span>
         </button>
       </div>
-      {hint && <div className="rail-hint" data-keyboard={hint.keyboard} aria-hidden="true" style={{left: hint.left, top: hint.top}}>
-        <span>{hint.label}</span>
+      {hint && <div className="rail-hint" data-keyboard={hint.keyboard} aria-hidden="true"
+        style={{left: hint.left, "--rail-hint-y": `${hint.top}px`} as CSSProperties}>
+        <span>{hint.privacy ? <>{privacyAction}<small>{privacyStatus}</small></> : hint.label}</span>
       </div>}
     </aside>
   );

@@ -123,7 +123,7 @@ describe("app architecture", () => {
     errorHook.unmount();
   });
 
-  it("keeps the privacy toggle out of AppHeader and DesktopRail, placing it in MoreSheet on mobile", () => {
+  it("offers the amount action in the desktop rail and mobile MoreSheet, keeping AppHeader clear", () => {
     const close = vi.fn();
     const togglePrivacyMode = vi.fn();
     const navigation = {
@@ -148,6 +148,9 @@ describe("app architecture", () => {
         collapsed={false}
         toggleCollapsed={vi.fn()}
         openCommandPalette={openCommandPalette}
+        privacyMode={false}
+        privacyPending={false}
+        togglePrivacyMode={togglePrivacyMode}
         onLogout={vi.fn()}
       />
       <AppHeader
@@ -176,12 +179,16 @@ describe("app architecture", () => {
     fireEvent.click(search);
     expect(openCommandPalette).toHaveBeenCalledOnce();
     expect(within(screen.getByRole("banner")).queryByRole("button", privacy)).toBeNull();
-    expect(within(screen.getByRole("complementary")).queryByRole("button", privacy)).toBeNull();
-    const privacyButton = screen.getByRole("button", privacy);
-    expect(screen.getByRole("dialog", {name: "Más secciones"})).toContainElement(privacyButton);
+    const railButton = within(screen.getByRole("complementary")).getByRole("button", privacy);
+    expect(railButton).toHaveAccessibleDescription("Importes visibles");
+    expect(railButton).not.toHaveAttribute("aria-pressed");
+    fireEvent.click(railButton);
+    expect(togglePrivacyMode).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+    const privacyButton = within(screen.getByRole("dialog", {name: "Más secciones"})).getByRole("button", privacy);
     expect(privacyButton).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(privacyButton);
     expect(close).toHaveBeenCalledOnce();
-    expect(togglePrivacyMode).toHaveBeenCalledOnce();
+    expect(togglePrivacyMode).toHaveBeenCalledTimes(2);
   });
 });

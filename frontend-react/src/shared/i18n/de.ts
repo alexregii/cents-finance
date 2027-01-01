@@ -205,6 +205,8 @@ export const de: Record<MessageKey, string> = {
   "common.updatingApp": "Wird aktualisiert…",
   "common.showAmounts": "Beträge anzeigen",
   "common.hideAmounts": "Beträge ausblenden",
+  "nav.amountsVisible": "Beträge sichtbar",
+  "nav.amountsHidden": "Beträge ausgeblendet",
   "common.logout": "Abmelden",
   "common.errorInApp": "App-Fehler",
   "common.skipToContent": "Zum Inhalt springen",

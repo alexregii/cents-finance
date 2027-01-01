@@ -331,18 +331,20 @@ async function assertNoDocumentOverflow(page: Page) {
 
 async function assertNoVisibleEuroLeak(page: Page) {
   const evidence = await page.locator("#main-content").evaluate((root: HTMLElement) => {
-    const attributes = Array.from(root.querySelectorAll<HTMLElement>("[aria-label], [title]"))
+    const names = ["aria-label", "aria-description", "aria-valuetext", "title"];
+    const attributes = Array.from(root.querySelectorAll<HTMLElement>(names.map(name => `[${name}]`).join(",")))
       .filter((element) => {
         const style = window.getComputedStyle(element);
         const rect = element.getBoundingClientRect();
         return style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
       })
-      .flatMap((element) => [element.getAttribute("aria-label"), element.getAttribute("title")])
+      .flatMap((element) => names.map(name => element.getAttribute(name)))
       .filter((value): value is string => Boolean(value));
     return [root.innerText, ...attributes];
   });
-  const moneyPattern = /[-+]?\d[\d.,\s]*\s*€/u;
-  expect(evidence.filter((value) => moneyPattern.test(value)), "Privacy mode no debe exponer importes numéricos en texto visible, aria-label o title").toEqual([]);
+  // The next line after a masked amount on the calendar may be a day number.
+  const moneyPattern = /\d[\d.,\s]*(?:mil|M|k)?\s*€|€\p{Zs}*\d/u;
+  expect(evidence.filter((value) => moneyPattern.test(value)), "No deben quedar importes en el texto ni en los atributos accesibles").toEqual([]);
 }
 
 async function screenshotEvidence(page: Page, testInfo: TestInfo, filename: string) {
