@@ -593,7 +593,8 @@ addPlanningStep("@webkit-only", "Plan conserva la geometría, previsión y tecla
         hierarchy: Boolean(margin && grid && links && margin.offsetHeight <= 50
           && margin.getBoundingClientRect().bottom <= grid.getBoundingClientRect().top
           && (grid.getBoundingClientRect().bottom <= links.getBoundingClientRect().top
-            || grid.getBoundingClientRect().right <= links.getBoundingClientRect().left)),
+            || grid.getBoundingClientRect().right <= links.getBoundingClientRect().left
+            || (view?.dataset.section === "calendar" && links.getBoundingClientRect().bottom <= margin.getBoundingClientRect().top))),
         controls,
         legacyControls: view?.querySelectorAll(".button, .icon-button, .text-button, details, summary, .disclosure-button").length ?? -1,
       };
@@ -2578,4 +2579,23 @@ test("El margen del calendario cambia al omitir un pago y la regla sigue en el m
   await calendar.locator('[data-date="2099-02-13"]').click();
   await calendar.getByRole("button", {name: "Añadir movimiento"}).click();
   await expect(page.locator('.transaction-composer-open input[type="date"]')).toHaveValue("2099-02-13");
+});
+
+test("Plan en PC mantiene el calendario y las secciones junto al seguimiento", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await openApp(page, "/?tab=planning");
+  const nav = page.locator(".planning-sections");
+  for (const [width, id] of [[1440, "planning-budgets"], [1056, "planning-recurring-rules"]] as const) {
+    await page.setViewportSize({width, height: 800});
+    const link = nav.locator(`[href="#${id}"]`);
+    await link.press("Enter");
+    await expect(link).toHaveAttribute("aria-current", "page");
+    await expect(link).toBeInViewport({ratio: 1});
+    await expect(page.locator("#" + id)).toBeFocused();
+    const calendar = await page.locator(".planning-calendar-month").boundingBox();
+    const panel = await page.locator("#" + id).boundingBox();
+    expect(calendar!.x + calendar!.width).toBeLessThan(panel!.x);
+    expect(calendar!.y).toBeLessThan(panel!.y + panel!.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
 });

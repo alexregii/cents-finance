@@ -1,5 +1,5 @@
 import type {MouseEventHandler} from "react";
-import {ChartNoAxesCombined, ChevronRight, CreditCard, Repeat2, Target, WalletCards} from "lucide-react";
+import {CalendarRange, ChartNoAxesCombined, ChevronRight, CreditCard, Repeat2, Target, WalletCards} from "lucide-react";
 import {useI18n} from "../../shared/i18n/catalog";
 import type {PlanningPayload} from "../../shared/model/planning";
 
@@ -16,7 +16,7 @@ export function planSection(routeKey: string) {
   return "calendar";
 }
 
-export function PlanningSections({planning, onOpen}: {planning: PlanningPayload; onOpen: MouseEventHandler<HTMLAnchorElement>}) {
+export function PlanningSections({planning, onOpen, current}: {current?: ReturnType<typeof planSection>; planning: PlanningPayload; onOpen: MouseEventHandler<HTMLAnchorElement>}) {
   const {t} = useI18n();
   const activeGoals = planning.savings_objectives.items.filter(goal => !goal.archived).length;
   const pending = planning.subscription_candidates.filter(candidate => candidate.review_status === "pending").length;
@@ -28,7 +28,11 @@ export function PlanningSections({planning, onOpen}: {planning: PlanningPayload;
     ["#planning-candidates-heading", CreditCard, t(pending ? "planning.sub.title" : "planning.cal.subscriptions"), pending],
   ] as const;
   return <nav className="planning-sections" aria-label={t("planning.title")}>
-    {links.map(([href, Icon, label, count]) => <a key={href} href={href} onClick={onOpen}>
+    {current && <a href="#planning-all" onClick={onOpen} aria-current={current === "calendar" ? "page" : undefined}>
+      <CalendarRange aria-hidden="true" /><span>{t("planning.cal.title")}</span>
+    </a>}
+    {links.map(([href, Icon, label, count]) => <a key={href} href={href} onClick={onOpen}
+      aria-current={current && current === planSection(href) ? "page" : undefined}>
       <Icon aria-hidden="true" /><span>{label}</span>
       {count ? <small>{count}</small> : null}<ChevronRight aria-hidden="true" />
     </a>)}

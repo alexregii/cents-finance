@@ -77,7 +77,8 @@ function sectionInset(target: HTMLElement) {
   const {top} = target.getBoundingClientRect();
   // Keep the heading visible first. Include the month, return link and
   // creation controls above it whenever they fit in the same viewport.
-  for (const start of [period.closest(".planning-tracking"), period.parentElement, period]) {
+  const destinations = target.closest(".planning-view")?.querySelector(":scope > .planning-sections");
+  for (const start of [destinations, period.closest(".planning-tracking"), period.parentElement, period]) {
     const edge = start?.getBoundingClientRect().top;
     if (edge != null && heading.bottom - edge <= room) return top - edge;
   }
@@ -102,7 +103,7 @@ export function useFocusPlanningRouteTarget(
     // read (including a retry) is not another request to focus the fragment.
     if (visit.current === destination) return;
     visit.current = destination;
-    // The section links unmount on entry. Only restore one that opened this visit.
+    // On mobile the section links unmount on entry. Only restore one that opened this visit.
     const source = origin.current;
     const returning = source && (hash === "#planning-all" || routeKey === source.route);
     if (returning) origin.current = null;

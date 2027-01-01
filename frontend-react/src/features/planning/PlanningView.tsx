@@ -1,3 +1,4 @@
+import {useDesktop} from "../../shared/hooks/useDesktop";
 import {useNamedAction} from "../../shared/hooks/useAsyncAction";
 import {Activity, useCallback, useEffect, useRef, useState} from "react";
 import {createPortal} from "react-dom";
@@ -87,6 +88,7 @@ export function PlanningView({
   const {t} = useI18n();
   const {routeKey, selectedMonth, selectMonth, clearPreparedBudgetRoute, budgetFor} =
     usePlanRoute(suppliedRoute, isActive, navigate);
+  const desktop = useDesktop();
   const calendarFilter = routeKey.endsWith("#planning-subscriptions") ? "subscriptions"
     : routeKey.endsWith("#planning-recurring") ? "recurring" : "all";
   const clearCreateLink = useCallback(() => navigate("planning", {hash: "#planning-savings", history: "replace"}), [navigate]);
@@ -195,7 +197,8 @@ export function PlanningView({
   </>;
 
   return (
-    <div className="view-stack planning-view" aria-busy={loading}>
+    <div className="view-stack planning-view" data-section={desktop && calendar ? section : undefined}
+      data-tracking={desktop && calendar && trackingPanel || undefined} aria-busy={loading}>
       {pending && <StatusBanner message={t("planning.checkingPreparedBudget")} />}
       {issue && <div className="planning-prepared-budget-recovery">
         <ErrorBanner message={t("planning.preparedBudgetNotSaved", {message: issue.message})} />
@@ -231,6 +234,7 @@ export function PlanningView({
         </div>
       </div> : null}
 
+      {desktop && calendar && <PlanningSections planning={planning} current={section} onOpen={followSection} />}
       <PlanningTracking
         section={tracking} sectionPeriod={sectionPeriod}
         overview={(calendarActions) => <>
@@ -240,7 +244,7 @@ export function PlanningView({
               filter={calendarFilter} onMonth={loading || retained || actions[0] ? undefined : changeMonth}
               actions={loading || retained || actions[0] ? undefined : calendarActions}
               onEdit={openComposer} onMovement={onMovement}>
-              {section === "calendar" && <PlanningSections planning={planning} onOpen={followSection} />}
+              {!desktop && section === "calendar" && <PlanningSections planning={planning} onOpen={followSection} />}
             </PlanningCalendar>
             {section === "calendar" && !showMonthNotice && period === "past" && <div className="planning-month-notice">{periodNote}</div>}
             {!trackingPanel && sectionContext}
