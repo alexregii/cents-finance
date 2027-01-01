@@ -28,6 +28,7 @@ export function usePlanRefresh(data: object, load: () => Promise<void>, setError
 export function useMonthlyPlan(isActive: boolean, selectedMonth: string) {
   const [savedResult, setSavedResult] = useSavedPlanningResult(isActive);
   const currentMonth = useRef(selectedMonth);
+  const preparedMonth = useRef<string | null>(null);
 
   const [{planning, calendar}, setView] = useState<{
     planning: PlanningPayload | null; calendar: PlanningCalendarPayload | null;
@@ -49,6 +50,7 @@ export function useMonthlyPlan(isActive: boolean, selectedMonth: string) {
       try {
         // Preparing may change balances even when created is zero. Let the POST invalidate the cache.
         if (mode !== "revalidate") {
+          preparedMonth.current = null;
           // StrictMode can unmount the first visit before this turn commits.
           // Cancel discarded reads before starting a non-cancellable write.
           await Promise.resolve();
@@ -56,11 +58,12 @@ export function useMonthlyPlan(isActive: boolean, selectedMonth: string) {
           const preparation = await api.prepare(month);
           if (!preparation?.ok) throw new TypeError();
           if (!current()) return;
+          preparedMonth.current = month;
         }
         const plan = await api.planning(month, {signal, cache: mode ? "reload" : undefined}, acceptPlan);
         if (!current()) return;
         if (!plan?.period) throw new TypeError();
-        const days = await api.calendar(month, signal);
+        const days = await api.calendar(month, signal, mode === "revalidate" ? "reload" : undefined);
         if (!current()) return;
         const publish = sameMargin();
         setView((current) => ({planning: publish ? plan : current.planning, calendar: days ?? null}));
@@ -111,7 +114,11 @@ export function useMonthlyPlan(isActive: boolean, selectedMonth: string) {
 
   const load = () => request();
   const reload = () => request({mode: "reload"});
-  const retry = () => {void load().catch(() => undefined);};
+  const retry = () => {
+    // Retry both reads together without repeating a successful write on this visit.
+    const mode = preparedMonth.current === currentMonth.current ? "revalidate" : "reload";
+    void request({mode}).catch(() => undefined);
+  };
   const loadMonth = useEffectEvent(() => {
     if (!isActive) return;
     const active = planning?.period.month === selectedMonth ? reload() : load();

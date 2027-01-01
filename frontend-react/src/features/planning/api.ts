@@ -75,8 +75,8 @@ export const planningApi = {
     write<SavingsObjectiveMutation>("PUT", `/api/planning/savings-objectives/${id}/allocation/`, input),
   planning: (month?: string, options?: RequestInit, shouldCache?: (payload: PlanningPayload) => boolean) =>
     request<PlanningPayload>(`/api/planning/${month ? `?month=${encodeURIComponent(month)}` : ""}`, options, shouldCache),
-  calendar: async (month: string, signal?: AbortSignal) => {
-    const calendar = await request<PlanningCalendarPayload>(`/api/planning/calendar/?month=${encodeURIComponent(month)}`, {signal});
+  calendar: async (month: string, signal?: AbortSignal, cache?: "reload") => {
+    const calendar = await request<PlanningCalendarPayload>(`/api/planning/calendar/?month=${encodeURIComponent(month)}`, {signal, cache});
     if (calendar?.month !== month || !Array.isArray(calendar.days)) throw new TypeError();
     return calendar;
   },

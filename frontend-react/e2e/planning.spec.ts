@@ -1538,6 +1538,30 @@ addPlanningStep("@webkit-only", "Plan aplica el mes del historial sin remount ni
   }
 });
 
+test("Plan vuelve a leer un calendario interrumpido sin preparar el mes dos veces", appStep(scenarioTimeout, async (page) => {
+  const requests: string[] = [];
+  await page.route("**/api/planning/prepare/", (route) => {
+    requests.push("prepare");
+    return route.continue();
+  });
+  await page.route("**/api/planning/?month=2026-12", (route) => {
+    requests.push("plan");
+    return route.continue();
+  });
+  await page.route("**/api/planning/calendar/?month=2026-12", (route) => {
+    const first = !requests.includes("calendar");
+    requests.push("calendar");
+    return first ? route.abort("failed") : route.continue();
+  });
+  await openApp(page, "/?tab=planning&plan_month=2026-12");
+  await expect(page.getByRole("alert")).toContainText("No se ha podido cargar el plan de diciembre de 2026.");
+  await page.getByRole("button", {name: "Reintentar", exact: true}).press("Enter");
+  await expect(page.locator('.planning-calendar-day[data-date="2026-12-01"]')).toBeVisible();
+  await expect(page.getByLabel("Mes del plan")).toBeFocused();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(requests).toEqual(["prepare", "plan", "calendar", "plan", "calendar"]);
+}));
+
 addPlanningStep("@chromium-only", "Plan conserva datos actuales y cerrados ante fallos de refresh mensual", async (page) => {
   const augustPlan = structuredClone(planningFixture);
   augustPlan.period = {...augustPlan.period, start: "2026-08-01", end: "2026-08-31", month: "2026-08", status: "past", partial: false};
