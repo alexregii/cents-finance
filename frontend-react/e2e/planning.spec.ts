@@ -255,6 +255,31 @@ test("Plan recibe el foco por suscripciones y recurrentes sin recuperarlo al cal
   await expect(page.getByRole("button", {name: "Editar objetivo de ahorro"})).toBeInViewport();
 }));
 
+test("Plan explica los avisos con margen positivo y abre los presupuestos del mes", appStep(scenarioTimeout, async (page) => {
+  await preparePlanningPage(page);
+  const budget = (id: number, spent: number) => ({
+    id, category: planningFixture.categories[id - 1], limit: 100, spent, remaining: 100 - spent,
+    percent: spent, actual_percent: spent, projected_percent: 130, pace: "high",
+  });
+  await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {
+    ...planningFixture, budget_progress: [budget(1, 120), budget(2, 60)],
+    margin: {...planningFixture.margin, expected_income: 831.17, confirmed_expense: 180, available: 351.17},
+  }}));
+  await page.setViewportSize({width: 1366, height: 768});
+  await openApp(page, "/?tab=planning&plan_month=2026-09");
+  const margin = page.getByRole("button", {name: /Margen previsto 351,17\s*€ Has superado 1 presupuesto/});
+  await expect(margin).toHaveAccessibleName(/Al ritmo actual, superarás 1 presupuesto/);
+  await page.setViewportSize({width: 320, height: 700});
+  await expect(margin).toHaveAccessibleName(/Ver más avisos/);
+  await margin.press("Enter");
+  const detail = page.getByRole("dialog", {name: "Margen mensual previsto"});
+  await expect(detail.getByText("Al ritmo actual, superarás 1 presupuesto")).toBeVisible();
+  await detail.getByRole("link", {name: "Revisar presupuestos"}).filter({hasText: "Has superado 1 presupuesto"}).press("Enter");
+  await expect(page.locator("#planning-budgets")).toBeFocused();
+  await expect(page.locator("#planning-budgets .budget-row")).toHaveCount(2);
+  expect(new URL(page.url()).searchParams.get("plan_month")).toBe("2026-09");
+}));
+
 addPlanningStep("@chromium-only", "La previsión permite revisar las cinco categorías del mes seleccionado", async (page) => {
   const watchlist = ["Salidas", "Viajes", "Alimentación", "Vivienda", "Ocio"].map((label, index) => ({
     label, projected: 640 - index * 40, baseline: 250, difference: 390 - index * 40,

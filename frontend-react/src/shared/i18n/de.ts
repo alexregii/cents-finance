@@ -1682,6 +1682,7 @@ export const de: Record<MessageKey, string> = {
   "planning.cal.viewSubscriptions": "Abo-Kalender",
   "planning.cal.viewRecurring": "Kalender für wiederkehrende Buchungen",
   "planning.cal.margin": "Erwartete Marge",
+  "planning.cal.moreAlerts": "Weitere Hinweise",
   "planning.cal.more": "Alle {count} Zahlungen",
   "planning.cal.skip": "Nur diese Zahlung überspringen",
   "planning.cal.review": "Zahlungen prüfen",

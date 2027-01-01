@@ -7,7 +7,8 @@ import type {CalendarSubscription, PlanningCalendarItem, PlanningCalendarPayload
 import {joinClasses} from "../../ui/controls/joinClasses";
 import {IconButton, TextButton, TextLink} from "../../ui/controls/Button";
 import {useI18n} from "../../shared/i18n/catalog";
-import {PlanningMarginPanel} from "./PlanningMarginPanel";
+import {PlanningMarginPanel, useMarginDecisions} from "./PlanningMarginPanel";
+import {usePrivateAmounts} from "./PlanningAmounts";
 import type {CalendarActions} from "./PlanningResults";
 import type {ComposerRequest} from "./PlanningForms";
 import {CalendarPaymentSheet} from "./CalendarPaymentSheet";
@@ -152,9 +153,13 @@ export function PlanningCalendar({
       <strong className="money">{money(amount)}</strong><ChevronRight aria-hidden="true" />
     </button>
   </div>;
-  const warning = planning && (planning.margin.available < 0 ||
-    planning.occurrences.some(item => item.due_date < today) ||
-    planning.budget_progress.some(item => item.actual_percent > 100 || item.projected_percent > 100));
+  const privateAmounts = usePrivateAmounts();
+  const margin = planning ? money(planning.margin.available) : "";
+  const decisions = useMarginDecisions(planning);
+  const warnings = [
+    ...(planning && planning.margin.available < 0 ? [t("planning.margin.negative")] : []),
+    ...decisions.map(decision => decision.title),
+  ];
   return <section className="planning-calendar" id={"planning-" + filter} tabIndex={-1} aria-labelledby="planning-calendar-title">
     <div className={filter === "all" ? "sr-only" : "planning-calendar-heading"}>
       {filter !== "all" && <TextLink href="#planning-calendar-title" aria-label={t("planning.cal.title")}>
@@ -190,10 +195,19 @@ export function PlanningCalendar({
         {monthNotice}
         {planning && <button className="planning-calendar-margin" type="button" aria-haspopup="dialog"
           onClick={event => {dismiss(false); event.currentTarget.focus({preventScroll: true}); setSheet("margin");}}>
-          <span>{t("planning.cal.margin")}</span>
-          {warning && <CircleAlert className="planning-calendar-warning" aria-label={t("planning.margin.attention")} />}
-          <strong className={planning.margin.available < 0 ? "money negative" : "money"}>{money(planning.margin.available)}</strong>
+          <span>{t("planning.cal.margin")}</span>{" "}
+          <strong className={planning.margin.available < 0 ? "money negative" : "money"}
+            data-long-amount={(!privateAmounts && margin.length > 12) || undefined}>{margin}</strong>{" "}
           <ChevronRight aria-hidden="true" />
+          {warnings.length > 0 && <span className="planning-calendar-warning">
+            <CircleAlert aria-hidden="true" />
+            {privateAmounts ? t("planning.margin.attention") : <span>
+              {warnings[0]}
+              {warnings.length > 1 && <> · <span className="planning-warning-rest">{warnings.slice(1).join(" · ")}</span>
+                <span className="planning-warning-more">{t("planning.cal.moreAlerts")}</span>
+              </>}
+            </span>}
+          </span>}
         </button>}
         <div ref={grid} className="planning-calendar-month" role="group" aria-label={t("planning.cal.monthAria", {month: monthLabel})}
           onTouchStart={event => {touch.current = event.touches.length === 1 ? event.touches[0] : null;}}

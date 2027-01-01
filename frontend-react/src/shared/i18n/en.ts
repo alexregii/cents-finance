@@ -1682,6 +1682,7 @@ export const en: Record<MessageKey, string> = {
   "planning.cal.viewSubscriptions": "Subscription calendar",
   "planning.cal.viewRecurring": "Recurring calendar",
   "planning.cal.margin": "Forecast margin",
+  "planning.cal.moreAlerts": "View more alerts",
   "planning.cal.more": "View all {count} payments",
   "planning.cal.skip": "Skip this payment only",
   "planning.cal.review": "Review payments",

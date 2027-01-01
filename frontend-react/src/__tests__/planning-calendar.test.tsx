@@ -18,6 +18,46 @@ function month(start: string, value: string, length: number) {
 const july = month("2024-07-01", "2024-07", 17);
 const august = month("2024-07-29", "2024-08", 14);
 
+it("explains a positive margin warning with the same causes and destinations as the breakdown", () => {
+  const planning = {
+    period: july.period, rules: [], occurrences: [{due_date: "2024-06-30"}, {due_date: "2024-07-01"}],
+    margin: {available: 351.17, confirmed_expense: 1856.56, expected_income: 2759.66, pending_recurring: 0, savings_goal: 551.93},
+    budget_progress: [
+      {actual_percent: 101, projected_percent: 130}, {actual_percent: 105, projected_percent: 110},
+      {actual_percent: 80, projected_percent: 102}, {actual_percent: 100, projected_percent: 100},
+    ],
+  } as unknown as PlanningPayload;
+  const view = () => <PlanningCalendar calendar={july} planning={planning} />;
+  const {rerender} = render(view());
+  const margin = screen.getByRole("button", {name: /Margen previsto/});
+  const causes = ["1 movimiento previsto vencido", "Has superado 2 presupuestos", "Al ritmo actual, superarás 1 presupuesto"];
+  expect(margin).toHaveTextContent("351,17");
+  expect(margin).not.toHaveTextContent("Margen en negativo");
+  causes.forEach(cause => expect(margin).toHaveTextContent(cause));
+  fireEvent.click(margin);
+  const breakdown = within(screen.getByRole("dialog"));
+  causes.forEach((cause, i) => expect(breakdown.getByText(cause).closest("a"))
+    .toHaveAttribute("href", i === 0 ? "#planning-occurrences" : "#planning-budgets"));
+  try {
+    setPrivacyMode(true);
+    rerender(view());
+    expect(margin).toHaveTextContent("•••• €");
+    expect(margin).toHaveTextContent("Acciones que requieren atención");
+    expect(margin).not.toHaveTextContent(/351,17|presupuesto|vencido/);
+  } finally {setPrivacyMode(false);}
+});
+
+it("distinguishes a deficit from a month with no warnings", () => {
+  const planning = {period: july.period, rules: [], occurrences: [], budget_progress: [], margin: {available: -0.01}} as unknown as PlanningPayload;
+  const view = () => <PlanningCalendar calendar={july} planning={planning} />;
+  const {rerender} = render(view());
+  const margin = screen.getByRole("button", {name: /Margen previsto/});
+  expect(margin).toHaveAccessibleName(/Margen en negativo/);
+  planning.margin.available = 0;
+  rerender(view());
+  expect(margin).toHaveAccessibleName(/^Margen previsto 0,00\s€$/);
+});
+
 it("labels the columns from the returned week, including a Sunday outside the requested month", () => {
   const {container, rerender} = render(<PlanningCalendar calendar={month("2026-06-28", "2026-07", 35)} />);
   const headers = () => [...screen.getByRole("group", {name: /Calendario de/}).querySelectorAll(".planning-calendar-weekdays span")].map((day) => day.textContent);

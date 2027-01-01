@@ -12,6 +12,19 @@ const marginItems = [
   ["available", "planning.margin.available"],
 ] as const;
 
+export function useMarginDecisions(planning?: PlanningPayload) {
+  const {t} = useI18n();
+  if (!planning) return [];
+  const overdue = planning.occurrences.filter((item) => item.due_date < planning.period.as_of);
+  const exceeded = planning.budget_progress.filter((item) => item.actual_percent > 100);
+  const overPace = planning.budget_progress.filter((item) => item.actual_percent <= 100 && item.projected_percent > 100);
+  return [
+    ...(overdue.length ? [{title: t(overdue.length === 1 ? "planning.margin.overdueOne" : "planning.margin.overdueMany", {count: overdue.length}), href: "#planning-occurrences", action: t("planning.margin.reviewOccurrences")}] : []),
+    ...(exceeded.length ? [{title: t(exceeded.length === 1 ? "planning.margin.exceededOne" : "planning.margin.exceededMany", {count: exceeded.length}), href: "#planning-budgets", action: t("planning.margin.reviewBudgets")}] : []),
+    ...(overPace.length ? [{title: t(overPace.length === 1 ? "planning.margin.overPaceOne" : "planning.margin.overPaceMany", {count: overPace.length}), href: "#planning-budgets", action: t("planning.margin.reviewBudgets")}] : []),
+  ];
+}
+
 export function PlanningMarginPanel({planning, monthControl, periodNote, inSheet}: {
   inSheet?: boolean;
   planning: PlanningPayload;
@@ -24,19 +37,12 @@ export function PlanningMarginPanel({planning, monthControl, periodNote, inSheet
   const longAmount = !privateAmounts && Math.abs(margin.available) >= 100_000;
   // A deficit or a refund cannot be represented as shares of expected income.
   const showBar = !privateAmounts && margin.expected_income > 0 && marginItems.every(([key]) => margin[key] >= 0);
-  const overdue = planning.occurrences.filter((item) => item.due_date < planning.period.as_of);
-  const exceeded = planning.budget_progress.filter((item) => item.actual_percent > 100);
-  const overPace = planning.budget_progress.filter((item) => item.actual_percent <= 100 && item.projected_percent > 100);
+  const decisions = useMarginDecisions(planning);
   const shortfall = margin.pending_recurring > 0 && planning.rules.length
     ? {detail: "", href: "#planning-recurring-rules", action: t("planning.margin.reviewRecurring")}
     : margin.savings_goal > 0
       ? {detail: "", href: "#planning-savings-goal", action: t("planning.margin.reviewSavingsGoal")}
       : {detail: t("planning.margin.expenseExceedsIncome"), href: "", action: ""};
-  const decisions = [
-    ...(overdue.length ? [{tone: "warning", title: t(overdue.length === 1 ? "planning.margin.overdueOne" : "planning.margin.overdueMany", {count: overdue.length}), href: "#planning-occurrences", action: t("planning.margin.reviewOccurrences")}] : []),
-    ...(exceeded.length ? [{tone: "warning", title: t(exceeded.length === 1 ? "planning.margin.exceededOne" : "planning.margin.exceededMany", {count: exceeded.length}), href: "#planning-budgets", action: t("planning.margin.reviewBudgets")}] : []),
-    ...(overPace.length ? [{tone: "warning", title: t(overPace.length === 1 ? "planning.margin.overPaceOne" : "planning.margin.overPaceMany", {count: overPace.length}), href: "#planning-budgets", action: t("planning.margin.reviewBudgets")}] : []),
-  ];
 
   return (
     <section aria-label={t("planning.margin.title")} className="planning-margin-panel">

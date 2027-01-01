@@ -1680,6 +1680,7 @@ export const es = {
   "planning.cal.viewSubscriptions": "Calendario de suscripciones",
   "planning.cal.viewRecurring": "Calendario de recurrentes",
   "planning.cal.margin": "Margen previsto",
+  "planning.cal.moreAlerts": "Ver más avisos",
   "planning.cal.more": "Ver los {count} pagos",
   "planning.cal.skip": "Omitir solo este pago",
   "planning.cal.review": "Revisar pagos",
