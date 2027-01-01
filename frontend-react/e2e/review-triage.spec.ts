@@ -170,6 +170,42 @@ test("Revisión mantiene legibles el concepto y el importe completo al ampliar l
   }
 });
 
+test("Las flechas mantienen a la vista la categoría activa y Escape devuelve la fila", async ({page}) => {
+  await openApp(page, "/?tab=review");
+  const row = page.locator('[data-review-item^="csv:"]').first();
+  const choice = row.locator(".review-category-choice");
+  const input = row.getByRole("combobox", {name: "Categoría"});
+  await expect(choice).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  for (const [width, height] of [[1024, 768], [320, 640], [568, 320]]) {
+    await page.setViewportSize({width, height});
+    await choice.evaluate(button => {
+      button.scrollIntoView({block: "center", behavior: "instant"});
+      button.focus({preventScroll: true});
+    });
+    await expectStableVerticalPosition(row);
+    const top = (await row.boundingBox())!.y;
+    await page.keyboard.press("Enter");
+    await expect(input).toBeFocused();
+    for (const key of ["ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp"]) {
+      await page.keyboard.press(key);
+      await expect.poll(() => input.evaluate(field => {
+        const active = document.getElementById(field.getAttribute("aria-activedescendant")!);
+        if (!active) return false;
+        const bounds = active.getBoundingClientRect();
+        return [bounds.top + 1, bounds.bottom - 1].every(y =>
+          active.contains(document.elementFromPoint(bounds.left + bounds.width / 2, y)));
+      })).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await expect(choice).toBeFocused();
+    expect(Math.abs((await row.boundingBox())!.y - top)).toBeLessThanOrEqual(1);
+  }
+});
+
 test("Reintentar el banco conserva la selección del CSV disponible", async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.route("**/api/bank-review/", route => route.abort());

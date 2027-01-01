@@ -336,6 +336,39 @@
 .review-list .ui-review-transaction-card:has(.review-category-editor) {
   position: relative;
   z-index: 1;
+  overflow-anchor: none;
+}
+
+.review-category-editor .ui-category-combobox { top: var(--editor-shift); }
+
+.review-category-editor .ui-category-combobox-options {
+  max-height: min(15rem, calc(var(--option-room) - var(--space-2xs)));
+  border-radius: var(--ui-radius-control);
+}
+
+.review-category-editor[data-above] .ui-category-combobox-options {
+  top: auto;
+  bottom: calc(100% + var(--space-2xs));
+}
+
+.review-category-editor [role="option"].active {
+  outline: var(--ui-focus-ring-width) solid var(--focus);
+  outline-offset: -2px;
+}
+
+.review-category-editor[data-tight] { --space-2xs: 3px; }
+.review-category-editor[data-tight] input {
+  display: block;
+  min-height: 44px;
+  padding-block: 0;
+  font-size: min(1rem, 27px);
+  line-height: 1.15;
+}
+
+.review-category-editor[data-tight] .ui-category-combobox-options { padding-block: 0; }
+.review-category-editor[data-tight] .ui-category-combobox-options button {
+  min-height: 44px;
+  padding-block: 2px;
 }
 
 .review-card-main {
