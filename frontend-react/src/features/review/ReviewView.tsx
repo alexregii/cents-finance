@@ -175,7 +175,7 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
   if (!isActive && sheet && sheet !== "upload") show(null);
   if (requestedRule && (!isActive || sheet !== "rules")) requestRule(undefined);
   if (review.error && !review.bank && !review.imports) {
-    return <ViewLoadError title={t("nav.review")} message={review.error} onRetry={retry} />;
+    return <ViewLoadError message={review.error} onRetry={retry} />;
   }
 
   const batchDisabled = visibleQueues.some((queue) => queue.batchDisabled);

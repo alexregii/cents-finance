@@ -122,6 +122,26 @@ test("Revisión no presenta una lectura fallida como terminada y recupera el foc
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+test("Si ambas fuentes fallan, Revisión mantiene un solo título y el reintento a la vista", async ({page}) => {
+  const unavailable = (url: URL) => ["/api/bank-review/", "/api/imports/"].includes(url.pathname);
+  await page.setViewportSize({width: 320, height: 640});
+  await page.route(unavailable, route => route.abort());
+  await openApp(page, "/?tab=review");
+  await expect(page.getByRole("alert")).toContainText(/banco.*CSV/);
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  await expect(page.getByRole("heading", {name: "Revisión", level: 1})).toHaveId("app-section-title");
+  const retry = page.getByRole("button", {name: "Reintentar"});
+  await expect.poll(() => retry.evaluate(button =>
+    button.getBoundingClientRect().bottom <= document.querySelector(".bottom-nav")!.getBoundingClientRect().top
+  )).toBe(true);
+  await page.unroute(unavailable);
+  await retry.press("Enter");
+  await expect(page.getByRole("button", {name: "Pendientes 4"})).toBeFocused();
+});
+
 test("Revisión mantiene el filtro enfocado y las acciones accesibles al ampliar la letra", async ({page}) => {
   await page.setViewportSize({width: 1024, height: 768});
   await openApp(page, "/?tab=review");
