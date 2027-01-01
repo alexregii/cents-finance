@@ -2583,7 +2583,7 @@ test("El margen del calendario cambia al omitir un pago y la regla sigue en el m
 
 test("Plan en PC mantiene el calendario y las secciones junto al seguimiento", async ({page}) => {
   await page.setViewportSize({width: 1440, height: 900});
-  await openApp(page, "/?tab=planning");
+  await openApp(page, "/?tab=planning&plan_month=2026-09");
   const nav = page.locator(".planning-sections");
   for (const [width, id] of [[1440, "planning-budgets"], [1056, "planning-recurring-rules"]] as const) {
     await page.setViewportSize({width, height: 800});
@@ -2596,6 +2596,12 @@ test("Plan en PC mantiene el calendario y las secciones junto al seguimiento", a
     const panel = await page.locator("#" + id).boundingBox();
     expect(calendar!.x + calendar!.width).toBeLessThan(panel!.x);
     expect(calendar!.y).toBeLessThan(panel!.y + panel!.height);
+    if (id === "planning-budgets") {
+      await page.setViewportSize({width: 1056, height: 768});
+      await expect(page.locator("#planning-new-budget")).toBeInViewport({ratio: 1});
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1056);
+      await page.setViewportSize({width, height: 800});
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   }
 });

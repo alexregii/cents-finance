@@ -433,6 +433,8 @@
   }
   .planning-view[data-tracking] > :not(.planning-calendar, .planning-tracking) { grid-column: 1 / -1; }
   .planning-view[data-tracking] > :is(.planning-calendar, .planning-tracking) { container: planning / inline-size; min-width: 0; }
+  /* The tracking grid uses the page width, its children use the narrower column. */
+  .planning-view[data-tracking] .planning-tracking > .panel { grid-column: 1 / -1; }
   .planning-view[data-tracking] .planning-calendar-layout { grid-template-columns: minmax(0, 1fr); }
   .planning-view[data-tracking] .planning-calendar-detail[data-anchored] {
     position: static;
