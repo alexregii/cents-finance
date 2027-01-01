@@ -1364,3 +1364,34 @@ test("Repetir conserva el reparto de la compra y reintentar crea un único gasto
   expect(writes[0]).toMatch(/^[a-f0-9-]{36}$/);
   expect(writes[1]).toBe(writes[0]);
 }));
+
+test("El filtro de escritorio conserva la búsqueda, el borrador y los movimientos al redimensionar", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await openApp(page, "/?tab=transactions");
+  await expect(ledgerRows(page).first()).toBeVisible();
+  const opener = page.locator(".transactions-tools__filters");
+  await opener.press("Enter");
+  const filter = page.locator("dialog:has(.transactions-filter-form)");
+  await expect(filter).toHaveAttribute("data-inline", "true");
+  await expect(ledgerRows(page).first()).toBeInViewport();
+  const concept = filter.locator('input[type="text"]');
+  await concept.fill("Borrador");
+  await page.setViewportSize({width: 390, height: 844});
+  await expect(page.locator("dialog:modal .transactions-filter-form")).toBeVisible();
+  await expect(concept).toHaveValue("Borrador");
+  await page.setViewportSize({width: 1440, height: 900});
+  await expect(filter).toHaveAttribute("data-inline", "true");
+  await expect(concept).toHaveValue("Borrador");
+  await concept.fill("");
+  await page.locator("#transactions-query").fill("E2E");
+  await filter.locator('button[type="submit"]').press("Enter");
+  await expect(filter).toHaveCount(0);
+  await expect(page.locator("#transactions-query")).toHaveValue("E2E");
+  await expect(ledgerRows(page).first()).toBeVisible();
+  const totals = page.locator(".transactions-tools__desktop button").first();
+  await totals.press("Enter");
+  await expect(page.locator(".transactions-totals[open]:not(:modal)")).toBeVisible();
+  await expect(ledgerRows(page).first()).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(totals).toBeFocused();
+});

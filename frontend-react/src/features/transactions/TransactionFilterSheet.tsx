@@ -9,7 +9,8 @@ import {prepareLedgerFilters} from "./useTransactionFilters";
 import type {TransactionListPayload} from "./types";
 import {useI18n} from "../../shared/i18n/catalog";
 
-export function TransactionFilterSheet({initial, bootstrap, payload, onApply, onClear, onClose}: {
+export function TransactionFilterSheet({initial, bootstrap, payload, onApply, onClear, onClose, inline}: {
+  inline?: boolean;
   initial: TransactionUrlFilters;
   bootstrap: BootstrapPayload;
   payload: TransactionListPayload | null;
@@ -18,7 +19,9 @@ export function TransactionFilterSheet({initial, bootstrap, payload, onApply, on
   onClose: () => void;
 }) {
   const {t} = useI18n();
-  const [draft, setDraft] = useState(initial);
+  const [criteria, setDraft] = useState(initial);
+  // Search stays live while the other criteria are being edited on desktop.
+  const draft = {...criteria, query: initial.query};
   const [period, setPeriod] = useState(() => initial.dateFrom || initial.dateTo ? "range" : initial.month ? "month" : "");
   const {values, options, refundOptions, activeFilters} = prepareLedgerFilters(draft, draft.query, bootstrap, payload);
   const refundHelpId = useId();
@@ -39,7 +42,7 @@ export function TransactionFilterSheet({initial, bootstrap, payload, onApply, on
   };
   const invalidRange = Boolean(draft.dateFrom && draft.dateTo && draft.dateFrom > draft.dateTo);
   const explainRefund = !initial.statisticsAttribution && !invalidRange && refundOptions.some(({disabled}) => disabled);
-  return <ActionSheet title={t("tx.filters")} onClose={onClose}>
+  return <ActionSheet inline={inline} title={t("tx.filters")} onClose={onClose}>
     <form className="transactions-filter-form" onSubmit={(event) => {
       event.preventDefault();
       if (!invalidRange) onApply({...draft, page: 1});

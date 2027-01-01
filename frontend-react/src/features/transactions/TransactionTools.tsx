@@ -1,3 +1,4 @@
+import {useDesktop} from "../../shared/hooks/useDesktop";
 import {Activity, useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject} from "react";
 import {ArrowLeft, ArrowLeftRight, Bookmark, Ellipsis, ListChecks, Plus, Rows3, Search, SlidersHorizontal, X} from "lucide-react";
 import {SectionTools, SectionToolsHost, SelectionHeader} from "../../shared/components/SectionTools";
@@ -44,6 +45,7 @@ export function TransactionTools({filterState, payload, bootstrap, isActive, onO
   updating: boolean;
 }) {
   const {t} = useI18n();
+  const desktop = useDesktop();
   const host = useContext(SectionToolsHost);
   const {query, filters, changeFilter, applyFilters, clearFilters} = filterState;
   const [sheet, setSheet] = useState<Sheet | null>(null);
@@ -138,11 +140,19 @@ export function TransactionTools({filterState, payload, bootstrap, isActive, onO
             </label>
           </div>
           <IconButton className="transactions-tools__filters" aria-label={filterCount ? t(filterCount === 1 ? "tx.filtersAppliedOne" : "tx.filtersAppliedMany", {count: filterCount}) : t("tx.filters")}
-            aria-haspopup="dialog" data-filtered={filterCount > 0 || undefined} onClick={() => open("filters")}>
+            aria-haspopup="dialog" aria-expanded={desktop ? sheet === "filters" : undefined} data-filtered={filterCount > 0 || undefined}
+            onClick={event => {
+              event.currentTarget.focus({preventScroll: true});
+              if (sheet === "filters") close(); else open("filters");
+            }}>
             <SlidersHorizontal aria-hidden="true" />
           </IconButton>
           <div className="transactions-tools__desktop">
-            <TextButton disabled={!payload} aria-label={t("tx.viewTotals")} aria-haspopup="dialog" onClick={() => open("totals")}>
+            <TextButton disabled={!payload} aria-label={t("tx.viewTotals")} aria-haspopup="dialog"
+              aria-expanded={desktop ? sheet === "totals" : undefined} onClick={event => {
+                event.currentTarget.focus({preventScroll: true});
+                if (sheet === "totals") close(); else open("totals");
+              }}>
               <Rows3 aria-hidden="true" />{t("tx.totalsShort")}
             </TextButton>
             <TextButton aria-label={t("tx.savedViews")} aria-expanded={sheet === "views"} aria-haspopup="dialog" onClick={() => open("views")}>
@@ -167,13 +177,13 @@ export function TransactionTools({filterState, payload, bootstrap, isActive, onO
           {host && <Button onClick={() => {close(); host.openCommandPalette();}}><Search aria-hidden="true" />{t("nav.searchAllApp")}</Button>}
         </div>
       </ActionSheet>}
-      {sheet === "filters" && <TransactionFilterSheet initial={{...filters, query}} bootstrap={bootstrap} payload={payload}
+      {sheet === "filters" && <TransactionFilterSheet inline={desktop} initial={{...filters, query}} bootstrap={bootstrap} payload={payload}
         onApply={(criteria) => {
           if (applyFilters(criteria)) pendingScroll.current = "top";
           close();
         }}
         onClear={() => {clearFilters(); close();}} onClose={close} />}
-      {sheet === "totals" && <ActionSheet title={t("tx.viewTotals")} className="transactions-totals" onClose={close}>
+      {sheet === "totals" && <ActionSheet inline={desktop} title={t("tx.viewTotals")} className="transactions-totals" onClose={close}>
         <span>{t((payload?.count ?? 0) === 1 ? "accounts.movementOne" : "accounts.movementMany", {count: payload?.count ?? 0})}</span>
         {totals}
       </ActionSheet>}

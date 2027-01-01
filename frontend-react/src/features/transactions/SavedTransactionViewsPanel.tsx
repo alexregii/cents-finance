@@ -1,3 +1,4 @@
+import {useDesktop} from "../../shared/hooks/useDesktop";
 import {useEffect, useRef, useState, type FormEvent} from "react";
 import {Bookmark, BookmarkPlus, Settings2} from "lucide-react";
 import {ledgerMonth} from "../../format";
@@ -139,6 +140,7 @@ export function SavedTransactionViewsPanel({filters, bootstrap, onOpenView, isAc
     setFeedback({openedId: view.id, message: t("tx.viewOpened", {name: view.name})});
   };
 
+  const desktop = useDesktop();
   const unavailableFilters: string[] = [];
   const openedView = views.find(({id}) => id === feedback?.openedId);
   if (openedView) {
@@ -155,7 +157,7 @@ export function SavedTransactionViewsPanel({filters, bootstrap, onOpenView, isAc
   }
 
   return <section ref={panelRef} className="transactions-saved-views" aria-label={t("tx.savedViews")}>
-    {open && <ActionSheet title={{list: t("tx.savedViews"), manage: t("tx.manageViews"), save: t("tx.saveView"), rename: t("tx.renameView")}[menu]} onClose={closeEditor}>
+    {open && <ActionSheet inline={desktop && menu === "list"} title={{list: t("tx.savedViews"), manage: t("tx.manageViews"), save: t("tx.saveView"), rename: t("tx.renameView")}[menu]} onClose={closeEditor}>
       {feedback?.error && <p className="transactions-saved-views__feedback" role="alert">{feedback.message}</p>}
       {menu === "list" && <div className="ui-sheet__menu">
         {!views.length && <p className="transactions-saved-views__feedback">{t("tx.noSavedViews")}</p>}
