@@ -295,6 +295,38 @@
   .planning-calendar-services { grid-column: 1 / -1; }
   .planning-calendar-day.has-service .planning-calendar-day-signals { grid-area: 3 / 1 / auto / -1; }
   .planning-calendar-day-signals i { font-size: min(.65rem, 5.8cqi); }
+
+  .planning-calendar-item, .planning-calendar-agenda li button {
+    --illustration-size: 32px;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px 8px;
+    padding-block: 10px;
+  }
+  .planning-calendar-item { border-radius: 0; }
+  .planning-calendar-item + .planning-calendar-item { border-top: 1px solid var(--rule); }
+  .planning-calendar-item > div { display: contents; }
+  .planning-calendar-item small, .planning-calendar-item .planning-calendar-change { grid-column: 1 / -1; }
+  .planning-calendar-item > strong, .planning-calendar-agenda li strong {
+    grid-area: 2 / 1 / auto / -1;
+    text-align: end;
+  }
+  .planning-calendar-balance strong { display: block; }
+  .planning-calendar-agenda .ui-text-button, .planning-payment-actions .ui-button {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .planning-calendar-totals > div { flex-wrap: wrap; gap: 4px 12px; overflow-wrap: anywhere; }
+  .planning-calendar-totals dd { margin-inline-start: auto; }
+  .ui-sheet:has(.planning-calendar-totals) .ui-sheet__heading {
+    --illustration-size: 32px;
+    position: static;
+    align-items: flex-start;
+    gap: 8px;
+    padding-block: 16px;
+  }
+  .ui-sheet:has(.planning-calendar-totals) h2 { gap: 8px; font-size: min(1.05rem, 10cqi); }
+  .ui-sheet:has(.planning-calendar-totals) .ui-sheet__close { width: 44px; min-height: 44px; }
 }
 @container planning (min-width: 46rem) {
   .planning-calendar-layout {

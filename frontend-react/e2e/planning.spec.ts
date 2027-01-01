@@ -1967,6 +1967,35 @@ test("Plan abre el día pulsado hasta el borde de la última cifra con el texto 
   }
 }));
 
+test("Plan conserva el importe completo en el día y en la ficha con el texto al doble", appStep(scenarioTimeout, async page => {
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page, "/?tab=planning&plan_month=2026-07");
+  const day = page.locator('.planning-calendar-day[data-date="2026-07-02"]');
+  await expect(day).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  await day.click();
+  const item = page.locator(".planning-calendar-item");
+  const name = item.getByRole("button", {name: "Nómina mensual E2E"});
+  const dialog = page.getByRole("dialog");
+  for (const container of [item, dialog]) {
+    if (container === dialog) await name.press("Enter");
+    const value = container.locator(".money").first();
+    await expect(value).toHaveText(/2\.?310,00\s*€/);
+    expect(await value.evaluate(el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length;
+    })).toBe(1);
+    expect(await container.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(day).toBeFocused();
+}));
+
 test("Plan mantiene visible el día enfocado al recorrer semanas con otro día abierto", appStep(scenarioTimeout, async page => {
   for (const width of [390, 1366]) {
     await page.setViewportSize({width, height: 768});
