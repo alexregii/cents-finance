@@ -73,6 +73,14 @@ test("el acceso global del lateral conserva la consulta de Movimientos y la fila
   await page.keyboard.press("Escape");
   await expect(local).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(y);
+
+  await page.keyboard.press("Control+k");
+  await dialog.getByRole("searchbox").click();
+  await page.locator(".command-palette-backdrop").click({position: {x: 4, y: 4}});
+  await expect(dialog).toHaveCount(0);
+  await expect(local).toBeFocused();
+  await expect(local).toHaveValue("E2E");
+  expect(await page.evaluate(() => window.scrollY)).toBe(y);
 });
 
 test("los atajos no abren otro diálogo detrás de Más opciones", async ({page}) => {

@@ -296,7 +296,10 @@ export function CommandPalette({
 
   return createPortal(
     <div className="command-palette-backdrop" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose();
+      if (event.target !== event.currentTarget) return;
+      // Don't let the pointer blur the opener after the dialog restores focus.
+      event.preventDefault();
+      onClose();
     }}>
       <div ref={dialogRef} className="command-palette" role="dialog" aria-modal="true" aria-label={tr("nav.searchAndRun")}>
         <label className="command-palette-search">
