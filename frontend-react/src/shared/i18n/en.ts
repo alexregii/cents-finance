@@ -304,6 +304,7 @@ export const en: Record<MessageKey, string> = {
   "nav.moreSections": "More sections",
   "nav.currentSection": "Current section, {label}",
   "nav.searchAndRun": "Search and run",
+  "nav.searchAllApp": "Search across the app",
   "nav.searchAndRunShortcut": "Search and run ({shortcut})",
   "nav.commandShortcut": "Ctrl+K",
 
@@ -1166,7 +1167,6 @@ export const en: Record<MessageKey, string> = {
   "tx.viewsShort": "Views",
   "tx.moreOptions": "More transaction options",
   "tx.select": "Select",
-  "tx.searchAllApp": "Search across the app",
   "tx.selectionRegion": "Transaction selection",
   "tx.valid.amountPositive": "Amount must be greater than 0.",
   "tx.valid.originRequired": "Select a source account.",

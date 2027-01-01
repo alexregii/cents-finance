@@ -302,6 +302,7 @@ export const es = {
   "nav.moreSections": "Más secciones",
   "nav.currentSection": "Sección actual, {label}",
   "nav.searchAndRun": "Buscar y ejecutar",
+  "nav.searchAllApp": "Buscar en toda la app",
   "nav.searchAndRunShortcut": "Buscar y ejecutar ({shortcut})",
   "nav.commandShortcut": "Ctrl+K",
 
@@ -1164,7 +1165,6 @@ export const es = {
   "tx.viewsShort": "Vistas",
   "tx.moreOptions": "Más opciones de movimientos",
   "tx.select": "Seleccionar",
-  "tx.searchAllApp": "Buscar en toda la app",
   "tx.selectionRegion": "Selección de movimientos",
   "tx.valid.amountPositive": "El importe debe ser mayor que 0.",
   "tx.valid.originRequired": "Selecciona la cuenta de origen.",

@@ -304,6 +304,7 @@ export const fr: Record<MessageKey, string> = {
   "nav.moreSections": "Autres rubriques",
   "nav.currentSection": "Rubrique actuelle, {label}",
   "nav.searchAndRun": "Rechercher et exécuter",
+  "nav.searchAllApp": "Rechercher dans toute l’application",
   "nav.searchAndRunShortcut": "Rechercher et exécuter ({shortcut})",
   "nav.commandShortcut": "Ctrl+K",
 
@@ -1166,7 +1167,6 @@ export const fr: Record<MessageKey, string> = {
   "tx.viewsShort": "Vues",
   "tx.moreOptions": "Autres options des opérations",
   "tx.select": "Sélectionner",
-  "tx.searchAllApp": "Rechercher dans toute l’application",
   "tx.selectionRegion": "Sélection d’opérations",
   "tx.valid.amountPositive": "Le montant doit être supérieur à 0.",
   "tx.valid.originRequired": "Sélectionnez un compte à débiter.",

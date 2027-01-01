@@ -304,6 +304,7 @@ export const de: Record<MessageKey, string> = {
   "nav.moreSections": "Weitere Bereiche",
   "nav.currentSection": "Aktueller Bereich, {label}",
   "nav.searchAndRun": "Suchen und ausführen",
+  "nav.searchAllApp": "Gesamte App durchsuchen",
   "nav.searchAndRunShortcut": "Suchen und ausführen ({shortcut})",
   "nav.commandShortcut": "Strg+K",
 
@@ -1166,7 +1167,6 @@ export const de: Record<MessageKey, string> = {
   "tx.viewsShort": "Ansichten",
   "tx.moreOptions": "Weitere Buchungsoptionen",
   "tx.select": "Auswählen",
-  "tx.searchAllApp": "Gesamte App durchsuchen",
   "tx.selectionRegion": "Buchungsauswahl",
   "tx.valid.amountPositive": "Der Betrag muss größer als 0 sein.",
   "tx.valid.originRequired": "Wähle ein Ausgangskonto.",

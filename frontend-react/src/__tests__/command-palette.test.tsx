@@ -99,7 +99,8 @@ describe("CommandPalette", () => {
     const options = screen.getAllByRole("option");
     const lastOption = options[options.length - 1];
     expect(input).toHaveFocus();
-    lastOption.focus();
+    act(() => lastOption.focus());
+    expect(lastOption).toHaveAttribute("aria-selected", "true");
     fireEvent.keyDown(document, {key: "Tab"});
     expect(input).toHaveFocus();
     fireEvent.keyDown(document, {key: "Tab", shiftKey: true});
@@ -147,6 +148,30 @@ describe("CommandPalette", () => {
     expect(onNavigate).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
     expect(search).not.toHaveAttribute("aria-activedescendant");
+  });
+
+  it("keeps the selected local action when remote results arrive before Enter", async () => {
+    let reply!: () => void;
+    vi.mocked(commandSearchApi.search).mockImplementationOnce(() => new Promise(resolve => {
+      reply = () => resolve({query: "movim", groups: [{id: "transactions", label: "Movimientos", items: [
+        {id: "transaction:8", title: "Movimiento de prueba", detail: "Hoy", href: "/?tab=transactions&q=movim"},
+      ]}]});
+    }));
+    const {onClose, onNavigate, onOpenHref} = renderPalette();
+    const input = screen.getByRole("searchbox", {name: "Buscar en toda la app"});
+    fireEvent.change(input, {target: {value: "movim"}});
+    await waitFor(() => expect(commandSearchApi.search).toHaveBeenCalledOnce());
+    fireEvent.keyDown(input, {key: "ArrowDown"});
+    const choice = screen.getByRole("option", {name: /Añadir movimiento/});
+    expect(choice).toHaveAttribute("aria-selected", "true");
+    await act(async () => reply());
+    expect(screen.getByRole("option", {name: /Movimiento de prueba/})).toBeVisible();
+    expect(input).toHaveAttribute("aria-activedescendant", choice.id);
+    expect(choice).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(input, {key: "Enter"});
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(onOpenHref).not.toHaveBeenCalled();
   });
 
   it("restores each search across repeated category URLs without putting text in browser history", async () => {

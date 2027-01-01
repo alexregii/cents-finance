@@ -162,7 +162,7 @@ export function TransactionTools({filterState, payload, bootstrap, isActive, onO
         <Button variant="secondary" className="transactions-tools__add" onClick={() => {close(); onAdd();}}><Plus aria-hidden="true" />{t("nav.addMovement")}</Button>
         <Button className="transactions-tools__compact" onClick={() => open("views")}><Bookmark aria-hidden="true" />{t("tx.savedViews")}</Button>
         <Button className="transactions-tools__compact" disabled={!payload} onClick={() => open("totals")}><Rows3 aria-hidden="true" />{t("tx.viewTotals")}</Button>
-        {host && <Button onClick={() => {close(); host.openCommandPalette();}}><Search aria-hidden="true" />{t("tx.searchAllApp")}</Button>}
+        {host && <Button onClick={() => {close(); host.openCommandPalette();}}><Search aria-hidden="true" />{t("nav.searchAllApp")}</Button>}
       </div>
     </ActionSheet>}
     {sheet === "filters" && <TransactionFilterSheet initial={{...filters, query}} bootstrap={bootstrap} payload={payload}

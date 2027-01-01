@@ -75,6 +75,54 @@ test("el acceso global del lateral conserva la consulta de Movimientos y la fila
   expect(await page.evaluate(() => window.scrollY)).toBe(y);
 });
 
+test("las flechas muestran la opción que ejecutará Intro incluso si llegan más resultados", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 470});
+  await openApp(page, "/?tab=transactions");
+  await expect(page.locator(".ui-statement-ledger")).toBeVisible();
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  await page.keyboard.press("Control+k");
+  const dialog = page.getByRole("dialog", {name: "Buscar y ejecutar"});
+  const input = dialog.getByRole("searchbox", {name: "Buscar en toda la app"});
+  await expect(input).toBeFocused();
+  const options = dialog.getByRole("option");
+  const n = await options.count();
+  expect(n).toBeGreaterThan(5);
+  for (let i = 1; i < n; i++) {
+    await page.keyboard.press("ArrowDown");
+    await expect(options.nth(i)).toHaveAttribute("aria-selected", "true");
+    await expect(options.nth(i)).toBeInViewport({ratio: 1});
+  }
+  await expect(input).toBeFocused();
+  await expect(input).toBeInViewport({ratio: 1});
+
+  await page.setViewportSize({width: 320, height: 667});
+  await expect.poll(() => input.evaluate(field => field.clientWidth)).toBeGreaterThan(150);
+  const clipped = await dialog.locator("strong, small").evaluateAll(labels => labels
+    .filter(label => label.scrollHeight > label.clientHeight + 1 || label.scrollWidth > label.clientWidth + 1)
+    .map(label => label.textContent));
+  expect(clipped).toEqual([]);
+  await page.setViewportSize({width: 1024, height: 470});
+
+  let release!: () => void;
+  const response = new Promise<void>(resolve => {release = resolve;});
+  await page.route("**/api/search/", async route => {
+    await response;
+    await route.fulfill({json: {query: "Plan", groups: [{id: "transactions", label: "Movimientos", items: [
+      {id: "transaction:1", title: "Plan del viaje", detail: "Hoy", href: "/?tab=transactions&q=Plan"},
+    ]}]}});
+  });
+  await input.fill("Plan");
+  await page.keyboard.press("ArrowDown");
+  const create = dialog.getByRole("option", {name: /Añadir al plan/});
+  await expect(create).toHaveAttribute("aria-selected", "true");
+  release();
+  await expect(dialog.getByRole("option", {name: /Plan del viaje/})).toBeVisible();
+  await expect(create).toBeInViewport({ratio: 1});
+  await expect(create).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("group", {name: "¿Qué quieres añadir?"})).toBeVisible();
+});
+
 test("Ctrl+K abre Añadir al plan en la primera visita desde Resumen", async ({page}) => {
   await openApp(page, "/?tab=dashboard");
   await page.keyboard.press("Control+k");

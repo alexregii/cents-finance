@@ -70,18 +70,19 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{query: string; groups: CommandSearchGroup[]; error?: string} | null>(null);
   const [recentIds, setRecentIds] = useState(readRecentCommandIds);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
   const term = query.trim();
   const debounced = useDebouncedValue(open ? term : "", 200);
   const remoteQuery = open && debounced === term && term.length >= 2 ? term : "";
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const skipFocusReturnRef = useRef(false);
   const categoryQueriesByEntryRef = useRef(new Map<string, string>());
   const listboxId = useId();
   const showSearch = useEffectEvent((text?: string) => {
     if (text !== undefined) setQuery(text);
-    setActiveIndex(0);
+    setActiveKey(null);
     onOpen();
   });
   const closeSearch = useEffectEvent((navigating = false) => {
@@ -120,7 +121,10 @@ export function CommandPalette({
   }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setActiveKey(null);
+      return;
+    }
     const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     inputRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
@@ -140,7 +144,7 @@ export function CommandPalette({
         skipFocusReturnRef.current = false;
         return;
       }
-      returnFocus?.focus();
+      returnFocus?.focus({preventScroll: true});
     };
   }, [open]);
 
@@ -152,7 +156,6 @@ export function CommandPalette({
     commandSearchApi.search(remoteQuery, signal).then((payload) => {
       if (signal.aborted) return;
       setResult({query: remoteQuery, groups: payload.groups});
-      setActiveIndex(0);
     }).catch(() => {
       if (!signal.aborted) setResult({query: remoteQuery, groups: [], error: t("common.searchError")});
     });
@@ -225,8 +228,16 @@ export function CommandPalette({
     if (recent.length) groups.push({label: tr("palette.recent"), items: recent});
     groups.push({label: tr("palette.frequent"), items: frequent});
   }
-  const items = groups.flatMap((group) => group.items);
+  // Remote results arrive after local commands. Keep the chosen command,
+  // including which copy was chosen when it is also in Recent.
+  const items = groups.flatMap(group => group.items.map(item => ({...item, key: group.label + ":" + item.id})));
+  const activeIndex = Math.max(0, items.findIndex(item => item.key === activeKey));
   const optionId = (index: number) => `${listboxId}-${index}`;
+  const select = (index: number, reveal = false) => {
+    if (!items[index]) return;
+    setActiveKey(items[index].key);
+    if (reveal) document.getElementById(optionId(index))?.scrollIntoView?.({block: "nearest", behavior: "instant"});
+  };
   let optionIndex = 0;
 
   const run = (item: PaletteItem) => {
@@ -257,27 +268,39 @@ export function CommandPalette({
           <input
             ref={inputRef}
             type="search"
+            aria-label={tr("nav.searchAllApp")}
+            aria-autocomplete="list"
             value={query}
             placeholder={tr("palette.placeholder")}
             aria-controls={listboxId}
             aria-activedescendant={items[activeIndex] ? optionId(activeIndex) : undefined}
             onChange={(event) => {
               setQuery(event.target.value);
-              setActiveIndex(0);
+              setActiveKey(null);
+              if (listRef.current) listRef.current.scrollTop = 0;
             }}
             onKeyDown={(event) => {
               if (isComposing(event.nativeEvent)) return;
-              if (event.key === "ArrowDown") { event.preventDefault(); setActiveIndex((value) => Math.min(value + 1, Math.max(items.length - 1, 0))); }
-              if (event.key === "ArrowUp") { event.preventDefault(); setActiveIndex((value) => Math.max(value - 1, 0)); }
+              if (event.key === "ArrowDown") { event.preventDefault(); select(Math.min(activeIndex + 1, items.length - 1), true); }
+              if (event.key === "ArrowUp") { event.preventDefault(); select(Math.max(activeIndex - 1, 0), true); }
               if (event.key === "Enter" && items[activeIndex]) { event.preventDefault(); run(items[activeIndex]); }
             }}
           />
-          <kbd>{commandShortcut()}</kbd>
+          <kbd aria-hidden="true">{commandShortcut()}</kbd>
         </label>
-        <div id={listboxId} className="command-palette-results" role="listbox" aria-label={tr("palette.resultsLabel")}>
+        <div id={listboxId} ref={listRef} className="command-palette-results" role="listbox" tabIndex={-1}
+          aria-label={tr("palette.resultsLabel")}>
           {groups.map((group) => <section key={group.label} className="command-palette-group"><h2>{group.label}</h2>{group.items.map((item) => {
             const index = optionIndex++;
-            return <button id={optionId(index)} key={item.id} className={index === activeIndex ? "active" : ""} role="option" aria-selected={index === activeIndex} type="button" onMouseMove={() => setActiveIndex(index)} onClick={() => run(item)}><span><strong>{item.title}</strong><small>{item.detail}</small></span><CornerDownLeft aria-hidden="true" /></button>;
+            return <button id={optionId(index)} key={item.id} className={index === activeIndex ? "active" : ""}
+              role="option" aria-selected={index === activeIndex} type="button"
+              onFocus={event => select(index, event.currentTarget.matches(":focus-visible"))}
+              onMouseMove={event => {
+                if (document.activeElement === inputRef.current && (event.movementX || event.movementY)) select(index);
+              }}
+              onClick={() => run(item)}>
+              <span><strong>{item.title}</strong><small>{item.detail}</small></span><CornerDownLeft aria-hidden="true" />
+            </button>;
           })}</section>)}
           {!items.length && !visible?.error ? <p className="command-palette-empty">{tr("common.noResults")}</p> : null}
           {visible?.error ? <p className="command-palette-empty" role="alert">{visible?.error}</p> : null}
