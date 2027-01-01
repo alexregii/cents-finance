@@ -490,6 +490,13 @@
 }
 .settings-offline-result[role="alert"] > svg { color: var(--warning); }
 .settings-view .recovery-status[data-attention="true"] { border-radius: var(--ui-radius-control); border-bottom: 0; }
+@media (height < 30rem) {
+  .settings-detail-content .recovery-panel .ui-button {
+    padding-block: .25rem;
+    scroll-margin-block: calc(4px - .5rem);
+  }
+  .recovery-status strong { scroll-margin-block: -.5rem; }
+}
 @container settings (min-width: 58rem) {
   .rule-catalog .rule-catalog-item { grid-template-columns: minmax(0,1fr) auto; align-items: center; }
   .rule-catalog-item > .inline-actions .ui-button { width: auto; flex: none; padding-inline: .875rem; }

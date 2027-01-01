@@ -1895,6 +1895,29 @@ for (const {viewport, input, reducedMotion} of focusMotionPairwiseStates(viewpor
   });
 }
 
+addClosureStep("recovery-shared", "El resultado de la consulta mantiene visible la exportación elegida", async (page) => {
+  await page.setViewportSize({width: 568, height: 320});
+  const fixture = await installRecoveryStatusRetryFixture(page);
+  await openApp(page, "/?tab=settings&settings_section=data");
+  await fixture.failureReached;
+  await page.evaluate(() => document.documentElement.style.fontSize = "32px");
+  fixture.releaseFailure();
+  const panel = page.locator(".recovery-panel");
+  await panel.getByRole("button", {name: "Reintentar consulta"}).press("Enter");
+  await fixture.successReached;
+  const excel = panel.getByRole("link", {name: "Excel", exact: true});
+  await excel.focus();
+  fixture.releaseSuccess();
+  await expect(panel.getByRole("status")).toContainText("Todavía no hay una copia programada");
+  await expect(excel).toBeFocused();
+  await expect.poll(() => excel.evaluate(link => {
+    const rect = link.getBoundingClientRect();
+    return rect.top >= document.querySelector(".app-header")!.getBoundingClientRect().bottom &&
+      rect.bottom <= document.querySelector(".bottom-nav")!.getBoundingClientRect().top;
+  })).toBe(true);
+  expect(fixture.requests).toBe(2);
+});
+
 for (const viewport of viewports) {
   for (const input of ["teclado", "puntero"] as const) {
     addClosureStep("recovery-shared", `Reintentar consulta de copias conserva foco ${viewport.slug} ${input}`, async (page) => {
@@ -1912,6 +1935,7 @@ for (const viewport of viewports) {
         fixture.releaseFailure();
 
         await expect(panel.getByRole("alert")).toContainText("No se pudo consultar el estado de las copias.");
+        await expect(panel.getByText("No se pudo consultar el estado de las copias.", {exact: true})).toHaveCount(1);
         const retry = panel.getByRole("button", {name: /Reintentar consulta|Consultando copias/});
         await expect(retry).toBeVisible();
         await expect(page.locator(".view-stack > .message.error")).toHaveCount(0);
@@ -1922,6 +1946,9 @@ for (const viewport of viewports) {
         else await retry.click();
         await fixture.successReached;
         await expect(retry).toHaveAttribute("aria-busy", "true");
+        await expect(recoveryStatus).toHaveAttribute("aria-busy", "true");
+        await expect(panel.getByRole("alert")).toHaveCount(0);
+        await expect(panel.getByText("No se pudo consultar el estado de las copias.")).toHaveCount(0);
         await expect(retry).toHaveAttribute("aria-disabled", "true");
         expect(await retry.evaluate((button: HTMLButtonElement) => button.disabled)).toBe(false);
         await expect(retry).toBeFocused();

@@ -100,7 +100,9 @@ describe("RecoveryPanel", () => {
     render(<RecoveryPanel />);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("No se pudo consultar el estado de las copias.");
-    expect(document.querySelector(".recovery-status")).toHaveTextContent("No se pudo consultar el estado de las copias.");
+    expect(alert).toHaveClass("recovery-status");
+    expect(alert).toHaveTextContent("Comprueba la conexión y vuelve a intentarlo.");
+    expect(screen.getAllByText("No se pudo consultar el estado de las copias.")).toHaveLength(1);
     expect(screen.queryByText("Todavía no hay una copia programada")).not.toBeInTheDocument();
     let resolveRetry!: (payload: RecoveryPayload) => void;
     apiMock.recovery.mockImplementationOnce(() => new Promise((resolve) => {resolveRetry = resolve;}));
@@ -108,6 +110,10 @@ describe("RecoveryPanel", () => {
     retry.focus();
     fireEvent.click(retry);
     const pending = await screen.findByRole("button", {name: "Consultando copias…"});
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("No se pudo consultar el estado de las copias.")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getAllByText("Consultando copias…")).toHaveLength(1);
     expect(pending).toHaveAttribute("aria-busy", "true");
     expect(pending).toHaveAttribute("aria-disabled", "true");
     expect(pending).not.toBeDisabled();
