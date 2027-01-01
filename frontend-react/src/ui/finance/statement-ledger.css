@@ -247,6 +247,29 @@
   }
 }
 
+@container ledger (width < 15rem) {
+  .ui-statement-ledger__day {
+    --row-inset: 12px;
+    --illustration-size: min(2rem, 42px);
+  }
+
+  .ui-statement-ledger__summary {
+    grid-template-columns: var(--illustration-size) minmax(0, 1fr);
+    gap: 2px 8px;
+    min-height: max(44px, 3rem);
+    padding-block: 0.375rem;
+    line-height: 1.25;
+  }
+
+  .ui-statement-ledger__row + .ui-statement-ledger__row::before {
+    inset-inline-start: calc(var(--row-inset) + var(--illustration-size) + 8px);
+  }
+
+  .ui-statement-ledger__amount {
+    grid-column: 1 / -1;
+  }
+}
+
 @container ledger (min-width: 42rem) {
   /* Let the widest visible amount size one column across all dates. Keep
      the end inset outside the flexible tracks so short amounts stay put. */

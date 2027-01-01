@@ -817,6 +817,34 @@ test("Movimientos mantiene el signo y la moneda con la cifra y alinea las column
   await expect.poll(geometry).toEqual(before);
 });
 
+test("Movimientos mantiene legibles el concepto y el importe con letra doble al seleccionar", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page, "/?tab=transactions");
+  const rows = ledgerRows(page);
+  await expect(rows.nth(1)).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  const readable = () => rows.locator(".ui-statement-ledger__summary").evaluateAll(items => items.every(item => {
+    const label = item.querySelector(".ui-statement-ledger__concept")!.getBoundingClientRect();
+    const amount = item.querySelector(".ui-money-amount")!;
+    const ink = document.createRange();
+    ink.selectNodeContents(amount);
+    const lines = new Set([...ink.getClientRects()].map(rect => Math.round(rect.top)));
+    return lines.size === 1 && label.width >= item.clientWidth / 2 && amount.getBoundingClientRect().top >= label.bottom;
+  }));
+  await expect.poll(readable).toBe(true);
+  await selectRows(page);
+  const last = rows.last().getByRole("checkbox");
+  await last.press("Space");
+  await expect(last).toBeChecked();
+  await expect.poll(readable).toBe(true);
+  await page.getByRole("button", {name: "Cancelar selección"}).press("Enter");
+  await expect(last).toBeHidden();
+  await expect.poll(readable).toBe(true);
+});
+
 test("Movimientos consume el arquetipo estable sin Panel y conserva su geometría @chromium-only", {tag: "@app-critical"}, async ({page}) => {
   for (const width of [320, 393, 1280]) {
     await page.setViewportSize({width, height: 900});
