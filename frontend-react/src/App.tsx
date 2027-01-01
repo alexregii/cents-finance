@@ -114,7 +114,7 @@ function AuthenticatedApp({onLogout, demoMode}: {onLogout: () => Promise<void>; 
   };
 
   return (
-    <div ref={inputModalityRef} data-theme={appPreferences.theme} className={`app-frame${railCollapsed ? " is-rail-collapsed" : ""}${privacyMode ? " is-privacy-mode" : ""}`}>
+    <div ref={inputModalityRef} data-section={activeSection.id} data-theme={appPreferences.theme} className={`app-frame${railCollapsed ? " is-rail-collapsed" : ""}${privacyMode ? " is-privacy-mode" : ""}`}>
       <a className="skip-link" href="#main-content">{t("common.skipToContent")}</a>
       <DesktopRail
         offlineMessage={offline.message}

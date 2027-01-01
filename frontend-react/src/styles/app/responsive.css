@@ -76,7 +76,8 @@
 @media (min-width: 64rem) {
   .app-frame {
     --app-inset: clamp(1.5rem, 3vw, 3rem);
-    --ui-page-title-size: 1.72rem;
+    --ui-page-title-size: 1.625rem;
+    --app-width: calc(var(--section-width, 75rem) + 2 * var(--app-inset));
     /* At 52rem the ledger can keep the date beside the rows. Let the rail
        and the two gutters share the rest before growing the workspace. */
     --workspace-width: 52rem;
@@ -85,6 +86,12 @@
     grid-template-rows: auto 1fr;
     transition: grid-template-columns 210ms var(--ui-motion-ease);
   }
+
+  .app-frame:is([data-section="transactions"], [data-section="review"], [data-section="planning"], [data-section="accounts"]) {
+    --section-width: 88rem;
+  }
+
+  .app-frame[data-section="statistics"] { --section-width: 104rem; }
 
   .app-frame.is-rail-collapsed {
     grid-template-columns: 4.25rem minmax(0, 1fr);
@@ -146,7 +153,8 @@
     overflow: hidden auto;
     scroll-padding-block: .75rem;
     scrollbar-width: thin;
-    background: var(--app-page);
+    background: var(--ui-card-surface);
+    box-shadow: inset -1px 0 var(--rule);
     padding: 0.625rem 0.6875rem 0.9375rem;
   }
 
@@ -173,7 +181,7 @@
     min-height: 2.8125rem;
     padding: 0 0.75rem;
     border: 0;
-    border-radius: 0.8125rem;
+    border-radius: 0.625rem;
     background: transparent;
     color: var(--ink-2);
     font-size: 0.9125rem;
@@ -236,9 +244,8 @@
   }
 
   .rail-nav button.active {
-    background: var(--ui-card-surface);
+    background: var(--accent-surface);
     color: var(--accent-text);
-    box-shadow: var(--ui-card-shadow);
     font-weight: 685;
   }
 
@@ -251,9 +258,8 @@
     gap: 0.5rem;
     min-height: 2.75rem;
     margin: 1.1875rem 0 1.5rem;
-    border-radius: 0.875rem;
-    background: var(--accent-surface);
-    color: var(--accent-text);
+    background: var(--accent);
+    color: var(--accent-ink);
     font-size: 0.8625rem;
     font-weight: 645;
     white-space: normal;
@@ -324,9 +330,9 @@
     background: var(--ui-faint);
   }
 
-  .desktop-rail .rail-new-movement:not(.active):hover {
+  .desktop-rail .rail-new-movement:enabled:not(.active, [aria-disabled="true"]):hover {
     color: var(--accent-ink);
-    background: var(--accent);
+    background: var(--accent-strong);
   }
 
   .is-rail-collapsed .desktop-rail {
