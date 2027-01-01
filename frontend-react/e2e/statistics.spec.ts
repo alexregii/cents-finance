@@ -455,6 +455,32 @@ addStatisticsStep("shared", "el periodo visible abre los controles y permite vol
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
+addStatisticsStep("shared", "las fechas del informe conservan día, mes y año juntos con letra doble", async (page) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page, seededStatistics);
+  await waitForStatistics(page);
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  const toolbar = page.locator(".stats-scope-toolbar");
+  const period = toolbar.locator("strong");
+  await expect(period).toHaveText("01/12/2025 – 30/11/2026");
+  expect(await period.evaluate(label => {
+    const text = label.firstChild!;
+    const range = document.createRange();
+    return [...label.textContent!.matchAll(/\d{2}\/\d{2}\/\d{4}/g)].every(match => {
+      range.setStart(text, match.index);
+      range.setEnd(text, match.index + match[0].length);
+      return range.getClientRects().length === 1;
+    });
+  })).toBe(true);
+  const change = toolbar.getByRole("button", {name: "Cambiar informe"});
+  await change.evaluate(button => button.scrollIntoView({block: "center", behavior: "instant"}));
+  await expect(change).toBeInViewport({ratio: 1});
+  expect(await toolbar.evaluate(bar => bar.scrollWidth - bar.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 addStatisticsStep("webkit", "el editor de filtros conserva foco y scroll con movimiento reducido", async (page) => {
   await page.setViewportSize({width: 390, height: 844});
   await page.emulateMedia({reducedMotion: "reduce"});

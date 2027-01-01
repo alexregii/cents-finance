@@ -313,6 +313,7 @@
 }
 
 .stats-scope-toolbar {
+  flex-wrap: wrap;
   overflow-anchor: none;
   padding-block-start: var(--space-md);
   border-block-start: 1px solid var(--ui-soft-line, var(--rule));
@@ -323,11 +324,13 @@
 .stats-scope-toolbar > div {
   justify-content: flex-start;
   flex-wrap: wrap;
-  flex: 1 1 auto;
+  flex: 1 1 9rem;
   gap: var(--space-xs);
   color: var(--ink-2);
   font-size: 0.8125rem;
 }
+
+.stats-scope-meta .status-chip { max-width: 100%; }
 
 .stats-scope-toolbar strong {
   color: var(--ink);
