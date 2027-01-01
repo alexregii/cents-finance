@@ -115,6 +115,11 @@
 
 .transactions-page .ui-statement-ledger + .ui-ledger-state--error h3 { color: var(--danger); }
 
+.transactions-page .ui-statement-ledger + .ui-ledger-state--error[data-compact]:not([data-measuring]) {
+  bottom: calc(var(--bottom-nav-height, 0px) + 8px + var(--app-status-gap, 0px));
+  padding: 8px;
+}
+
 .transactions-page .ui-selection-toolbar {
   position: static;
   background: transparent;

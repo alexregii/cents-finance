@@ -63,7 +63,7 @@ export function TransactionsView({
   });
   const retry = useRetryFocus(() => void loadPage(undefined, "reload"), {
     active: isActive, loading: updating, pendingTarget: resultsRegion,
-    target: loadError ? ".transactions-page .ui-ledger-state--error button" : resultsRegion,
+    target: loadError ? ".transactions-page .ui-ledger-state__retry" : resultsRegion,
   });
   const loadVisiblePage = useEffectEvent(() => {
     if (isActive || !payload) void loadPage();

@@ -574,6 +574,54 @@ test("Movimientos conserva el listado y el foco al reintentar una búsqueda inte
   expect(attempts).toBe(3);
 }));
 
+test("Movimientos deja leer el error entero y reintentar con texto al 200 %", appStep(scenarioTimeout, async (page) => {
+  const query = "Compra con adjuntos E2E";
+  const message = "Consulta interrumpida. Referencia ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890.";
+  let attempts = 0;
+  await page.route("**/api/transactions/**", route => {
+    if (new URL(route.request().url()).searchParams.get("q") !== query) return route.continue();
+    if (++attempts < 3) return route.fulfill({status: 503, json: {error: message}});
+    return route.continue();
+  });
+  await page.setViewportSize({width: 320, height: 568});
+  await openApp(page, "/?tab=transactions&q=E2E");
+  await expect(ledgerRows(page).first()).toBeVisible();
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  await page.getByRole("searchbox", {name: "Búsqueda"}).fill(query);
+  const alert = page.getByRole("alert");
+  const more = alert.getByRole("button", {name: "Ver error"});
+  const retry = alert.getByRole("button", {name: "Reintentar"});
+  await expect(alert).toHaveAccessibleName("No se pudieron cargar los movimientos");
+  await expect(alert).toHaveAccessibleDescription(message + " Se muestran los resultados anteriores.");
+  for (const viewport of [{width: 320, height: 568}, {width: 568, height: 320}]) {
+    await page.setViewportSize(viewport);
+    for (const button of [more, retry]) {
+      await expect.poll(() => button.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      })).toBe(true);
+    }
+    await more.press("Enter");
+    const sheet = page.getByRole("dialog", {name: "No se pudieron cargar los movimientos"});
+    await expect(sheet).toContainText(message);
+    expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(more).toBeFocused();
+  }
+  expect(attempts).toBe(1);
+  await page.setViewportSize({width: 320, height: 568});
+  await expect(retry).toBeInViewport();
+  const anchor = await page.evaluate(() => scrollY);
+  await retry.press("Enter");
+  await expect.poll(() => attempts).toBe(2);
+  await expect(retry).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBeCloseTo(anchor, 0);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("[data-transaction-count]")).toHaveText("1 resultado en el registro");
+  await expect(alert).toHaveCount(0);
+  expect(attempts).toBe(3);
+}));
+
 for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "desktop", width: 1280, height: 480}]) {
 addTransactionStep("webkit", `Movimientos conserva la fila y el ancla si falla una nueva búsqueda en ${viewport.label}`, async (page) => {
   await page.setViewportSize({width: viewport.width, height: viewport.height});
