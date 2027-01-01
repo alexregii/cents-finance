@@ -217,6 +217,27 @@ it.each([
   expect(summary.getByText(label).nextElementSibling).toHaveTextContent(amount + " €");
 });
 
+it("fits wide calendar totals without disclosing their length in private mode", () => {
+  const view = (annual_cost: number) => <PlanningCalendar calendar={activityMonth()} filter="subscriptions"
+    subscriptions={[{...subscriptions[0], annual_cost}]} />;
+  const {rerender} = render(view(12_345_678.90));
+  fireEvent.click(screen.getByRole("button", {name: /Pendiente de pago/}));
+  const total = within(screen.getByRole("dialog")).getByText("Coste anual").nextElementSibling!;
+  expect(total).toHaveAttribute("data-amount-width", "medium");
+  rerender(view(1_234_567_890_123.45));
+  expect(total).toHaveAttribute("data-amount-width", "long");
+  expect(total).toHaveTextContent("1.234.567.890.123,45 €");
+  try {
+    setPrivacyMode(true);
+    rerender(view(1_234_567_890_123.45));
+    expect(total).not.toHaveAttribute("data-amount-width");
+    expect(total).toHaveTextContent("•••• €");
+    const masked = total.outerHTML;
+    rerender(view(1));
+    expect(total.outerHTML).toBe(masked);
+  } finally {setPrivacyMode(false);}
+});
+
 it("filters the day, shows the prior price and overdue breakdown, and masks all amounts", () => {
   const view = <PlanningCalendar calendar={activityMonth()} subscriptions={subscriptions} filter="subscriptions" />;
   const {container, rerender} = render(view);

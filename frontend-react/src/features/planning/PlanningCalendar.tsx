@@ -2,7 +2,7 @@ import {useMemo, useRef, useState, type KeyboardEvent, type ReactNode} from "rea
 import {ArrowLeft, Check, ChevronLeft, ChevronRight, CircleAlert, X} from "lucide-react";
 import {currency, formatMonth} from "../../format";
 import {CalendarDetail} from "./CalendarDetail";
-import {CalendarAgenda, formatCalendarPayment, PaymentIcon} from "./CalendarPayments";
+import {CalendarAgenda, CalendarTotal, formatCalendarPayment, PaymentIcon} from "./CalendarPayments";
 import type {CalendarSubscription, PlanningCalendarItem, PlanningCalendarPayload, PlanningPayload} from "../../shared/model/planning";
 import {joinClasses} from "../../ui/controls/joinClasses";
 import {IconButton, TextButton, TextLink} from "../../ui/controls/Button";
@@ -181,9 +181,9 @@ export function PlanningCalendar({
       code={code} actions={actions} onEdit={onEdit} onClose={close} />}
     {sheet === "month" && <ActionSheet title={t("planning.cal.monthSummary", {month: monthLabel})} onClose={close}>
       <dl className="planning-calendar-totals">
-        <div><dt>{t("planning.cal.paid")}</dt><dd className="money">{money(paid)}</dd></div>
-        <div><dt>{t("planning.cal.pending")}</dt><dd className="money">{money(due)}</dd></div>
-        {tracked && <div><dt>{t(annualCostLabel(subscriptions))}</dt><dd className="money">{money(annual)}</dd></div>}
+        <div><dt>{t("planning.cal.paid")}</dt><CalendarTotal value={money(paid)} /></div>
+        <div><dt>{t("planning.cal.pending")}</dt><CalendarTotal value={money(due)} /></div>
+        {tracked && <div><dt>{t(annualCostLabel(subscriptions))}</dt><CalendarTotal value={money(annual)} /></div>}
       </dl>
       {items(agenda, t(paidOnly ? "planning.cal.paid" : "planning.cal.pending"), true)}
       {tracked && <p className="planning-period-note">{t("planning.cal.patterns")}</p>}

@@ -2237,6 +2237,28 @@ for (const [locale, text] of [["es", es], ["en", en], ["fr", fr], ["de", de]] as
   }));
 }
 
+test("Plan conserva los céntimos y la moneda junto al coste anual largo", appStep(scenarioTimeout, async page => {
+  await preparePlanningPage(page);
+  await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {
+    ...planningFixture, calendar_subscriptions: [
+      {rule_ids: [], transaction_ids: [], changed_id: null, previous_median: 6.99, annual_cost: 1_234_567_890_123.45, annual_cost_confirmed: true},
+    ],
+  }}));
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page, "/?tab=planning&plan_month=2026-09#planning-subscriptions");
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  await page.locator("#planning-subscriptions .planning-calendar-summary button").press("Enter");
+  const total = page.getByRole("dialog").locator(".planning-calendar-totals dd").last();
+  await expect(total).toHaveText("1.234.567.890.123,45 €");
+  await expect.poll(() => total.evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const bounds = element.closest("dl")!.getBoundingClientRect();
+    const text = range.getBoundingClientRect();
+    return range.getClientRects().length === 1 && text.left >= bounds.left - 1 && text.right <= bounds.right + 1;
+  })).toBe(true);
+}));
+
 test("El resumen sin suscripciones cabe con texto al doble y permite volver a las sugerencias", appStep(scenarioTimeout, async page => {
   await preparePlanningPage(page);
   await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {...planningFixture, calendar_subscriptions: []}}));

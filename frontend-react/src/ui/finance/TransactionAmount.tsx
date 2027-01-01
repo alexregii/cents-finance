@@ -1,6 +1,7 @@
 import {createContext, useContext} from "react";
 import {areAmountsPrivate, compactEuroNumberFormat, displayCompactEuro, displayEuro, euroNumberFormat, euroSuffix, maskedEuro} from "../../format";
 import {uiText, useUiLocale} from "../foundations/locale";
+import {amountWidth} from "./amountWidth";
 import {AnimatedNumber} from "./AnimatedNumber";
 
 export type MoneyTone = "income" | "expense" | "neutral" | "inherit";
@@ -37,9 +38,7 @@ export function TransactionAmount(props: TransactionAmountProps) {
   const format = compact ? compactEuroNumberFormat : euroNumberFormat;
   const decimalSeparator = locale === "en" ? "." : ",";
   const split = props.separateDecimals && !compact ? displayValue.lastIndexOf(decimalSeparator) : -1;
-  // Measure the visible label, including localized separators, sign and currency.
-  const length = props.fitToRow ? displayValue.length : 0;
-  const width = length >= 18 ? "long" : length >= 13 ? "medium" : undefined;
+  const width = props.fitToRow ? amountWidth(displayValue) : undefined;
   return <span className={className} data-amount-width={width} role={animated ? "img" : undefined} aria-label={`${amountLabel}: ${displayValue}`}>
     {animated ? <AnimatedNumber
       label={displayValue}

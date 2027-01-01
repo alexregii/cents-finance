@@ -1,6 +1,7 @@
 import type {ReactNode} from "react";
 import {ArrowDownWideNarrow, CalendarDays} from "lucide-react";
 import {transactionIllustration} from "../../shared/adapters/transactionLedgerItem";
+import {amountWidth} from "../../ui/finance/amountWidth";
 import {MovementIllustration} from "../../ui/finance/MovementIllustration";
 import {currency} from "../../format";
 import {t, useI18n} from "../../shared/i18n/catalog";
@@ -10,6 +11,10 @@ import {planningDate} from "./planningDates";
 
 export function PaymentIcon({item}: {item: PlanningCalendarItem}) {
   return <MovementIllustration kind={transactionIllustration(item)} />;
+}
+
+export function CalendarTotal({value}: {value: string}) {
+  return <dd className="money" data-amount-width={amountWidth(value)}>{value}</dd>;
 }
 
 export function formatCalendarPayment({kind, amount}: PlanningCalendarItem, code: string) {
