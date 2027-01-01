@@ -189,6 +189,17 @@ describe("dashboard architecture", () => {
     expect(apiMocks.dashboardOverview).toHaveBeenCalledOnce();
   });
 
+  it.each([[0, "0 metas de ahorro"], [1, "1 meta de ahorro"]] as const)("names %i savings goals separately from the monthly target", async (count, label) => {
+    apiMocks.dashboardOverview.mockResolvedValue({...overview, savings_objective_count: count});
+    const view = render(<DashboardView data={data} {...callbacks} />);
+    const plan = screen.getByRole("button", {name: /Plan de julio/});
+    expect(plan).toHaveTextContent("Metas de ahorro");
+    await waitFor(() => expect(plan).toHaveTextContent(label));
+    view.rerender(<DashboardView data={data} {...callbacks} privateAmounts />);
+    expect(plan).toHaveTextContent("Metas de ahorro");
+    expect(plan).not.toHaveTextContent(label);
+  });
+
   it("scrubs the server's closes without recomputing from recent movements or reloading on interaction", async () => {
     apiMocks.dashboardOverview.mockResolvedValue(overview);
     const view = render(<StrictMode><DashboardView data={data} {...callbacks} /></StrictMode>);
@@ -198,7 +209,7 @@ describe("dashboard architecture", () => {
     expect(screen.getByText(/Arrastra o usa/)).toHaveAttribute("aria-hidden", "true");
     expect(range).toHaveValue("2");
     expect(range).toHaveAttribute("aria-valuetext", expect.stringMatching(/^3 jul, 1000,00/));
-    expect(screen.getByRole("button", {name: /Plan de julio/})).toHaveTextContent("2 objetivos de ahorro");
+    expect(screen.getByRole("button", {name: /Plan de julio/})).toHaveTextContent("2 metas de ahorro");
     fireEvent.change(range, {target: {value: "1"}});
     expect(screen.getByRole("heading", {name: "Saldo del 2 jul"})).toBeInTheDocument();
     expect(range).toHaveAttribute("aria-valuetext", expect.stringMatching(/^2 jul, -90,08/));
@@ -803,7 +814,8 @@ describe("dashboard architecture", () => {
       activation: {...movementNeeded.activation, has_reviewed_movement: true, distinct_activity_months: 1, time_to_first_reviewed_movement_seconds: 18},
     } as BootstrapPayload;
     rerender(<DashboardView data={objectiveNeeded} {...callbacks} />);
-    fireEvent.click(screen.getByRole("button", {name: "Crear un objetivo de ahorro"}));
+    expect(screen.getByText("Define una meta de ahorro")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name: "Crear una meta de ahorro"}));
     expect(callbacks.onCreateObjective).toHaveBeenCalledOnce();
     expect(screen.getByText("2 de 3 pasos completados")).toBeInTheDocument();
 

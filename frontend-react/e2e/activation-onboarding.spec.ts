@@ -90,14 +90,15 @@ test("los recorridos de activación y preferencia Dashboard conservan foco y nav
       },
     },
     {
-      title: "el primer objetivo abre su formulario, y las instalaciones maduras no reciben guía",
+      title: "la primera meta abre su formulario, y las instalaciones maduras no reciben guía",
       run: async (page) => {
         const withMovement = {...empty, has_active_account: true, has_reviewed_movement: true, distinct_activity_months: 1, time_to_first_reviewed_movement_seconds: 12};
         await showActivationState(page, withMovement);
         await openApp(page, "/");
         const guide = page.locator(".dashboard-activation");
-        await expect(guide.getByRole("button", {name: "Crear un objetivo de ahorro"})).toBeVisible();
-        await guide.getByRole("button", {name: "Crear un objetivo de ahorro"}).click();
+        const create = guide.getByRole("button", {name: "Crear una meta de ahorro", exact: true});
+        await expect(create).toBeVisible();
+        await create.click();
 
         await expect(page).toHaveURL(/tab=planning#planning-objective-create$/);
         const editor = page.getByRole("dialog", {name: "Añadir meta"});
@@ -108,7 +109,7 @@ test("los recorridos de activación y preferencia Dashboard conservan foco y nav
         await expect(editor).toBeHidden();
         await page.goBack();
         await expect(page.locator(".dashboard-activation")).toBeVisible();
-        await page.locator(".dashboard-activation").getByRole("button", {name: "Crear un objetivo de ahorro"}).click();
+        await create.click();
         await expect(page).toHaveURL(/tab=planning#planning-objective-create$/);
         await expect(editor).toBeVisible();
         await expect(editor.getByLabel("Nombre de la meta")).toBeFocused();
