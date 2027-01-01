@@ -2218,6 +2218,31 @@ for (const [locale, text] of [["es", es], ["en", en], ["fr", fr], ["de", de]] as
   }));
 }
 
+test("El resumen sin suscripciones cabe con texto al doble y permite volver a las sugerencias", appStep(scenarioTimeout, async page => {
+  await preparePlanningPage(page);
+  await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {...planningFixture, calendar_subscriptions: []}}));
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page, "/?tab=planning&plan_month=2026-09#planning-subscriptions");
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  const calendar = page.locator("#planning-subscriptions");
+  const suggestions = calendar.getByRole("link", {name: "Suscripciones por revisar", exact: true});
+  await expect(suggestions).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  const summary = calendar.locator(".planning-calendar-summary button");
+  await summary.press("Enter");
+  const dialog = calendar.getByRole("dialog");
+  await expect(dialog.locator(".planning-calendar-totals dd")).toHaveCount(3);
+  await expect.poll(() => dialog.evaluate(element =>
+    [...element.querySelectorAll(".ui-sheet__close, .planning-calendar-totals dd")].every(control => {
+      const {left, right} = control.getBoundingClientRect();
+      return left >= 0 && right <= document.documentElement.clientWidth;
+    }))).toBe(true);
+  await dialog.locator(".ui-sheet__close").click();
+  await expect(summary).toBeFocused();
+  await suggestions.press("Enter");
+  await expect(page.locator("#planning-candidates-heading")).toBeFocused();
+}));
+
 test("Plan abre el día pulsado hasta el borde de la última cifra con el texto al doble", appStep(scenarioTimeout, async page => {
   await page.setViewportSize({width: 320, height: 640});
   await openApp(page, "/?tab=planning&plan_month=2026-12");

@@ -356,7 +356,9 @@
     text-align: end;
   }
   .planning-calendar-balance strong { display: block; }
-  .planning-calendar-agenda .ui-text-button, .planning-payment-actions .ui-button {
+  .planning-calendar-agenda .ui-text-button,
+  .planning-calendar-side > .planning-period-note .ui-text-button,
+  .planning-payment-actions .ui-button {
     min-width: 0;
     white-space: normal;
     overflow-wrap: anywhere;
