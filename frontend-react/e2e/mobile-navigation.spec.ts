@@ -173,6 +173,36 @@ test("la navegación móvil compartida conserva labels, temas y movimiento reduc
   await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page, testInfo));
 });
 
+test("al ampliar la letra, la cabecera conserva el título y cada acción tiene su propio espacio", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page);
+  const bell = page.locator("#dashboard-alert-summary");
+  await expect(bell).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  const title = page.locator("#app-section-title");
+  const fits = () => title.evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth);
+  await expect.poll(fits).toBe(true);
+  const brand = page.locator(".brand-button");
+  expect(await brand.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(rect.right - 1, rect.y + rect.height / 2));
+  })).toBe(true);
+  await brand.focus();
+  await page.keyboard.press("Tab");
+  await expect(bell).toBeFocused();
+  await page.locator(".bottom-nav").getByRole("button", {name: "Estadísticas"}).click();
+  const period = page.locator(".stats-period-shortcut");
+  await expect(period).toBeVisible();
+  await expect.poll(fits).toBe(true);
+  await period.press("Enter");
+  await expect(page.getByRole("dialog", {name: "Cambiar periodo y base"})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(period).toBeFocused();
+});
+
 test("al ampliar la letra, las cinco etiquetas y el contador caben sin tapar el final de la vista", async ({page}) => {
   await page.setViewportSize({width: 320, height: 640});
   await page.route("**/api/bootstrap/", async route => {

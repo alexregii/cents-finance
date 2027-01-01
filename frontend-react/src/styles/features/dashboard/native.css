@@ -101,6 +101,21 @@
     width: 0.95rem;
     height: 0.95rem;
   }
+
+  @container page-heading (width < 17rem) {
+    .ui-icon-button.dashboard-alerts-trigger { width: var(--control-height); }
+    .ui-icon-button.dashboard-alerts-trigger svg {
+      max-height: 24px;
+      margin-block-start: 18px;
+    }
+
+    .dashboard-alerts-badge {
+      min-width: 18px;
+      padding-inline: 3px;
+      font-size: min(.6875rem, 15px);
+      line-height: 18px;
+    }
+  }
 }
 .dashboard-cover-note .ui-text-button { margin: 0; padding: 0; text-decoration: underline; }
 .dashboard-activity-empty { padding: var(--space-lg) var(--dashboard-inset); margin: 0; color: var(--ink-2); }

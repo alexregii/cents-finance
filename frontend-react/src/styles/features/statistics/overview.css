@@ -300,6 +300,10 @@
   .stats-period-shortcut > span { white-space: normal; text-wrap: balance; }
 }
 
+@container page-heading (width < 17rem) {
+  .stats-period-shortcut.ui-text-button { font-size: min(.875rem, 21px); }
+}
+
 .stats-scope-toolbar,
 .stats-scope-toolbar > div {
   display: flex;

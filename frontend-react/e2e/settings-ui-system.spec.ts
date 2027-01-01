@@ -214,6 +214,7 @@ test("los cuatro idiomas de Ajustes caben y se pueden elegir con el texto al dob
     await expect(language).toBeFocused();
     await expect(language).toHaveAttribute("aria-pressed", "true");
     await expect(selector.locator('[aria-pressed="true"]')).toHaveCount(1);
+    await expect.poll(() => page.locator("#app-section-title").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
   await page.reload();
   await expect(selector.locator('[lang="de"]')).toHaveAttribute("aria-pressed", "true");

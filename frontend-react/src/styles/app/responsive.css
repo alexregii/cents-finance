@@ -14,6 +14,29 @@
   }
 }
 
+@media (width < 45rem) {
+  /* Let the title and the global actions take separate lines when needed. */
+  .app-header-line:has(.app-section-tools:empty, [data-header-additive]):not(:has(.app-section-action)) {
+    container: page-heading / inline-size;
+    flex-wrap: wrap;
+    align-content: center;
+  }
+
+  @container page-heading (width < 17rem) {
+    .app-header-context, .header-actions { --control-height: 44px; }
+    .app-header-context { gap: 6px; }
+    .header-actions { margin-inline: auto -6px; }
+    .brand-button { margin-left: -6px; }
+    .brand-icon { width: 36px; height: 36px; border-radius: 10px; }
+    .app-header .ui-icon-button svg { max-width: 28px; max-height: 28px; }
+    .app-header .app-movement-trigger svg {
+      max-width: 36px;
+      max-height: 36px;
+      padding: 5px;
+    }
+  }
+}
+
 @media (min-width: 45rem) {
   :root:has(.app-frame) {
     --app-header-height: calc(env(safe-area-inset-top) + 4rem);
