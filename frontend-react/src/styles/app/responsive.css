@@ -54,8 +54,11 @@
   .app-frame {
     --app-inset: clamp(1.5rem, 3vw, 3rem);
     --ui-page-title-size: 1.72rem;
+    /* At 52rem the ledger can keep the date beside the rows. Let the rail
+       and the two gutters share the rest before growing the workspace. */
+    --workspace-width: 52rem;
     display: grid;
-    grid-template-columns: 13rem minmax(0, 1fr);
+    grid-template-columns: clamp(9rem, 100% - var(--workspace-width) - 2.5rem, 13rem) minmax(0, 1fr);
     grid-template-rows: auto 1fr;
     transition: grid-template-columns 210ms var(--ui-motion-ease);
   }
@@ -63,6 +66,12 @@
   .app-frame.is-rail-collapsed {
     grid-template-columns: 4.25rem minmax(0, 1fr);
   }
+
+  .app-frame:not(.is-rail-collapsed) :is(.app-header-line, .app-shell) {
+    padding-inline: clamp(.875rem, (100% - var(--workspace-width)) / 2, var(--app-inset));
+  }
+
+  .app-frame:not(.is-rail-collapsed) .desktop-rail { container: rail / inline-size; }
 
   .app-header, .app-shell {
     grid-column: 2;
@@ -222,7 +231,10 @@
     color: var(--accent-text);
     font-size: 0.8625rem;
     font-weight: 645;
+    white-space: normal;
   }
+
+  .rail-new-movement .nav-label { text-wrap: balance; }
 
   .rail-nav > button:last-child {
     margin-top: auto;
@@ -303,6 +315,36 @@
     font-weight: 555;
     line-height: 1.35;
     text-wrap: pretty;
+  }
+}
+
+@container rail (width < 11.5rem) {
+  .desktop-rail :is(.rail-nav button, .rail-actions button, .rail-offline-indicator) {
+    gap: .375rem;
+    padding: .375rem;
+    font-size: .875rem;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .rail-head { gap: 0; }
+  .desktop-rail .rail-brand { gap: .25rem; font-size: .95rem; }
+  .rail-brand img { width: 1.5rem; height: 1.5rem; }
+  .rail-nav .nav-count {
+    flex: none;
+    min-width: 1.125rem;
+    padding-inline: .18rem;
+    font-size: .7rem;
+    white-space: nowrap;
+  }
+}
+
+@container rail (width < 8.25rem) {
+  .rail-nav, .rail-actions { margin-inline: -.25rem; }
+  .desktop-rail :is(.rail-nav button, .rail-actions button, .rail-offline-indicator) {
+    padding-inline: .25rem;
+    gap: .3125rem;
   }
 }
 

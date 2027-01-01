@@ -211,8 +211,41 @@ test("el menú permanece en su sitio y las ayudas del lateral se pueden descarta
   await logout.scrollIntoViewIfNeeded();
   await expect(logout).toBeInViewport({ratio: 1});
   await toggle.click();
-  await expect(rail).toHaveCSS("width", "208px");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(review.locator(".nav-label")).toBeVisible();
+  await expect(rail).toHaveCSS("width", "152px");
   await expect(toggle).toBeFocused();
+});
+
+test("al aparecer el lateral se conservan los nombres, la fecha y las columnas del registro", async ({page}) => {
+  await page.setViewportSize({width: 1023, height: 768});
+  await openApp(page, "/?tab=transactions");
+  const rail = page.locator(".desktop-rail");
+  const ledger = page.locator(".transactions-page .ui-statement-ledger");
+  const day = ledger.locator(".ui-statement-ledger__day").first();
+  await expect(day).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1023, 1024, 1093, 1106, 1280]) {
+    await page.setViewportSize({width, height: 768});
+    if (width === 1023) await expect(rail).toBeHidden();
+    else {
+      await expect(rail.locator(".rail-nav-group .nav-label:visible")).toHaveCount(6);
+      await expect(rail.getByRole("button", {name: "Movimientos", exact: true})).toHaveAttribute("aria-current", "page");
+      await expect(rail.locator(".rail-actions").getByRole("button", {name: "Cerrar sesión"})).toBeInViewport();
+    }
+    await expect.poll(() => day.evaluate(group => group.querySelector("h2")!.getBoundingClientRect().right
+      <= group.querySelector("ol")!.getBoundingClientRect().left)).toBe(true);
+    const axes = await ledger.locator(".ui-statement-ledger__summary").evaluateAll(rows => rows.map(row =>
+      ["category", "account", "amount"].map(column => {
+        const box = row.querySelector(`.ui-statement-ledger__${column}`)!.getBoundingClientRect();
+        return column === "amount" ? box.right : box.left;
+      })));
+    expect(axes.length).toBeGreaterThan(1);
+    expect(new Set(axes.map(axis => axis.join(","))).size).toBe(1);
+    expect(axes[0][0]).toBeGreaterThan(0);
+    expect(axes[0][0]).toBeLessThan(axes[0][1]);
+    expect(axes[0][1]).toBeLessThan(axes[0][2]);
+  }
 });
 
 test("Añadir al plan muestra las opciones aunque se esté leyendo el calendario", async ({page}) => {
