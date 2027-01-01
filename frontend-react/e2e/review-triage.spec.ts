@@ -833,6 +833,15 @@ for (const width of [390, 1440]) {
     const csv = page.getByRole("dialog", {name: "Importar CSV"});
     const file = page.locator('#review-csv-upload input[type="file"]');
     await expect(file).toBeFocused();
+    const originalSize = await page.evaluate(() => document.documentElement.style.fontSize);
+    await page.setViewportSize({width: 320, height: 640});
+    await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+    await expect.poll(() => csv.evaluate(dialog =>
+      [dialog, ...dialog.querySelectorAll("form button")].every(item => item.scrollWidth <= item.clientWidth + 1)
+    )).toBe(true);
+    await page.evaluate(size => {document.documentElement.style.fontSize = size;}, originalSize);
+    await page.setViewportSize({width, height: width < 500 ? 844 : 900});
+    await expect(file).toBeFocused();
     await file.setInputFiles({name: testFileName, mimeType: "text/csv", buffer: Buffer.from(csvContent)});
     const upload = csv.getByRole("button", {name: "Subir CSV"});
     await upload.scrollIntoViewIfNeeded();

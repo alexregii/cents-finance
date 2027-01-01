@@ -219,7 +219,7 @@ export function CsvReviewHeader({queue, open, onClose, onReview, navigateToSetti
   const scan = proposal?.preview.inspection;
   const suggestion = scan?.suggested_header;
   const back = () => setPanel(null);
-  return <ActionSheet title={tr(panel === "columns" ? "review.eu.columns" : panel === "balance" ? "review.eu.check" : "nav.importCsv")}
+  return <ActionSheet className="review-csv-sheet" title={tr(panel === "columns" ? "review.eu.columns" : panel === "balance" ? "review.eu.check" : "nav.importCsv")}
     closeLabel={tr(panel ? "common.back" : "review.closeCsvUpload")} onClose={() => {
     if (panel) return back();
     if (isUploading()) return;
