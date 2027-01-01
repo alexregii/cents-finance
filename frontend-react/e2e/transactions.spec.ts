@@ -845,6 +845,33 @@ test("Movimientos mantiene legibles el concepto y el importe con letra doble al 
   await expect.poll(readable).toBe(true);
 });
 
+test("Movimientos conserva los céntimos y la moneda incluso con trece cifras y texto ampliado", async ({page}) => {
+  await page.route(url => url.pathname === "/api/transactions/", async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    for (const [index, amount] of [1_234_567_890_123.45, -1_921_345.67].entries()) {
+      Object.assign(payload.results[index], {amount: Math.abs(amount), signed_amount: amount});
+    }
+    await route.fulfill({response, json: payload});
+  });
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page, "/?tab=transactions");
+  const values = ledgerRows(page).locator(".ui-money-amount");
+  await expect(values.first()).toHaveText(/\+1\.234\.567\.890\.123,45\s*€/);
+  await expect(values.nth(1)).toHaveText(/-1\.921\.345,67\s*€/);
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  expect(await values.evaluateAll(items => items.slice(0, 2).every(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const rects = range.getClientRects();
+    const row = el.closest(".ui-statement-ledger__row")!.getBoundingClientRect();
+    return rects.length === 1 && rects[0].left >= row.left && rects[0].right <= row.right;
+  }))).toBe(true);
+});
+
 test("Movimientos consume el arquetipo estable sin Panel y conserva su geometría @chromium-only", {tag: "@app-critical"}, async ({page}) => {
   for (const width of [320, 393, 1280]) {
     await page.setViewportSize({width, height: 900});

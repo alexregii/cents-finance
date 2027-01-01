@@ -123,7 +123,7 @@ const StatementRow = memo(function StatementRow({item, privateAmounts, expanded,
     <span className="ui-statement-ledger__category">{item.category?.name || (item.kind === "transfer" ? uiText("transfer", locale) : uiText("uncategorized", locale))}</span>
     <span className="ui-statement-ledger__account">{item.account.name}</span>
     <span className="ui-statement-ledger__amount">
-      <TransactionAmount value={item.signedAmount} privateAmounts={privateAmounts} animated={false}
+      <TransactionAmount value={item.signedAmount} privateAmounts={privateAmounts} animated={false} fitToRow
         tone={item.kind === "income" && item.signedAmount > 0 ? "income" : "neutral"} showPlus />
     </span>
   </span>;

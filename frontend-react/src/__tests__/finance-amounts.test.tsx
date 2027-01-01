@@ -34,6 +34,24 @@ it("keeps explicit, scoped and global masks out of the animated amount, includin
   expect(container.textContent).toBe(displayEuro(value, false));
 });
 
+it("never exposes the width of an amount through a masked row", () => {
+  const row = (value: number, scoped = false, explicit = false) => <MoneyAmountPrivacy value={scoped}>
+    <TransactionAmount value={value} privateAmounts={explicit} animated={false} showPlus fitToRow />
+  </MoneyAmountPrivacy>;
+  const large = 1_234_567_890_123.45;
+  const {container, rerender} = render(row(large));
+  expect(container.firstChild).toHaveAttribute("data-amount-width", "long");
+  expect(container.textContent).toBe("+" + displayEuro(large, false));
+  for (const [scoped, explicit, global] of [[false, true, false], [true, false, false], [false, false, true]]) {
+    setPrivacyMode(global);
+    rerender(row(large, scoped, explicit));
+    const masked = container.innerHTML;
+    expect(container.firstChild).not.toHaveAttribute("data-amount-width");
+    rerender(row(-1, scoped, explicit));
+    expect(container.innerHTML).toBe(masked);
+  }
+});
+
 it("keeps the receipt private and guards confirmation, selection and dismissal during submission", () => {
   const row = {id: "row", description: "Compra de prueba", date: "2026-09-10", signedAmount: -42.5, included: true};
   const props = {

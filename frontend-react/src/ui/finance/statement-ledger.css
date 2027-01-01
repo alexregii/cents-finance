@@ -230,7 +230,16 @@
   }
 }
 
+/* Give the amount the full row before reducing its type in a narrow ledger. */
+@container ledger (width < 28rem) {
+  .ui-statement-ledger__amount:has([data-amount-width="long"]) { grid-column: 1 / -1; }
+  .ui-statement-ledger__amount [data-amount-width="long"] { font-size: min(1em, 6.9cqi); }
+}
+
 @container ledger (width < 21rem) {
+  .ui-statement-ledger__amount:has([data-amount-width="medium"]) { grid-column: 1 / -1; }
+  .ui-statement-ledger__amount [data-amount-width="medium"] { font-size: min(1em, 9cqi); }
+
   .ui-statement-ledger__day {
     --row-inset: 0.75rem;
     --illustration-size: 2rem;

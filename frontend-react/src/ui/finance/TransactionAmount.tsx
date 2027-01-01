@@ -15,6 +15,7 @@ type TransactionAmountProps = {
   compact?: boolean;
   showPlus?: boolean;
   separateDecimals?: boolean;
+  fitToRow?: boolean;
 };
 
 export function TransactionAmount(props: TransactionAmountProps) {
@@ -36,7 +37,10 @@ export function TransactionAmount(props: TransactionAmountProps) {
   const format = compact ? compactEuroNumberFormat : euroNumberFormat;
   const decimalSeparator = locale === "en" ? "." : ",";
   const split = props.separateDecimals && !compact ? displayValue.lastIndexOf(decimalSeparator) : -1;
-  return <span className={className} role={animated ? "img" : undefined} aria-label={`${amountLabel}: ${displayValue}`}>
+  // Measure the visible label, including localized separators, sign and currency.
+  const length = props.fitToRow ? displayValue.length : 0;
+  const width = length >= 18 ? "long" : length >= 13 ? "medium" : undefined;
+  return <span className={className} data-amount-width={width} role={animated ? "img" : undefined} aria-label={`${amountLabel}: ${displayValue}`}>
     {animated ? <AnimatedNumber
       label={displayValue}
       value={value}
