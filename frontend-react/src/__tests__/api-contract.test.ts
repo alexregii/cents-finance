@@ -75,6 +75,25 @@ describe("API client contract", () => {
     expect(JSON.parse(String(requestInit(fetchMock).body))).toEqual({rows});
   });
 
+  it("requests a fresh whole-file CSV count and sends only the eligible count on confirmation", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({batch: {id: 7, pending_count: 244}, safe_count: 234}))
+      .mockResolvedValueOnce(jsonResponse({ok: true, imported: 234, removed: []}));
+    vi.stubGlobal("fetch", fetchMock);
+    const {batch, safe_count} = await importsApi.previewSafeBatch(7, new AbortController().signal);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/imports/7/");
+    const preview = requestInit(fetchMock);
+    expect(preview.method ?? "GET").toBe("GET");
+    expect(preview.cache).toBe("no-store");
+    expect(new Headers(preview.headers).get("Prefer")).toBe('include="review"');
+
+    await importsApi.confirmImportBatch(batch.id, safe_count);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/imports/7/confirm/");
+    expect(requestInit(fetchMock, 1).method).toBe("POST");
+    expect(JSON.parse(String(requestInit(fetchMock, 1).body))).toEqual({expected_count: 234});
+  });
+
   it("preserves the API surface and endpoint payload contracts across domain modules", async () => {
     const modules = [
       bootstrapApi,
@@ -105,7 +124,7 @@ describe("API client contract", () => {
       "mergeCategories", "monthStatistics", "monthlyClose", "occurrenceAction", "options",
       "passkeyRegisterFinish", "passkeyRegisterStart", "passkeys",
       "planning", "calendar", "liquidity", "prepare", "previewBudgetCopy", "previewCategoryMerge",
-      "previewCategoryRule", "previewDeactivateCategory", "previewRestore", "recovery", "reopenTransaction", "resetDashboardPreferences", "restore",
+      "previewCategoryRule", "previewDeactivateCategory", "previewRestore", "previewSafeBatch", "recovery", "reopenTransaction", "resetDashboardPreferences", "restore",
       "runtimeHealth", "saveDashboardSnapshot", "savingsGoal", "search", "setRecurringRuleActive", "startBankConnect", "statistics", "syncBank", "transactions",
       "reconciliations", "saveReconciliation", "undoCategoryMerge", "undoCategoryRule", "updateAccount", "updateBudget", "updateCategory",
       "updateCategoryRule", "updateDashboardPreferences", "updateRecurringRule", "updateSavingsGoal", "updateSavingsObjective", "updateSavingsObjectiveAllocation",
