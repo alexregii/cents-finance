@@ -1,8 +1,9 @@
 import {useEffect, useState} from "react";
-import {LogOut, Menu, RefreshCw, WifiOff} from "lucide-react";
+import {LogOut, Menu, RefreshCw, Search, WifiOff} from "lucide-react";
 import type {AppNavigationState, SectionDefinition} from "../contracts";
 import {addMovementAction, primarySections, secondarySections, sectionById} from "../sections";
 import {NavigationItem} from "./NavigationItem";
+import {commandShortcut} from "./commandShortcut";
 import {updateButtonProps, type PwaUpdate} from "./updateButton";
 import {useI18n} from "../../shared/i18n/catalog";
 
@@ -42,13 +43,14 @@ function useRailHint() {
   return {hint, hide, show, onScroll};
 }
 
-export function DesktopRail({navigation, pendingReviews, offlineMessage, pwaUpdate, collapsed, toggleCollapsed, onLogout}: {
+export function DesktopRail({navigation, pendingReviews, offlineMessage, pwaUpdate, collapsed, toggleCollapsed, openCommandPalette, onLogout}: {
   navigation: AppNavigationState;
   pendingReviews: number;
   offlineMessage: string;
   pwaUpdate: PwaUpdate;
   collapsed: boolean;
   toggleCollapsed: () => void;
+  openCommandPalette: () => void;
   onLogout: () => void;
 }) {
   const {t} = useI18n();
@@ -87,6 +89,15 @@ export function DesktopRail({navigation, pendingReviews, offlineMessage, pwaUpda
           aria-label={addMovementAction.label} data-tooltip={collapsed ? addMovementAction.label : undefined}>
           <addMovementAction.Icon aria-hidden="true" />
           <span className="nav-label">{addMovementAction.label}</span>
+        </button>
+        <button className="rail-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k"
+          aria-label={t("nav.searchAndRun")} data-tooltip={collapsed ? t("nav.searchAndRun") : undefined}
+          onClick={(event) => {
+            event.currentTarget.focus({preventScroll: true});
+            openCommandPalette();
+          }}>
+          <Search aria-hidden="true" />
+          <span className="nav-label">{t("common.search")}<kbd>{commandShortcut()}</kbd></span>
         </button>
         {renderSection(sectionById("settings"))}
       </nav>

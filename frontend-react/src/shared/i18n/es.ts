@@ -302,7 +302,8 @@ export const es = {
   "nav.moreSections": "Más secciones",
   "nav.currentSection": "Sección actual, {label}",
   "nav.searchAndRun": "Buscar y ejecutar",
-  "nav.searchAndRunShortcut": "Buscar y ejecutar (Ctrl+K)",
+  "nav.searchAndRunShortcut": "Buscar y ejecutar ({shortcut})",
+  "nav.commandShortcut": "Ctrl+K",
 
   "palette.placeholder": "Buscar movimientos, cuentas, categorías…",
   "palette.resultsLabel": "Resultados de búsqueda",

@@ -138,6 +138,7 @@ describe("app architecture", () => {
       newMovementToken: 0,
     } as unknown as AppNavigationState;
     const pwaUpdate = {updateAvailable: false, applying: false, hasDirtyForm: false, hint: "app.pwaDirtyHint" as const, applyUpdate: vi.fn()};
+    const openCommandPalette = vi.fn();
     render(<>
       <DesktopRail
         navigation={navigation}
@@ -146,6 +147,7 @@ describe("app architecture", () => {
         pwaUpdate={pwaUpdate}
         collapsed={false}
         toggleCollapsed={vi.fn()}
+        openCommandPalette={openCommandPalette}
         onLogout={vi.fn()}
       />
       <AppHeader
@@ -155,7 +157,7 @@ describe("app architecture", () => {
         offlineMessage=""
         appError=""
         pwaUpdate={pwaUpdate}
-        openCommandPalette={vi.fn()}
+        openCommandPalette={openCommandPalette}
       />
       <MoreSheet
         pwaUpdate={pwaUpdate}
@@ -168,6 +170,11 @@ describe("app architecture", () => {
       />
     </>);
     const privacy = {name: "Ocultar importes"};
+    const search = within(screen.getByRole("complementary")).getByRole("button", {name: "Buscar y ejecutar"});
+    expect(search).toHaveAttribute("aria-keyshortcuts", "Control+k Meta+k");
+    expect(search.querySelector("kbd")).toHaveTextContent("Ctrl+K");
+    fireEvent.click(search);
+    expect(openCommandPalette).toHaveBeenCalledOnce();
     expect(within(screen.getByRole("banner")).queryByRole("button", privacy)).toBeNull();
     expect(within(screen.getByRole("complementary")).queryByRole("button", privacy)).toBeNull();
     const privacyButton = screen.getByRole("button", privacy);

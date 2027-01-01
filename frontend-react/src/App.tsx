@@ -123,6 +123,7 @@ function AuthenticatedApp({onLogout, demoMode}: {onLogout: () => Promise<void>; 
         pendingReviews={pendingReviews}
         collapsed={railCollapsed}
         toggleCollapsed={() => setRailCollapsed((current) => !current)}
+        openCommandPalette={openCommandPalette}
         onLogout={logout}
       />
       <AppHeader

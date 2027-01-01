@@ -44,6 +44,37 @@ addChromiumStep("Ctrl+K busca un movimiento y abre su deep link canónico", asyn
   await expect(transactionsSearch).toHaveValue("Compra supermercado E2E");
 });
 
+test("el acceso global del lateral conserva la consulta de Movimientos y la fila al cancelar", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 470});
+  await openApp(page, "/?tab=transactions&q=E2E");
+  const search = page.getByRole("button", {name: "Buscar y ejecutar", exact: true});
+  const local = page.locator(".transactions-tools__find input");
+  const dialog = page.getByRole("dialog", {name: "Buscar y ejecutar"});
+  const rows = page.locator(".ui-statement-ledger__summary");
+  await expect(rows.first()).toBeVisible();
+  await expect(local).toHaveValue("E2E");
+  await expect(search).toHaveCount(1);
+  await expect(search.locator("kbd")).toBeInViewport({ratio: 1});
+  const y = await page.evaluate(() => {window.scrollTo(0, 170); return window.scrollY;});
+  expect(y).toBeGreaterThan(0);
+  const visibleRows = await rows.allTextContents();
+  await search.click();
+  await dialog.getByRole("searchbox").fill("Plan");
+  await expect(dialog.getByRole("option", {name: /Plan Abrir sección/})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeFocused();
+  await expect(local).toHaveValue("E2E");
+  expect(await rows.allTextContents()).toEqual(visibleRows);
+  expect(await page.evaluate(() => window.scrollY)).toBe(y);
+
+  await local.focus();
+  await page.keyboard.press("Control+k");
+  await expect(dialog.getByRole("searchbox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(local).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(y);
+});
+
 test("Ctrl+K abre Añadir al plan en la primera visita desde Resumen", async ({page}) => {
   await openApp(page, "/?tab=dashboard");
   await page.keyboard.press("Control+k");

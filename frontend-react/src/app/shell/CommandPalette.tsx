@@ -2,6 +2,7 @@ import {useEffect, useEffectEvent, useId, useRef, useState} from "react";
 import {createPortal} from "react-dom";
 import {CornerDownLeft, Search} from "lucide-react";
 import {commandSearchApi} from "../commandSearchApi";
+import {commandShortcut} from "./commandShortcut";
 import {useDebouncedValue} from "../../shared/hooks/useDebouncedValue";
 import {wrapTabFocus} from "../../ui/controls/wrapTabFocus";
 import {isComposing} from "../../ui/foundations/isComposing";
@@ -271,7 +272,7 @@ export function CommandPalette({
               if (event.key === "Enter" && items[activeIndex]) { event.preventDefault(); run(items[activeIndex]); }
             }}
           />
-          <kbd>Ctrl K</kbd>
+          <kbd>{commandShortcut()}</kbd>
         </label>
         <div id={listboxId} className="command-palette-results" role="listbox" aria-label={tr("palette.resultsLabel")}>
           {groups.map((group) => <section key={group.label} className="command-palette-group"><h2>{group.label}</h2>{group.items.map((item) => {

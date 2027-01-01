@@ -304,7 +304,8 @@ export const de: Record<MessageKey, string> = {
   "nav.moreSections": "Weitere Bereiche",
   "nav.currentSection": "Aktueller Bereich, {label}",
   "nav.searchAndRun": "Suchen und ausführen",
-  "nav.searchAndRunShortcut": "Suchen und ausführen (Strg+K)",
+  "nav.searchAndRunShortcut": "Suchen und ausführen ({shortcut})",
+  "nav.commandShortcut": "Strg+K",
 
   "palette.placeholder": "Buchungen, Konten, Kategorien suchen…",
   "palette.resultsLabel": "Suchergebnisse",

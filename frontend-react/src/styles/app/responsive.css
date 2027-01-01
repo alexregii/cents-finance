@@ -86,6 +86,7 @@
   }
 
   .app-header .app-movement-trigger,
+  .app-header .app-command-trigger,
   .app-header .brand-button,
   .app-header-status:has(.app-connection-state):not(:has(.app-global-error-indicator)),
   .bottom-nav,
@@ -237,8 +238,26 @@
 
   .rail-new-movement .nav-label { text-wrap: balance; }
 
-  .rail-nav > button:last-child {
+  .rail-nav .rail-search {
     margin-top: auto;
+  }
+
+  .rail-search .nav-label {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: space-between;
+    gap: .125rem .375rem;
+    flex-wrap: wrap;
+  }
+
+  .rail-search kbd {
+    padding: .07rem .24rem;
+    border: 1px solid var(--ui-soft-line);
+    border-radius: .28rem;
+    font: 650 .7rem var(--font-mono, monospace);
+    letter-spacing: 0;
+    white-space: nowrap;
   }
 
   .rail-actions button, .rail-offline-indicator {
@@ -317,6 +336,13 @@
     line-height: 1.35;
     text-wrap: pretty;
   }
+}
+
+@media (min-width: 64rem) and (height < 39rem) {
+  .rail-head { margin-bottom: .25rem; }
+  .rail-nav-group { gap: 0; }
+  .rail-nav-group + .rail-nav-group::before { margin-block: .375rem; }
+  .rail-nav .rail-new-movement { margin-block: .5rem; }
 }
 
 @container rail (width < 11.5rem) {
