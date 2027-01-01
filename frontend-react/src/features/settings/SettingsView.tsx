@@ -85,11 +85,15 @@ export function SettingsView({
       document.querySelector<HTMLElement>(`.catalog-row[data-category-id="${catalog.categoryId}"]`)?.focus();
       return;
     }
-    const focus = (selector: string) => document.querySelector<HTMLElement>(selector)?.focus({preventScroll: true});
+    const focus = (selector: string) => {
+      const target = document.querySelector<HTMLElement>(selector);
+      target?.focus({preventScroll: true});
+      target?.scrollIntoView?.({block: "nearest", behavior: "instant"});
+    };
     if (unavailable) focus("[data-category-route-recovery]");
     else if (section !== from && catalog.status === "idle") {
       if (!section) focus(`[data-settings-index-section="${from}"]`);
-      else if (window.matchMedia?.("(max-width: 48rem)").matches) focus(".settings-back");
+      else if (!document.querySelector(".settings-secondary-nav")?.getClientRects().length) focus(".settings-back");
       else if (!from) focus(`[data-settings-section="${section}"]`);
     }
   }, [page.href, section, catalog.categoryId, catalog.status, unavailable]);

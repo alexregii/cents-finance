@@ -221,8 +221,13 @@
 }
 
 .settings-secondary-nav small { color: var(--ink-2); }
-.settings-detail-layout { display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr); gap: var(--space-xl); align-items: start; }
-.settings-secondary-nav { display: grid; position: sticky; top: var(--space-md); }
+.settings-secondary-nav { display: none; position: sticky; top: var(--space-md); }
+@media (width > 48rem) {
+  @container settings (min-width: 30rem) {
+    .settings-detail-layout { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: var(--space-xl); align-items: start; }
+    .settings-secondary-nav { display: grid; }
+  }
+}
 .settings-secondary-nav button[aria-current="page"] { color: var(--accent); }
 .settings-detail-content, .settings-catalog-context { min-width: 0; }
 .settings-classification-switch { display: flex; flex-wrap: wrap; gap: var(--space-sm); margin-bottom: var(--space-md); }
@@ -449,6 +454,7 @@
 .rule-scope-examples li > span + span { flex: none; font-variant-numeric: tabular-nums; }
 .rule-preview-actions { display: grid; gap: var(--space-xs); }
 .settings-profiles { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; }
+.settings-view .settings-back,
 .settings-import-profiles > .ui-button,
 .settings-import-profiles .section-header .ui-button {
   max-width: 100%;
@@ -477,8 +483,6 @@
 }
 
 @media (max-width: 48rem) {
-  .settings-detail-layout { display: block; }
-  .settings-secondary-nav { display: none; }
   .settings-preference-row {
     grid-template-columns: minmax(0, 1fr);
   }

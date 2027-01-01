@@ -221,6 +221,28 @@ test("los cuatro idiomas de Ajustes caben y se pueden elegir con el texto al dob
   await expect(page.locator("html")).toHaveAttribute("lang", "de");
 });
 
+test("Ajustes mantiene visible el destino del teclado cuando el detalle ocupa una columna", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 768});
+  await openApp(page, "/?tab=settings");
+  const index = page.locator('[data-settings-index-section="imports"]');
+  await expect(index).toBeVisible();
+  await page.evaluate(() => {document.documentElement.style.fontSize = "32px";});
+  await index.press("Enter");
+  const back = page.locator(".settings-back");
+  await expect(page.locator(".settings-secondary-nav")).toBeHidden();
+  await expect(back).toBeFocused();
+  await expect(back).toBeInViewport({ratio: 1});
+  await back.press("Enter");
+  await expect(index).toBeFocused();
+  await expect(index).toBeInViewport({ratio: 1});
+  await page.setViewportSize({width: 320, height: 640});
+  await page.locator('.settings-language [lang="de"]').press("Enter");
+  await index.press("Enter");
+  await expect(back).toBeFocused();
+  await expect(back).toBeInViewport({ratio: 1});
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
 test("Ajustes conserva los avisos temporales al volver y reintenta sin invertir la privacidad", async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await openApp(page, "/?tab=settings");
