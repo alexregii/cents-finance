@@ -1,4 +1,4 @@
-import {useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode} from "react";
+import {useEffectEvent, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent, type MouseEvent, type ReactNode} from "react";
 import {useReducedMotion} from "motion/react";
 import {CalendarRange, ListFilter, Loader2, SlidersHorizontal} from "lucide-react";
 import {ledgerDate} from "../../../format";
@@ -17,6 +17,12 @@ function compactPeriod({period, date_from: start, date_to: end}: StatisticsScope
   if (start === end) return shortDayLabel(end);
   if (start.slice(0, 7) === end.slice(0, 7)) return `${Number(start.slice(-2))}–${shortDayLabel(end)}`;
   return `${shortMonthLabel(start)} – ${shortMonthLabel(end)}`;
+}
+
+function revealFilter({target}: FocusEvent<HTMLElement>) {
+  if (target.matches("[data-initial-focus], :focus-visible, [data-input-modality='keyboard'] *")) {
+    target.scrollIntoView?.({block: "nearest", behavior: "instant"});
+  }
 }
 
 export function StatisticsFilters({controls, scope, isActive, reportPending, children}: {
@@ -97,7 +103,7 @@ export function StatisticsFilters({controls, scope, isActive, reportPending, chi
           <span aria-hidden={Boolean(activeFilterCount)} style={{visibility: activeFilterCount ? "hidden" : "visible"}}>{tr("stats.standardReport")}</span>
           <span aria-hidden={!activeFilterCount} style={{visibility: activeFilterCount ? "visible" : "hidden"}}>{filterLabel}.</span>
         </span>
-        <div className="stats-filter-groups">
+        <div className="stats-filter-groups" onFocus={revealFilter}>
           <fieldset className="stats-filter-group">
             <legend><CalendarRange aria-hidden="true" />{tr("stats.period")}</legend>
             <SegmentedControl className="stats-period-options" aria-label={tr("stats.period")}>
@@ -136,7 +142,7 @@ export function StatisticsFilters({controls, scope, isActive, reportPending, chi
         </div>
 
         {customEditorOpen ? (
-          <form className="stats-custom-range-row" onSubmit={submitRange} noValidate>
+          <form className="stats-custom-range-row" onFocus={revealFilter} onSubmit={submitRange} noValidate>
             {rangeError ? <p className="field-error" id="statistics-range-error" role="alert">{rangeError}</p> : null}
             {dates.map(({field, label, min, max}) => (
               <FormField key={field} label={label}>

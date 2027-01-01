@@ -481,6 +481,40 @@ addStatisticsStep("shared", "las fechas del informe conservan día, mes y año j
   expect(await toolbar.evaluate(bar => bar.scrollWidth - bar.clientWidth)).toBeLessThanOrEqual(1);
 });
 
+addStatisticsStep("shared", "los filtros ampliados caben en el diálogo y mantienen visible la opción activa", async page => {
+  await openApp(page, seededStatistics);
+  await waitForStatistics(page);
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  const trigger = page.locator(".stats-edit-scope");
+  const panel = filterSheet(page);
+  for (const [width, height] of [[320, 640], [568, 320], [1024, 768]]) {
+    await page.setViewportSize({width, height});
+    await trigger.press("Enter");
+    const active = panel.getByRole("button", {name: "Personalizado"});
+    await expect(active).toBeFocused();
+    expect(await panel.evaluate(sheet => {
+      const bounds = sheet.getBoundingClientRect();
+      const heading = sheet.querySelector(".ui-sheet__heading")!.getBoundingClientRect();
+      const focused = document.activeElement!.getBoundingClientRect();
+      const controls = Array.from(sheet.querySelectorAll("input,button"));
+      return focused.top >= heading.bottom - 1 && focused.bottom <= bounds.bottom + 1 &&
+        sheet.scrollWidth <= sheet.clientWidth + 1 && controls.every(control => {
+          const box = control.getBoundingClientRect();
+          return box.left >= bounds.left - 1 && box.right <= bounds.right + 1 && control.scrollWidth <= control.clientWidth + 1;
+        });
+    })).toBe(true);
+    await page.keyboard.press("Tab");
+    await expect(panel.getByRole("button", {name: "Categorías analíticas"})).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(active).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  }
+});
+
 addStatisticsStep("webkit", "el editor de filtros conserva foco y scroll con movimiento reducido", async (page) => {
   await page.setViewportSize({width: 390, height: 844});
   await page.emulateMedia({reducedMotion: "reduce"});

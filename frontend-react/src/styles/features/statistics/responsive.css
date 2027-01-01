@@ -9,14 +9,6 @@
 
   .stats-variation-list li { padding: var(--space-sm); }
 
-  .stats-filter-groups {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-  }
-
-  .stats-custom-range-row {
-    grid-template-columns: repeat(2, minmax(10rem, 1fr)) auto;
-  }
-
   .stats-subcategory-groups {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -117,19 +109,28 @@
   .stats-matrix-mobile-explorer a:focus-visible { outline-offset: -2px; }
 }
 
-@media (max-width: 52rem) {
+@container stats-filters (min-width: 38rem) {
+  .stats-filter-groups { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); }
+  .stats-custom-range-row { grid-template-columns: repeat(2, minmax(10rem, 1fr)) auto; }
+}
+
+@container stats-filters (max-width: 49rem) {
   .stats-period-options,
   .stats-basis-options {
     width: 100%;
   }
 
-  .stats-basis-options button {
-    flex: 1 0 auto;
+  .stats-basis-options button,
+  .stats-period-options button {
+    flex: 1 1 auto;
+    max-width: 100%;
+    white-space: normal;
+    line-height: 1.25;
   }
 
   .stats-period-options button {
-    flex: 1 1 0;
     min-width: 0;
+    padding-inline: var(--space-2xs);
   }
 
   .stats-custom-period-label-full {
@@ -139,7 +140,37 @@
   .stats-custom-period-label-short {
     display: inline;
   }
+}
 
+@container stats-filters (max-width: 22.5rem) {
+  .stats-preset-label-full { display: none; }
+  .stats-preset-label-short { display: inline; }
+}
+
+@container stats-filters (width < 19rem) {
+  .stats-filter-panel .ui-sheet__heading { gap: 8px; padding-block: 12px; }
+  .stats-filter-panel .ui-sheet__heading h2 { font-size: min(1.3rem, 8cqi); }
+  .stats-filter-panel .ui-sheet__close { --control-height: 44px; }
+  .stats-filter-panel .ui-sheet__close svg { max-width: 28px; max-height: 28px; }
+  .stats-period-options button, .stats-basis-options button {
+    min-height: 44px;
+    padding-inline: 5px;
+    font-size: min(.86rem, 6.7cqi);
+  }
+  .stats-period-options button { flex-basis: 45%; }
+  .stats-basis-options button { flex-basis: 100%; }
+  .stats-filter-panel .stats-custom-range-row input[type="date"] {
+    padding-inline: .375rem;
+    font-size: min(1rem, 8.5cqi);
+  }
+  .stats-custom-range-row .ui-button, .stats-filter-actions .filter-clear-all {
+    max-width: 100%;
+    white-space: normal;
+    line-height: 1.25;
+  }
+}
+
+@media (max-width: 52rem) {
   .stats-detail-heading,
   .stats-inline-error,
   .stats-connectivity-status {
@@ -295,17 +326,6 @@
   .stats-month-picker { width: 100%; }
   .stats-month-select { max-width: none; }
   .stats-month-controls .stats-month-table-trigger { flex-wrap: wrap; }
-}
-
-@media (max-width: 22.5rem) {
-  .stats-preset-label-full {
-    display: none;
-  }
-
-  .stats-preset-label-short {
-    display: inline;
-  }
-
 }
 
 @media (max-width: 22rem) {
