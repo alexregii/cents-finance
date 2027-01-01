@@ -475,8 +475,11 @@ addReviewStep("@webkit-only", "el menú de reglas en Revisión conserva foco/scr
   }
 
   await page.setViewportSize({width: 1280, height: 900});
+  // Wait for ResizeObserver to insert Select before measuring either button.
+  const select = page.locator(".review-tools").getByRole("button", {name: "Seleccionar", exact: true});
+  await expect(select).toBeVisible();
   const ruleTriggerBounds = await trigger.boundingBox();
-  const selectBounds = await page.getByRole("button", {name: "Seleccionar"}).boundingBox();
+  const selectBounds = await select.boundingBox();
   expect(ruleTriggerBounds).not.toBeNull();
   expect(selectBounds).not.toBeNull();
   expect(ruleTriggerBounds!.x + ruleTriggerBounds!.width).toBeLessThanOrEqual(selectBounds!.x);
