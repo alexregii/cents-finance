@@ -4,6 +4,15 @@ import {IconButton} from "../controls/Button";
 import {joinClasses} from "../controls/joinClasses";
 import {uiText, useUiLocale} from "../foundations/locale";
 
+function initialFocus(dialog: HTMLDialogElement) {
+  const requested = dialog.querySelector<HTMLElement>("[data-initial-focus], [autofocus]");
+  if (requested) return requested;
+  const action = dialog.querySelector<HTMLElement>(".ui-sheet__body :is(button,input,select,textarea,a[href]):not(:disabled)");
+  // Keep the summary in view when the first action is below the fold.
+  if (action && action.getBoundingClientRect().bottom <= dialog.getBoundingClientRect().bottom) return action;
+  return dialog.querySelector<HTMLElement>(".ui-sheet__close");
+}
+
 // A callback ref pairs the native top layer with React's mount, including Activity.
 function present(dialog: HTMLDialogElement | null) {
   if (!dialog) return;
@@ -12,12 +21,9 @@ function present(dialog: HTMLDialogElement | null) {
   dialog.setAttribute("data-presented", "");
   if (typeof dialog.showModal === "function") dialog.showModal();
   else dialog.setAttribute("open", "");
-  const first = dialog.querySelector<HTMLElement>("[data-initial-focus], [autofocus]")
-    ?? dialog.querySelector<HTMLElement>(".ui-sheet__body :is(button,input,select,textarea,a[href]):not(:disabled)")
-    ?? dialog.querySelector<HTMLElement>(".ui-sheet__close");
   // React Activity reattaches refs without a new user command.
   if (!resuming || !trigger || trigger === document.body || dialog.contains(document.activeElement)) {
-    first?.focus({preventScroll: true});
+    initialFocus(dialog)?.focus({preventScroll: true});
   }
   return () => {
     if (typeof dialog.close === "function") dialog.close();

@@ -1996,6 +1996,33 @@ test("Plan conserva el importe completo en el día y en la ficha con el texto al
   await expect(day).toBeFocused();
 }));
 
+test("Plan abre la ficha con el foco y el importe visibles en una ventana baja", appStep(scenarioTimeout, async page => {
+  await page.setViewportSize({width: 568, height: 320});
+  await openApp(page, "/?tab=planning&plan_month=2026-07");
+  const day = page.locator('.planning-calendar-day[data-date="2026-07-02"]');
+  await expect(day).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  await day.press("Enter");
+  await page.locator(".planning-calendar-item button").press("Enter");
+  const dialog = page.getByRole("dialog");
+  const close = dialog.locator(".ui-sheet__close");
+  const action = dialog.getByRole("link", {name: "Ver movimientos"});
+  await expect(close).toBeFocused();
+  await expect(close).toBeInViewport({ratio: 1});
+  await expect(dialog.locator(".money").first()).toBeInViewport({ratio: 1});
+  await page.keyboard.press("Tab");
+  await expect(action).toBeFocused();
+  await expect(action).toBeInViewport({ratio: 1});
+  await page.keyboard.press("Shift+Tab");
+  await expect(close).toBeFocused();
+  await expect(close).toBeInViewport({ratio: 1});
+  await page.keyboard.press("Escape");
+  await expect(day).toBeFocused();
+}));
+
 test("Plan mantiene visible el día enfocado al recorrer semanas con otro día abierto", appStep(scenarioTimeout, async page => {
   for (const width of [390, 1366]) {
     await page.setViewportSize({width, height: 768});
