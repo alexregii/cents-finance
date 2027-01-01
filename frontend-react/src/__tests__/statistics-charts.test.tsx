@@ -1,8 +1,10 @@
 import {act, fireEvent, render, screen} from "@testing-library/react";
+import {useState} from "react";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {FinanceLineChart} from "../features/statistics/charts/FinanceLineChart";
 import {CategoryBreakdown, expenseSegments} from "../features/statistics/components/StatisticsTables";
 import {CategoryDonut} from "../features/statistics/charts/CategoryDonut";
+import type {CategoryChartProps} from "../features/statistics/charts/chartTypes";
 import {shortDayLabel, shortMonthLabel} from "../features/statistics/statisticsFormatting";
 import {MoneyAmountPrivacy} from "../ui/finance/MoneyAmount";
 import {euro} from "../format";
@@ -266,9 +268,14 @@ describe("finance chart", () => {
   });
 });
 
+function InteractiveDonut(props: CategoryChartProps) {
+  const [key, select] = useState<string | null>(null);
+  return <CategoryDonut {...props} selectedKey={key} onSelectSegment={select} />;
+}
+
 it("switches the donut center between the reported total and the selected share", async () => {
   const casa = {family_id: 1, family_name: "Casa", amount: 45, percentage: 75, color: "red", movements_url: "/?tab=transactions&category_family=1"};
-  const {container} = render(<CategoryDonut segments={[casa]} total={60} label="Gasto neto del mes" />);
+  const {container} = render(<InteractiveDonut segments={[casa]} total={60} label="Gasto neto del mes" />);
   const sector = await screen.findByRole("button", {name: /Casa: 45,00\s*€.*75/});
   expect(container.querySelector(".donut-copy strong")).toHaveTextContent("60,00 €");
   fireEvent.click(sector);
@@ -283,7 +290,7 @@ it("selects individual sectors before opening movements and leaves only private 
   const items = [category, {...category, family_id: 2, family_name: "Sin gasto", net_expense: 0}];
   const colors = new Map([[1, "#336699"]]);
   const breakdown = (hidden: boolean) => <MoneyAmountPrivacy value={hidden}>
-    <CategoryDonut segments={expenseSegments(items, colors)} total={45} label="Gasto neto del mes" />
+    <InteractiveDonut segments={expenseSegments(items, colors)} total={45} label="Gasto neto del mes" />
     <CategoryBreakdown items={items} categoryColors={colors} />
   </MoneyAmountPrivacy>;
   const {container, rerender} = render(breakdown(false));
@@ -305,7 +312,7 @@ it("selects individual sectors before opening movements and leaves only private 
   expect(container).not.toHaveTextContent(/45,00|100\s*%/);
   expect(container.querySelector(".stats-category-quick-links a")).toHaveAttribute("href", category.movements_url);
   rerender(<MoneyAmountPrivacy value={false}>
-    <CategoryDonut segments={expenseSegments(items.slice(1), colors)} total={0} label="Gasto neto del mes" />
+    <InteractiveDonut segments={expenseSegments(items.slice(1), colors)} total={0} label="Gasto neto del mes" />
     <CategoryBreakdown items={items.slice(1)} categoryColors={colors} />
   </MoneyAmountPrivacy>);
   expect(container.querySelector(".donut-empty-ring")).toBeInTheDocument();

@@ -1,4 +1,4 @@
-import {memo, useMemo, useState} from "react";
+import {memo, useEffect, useMemo, useState} from "react";
 import {ArrowRight, ChartBar, ChartPie} from "lucide-react";
 import {SectionHeader} from "../../../shared/components/ui";
 import {useI18n} from "../../../shared/i18n/catalog";
@@ -7,7 +7,7 @@ import {SegmentedControl, SegmentedItem} from "../../../ui/controls/SegmentedCon
 import type {StatisticsPayload} from "../types";
 import {CategoryDonut} from "../charts/CategoryDonut";
 import {ChartLegendInline, FinanceLineChart} from "../charts/FinanceLineChart";
-import {monthlyChartPoint} from "../charts/chartPresentation";
+import {monthlyChartPoint, useAmountsPrivate} from "../charts/chartPresentation";
 import {StatisticsAdvancedAnalysis} from "./StatisticsAnalysis";
 import {CategoryQuickLinks, CategoryTableAction, expenseSegments, MonthlySeriesControls} from "./StatisticsTables";
 import {StatisticsSummaryPanel} from "./StatisticsSummary";
@@ -52,11 +52,14 @@ export const StatisticsOverview = memo(function StatisticsOverview({data, catego
   const {t} = useI18n();
   const [circular, setCircular] = useState(false);
   const [income, setIncome] = useState(false);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const hidden = useAmountsPrivate();
   const label = t(income ? "dashboard.income" : "dashboard.expenses");
   const total = income ? data.summary.income : data.summary.net_expense;
   const rows = useMemo(() => income
     ? (data.income_categories ?? []).map(item => ({...item, amount: item.income, color: categoryChartColor(item, categoryColors)}))
     : expenseSegments(data.categories, categoryColors), [income, data, categoryColors]);
+  useEffect(() => {setSelectedKey(null);}, [label, rows, hidden]);
   const empty = total > 0
     ? t("stats.noCategoryBreakdown")
     : t(income ? "stats.noIncomePeriod" : "stats.noExpensePeriod");
@@ -78,12 +81,13 @@ export const StatisticsOverview = memo(function StatisticsOverview({data, catego
             {circular ? <ChartBar aria-hidden="true" /> : <ChartPie aria-hidden="true" />}
             {t(circular ? "stats.showBars" : "stats.showRing")}
           </TextButton>}
-          {showRing && <CategoryDonut segments={rows} total={total} label={label} />}
+          {showRing && <CategoryDonut segments={rows} total={total} label={label}
+            selectedKey={selectedKey} onSelectSegment={setSelectedKey} />}
         </div>
         {!wide && summary}
         <section className="stats-category-panel" aria-labelledby={wide ? undefined : "statistics-categories-title"}>
           {!wide && heading}
-          {rows.length ? <CategoryQuickLinks key={label} rows={rows} label={label}
+          {rows.length ? <CategoryQuickLinks key={label} rows={rows} label={label} selectedKey={selectedKey}
             barTotal={showRing ? undefined : total} /> : <p className="stats-empty-breakdown">{empty}</p>}
           {data.movements_url ? <a className="stats-all-movements" href={data.movements_url}>
             {t(wide ? "stats.periodMovements" : "stats.viewAllMovements")} <ArrowRight aria-hidden="true" />

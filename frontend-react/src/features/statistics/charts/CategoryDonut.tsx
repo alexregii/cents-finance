@@ -1,4 +1,4 @@
-import {Suspense, useEffect, useState} from "react";
+import {Suspense} from "react";
 import {ChevronRight, EyeOff} from "lucide-react";
 import {MoneyAmount} from "../../../ui/finance/MoneyAmount";
 import {useI18n} from "../../../shared/i18n/catalog";
@@ -6,25 +6,20 @@ import {formatPercent} from "../statisticsFormatting";
 import {CategoryChartEngine} from "./chartEngineRuntime";
 import {statisticsChartEngine} from "./chartEngineSelection";
 import {useAmountsPrivate, useChartFormat} from "./chartPresentation";
-import {categorySegmentKey, type CategoryChartProps} from "./chartTypes";
+import {categorySegmentKey, type CategoryPlotProps} from "./chartTypes";
 
 function amountSize(whole: string): "medium" | "long" | undefined {
   return whole.length > 9 ? "long" : whole.length > 6 ? "medium" : undefined;
 }
 
-export function CategoryDonut({segments, total, label}: CategoryChartProps) {
+export function CategoryDonut({segments, total, label, selectedKey, onSelectSegment}: Omit<CategoryPlotProps, "title" | "format">) {
   const {t, locale} = useI18n();
   const hidden = useAmountsPrivate();
   const format = useChartFormat();
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const interactive = !hidden && total > 0 && segments.length > 0;
   const selected = interactive && selectedKey
     ? segments.find((segment) => categorySegmentKey(segment) === selectedKey) ?? null
     : null;
-
-  useEffect(() => {
-    setSelectedKey(null);
-  }, [label, segments, hidden]);
 
   const activeTotal = selected ? selected.amount : total;
   const formatted = format.amount(activeTotal);
@@ -46,7 +41,7 @@ export function CategoryDonut({segments, total, label}: CategoryChartProps) {
             label={label}
             format={format}
             selectedKey={selected ? categorySegmentKey(selected) : null}
-            onSelectSegment={setSelectedKey}
+            onSelectSegment={onSelectSegment}
             title={t("stats.labelByCategory", {label})}
           />
         </Suspense>

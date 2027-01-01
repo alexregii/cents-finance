@@ -250,6 +250,17 @@
 }
 
 .stats-category-quick-links a:focus-visible { outline-offset: -3px; }
+.stats-category-quick-links a[aria-current] {
+  position: relative;
+  background: var(--accent-soft);
+}
+.stats-category-quick-links a[aria-current]::before {
+  content: "";
+  position: absolute;
+  inset-block: 9px;
+  inset-inline-start: 5px;
+  border-inline-start: 3px solid var(--accent-strong);
+}
 .stats-category-quick-links i { width: 100%; aspect-ratio: 1; border-radius: 50%; }
 .stats-category-quick-links strong { font-weight: 540; overflow-wrap: anywhere; }
 .stats-category-quick-links small,

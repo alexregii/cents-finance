@@ -7,7 +7,7 @@ import type {
   StatisticsMonthlyPoint,
 } from "../types";
 import {useAmountsPrivate, useChartFormat} from "../charts/chartPresentation";
-import type {CategorySegment} from "../charts/chartTypes";
+import {categorySegmentKey, type CategorySegment} from "../charts/chartTypes";
 import {Button, ButtonLink, TextButton} from "../../../ui/controls/Button";
 import {MoneyAmount} from "../../../ui/finance/MoneyAmount";
 import {Select} from "../../../ui/controls/FormField";
@@ -193,19 +193,21 @@ export const CategoryTableAction = memo(function CategoryTableAction({items, cat
   );
 });
 
-export function CategoryQuickLinks({rows, label, monthly = false, barTotal}: {
-  rows: CategorySegment[]; label: string; monthly?: boolean; barTotal?: number;
+export function CategoryQuickLinks({rows, label, monthly = false, barTotal, selectedKey}: {
+  rows: CategorySegment[]; label: string; monthly?: boolean; barTotal?: number; selectedKey?: string | null;
 }) {
   const {t} = useI18n();
   const hidden = useAmountsPrivate();
+  const selected = !hidden && selectedKey ? rows.findIndex(row => categorySegmentKey(row) === selectedKey) : -1;
   const title = t(monthly ? "stats.openTxMonthFamily" : "stats.openTxPeriodFamily");
   return (
     <nav className="stats-category-rank stats-category-quick-links" aria-label={title}>
-      <StatisticsList items={rows} pageSize={monthly ? 4 : 9} data-wide={!hidden && rows.some(({amount}) => amount >= 1_000_000) || undefined}
+      <StatisticsList items={rows} pageSize={monthly ? 4 : 9} minVisible={selected + 1}
+        data-wide={!hidden && rows.some(({amount}) => amount >= 1_000_000) || undefined}
         moreLabel={(count) => t(count === 1 ? "stats.viewMoreCatsOne" : "stats.viewMoreCatsMany", {count})}>
-        {(item) => (
+        {(item, index) => (
           <li key={`${item.family_id ?? "uncategorized"}-${item.family_name}`}>
-            <a href={item.movements_url}>
+            <a href={item.movements_url} aria-current={index === selected || undefined}>
               {barTotal !== undefined && barTotal > 0 && !hidden ? <i className="stats-share" aria-hidden="true">
                 <span style={{width: Math.min(100, item.amount / barTotal * 100) + "%"}} />
               </i> : <i style={{background: item.color}} aria-hidden="true" />}

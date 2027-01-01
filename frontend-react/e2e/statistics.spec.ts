@@ -183,13 +183,25 @@ addStatisticsStep("shared", "compara importes antes del anillo y acota el select
   await expect(list).toBeFocused();
   await expect(expenses.locator(".donut-segment")).toHaveCount(3);
   await expect(bars).toHaveCount(0);
+  const sector = expenses.getByRole("button", {name: /Ocio E2E:/});
+  await sector.press("Enter");
+  const current = expenses.locator(".stats-category-quick-links a[aria-current=true]");
+  await expect(current).toHaveAttribute("href", categories[2].movements_url);
   await list.press("Enter");
   await expect(chart).toBeFocused();
+  await expect(current).toHaveAttribute("href", categories[2].movements_url);
+  await expect(current.locator(".stats-share")).toBeVisible();
+  await chart.press("Enter");
+  await expect(list).toBeFocused();
+  await expect(sector).toHaveAttribute("aria-pressed", "true");
+  await expect(expenses.locator(".donut-copy--selected")).toHaveAttribute("href", categories[2].movements_url);
+  await list.press("Enter");
   const summary = page.getByRole("region", {name: "Resultado del periodo"});
   const result = await summary.innerText();
   await expenses.getByRole("button", {name: "Ingresos"}).press("Enter");
   const income = page.getByRole("region", {name: "Ingresos por categoría"});
   await expect(income.getByRole("button", {name: "Ingresos"})).toBeFocused();
+  await expect(income.locator("[aria-current=true]")).toHaveCount(0);
   await expect(income.getByRole("link", {name: /Nómina/})).toHaveAttribute("href", movements + "&kind=income");
   await expect(income.getByRole("link", {name: "Movimientos del periodo"})).toHaveAttribute("href", movements);
   await expect(page.getByRole("button", {name: /Desglose de gastos/})).toBeVisible();
@@ -197,6 +209,40 @@ addStatisticsStep("shared", "compara importes antes del anillo y acota el select
   await toggleAmounts(page, true);
   await expect(income.locator(".stats-share")).toHaveCount(0);
   await expect(page.locator(".stats-overview")).not.toContainText(/\d[\d.,\s]*[€%]/u);
+});
+
+addStatisticsStep("shared", "mantiene Sin categoría fuera de las nueve primeras filas y limpia la elección en privado", async (page) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  const report = statisticsScreenshotFixture;
+  const categories = Array.from({length: 12}, (_, index) => {
+    const id = index === 9 ? null : index + 10;
+    return {...report.categories[0], family_id: id, family_name: id === null ? "Sin categoría" : "Grupo " + id,
+      movements_url: "/?tab=transactions&category_family=" + (id ?? "uncategorized"),
+      gross_expense: 100, net_expense: 100, refunds_applied: 0, percentage: 100 / 12, subcategories: []};
+  });
+  await page.route("**/api/statistics/?**", route => route.fulfill({json: {
+    ...report, categories, summary: {...report.summary, net_expense: 1200, analytical_result: report.summary.income - 1200},
+  }}));
+  await openApp(page, "/?tab=statistics");
+  const links = page.locator(".stats-overview .stats-category-quick-links a");
+  await expect(links).toHaveCount(9);
+  await showRing(page);
+  const sector = page.getByRole("button", {name: /Sin categoría:/});
+  await sector.press("Space");
+  await expect(sector).toBeFocused();
+  await expect(links).toHaveCount(10);
+  const bars = page.getByRole("button", {name: "Ver barras"});
+  await bars.press("Enter");
+  await expect(bars).toHaveCount(0);
+  await expect(links.nth(9)).toHaveAttribute("aria-current", "true");
+  await expect(links.nth(9)).toHaveAttribute("href", categories[9].movements_url);
+  await toggleAmounts(page, true);
+  await expect(links).toHaveCount(9);
+  await expect(page.locator(".stats-overview [aria-current=true]")).toHaveCount(0);
+  await toggleAmounts(page, false);
+  await showRing(page);
+  await expect(sector).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".donut-copy--selected")).toHaveCount(0);
 });
 
 addStatisticsStep("chromium", "el resultado largo cabe en la columna y no revela su tamaño en privado", async (page) => {
@@ -243,10 +289,13 @@ addStatisticsStep("shared", "mantiene el color de la familia cuando cambia de po
   const colors = () => markers.evaluateAll(items => items.map(item => getComputedStyle(item).backgroundColor));
   const original = await colors();
   expect(new Set(original).size).toBe(3);
+  await page.locator(".donut-segment").first().press("Enter");
+  await expect(page.locator(".donut-copy--selected")).toHaveAttribute("href", first.movements_url);
   await page.getByRole("button", {name: "Cambiar informe"}).click();
   await page.getByRole("button", {name: "3 meses", exact: true}).click();
   await expect(page.locator(".stats-scope-meta")).toContainText("Trimestre de prueba");
   await page.keyboard.press("Escape");
+  await expect(page.locator(".stats-overview [aria-current=true], .donut-copy--selected")).toHaveCount(0);
   await expect(page.getByRole("link", {name: /Alimentación/})).toHaveAttribute("href", second.movements_url);
   expect(await colors()).toEqual([original[1], original[0], original[2]]);
   await expect(page.locator(".donut-segment").first()).toHaveCSS("stroke", original[1]);
