@@ -44,6 +44,30 @@ addChromiumStep("Ctrl+K busca un movimiento y abre su deep link canónico", asyn
   await expect(transactionsSearch).toHaveValue("Compra supermercado E2E");
 });
 
+test("al abrir Perfiles CSV desde la barra el foco espera al resultado de la consulta", async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await openApp(page, "/?tab=accounts");
+  const {promise, resolve} = Promise.withResolvers<void>();
+  await page.route("**/api/imports/", async route => {
+    await promise;
+    await route.fulfill({status: 422, json: {detail: "Perfiles no disponibles"}});
+  }, {times: 1});
+  await page.getByRole("button", {name: "Buscar y ejecutar", exact: true}).press("Enter");
+  const palette = page.getByRole("dialog", {name: "Buscar y ejecutar"});
+  await palette.getByRole("searchbox").fill("Perfiles CSV");
+  await expect(palette.getByRole("option", {name: /Perfiles CSV/})).toBeVisible();
+  await page.keyboard.press("Enter");
+  try {
+    await expect(page.locator("#main-content")).toBeFocused();
+  } finally {
+    resolve();
+  }
+  const retry = page.locator(".settings-view").getByRole("button", {name: "Reintentar"});
+  await expect(retry).toBeFocused();
+  await retry.press("Enter");
+  await expect(page.getByRole("button", {name: "Nuevo perfil"})).toBeFocused();
+});
+
 test("el acceso global del lateral conserva la consulta de Movimientos y la fila al cancelar", async ({page}) => {
   await page.setViewportSize({width: 1024, height: 470});
   await openApp(page, "/?tab=transactions&q=E2E");

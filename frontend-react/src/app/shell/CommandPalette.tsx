@@ -284,6 +284,9 @@ export function CommandPalette({
     if (changesSection) {
       skipFocusReturnRef.current = true;
       pendingFocus.current = sectionTitle;
+    } else if (item.id === "shortcut:profiles" && runtime.activeTab !== "settings") {
+      // The profiles view resolves the destination after its initial read.
+      skipFocusReturnRef.current = true;
     }
     onClose();
     item.run();

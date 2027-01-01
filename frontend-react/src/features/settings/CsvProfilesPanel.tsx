@@ -89,7 +89,7 @@ export function CsvProfilesPanel({imports: {profiles, default_profile_id}, load,
   return (
     <div className="settings-profiles settings-import-profiles">
       <SectionHeader title={t("settings.csv.title")} detail={profiles.length ? t(profiles.length === 1 ? "settings.csv.countOne" : "settings.csv.countMany", {count: profiles.length}) : t("settings.csv.emptyDetail")}
-        action={<Button variant="secondary" ref={trigger} aria-haspopup="dialog" onClick={(event) => {
+        action={<Button variant="secondary" ref={trigger} data-history-focus="csv-profiles" aria-haspopup="dialog" onClick={(event) => {
           event.currentTarget.focus({preventScroll: true});
           setCreated(null);
           setOpen(true);
@@ -135,7 +135,10 @@ export function CsvProfilesPanel({imports: {profiles, default_profile_id}, load,
           </motion.div>;
         })}
       </div>
-      {onImport && profiles.length > 0 && <Button variant="secondary" onClick={onImport}>
+      {onImport && profiles.length > 0 && <Button variant="secondary" data-history-focus="csv-import" onClick={event => {
+        event.currentTarget.focus({preventScroll: true});
+        onImport();
+      }}>
         {t("settings.csv.importInReview", {section: t("nav.review")})}
       </Button>}
     </div>

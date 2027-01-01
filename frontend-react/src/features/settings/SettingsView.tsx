@@ -200,7 +200,8 @@ export function SettingsView({
           </nav>
           <div className="settings-detail-content">
             {visibleSections.map(({id, title}) => visited.has(id) && (
-              <section key={id} aria-label={title} {...hidden(section !== id)}>{panels[id]}</section>
+              <section key={id} aria-label={title} data-focus-fallback={id === "imports" ? "csv-import csv-profiles" : undefined}
+                {...hidden(section !== id)}>{panels[id]}</section>
             ))}
           </div>
         </div>

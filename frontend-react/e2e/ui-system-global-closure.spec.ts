@@ -1174,11 +1174,20 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
     await expect(populatedPanel.getByRole("button", {name: "Nuevo perfil"})).toBeVisible();
     await expect(populatedPanel.getByText("Perfil creado E2E")).toBeVisible();
     await assertNoDocumentOverflow(page);
-    await populatedPanel.getByRole("button", {name: "Importar CSV en Revisión", exact: true}).click();
+    const openImporter = populatedPanel.getByRole("button", {name: "Importar CSV en Revisión", exact: true});
+    await openImporter.click();
     await expect(page).toHaveURL(/[?&]tab=review(?:&|$)/);
     const importer = page.getByRole("dialog", {name: "Importar CSV", exact: true});
     await expect(importer.locator('input[type="file"]')).toBeFocused();
     await expect(importer.locator('select[name="profile"]')).toHaveValue(String(csvProfile.id));
+    await page.goBack();
+    await expect(openImporter).toBeFocused();
+    await expect(openImporter).toBeInViewport({ratio: 1});
+    await page.goForward();
+    await importer.getByRole("button", {name: "Gestionar perfiles CSV"}).press("Enter");
+    await expect(newProfile).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(openImporter).toBeFocused();
   });
 }
 

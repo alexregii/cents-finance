@@ -36,7 +36,7 @@ function restore(tab: Tab, {y, anchor}: Position) {
 
 // Retained lists and dashboard counts can refresh after a history change.
 // Keep the target in view only until the next interaction.
-function followLayout(page: Element, align: () => void) {
+function followLayout(page: Element, align: () => void, waiting = false) {
   const observer = new MutationObserver((changes) => {
     if (changes.some(({addedNodes, removedNodes}) =>
       [...addedNodes, ...removedNodes].some((node) => node instanceof Element))) align();
@@ -51,12 +51,46 @@ function followLayout(page: Element, align: () => void) {
     size?.disconnect();
     clearTimeout(timeout);
   };
-  const timeout = window.setTimeout(stop, 3000);
+  // A pending action stops the observer itself as soon as the read resolves.
+  const timeout = waiting ? undefined : window.setTimeout(stop, 3000);
   observer.observe(page, {childList: true, subtree: true});
   for (const event of ["pointerdown", "wheel", "keydown", "touchstart"]) {
-    window.addEventListener(event, stop, {signal: input.signal, passive: true});
+    // The Enter that opened this destination may still be bubbling.
+    window.addEventListener(event, stop, {signal: input.signal, passive: true, capture: true});
   }
   return stop;
+}
+
+// Settings unmounts between visits. A slow read can replace its loading panel
+// with the requested action, a retry, or an empty list with only "New profile".
+function focusAction(trigger: string, tab: Tab) {
+  const key = CSS.escape(trigger);
+  const find = () => {
+    const action = document.querySelector<HTMLElement>(`[data-history-focus="${key}"]`) ??
+      document.querySelector<HTMLElement>(`[data-focus-fallback~="${key}"] button`);
+    return action?.closest("[hidden], [inert]") ? null : action;
+  };
+  let button = find();
+  const container = button ?? (tab === "settings" && document.getElementById("main-content"));
+  if (!container) return;
+  container.focus({preventScroll: true});
+  const align = () => {
+    if (!button) {
+      if (document.activeElement !== container) return stop();
+      button = find();
+      if (!button) return;
+      stop();
+      button.focus({preventScroll: true});
+    }
+    if (document.activeElement === button) button.scrollIntoView({block: "nearest", behavior: "instant"});
+  };
+  // Back can restore the old scroll position after popstate.
+  const first = window.setTimeout(align);
+  const stop = followLayout(container, align, !button);
+  return () => {
+    clearTimeout(first);
+    stop();
+  };
 }
 
 export function useTabPosition(activeTab: Tab) {
@@ -64,7 +98,7 @@ export function useTabPosition(activeTab: Tab) {
   const pending = useRef<{tab: Tab; position: Position} | null>(null);
   const entry = historyEntryId();
   useLayoutEffect(() => {
-    if (activeTab !== "review" && activeTab !== "transactions") return;
+    if (activeTab !== "review" && activeTab !== "transactions" && activeTab !== "settings") return;
     // History navigation bypasses preparePosition. Capture before the router
     // hides the old rows, including any reading since the last Back.
     return subscribeRoute(event => {
@@ -74,28 +108,19 @@ export function useTabPosition(activeTab: Tab) {
   useLayoutEffect(() => {
     const next = pending.current;
     pending.current = null;
-    if (next?.tab === activeTab) return restore(activeTab, next.position);
+    if (next?.tab === activeTab) {
+      const restored = restore(activeTab, next.position);
+      if (activeTab === "settings" && parseRoute().search.get("settings_section") === "imports") {
+        return focusAction("csv-profiles", activeTab);
+      }
+      return restored;
+    }
     // On Back the browser can restore the page before a retained list finishes
     // refreshing. Follow its row only for the exact entry we left.
     const previous = saved.current[activeTab];
     if (!previous?.entry || previous.entry !== historyEntryId()) return;
     if (previous.anchor) return restore(activeTab, previous);
-    // Back restores the old scroll position after popstate. The dashboard
-    // remounts and its action may now sit outside the viewport or be gone.
-    const {trigger} = previous;
-    if (!trigger) return;
-    const button = document.querySelector<HTMLElement>(`[data-history-focus="${CSS.escape(trigger)}"]`);
-    if (!button || button.closest("[hidden], [inert]")) return;
-    button.focus({preventScroll: true});
-    const align = () => {
-      if (document.activeElement === button) button.scrollIntoView({block: "nearest", behavior: "instant"});
-    };
-    const first = window.setTimeout(align);
-    const stop = followLayout(button, align);
-    return () => {
-      clearTimeout(first);
-      stop();
-    };
+    if (previous.trigger) return focusAction(previous.trigger, activeTab);
   }, [activeTab]);
 
   return useCallback((tab: Tab, resume: boolean) => {
