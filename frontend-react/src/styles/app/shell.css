@@ -3,9 +3,9 @@
   scroll-padding-top: calc(var(--app-header-height) + 0.5rem);
 }
 
-/* A control in the sticky header is already visible. Reserving its height
-   again scrolls the list when typing or tabbing between selection actions. */
-:root:has(.app-header input[type="search"]:focus, .app-selection-header[data-selection-detail] :focus) {
+/* The sticky header does not cover its own controls or the rail. Reserving
+   its height here scrolls the list when tabbing between those controls. */
+:root:has(.app-header input[type="search"]:focus, .app-selection-header[data-selection-detail] :focus, .desktop-rail :focus) {
   scroll-padding-top: 0;
 }
 

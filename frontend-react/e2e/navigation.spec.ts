@@ -1,4 +1,4 @@
-import type {Page} from "playwright/test";
+import type {Locator, Page} from "playwright/test";
 import {expect, openApp, openCreation, replaceControlledInput, runAppSteps, test} from "./helpers";
 
 const authTestMode = process.env.E2E_AUTH_MODE === "1" || process.env.E2E_AUTH_TEST_MODE === "1";
@@ -215,6 +215,35 @@ test("el menú permanece en su sitio y las ayudas del lateral se pueden descarta
   await expect(review.locator(".nav-label")).toBeVisible();
   await expect(rail).toHaveCSS("width", "152px");
   await expect(toggle).toBeFocused();
+});
+
+test("al tabular por el lateral contraído el foco y el nombre del icono se desplazan juntos", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 470});
+  await openApp(page, "/?tab=transactions");
+  const rail = page.locator(".desktop-rail");
+  const toggle = rail.getByRole("button", {name: "Contraer barra lateral"});
+  await toggle.click();
+  await expect(rail).toHaveCSS("width", "68px");
+  await expect(page.locator(".ui-statement-ledger")).toBeVisible();
+  await page.mouse.move(30, 104);
+  const y = await page.evaluate(() => {window.scrollTo(0, 250); return window.scrollY;});
+  expect(y).toBeGreaterThan(0);
+  const hint = rail.locator(".rail-hint");
+  const buttons = await rail.getByRole("button").all();
+  const step = async (direction: string, button: Locator) => {
+    await page.keyboard.press(direction);
+    await expect(button).toBeFocused();
+    await expect(button).toBeInViewport({ratio: 1});
+    await expect(hint).toHaveText((await button.getAttribute("aria-label"))!);
+    await expect(hint).toBeInViewport({ratio: 1});
+  };
+  for (const button of buttons.slice(1)) await step("Tab", button);
+  expect(await rail.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  for (const button of buttons.slice(0, -1).reverse()) await step("Shift+Tab", button);
+  expect(await page.evaluate(() => window.scrollY)).toBe(y);
+  await page.keyboard.press("Escape");
+  await expect(hint).toHaveCount(0);
+  await expect(buttons[0]).toBeFocused();
 });
 
 test("al aparecer el lateral se conservan los nombres, la fecha y las columnas del registro", async ({page}) => {

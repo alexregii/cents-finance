@@ -13,10 +13,20 @@ function useRailHint() {
   const hide = () => setHint(null);
   const show = (target: EventTarget | null, keyboard = false) => {
     if (!(target instanceof Element) || target.closest(".rail-hint")) return;
-    const button = target.closest<HTMLButtonElement>("button[data-tooltip]");
-    if (!button?.dataset.tooltip || (keyboard && !button.matches(":focus-visible"))) return hide();
+    const button = target.closest("button");
+    if (!button || (keyboard && !button.matches(":focus-visible"))) return hide();
+    if (keyboard) button.scrollIntoView?.({block: "nearest", behavior: "instant"});
+    if (!button.dataset.tooltip) return hide();
     const rect = button.getBoundingClientRect();
     setHint({label: button.dataset.tooltip, left: rect.right, top: rect.top + rect.height / 2, keyboard});
+  };
+  const onScroll = (rail: HTMLElement) => {
+    // Tabbing can scroll the rail after focus has already moved.
+    const active = document.activeElement;
+    if (!hint?.keyboard || !active || !rail.contains(active)) return hide();
+    const rect = active.getBoundingClientRect();
+    if (rect.top < 0 || rect.bottom > window.innerHeight) return hide();
+    setHint({...hint, left: rect.right, top: rect.top + rect.height / 2});
   };
 
   useEffect(() => {
@@ -29,7 +39,7 @@ function useRailHint() {
       window.removeEventListener("resize", hide);
     };
   }, [hint]);
-  return {hint, hide, show};
+  return {hint, hide, show, onScroll};
 }
 
 export function DesktopRail({navigation, pendingReviews, offlineMessage, pwaUpdate, collapsed, toggleCollapsed, onLogout}: {
@@ -42,7 +52,7 @@ export function DesktopRail({navigation, pendingReviews, offlineMessage, pwaUpda
   onLogout: () => void;
 }) {
   const {t} = useI18n();
-  const {hint, show, hide} = useRailHint();
+  const {hint, show, hide, onScroll} = useRailHint();
   const toggleLabel = t(collapsed ? "nav.expandRail" : "nav.collapseRail");
   const updateButton = updateButtonProps(pwaUpdate);
   const explainBlock = collapsed && updateButton.disabled;
@@ -52,8 +62,12 @@ export function DesktopRail({navigation, pendingReviews, offlineMessage, pwaUpda
 
   return (
     <aside id="desktop-rail" className="desktop-rail"
-      onPointerOver={(event) => {if (event.pointerType === "mouse") show(event.target);}}
-      onPointerLeave={hide} onFocus={(event) => show(event.target, true)} onBlur={hide} onClick={hide} onScroll={hide}>
+      onPointerOver={(event) => {if (!hint?.keyboard && event.pointerType === "mouse") show(event.target);}}
+      onPointerMove={(event) => {
+        if (hint?.keyboard && event.pointerType === "mouse" && (event.movementX || event.movementY)) show(event.target);
+      }}
+      onPointerLeave={hide} onFocus={(event) => show(event.target, true)} onBlur={hide} onClick={hide}
+      onScroll={(event) => onScroll(event.currentTarget)}>
       <div className="rail-head">
         <button className="rail-collapse-toggle" type="button" onClick={(event) => {
           event.currentTarget.focus({preventScroll: true});
