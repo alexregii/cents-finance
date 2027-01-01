@@ -1,3 +1,4 @@
+import {useDesktop} from "../../shared/hooks/useDesktop";
 import {useCallback, useContext, useLayoutEffect, useRef, useState} from "react";
 import {CheckCheck, ChevronRight, Ellipsis, FileUp, Files, ListChecks, RefreshCw, Search, WandSparkles} from "lucide-react";
 import {SectionTools, SectionToolsHost, SelectionHeader} from "../../shared/components/SectionTools";
@@ -74,6 +75,7 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
   warnings?: number;
 }) {
   const {t: tr} = useI18n();
+  const permanentSources = useDesktop();
   const host = useContext(SectionToolsHost);
   const {measure, inline, wide, menuButton, selectButton, selectInMenu} = useReviewLayout(sheet === "menu");
   const {review, selectionMode} = bank;
@@ -123,6 +125,10 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
     </SegmentedItem>
     <SegmentedItem selected={warningsOnly} onClick={() => onWarnings(true)}>{tr("review.withWarning")} {warnings !== undefined && <span>{warnings}</span>}</SegmentedItem>
   </SegmentedControl>;
+  const sourceSelector = <SegmentedControl aria-label={tr("tx.source")} className="review-segments">
+    {(["all", "bank", "csv"] as const).map((value) => <SegmentedItem key={value} selected={filter === value}
+      onClick={() => later(() => onFilter(value))}>{sources[value]}</SegmentedItem>)}
+  </SegmentedControl>;
   const busy = bank.batchBusy || csv.batchBusy;
   return <>
     <SectionTools active={review.isActive}>
@@ -140,6 +146,18 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
         </div>}
     </SectionTools>
     {!inline && !selectionMode && segments}
+    {!selectionMode && permanentSources && <div className="review-sources">
+      <span>{tr("tx.source")}</span>
+      {sourceSelector}
+      <TextButton disabled={csv.batchBusy} aria-haspopup="dialog" onClick={event => {
+        event.currentTarget.focus({preventScroll: true});
+        show("upload");
+      }}><FileUp aria-hidden="true" />{tr("nav.importCsv")}</TextButton>
+      <TextButton aria-haspopup="dialog" onClick={event => {
+        event.currentTarget.focus({preventScroll: true});
+        show("batches");
+      }}><Files aria-hidden="true" />{tr("review.csvBatches")}</TextButton>
+    </div>}
     {!selectionMode && canReview && <div className="review-primary-bar" role="region" aria-label={tr("review.quickConfirm")}>
       <span className="review-primary-bar__copy">
         <strong>{file ? tr("review.safeScope") :
@@ -153,14 +171,11 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
       </Button>
     </div>}
     {sheet === "menu" && <ActionSheet title={tr("nav.review")} onClose={close}>
-      <SegmentedControl aria-label={tr("tx.source")} className="review-segments">
-        {(["all", "bank", "csv"] as const).map((value) => <SegmentedItem key={value} selected={filter === value}
-          onClick={() => later(() => onFilter(value))}>{sources[value]}</SegmentedItem>)}
-      </SegmentedControl>
+      {!permanentSources && sourceSelector}
       <div className="ui-sheet__menu">
         {selectInMenu && <Button disabled={!canSelect} onClick={begin}><ListChecks aria-hidden="true" />{tr("tx.select")}</Button>}
-        <Button disabled={csv.batchBusy} onClick={() => show("upload")}><FileUp aria-hidden="true" />{tr("nav.importCsv")}</Button>
-        <Button onClick={() => show("batches")}><Files aria-hidden="true" />{tr("review.csvBatches")}</Button>
+        {!permanentSources && <Button disabled={csv.batchBusy} onClick={() => show("upload")}><FileUp aria-hidden="true" />{tr("nav.importCsv")}</Button>}
+        {!permanentSources && <Button onClick={() => show("batches")}><Files aria-hidden="true" />{tr("review.csvBatches")}</Button>}
         <Button onClick={() => show("sync")}><RefreshCw aria-hidden="true" />{tr("review.syncBank")}</Button>
         {canReview && <Button onClick={() => show("safe")}><CheckCheck aria-hidden="true" />{tr("review.confirmReady")}</Button>}
         {host && <Button onClick={() => later(host.openCommandPalette)}><Search aria-hidden="true" />{tr("common.search")}</Button>}

@@ -177,3 +177,19 @@
     box-shadow: inset 0 0 0 1px var(--accent-border), var(--ui-card-shadow);
   }
 }
+
+@media (min-width: 64rem) {
+  .review-sources {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem 1rem;
+    color: var(--ink-2);
+    font-size: .9rem;
+    padding-bottom: .75rem;
+    border-bottom: 1px solid var(--rule);
+  }
+  .review-sources .review-segments { flex: 0 1 21rem; margin-right: auto; }
+  .review-sources .ui-text-button { gap: .5rem; min-height: 2.75rem; }
+  .review-sources .ui-text-button svg { width: 1.125rem; height: 1.125rem; }
+}

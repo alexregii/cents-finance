@@ -376,12 +376,16 @@ test("Al recargar sin conexión, la cola CSV no recupera categorías antiguas de
 });
 
 async function reviewAction(page: Page, name: string) {
+  if ((page.viewportSize()?.width ?? 0) >= 1024 && ["Importar CSV", "Lotes CSV"].includes(name)) {
+    await page.locator(".review-sources").getByRole("button", {name, exact: true}).click();
+    return;
+  }
   await reviewMenu(page).click();
   await page.getByRole("dialog", {name: "Revisión"}).getByRole("button", {name, exact: true}).click();
 }
 
 async function origin(page: Page, source: "Banco" | "CSV") {
-  await reviewMenu(page).click();
+  if ((page.viewportSize()?.width ?? 0) < 1024) await reviewMenu(page).click();
   await page.getByRole("group", {name: "Origen"}).getByRole("button", {name: source, exact: true}).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
