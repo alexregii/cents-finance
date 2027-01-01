@@ -108,8 +108,11 @@ test("los recorridos de activación y preferencia Dashboard conservan foco y nav
         await editor.getByRole("button", {name: "Cerrar creación de meta"}).click();
         await expect(editor).toBeHidden();
         await page.goBack();
-        await expect(page.locator(".dashboard-activation")).toBeVisible();
-        await create.click();
+        await expect(create).toBeFocused();
+        await expect(create).toBeInViewport();
+        await page.keyboard.press("Tab");
+        await expect(guide.getByRole("button", {name: "Ocultar guía"})).toBeFocused();
+        await create.press("Enter");
         await expect(page).toHaveURL(/tab=planning#planning-objective-create$/);
         await expect(editor).toBeVisible();
         await expect(editor.getByLabel("Nombre de la meta")).toBeFocused();

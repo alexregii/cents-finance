@@ -47,7 +47,10 @@ export function ReviewBrief({review, hasAlerts, onOpenReview}: {review: Review; 
 
 export function PlanLink({start, count, onOpenPlanning}: {start: string; count?: number; onOpenPlanning: () => void}) {
   const {t} = useI18n();
-  return <TextButton className="dashboard-plan dashboard-surface" onClick={onOpenPlanning}>
+  return <TextButton className="dashboard-plan dashboard-surface" data-history-focus="dashboard-plan" onClick={event => {
+    event.currentTarget.focus({preventScroll: true});
+    onOpenPlanning();
+  }}>
     <PiggyBank aria-hidden="true" />
     <span>{t("dashboard.planOfMonth", {month: formatMonth(start).split(" ")[0]})}
       <small>{count == null ? t("dashboard.savingsObjectives") : <><AnimatedNumber value={count} /> {t(count === 1 ? "dashboard.savingsObjectiveOne" : "dashboard.savingsObjectiveMany")}</>}</small>

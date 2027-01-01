@@ -94,6 +94,41 @@ test("La privacidad retira los importes y la evolución también de la vista de 
   await expect(dashboard.getByText("Saldo y evolución ocultos")).toBeVisible();
 });
 
+test("Atrás vuelve al botón de Plan del mes sin imponerlo al elegir Resumen", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 768});
+  await openApp(page);
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  const plan = page.getByRole("button", {name: /^Plan de /});
+  await plan.press("Enter");
+  await expect(page.locator(".planning-sections")).toBeVisible();
+  await page.setViewportSize({width: 390, height: 844});
+  const counts = signal();
+  await page.route("**/api/dashboard/overview/", async route => {
+    await counts.promise;
+    await route.continue();
+  });
+  await page.goBack();
+  const fullyVisible = () => plan.evaluate(button => {
+    const bounds = button.getBoundingClientRect();
+    return bounds.top >= document.querySelector(".app-header")!.getBoundingClientRect().bottom
+      && bounds.bottom <= document.querySelector(".bottom-nav")!.getBoundingClientRect().top;
+  });
+  try {
+    await expect(plan).toBeFocused();
+    await expect.poll(fullyVisible).toBe(true);
+  } finally {
+    counts.resolve();
+  }
+  await expect(plan).toContainText("metas de ahorro activas");
+  await expect.poll(fullyVisible).toBe(true);
+  await expect(plan).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".planning-sections")).toBeVisible();
+  await page.locator(".bottom-nav").getByRole("button", {name: "Resumen", exact: true}).press("Enter");
+  await expect(plan).toBeVisible();
+  await expect(plan).not.toBeFocused();
+});
+
 test("Resumen lleva del aviso de patrones al apartado de suscripciones de Plan", async ({page}) => {
   await page.setViewportSize({width: 320, height: 720});
   await page.route("**/api/bootstrap/", async (route) => {

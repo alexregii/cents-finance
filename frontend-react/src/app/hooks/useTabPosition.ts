@@ -1,12 +1,14 @@
 import {useCallback, useLayoutEffect, useRef} from "react";
 import {historyEntryId, parseRoute, subscribeRoute, type Tab} from "../../shared/lib/navigation";
 
-type Position = {y: number; anchor?: {selector: string; top: number}};
+type Position = {y: number; anchor?: {selector: string; top: number}; trigger?: string};
 
 function capture(tab: Tab): Position {
   // Más locks the body at the reading position while the window itself is at zero.
   const {position, top} = document.body.style;
   const y = position === "fixed" ? -parseFloat(top) || 0 : window.scrollY;
+  const trigger = document.activeElement?.getAttribute("data-history-focus");
+  if (trigger) return {y, trigger};
   if (!y || (tab !== "transactions" && tab !== "review")) return {y};
   const key = tab === "transactions" ? "data-ledger-item-id" : "data-review-item";
   const inset = document.querySelector(".app-header")?.getBoundingClientRect().bottom ?? 0;
@@ -29,10 +31,12 @@ function restore(tab: Tab, {y, anchor}: Position) {
     if (Math.abs(window.scrollY - top) > 0.5) window.scrollTo({top, behavior: "instant"});
   };
   align();
-  if (!page) return;
+  if (page) return followLayout(page, align);
+}
 
-  // A retained list can refresh after it becomes visible. Follow the same row
-  // through that update, but never interrupt a gesture or a new interaction.
+// Retained lists and dashboard counts can refresh after a history change.
+// Keep the target in view only until the next interaction.
+function followLayout(page: Element, align: () => void) {
   const observer = new MutationObserver((changes) => {
     if (changes.some(({addedNodes, removedNodes}) =>
       [...addedNodes, ...removedNodes].some((node) => node instanceof Element))) align();
@@ -74,7 +78,24 @@ export function useTabPosition(activeTab: Tab) {
     // On Back the browser can restore the page before a retained list finishes
     // refreshing. Follow its row only for the exact entry we left.
     const previous = saved.current[activeTab];
-    if (previous?.anchor && previous.entry && previous.entry === historyEntryId()) return restore(activeTab, previous);
+    if (!previous?.entry || previous.entry !== historyEntryId()) return;
+    if (previous.anchor) return restore(activeTab, previous);
+    // Back restores the old scroll position after popstate. The dashboard
+    // remounts and its action may now sit outside the viewport or be gone.
+    const {trigger} = previous;
+    if (!trigger) return;
+    const button = document.querySelector<HTMLElement>(`[data-history-focus="${CSS.escape(trigger)}"]`);
+    if (!button || button.closest("[hidden], [inert]")) return;
+    button.focus({preventScroll: true});
+    const align = () => {
+      if (document.activeElement === button) button.scrollIntoView({block: "nearest", behavior: "instant"});
+    };
+    const first = window.setTimeout(align);
+    const stop = followLayout(button, align);
+    return () => {
+      clearTimeout(first);
+      stop();
+    };
   }, [activeTab]);
 
   return useCallback((tab: Tab, resume: boolean) => {
