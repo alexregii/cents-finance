@@ -185,7 +185,7 @@
 }
 
 .app-shell {
-  padding-block: 0.75rem calc(var(--bottom-nav-height, 0px) + 1.5rem + var(--app-status-gap, 0px));
+  padding-block: 0.75rem calc(var(--bottom-nav-height, 0px) + var(--bottom-nav-gap, 1.5rem) + var(--app-status-gap, 0px));
 }
 
 .view-stack {

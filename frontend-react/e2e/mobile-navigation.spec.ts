@@ -173,6 +173,55 @@ test("la navegación móvil compartida conserva labels, temas y movimiento reduc
   await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page, testInfo));
 });
 
+test("al ampliar la letra, las cinco etiquetas y el contador caben sin tapar el final de la vista", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await page.route("**/api/bootstrap/", async route => {
+    const response = await route.fetch();
+    const bootstrap = await response.json();
+    bootstrap.review.total_pending_count = 117;
+    await route.fulfill({response, json: bootstrap});
+  });
+  await openApp(page, "/?tab=transactions");
+  const nav = page.locator(".bottom-nav");
+  const buttons = nav.getByRole("button");
+  const review = buttons.nth(2);
+  await expect(review).toHaveAccessibleDescription("117 operaciones pendientes");
+  await expect(review.locator(".nav-count")).toHaveText("99+");
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height, size] of [[320, 640, 16], [320, 640, 20], [390, 844, 24], [320, 640, 32], [512, 384, 32], [390, 844, 16]]) {
+    await page.setViewportSize({width, height});
+    await page.evaluate(size => {document.documentElement.style.fontSize = size + "px";}, size);
+    await expect.poll(() => nav.evaluate(bar => {
+      const bounds = bar.getBoundingClientRect();
+      const available = parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom);
+      const layout = Array.from(bar.querySelectorAll("button"), button => {
+        const rect = button.getBoundingClientRect();
+        const label = button.querySelector(".nav-label")!.getBoundingClientRect();
+        const count = button.querySelector(".nav-count")?.getBoundingClientRect();
+        const center = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        const fits = Array.from(button.querySelectorAll(".nav-label, .nav-count, svg")).every(element => {
+          const box = element.getBoundingClientRect();
+          return box.width > 0 && box.left >= rect.left - .5 && box.right <= rect.right + .5;
+        });
+        return button.contains(center) && rect.width >= 44 && rect.height >= 44 && fits && (!count || count.bottom <= label.top + .5);
+      });
+      return layout.every(Boolean) && available >= bounds.height && bar.scrollWidth <= bar.clientWidth;
+    }), `${width} × ${height} con raíz de ${size} px`).toBe(true);
+    if (size === 16) await expect(nav).toHaveCSS("height", "56px");
+    if (size === 32) expect((await nav.boundingBox())!.height).toBeLessThanOrEqual(113);
+  }
+  await page.evaluate(() => {document.documentElement.style.fontSize = "32px";});
+  await buttons.first().focus();
+  for (const button of (await buttons.all()).slice(1)) {
+    await page.keyboard.press("Tab");
+    await expect(button).toBeFocused();
+    await expect(button).toBeInViewport({ratio: 1});
+  }
+  await page.setViewportSize({width: 1280, height: 768});
+  await expect(nav).toBeHidden();
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingBottom)).toBe("auto");
+});
+
 test("las rutas secundarias tardan dos pulsaciones como máximo y la hoja anuncia la activa @chromium-only", async ({page}) => {
   test.setTimeout(60_000);
   await page.setViewportSize({width: 320, height: 844});
