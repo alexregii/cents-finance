@@ -37,7 +37,7 @@ export function StatisticsView({categories, isActive = true, routeKey, privateAm
     const update = () => {
       // Reordering a dialog's ancestors removes it from the browser's top layer.
       // Let the open sheet resize on its own and reorder the page once it closes.
-      const sheet = view.querySelector("dialog[open]");
+      const sheet = view.querySelector("dialog[open]:not([data-inline])");
       if (sheet) {
         sheet.addEventListener("close", update, {once: true});
         return;

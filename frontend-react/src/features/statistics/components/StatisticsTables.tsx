@@ -1,3 +1,4 @@
+import {useDesktop} from "../../../shared/hooks/useDesktop";
 import {CalendarDays, ChevronRight, Table2} from "lucide-react";
 import {memo, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {formatMonth} from "../../../format";
@@ -175,18 +176,19 @@ export const CategoryTableAction = memo(function CategoryTableAction({items, cat
 }) {
   const {t} = useI18n();
   const [open, setOpen] = useState(false);
+  const inline = useDesktop() && !monthly;
   const period = t(monthly ? "stats.ofMonth" : "stats.ofPeriod");
   return (
     <>
-      <TextButton className="stats-report-action" aria-haspopup="dialog" onClick={(event) => {
+      <TextButton className="stats-report-action" aria-haspopup="dialog" aria-expanded={inline ? open : undefined} onClick={(event) => {
         event.currentTarget.focus({preventScroll: true});
-        setOpen(true);
+        setOpen(!open);
       }}>
         <Table2 aria-hidden="true" />
         <span>{t(showScope ? "stats.expenseBreakdown" : "stats.exactAmounts")}</span>
         <small>{t(items.length === 1 ? "stats.familyCountOne" : "stats.familyCountMany", {count: items.length, period})}</small>
       </TextButton>
-      {open && <ActionSheet title={t("stats.expensesTitle", {period})} className="stats-report-sheet" onClose={() => setOpen(false)}>
+      {open && <ActionSheet inline={inline} title={t("stats.expensesTitle", {period})} className="stats-report-sheet" onClose={() => setOpen(false)}>
         <CategoryFamilyTable rows={items} title={t("stats.distributionTitle", {period})} categoryColors={categoryColors} />
       </ActionSheet>}
     </>

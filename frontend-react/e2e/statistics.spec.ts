@@ -1233,7 +1233,8 @@ addStatisticsStep("webkit", "la matriz de categorías conserva su lectura y nave
   await expect(mobileMatrix.locator(".stats-matrix-family-total > span")).toHaveText(alternativeName || "");
   await page.setViewportSize({width: 1920, height: 1080});
   await expect(matrixRegion.getByRole("table")).toHaveCount(1);
-  await expect(page.locator("dialog.stats-advanced-analysis:modal")).toBeVisible();
+  await expect(page.locator("dialog.stats-advanced-analysis[open]:not(:modal)")).toBeVisible();
+  await expect(page.locator(".stats-edit-scope")).toBeEnabled();
   await page.setViewportSize({width: 390, height: 844});
   await expect(familySelector).toHaveValue(alternativeValue);
   await expect(page.locator("dialog.stats-advanced-analysis:modal")).toBeVisible();

@@ -517,3 +517,13 @@
   .stats-scope-toolbar strong { font-size: 1rem; font-weight: 600; }
   .stats-scope-toolbar > div { gap: var(--space-md); font-size: .91rem; }
 }
+
+/* Let the reports use the full row while the summary stays beside the chart. */
+.stats-compare:has(.stats-report-sheet[data-inline]) {
+  grid-template-rows: auto auto auto 1fr;
+  row-gap: .5rem;
+}
+.stats-compare:has(.stats-report-sheet[data-inline]) :is(.stats-overview-secondary, .stats-period-reports) { display: contents; }
+.stats-compare:has(.stats-report-sheet[data-inline]) .stats-overview-primary { grid-row: 1 / 5; }
+.stats-compare .stats-report-sheet[data-inline] { grid-column: 1 / -1; margin-block-start: 1rem; }
+.stats-report-action[aria-expanded="true"] { text-decoration: underline; }

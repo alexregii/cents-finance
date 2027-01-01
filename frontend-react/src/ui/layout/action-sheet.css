@@ -168,3 +168,17 @@
 @keyframes ui-sheet-enter {
   from { opacity: 0.8; transform: translateY(0.75rem); }
 }
+
+.ui-sheet[data-inline] {
+  position: static;
+  inset: auto;
+  width: 100%;
+  max-height: none;
+  margin: 0;
+  overflow: visible;
+  box-shadow: none;
+  border-radius: var(--ui-radius-surface);
+  animation: none;
+}
+.ui-sheet[data-inline] > .ui-sheet__heading { position: static; background: transparent; padding-block: .625rem 0; }
+.ui-sheet[data-inline] > .ui-sheet__heading h2 { font-size: 1.0625rem; }

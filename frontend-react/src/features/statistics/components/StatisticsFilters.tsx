@@ -1,3 +1,4 @@
+import {useDesktop} from "../../../shared/hooks/useDesktop";
 import {useEffectEvent, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent, type MouseEvent, type ReactNode} from "react";
 import {useReducedMotion} from "motion/react";
 import {CalendarRange, ListFilter, Loader2, SlidersHorizontal} from "lucide-react";
@@ -34,6 +35,7 @@ export function StatisticsFilters({controls, scope, isActive, wide, reportPendin
   children?: ReactNode;
 }) {
   const {t: tr} = useI18n();
+  const desktop = useDesktop();
   const trigger = useRef<HTMLButtonElement>(null);
   const submittedRange = useRef<HTMLFormElement | null>(null);
   const [openedFrom, setOpenedFrom] = useState<"header" | "toolbar" | null>(null);
@@ -78,6 +80,7 @@ export function StatisticsFilters({controls, scope, isActive, wide, reportPendin
   ] as const;
   const openFilters = (event: MouseEvent<HTMLButtonElement>) => {
     event.currentTarget.focus({preventScroll: true});
+    if (desktop && open) return closeFilters();
     setOpenedFrom(event.currentTarget === trigger.current ? "toolbar" : "header");
   };
   const closeFilters = () => {
@@ -98,7 +101,7 @@ export function StatisticsFilters({controls, scope, isActive, wide, reportPendin
     {scope && <SectionTools active={isActive}>
       <TextButton data-header-additive className="stats-period-shortcut" title={scope.label}
         aria-label={tr("stats.reportPeriodAria", {label: scope.label, basis: tr(basis === "analytics" ? "stats.analyticalCategories" : "stats.allCategories")})}
-        aria-haspopup="dialog" onClick={openFilters}>
+        aria-haspopup="dialog" aria-expanded={desktop ? open : undefined} onClick={openFilters}>
         <CalendarRange aria-hidden="true" /><span>{compactPeriod(scope)}</span>
       </TextButton>
     </SectionTools>}
@@ -114,7 +117,7 @@ export function StatisticsFilters({controls, scope, isActive, wide, reportPendin
         variant="secondary"
         ref={trigger}
         className="stats-edit-scope"
-        aria-haspopup="dialog"
+        aria-haspopup="dialog" aria-expanded={desktop ? open : undefined}
         aria-label={tr("stats.changeReport")}
         onClick={openFilters}
       >
@@ -124,7 +127,7 @@ export function StatisticsFilters({controls, scope, isActive, wide, reportPendin
       </Button>
     </div>
     {isActive && open ? (
-      <ActionSheet className="stats-filter-panel" title={tr("stats.changePeriodAndBasis")} onClose={closeFilters}>
+      <ActionSheet inline={desktop} className="stats-filter-panel" title={tr("stats.changePeriodAndBasis")} onClose={closeFilters}>
         <span className="stats-filter-status">
           <span aria-hidden={Boolean(activeFilterCount)} style={{visibility: activeFilterCount ? "hidden" : "visible"}}>{tr("stats.standardReport")}</span>
           <span aria-hidden={!activeFilterCount} style={{visibility: activeFilterCount ? "visible" : "hidden"}}>{filterLabel}.</span>

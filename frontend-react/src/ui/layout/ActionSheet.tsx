@@ -1,4 +1,4 @@
-import {useId, type ReactNode} from "react";
+import {useCallback, useId, useRef, type ReactNode} from "react";
 import {X} from "lucide-react";
 import {IconButton} from "../controls/Button";
 import {joinClasses} from "../controls/joinClasses";
@@ -36,7 +36,23 @@ function present(dialog: HTMLDialogElement | null) {
   };
 }
 
-export function ActionSheet({title, onClose, children, icon, className, closeLabel}: {
+// Keep the same subtree (including drafts and chart selection) when an open
+// sheet moves between the top layer and the page on a viewport change.
+function presentInline(dialog: HTMLDialogElement | null) {
+  if (!dialog) return;
+  const trigger = document.activeElement;
+  dialog.show();
+  initialFocus(dialog)?.focus({preventScroll: true});
+  dialog.scrollIntoView({block: "start", behavior: "instant"});
+  return () => {
+    const restore = dialog.contains(document.activeElement);
+    dialog.close();
+    if (restore && trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+  };
+}
+
+export function ActionSheet({title, onClose, children, icon, className, closeLabel, inline = false}: {
+  inline?: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
@@ -46,7 +62,34 @@ export function ActionSheet({title, onClose, children, icon, className, closeLab
 }) {
   const locale = useUiLocale();
   const titleId = useId();
-  return <dialog ref={present} className={joinClasses("ui-sheet", className)} aria-labelledby={titleId}
+  const previous = useRef<{inline: boolean; focus: HTMLElement} | null>(null);
+  const mount = useCallback((node: HTMLDialogElement | null) => {
+    if (!node) return;
+    const cleanup = inline ? presentInline(node) : present(node);
+    const saved = previous.current;
+    previous.current = null;
+    if (saved && saved.inline !== inline) {
+      // A chart can exchange its table for a list at the same breakpoint.
+      const target = saved.focus;
+      const visible = target.getClientRects().length ? target : target instanceof HTMLAnchorElement
+        ? Array.from(node.querySelectorAll("a")).find(link => link.href === target.href && link.getClientRects().length)
+        : null;
+      visible?.focus({preventScroll: true});
+      visible?.scrollIntoView?.({block: "nearest"});
+    }
+    return () => {
+      const focus = document.activeElement;
+      if (focus instanceof HTMLElement && node.contains(focus)) previous.current = {inline, focus};
+      cleanup?.();
+    };
+  }, [inline]);
+  return <dialog ref={mount} data-inline={inline || undefined}
+    onKeyDown={inline ? event => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+      event.stopPropagation();
+      event.preventDefault();
+      onClose();
+    } : undefined} className={joinClasses("ui-sheet", className)} aria-labelledby={titleId}
     onCancel={(event) => {
       event.preventDefault();
       event.stopPropagation();

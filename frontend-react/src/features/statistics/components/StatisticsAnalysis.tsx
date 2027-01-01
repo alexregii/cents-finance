@@ -1,3 +1,4 @@
+import {useDesktop} from "../../../shared/hooks/useDesktop";
 import {ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, List, Repeat2, Store, Table2} from "lucide-react";
 import {memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties} from "react";
 import {formatMonth} from "../../../format";
@@ -271,18 +272,19 @@ export const StatisticsAdvancedAnalysis = memo(function StatisticsAdvancedAnalys
   analysis: StatisticsAnalysis; comparison: StatisticsComparison; categoryColors: StatisticsCategoryColorMap; showScope?: boolean;
 }) {
   const {t} = useI18n();
+  const desktop = useDesktop();
   const [section, setSection] = useState<AnalysisSectionKey | null>(null);
   return (
     <>
-      <TextButton className="stats-report-action" aria-haspopup="dialog" onClick={(event) => {
+      <TextButton className="stats-report-action" aria-haspopup="dialog" aria-expanded={desktop ? Boolean(section) : undefined} onClick={(event) => {
         event.currentTarget.focus({preventScroll: true});
-        setSection("evolution");
+        setSection(section ? null : "evolution");
       }}>
         <ChartNoAxesCombined aria-hidden="true" />
         <span>{t(showScope ? "stats.expenseAnalysis" : "stats.analysis.title")}</span>
         <small>{t("stats.analysis.subtitle")}</small>
       </TextButton>
-      {section && <ActionSheet title={t("stats.analysis.title")} className="stats-report-sheet stats-advanced-analysis" onClose={() => setSection(null)}>
+      {section && <ActionSheet inline={desktop} title={t("stats.analysis.title")} className="stats-report-sheet stats-advanced-analysis" onClose={() => setSection(null)}>
         <SegmentedControl className="stats-report-options" aria-label={t("stats.analysis.type")}>
           {analysisSectionKeys.map((key) =>
             <SegmentedItem key={key} selected={section === key} onClick={() => setSection(key)}>{t(`stats.analysis.${key}`)}</SegmentedItem>
