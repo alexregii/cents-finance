@@ -1,3 +1,4 @@
+import {useDesktop} from "../../shared/hooks/useDesktop";
 import {type ComponentProps, type MouseEvent, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from "react";
 import {useReducedMotion} from "motion/react";
 import {Building2, ChevronRight, FileSpreadsheet, FileUp, GalleryVerticalEnd, List, Plus} from "lucide-react";
@@ -64,6 +65,7 @@ export function AccountsView({
   refresh: () => Promise<void>;
 }) {
   const {t: tr} = useI18n();
+  const desktop = useDesktop();
   const hideBalance = useContext(MoneyAmountPrivacy) || privateAmounts || areAmountsPrivate();
   const [showBankConnect, setShowBankConnect] = useState(false);
   const [listView, setListView] = useState(() => window.history.state?.accountList === true);
@@ -169,18 +171,32 @@ export function AccountsView({
   });
 
   const selectedBank = selectedAccountId && connections.find((connection) => connection.accounts.some((item) => item.id === selectedAccountId));
-  if (selectedAccountId) return <>{bankReturn}<AccountDetailView
-    accountId={selectedAccountId}
-    privateAmounts={privateAmounts}
-    syncing={selectedBank ? bank.isSyncing(selectedBank) : false}
-    syncNotice={selectedBank ? bank.retryNotice(selectedBank.id) : ""}
-    onBack={() => onNavigateAccount(null)}
-    onEdit={(account) => {returnToCard.current = null; editor.open(account); onNavigateAccount(null, "replace");}}
-    onOpenTransactions={(day) => onOpenTransactions(`/?tab=transactions&account=${selectedAccountId}${day ? `&date_from=${day}&date_to=${day}` : ""}`)}
-    onOpenReview={onOpenReview}
-    onSync={bank.requestSync}
-    onReconnect={reconnectBank}
-  /></>;
+  if (selectedAccountId) return <>{bankReturn}
+    <div className="accounts-workspace">
+      {desktop && activeAccounts.length > 0 && <nav aria-label={tr("accounts.balancesByAccount")} className="account-switcher">
+        {accounts.filter(item => item.active || item.id === selectedAccountId).map(item =>
+          <button type="button" key={item.id} aria-current={item.id === selectedAccountId ? "page" : undefined}
+            onClick={() => {if (item.id !== selectedAccountId) onNavigateAccount(item.id, "replace");}}>
+            <i aria-hidden="true" style={{backgroundColor: item.color}} />
+            <strong>{item.name}{!item.active && ` · ${tr("accounts.inactiveLabel")}`}</strong>
+            <MoneyAmount value={item.balance} animated={false} privateAmounts={privateAmounts} tone="inherit"
+              label={tr("accounts.balanceOf", {name: item.name})} />
+          </button>)}
+      </nav>}
+      <AccountDetailView
+        accountId={selectedAccountId}
+        privateAmounts={privateAmounts}
+        syncing={selectedBank ? bank.isSyncing(selectedBank) : false}
+        syncNotice={selectedBank ? bank.retryNotice(selectedBank.id) : ""}
+        onBack={() => onNavigateAccount(null)}
+        onEdit={(account) => {returnToCard.current = null; editor.open(account); onNavigateAccount(null, "replace");}}
+        onOpenTransactions={(day) => onOpenTransactions(`/?tab=transactions&account=${selectedAccountId}${day ? `&date_from=${day}&date_to=${day}` : ""}`)}
+        onOpenReview={onOpenReview}
+        onSync={bank.requestSync}
+        onReconnect={reconnectBank}
+      />
+    </div>
+  </>;
   const card = (account: Account) => <AccountCard
     key={account.id}
     account={account}

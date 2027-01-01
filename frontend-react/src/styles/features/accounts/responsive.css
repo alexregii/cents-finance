@@ -152,3 +152,65 @@
     text-align: right;
   }
 }
+
+.accounts-workspace { display: contents; }
+
+@media (min-width: 64rem) {
+  .accounts-overview, .accounts-overview[data-bank-notice] {
+    grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr);
+  }
+  .accounts-registry:not([data-list]) .account-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  }
+  .accounts-registry:not([data-list]) .account-card-detail {
+    padding: 1.25rem;
+    min-height: 10rem;
+  }
+  .accounts-workspace:has(.account-switcher) {
+    display: grid;
+    grid-template-columns: clamp(12rem, 19%, 17rem) minmax(0, 1fr);
+    gap: clamp(1.25rem, 2.5vw, 3rem);
+    align-items: start;
+  }
+  .account-switcher {
+    position: sticky;
+    top: calc(var(--app-header-height) + 1rem);
+    max-height: calc(100dvh - var(--app-header-height) - 2rem);
+    overflow: auto;
+    display: grid;
+    gap: .25rem;
+    padding: .25rem;
+  }
+  .account-switcher button {
+    display: grid;
+    grid-template-columns: .625rem minmax(0, 1fr);
+    align-items: center;
+    gap: .375rem .625rem;
+    padding: .875rem;
+    background: transparent;
+    border: 0;
+    border-radius: var(--ui-radius-control);
+    color: var(--ink);
+    text-align: left;
+    font-size: .9375rem;
+    overflow-wrap: anywhere;
+  }
+  .account-switcher i { width: .625rem; height: .625rem; border-radius: 50%; }
+  .account-switcher .ui-money-amount { grid-column: 2; color: var(--ink-2); }
+  .account-switcher button:hover { background: var(--ui-faint); }
+  .account-switcher button[aria-current] { background: var(--accent-surface); color: var(--accent-text); }
+  .account-switcher button:focus-visible { outline: 2px solid var(--focus); }
+  .account-detail { container: account-detail / inline-size; }
+  @container account-detail (width < 41rem) {
+    .account-detail-workbench { grid-template-columns: minmax(0, 1fr); }
+  }
+  @container account-detail (width >= 47rem) {
+    .account-detail-header { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+    .account-detail-back, .account-detail-header .accounts-summary { grid-column: 1 / -1; }
+    .account-detail-actions { grid-area: 2 / 2; }
+  }
+  @container account-detail (width >= 41rem) {
+    .account-detail-workbench { grid-template-columns: minmax(17rem, .85fr) minmax(0, 1.4fr); grid-template-rows: auto 1fr; }
+    .account-detail-activity { grid-area: 1 / 2 / span 2; }
+  }
+}
