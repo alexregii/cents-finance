@@ -850,7 +850,25 @@ a.planning-margin-alert:hover {
 .planning-sections a span { margin-inline-end: auto; color: var(--ink); font-weight: 550; }
 .planning-sections a small { color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .planning-sections a svg:first-child { width: 1.15rem; height: 1.15rem; }
-.planning-back { justify-self: start; }
+.planning-section-context {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-md);
+  overflow-wrap: anywhere;
+}
+.planning-section-context .planning-back {
+  min-height: clamp(44px, 20dvh, var(--control-height));
+  scroll-margin-block: 0;
+  padding-inline-start: 0;
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+  line-height: 1.3;
+}
+.planning-back svg { flex: none; }
+.planning-section-context strong { color: var(--ink); }
 .planning-tracking[data-section="closed"]:not(:has(form)) { display: none; }
 .planning-tracking[data-section="closed"] .planning-tracking-heading,
 .planning-tracking[data-section="closed"] .planning-composer-actions .ui-button,

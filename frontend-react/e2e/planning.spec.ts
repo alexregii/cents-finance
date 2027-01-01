@@ -191,6 +191,16 @@ for (const [locale, text, status, asOf, partial, method] of [
     }}));
     await openApp(page, "/?tab=planning&plan_month=2026-09#planning-forecast");
     await expect(page.locator(".planning-projection-panel")).toContainText(text[method]);
+    const note = page.locator("#planning-section-period");
+    const month = new Intl.DateTimeFormat(locale, {month: "long", year: "numeric"}).format(new Date(2026, 8, 1));
+    await expect(note).toContainText(text["dashboard.planOfMonth"].replace("{month}", month));
+    if (status === "current" && !partial) {
+      await expect(note).not.toContainText(text["planning.partialPeriod"]);
+      await expect(note).toContainText(text["planning.dataAsOf"].split("{date}")[0]);
+    } else {
+      await expect(note).toContainText(text[status === "past" ? "planning.closedPeriod" :
+        status === "future" ? "planning.forecast" : "planning.partialPeriod"]);
+    }
     await page.evaluate(async () => {
       document.documentElement.style.fontSize = "125%";
       await document.fonts.ready;
@@ -277,6 +287,54 @@ test("Plan vuelve al enlace de origen al regresar al calendario o usar Atrás", 
   await page.goBack();
   await expect(recurring).toBeFocused();
   await expect(page).toHaveURL(url => url.searchParams.get("plan_month") === "2026-09" && url.hash === "#planning-all");
+}));
+
+test("Plan conserva el mes y la vuelta junto a cada destino incluso en listas largas", appStep(scenarioTimeout, async page => {
+  await preparePlanningPage(page);
+  const rules = Array.from({length: 12}, (_, id) => ({
+    id: id + 1, name: "Pago " + (id + 1), kind: "expense", amount: 25, account: planningFixture.accounts[0],
+    category: planningFixture.categories.find((category: {kind: string}) => category.kind === "expense"),
+    frequency: "monthly", frequency_display: "Mensual", day_of_month: 8, start_date: "2026-09-08",
+    end_date: "", notes: "", active: true, lifecycle: "active", affects_selected_month: true,
+  }));
+  await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {...planningFixture, rules}}));
+  await openApp(page, "/?tab=planning&plan_month=2026-09");
+  const note = page.locator("#planning-section-period");
+  const back = page.getByRole("link", {name: "Volver al calendario"});
+  for (const [width, height] of [[1366, 768], [390, 844]]) {
+    await page.setViewportSize({width, height});
+    for (const key of ["budgets", "savings", "forecast", "recurring-rules", "candidates-heading"]) {
+      const link = page.locator(`.planning-sections a[href="#planning-${key}"]`);
+      await link.press("Enter");
+      const section = page.locator(`#planning-${key}`);
+      await expect(section).toBeFocused();
+      const currentList = ["savings", "recurring-rules", "candidates-heading"].includes(key);
+      await expect(section).toHaveAccessibleDescription(currentList ?
+        "Plan de septiembre de 2026 · Datos a 08/09/2026" :
+        "Plan de septiembre de 2026 · Periodo parcial · Datos a 08/09/2026");
+      await expect.poll(() => note.evaluate(element => {
+        const header = document.querySelector(".app-header")!.getBoundingClientRect();
+        const rect = element.getBoundingClientRect();
+        return rect.top >= header.bottom && rect.bottom <= window.innerHeight;
+      })).toBe(true);
+      await page.keyboard.press("Shift+Tab");
+      await expect(back).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(link).toBeFocused();
+    }
+  }
+  await page.setViewportSize({width: 568, height: 320});
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  await page.locator('.planning-sections a[href="#planning-forecast"]').press("Enter");
+  await expect(page.locator("#planning-forecast")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(back).toBeFocused();
+  await expect.poll(() => back.evaluate(link => {
+    const header = document.querySelector(".app-header")!.getBoundingClientRect();
+    const nav = document.querySelector(".bottom-nav")!.getBoundingClientRect();
+    const rect = link.getBoundingClientRect();
+    return rect.top >= header.bottom && rect.bottom <= nav.top;
+  })).toBe(true);
 }));
 
 test("Plan explica los avisos con margen positivo y abre los presupuestos del mes", appStep(scenarioTimeout, async (page) => {
@@ -1637,6 +1695,23 @@ test("Plan identifica el calendario conservado y deja reintentar después de cer
   await expect(month).toBeFocused();
   await expect(month).not.toHaveAttribute("aria-describedby");
   await expect(retry).toHaveCount(0);
+}));
+
+test("Previsión describe el mes mostrado hasta que se recupera el solicitado", appStep(scenarioTimeout, async page => {
+  await page.route("**/api/planning/calendar/?month=2026-12", route => route.abort("failed"), {times: 1});
+  await openApp(page, "/?tab=planning&plan_month=2026-11#planning-forecast");
+  const section = page.locator("#planning-forecast");
+  await expect(section).toHaveAccessibleDescription(/Plan de noviembre de 2026/);
+  const dailyRange = await section.locator(".planning-liquidity-summary span").first().innerText();
+  await page.locator(".planning-calendar-navigation button").last().press("Enter");
+  const retry = page.getByRole("button", {name: "Reintentar", exact: true});
+  await expect(retry).toBeVisible();
+  await expect(page.getByLabel("Mes del plan")).toHaveValue("2026-12");
+  await expect(section).toHaveAccessibleDescription(/Datos de noviembre de 2026/);
+  await expect(section.locator(".planning-liquidity-summary span").first()).toHaveText(dailyRange);
+  await retry.press("Enter");
+  await expect(section).toHaveAccessibleDescription(/Plan de diciembre de 2026/);
+  await expect(page.getByLabel("Mes del plan")).toBeFocused();
 }));
 
 addPlanningStep("@chromium-only", "Plan conserva datos actuales y cerrados ante fallos de refresh mensual", async (page) => {

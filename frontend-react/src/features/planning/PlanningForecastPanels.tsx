@@ -142,10 +142,11 @@ function SubscriptionReviewSheet({candidate, today, draft, pendingAction, error,
   </ActionSheet>;
 }
 
-export function PlanningAutomationPanel({planning, load, setError, setStatus, navigateToSettings, isActive = true, showSubscriptionLink}: {
+export function PlanningAutomationPanel({planning, load, setError, setStatus, navigateToSettings, isActive = true, showSubscriptionLink, sectionPeriod}: {
   planning: PlanningPayload;
   isActive?: boolean;
   showSubscriptionLink?: boolean;
+  sectionPeriod?: string;
   load: () => Promise<void>;
   setError: (message: string) => void;
   setStatus: (message: string) => void;
@@ -251,7 +252,7 @@ export function PlanningAutomationPanel({planning, load, setError, setStatus, na
       className={`planning-candidates-panel${planning.subscription_candidates.length ? "" : " is-empty"}`}>
       <div className="section-header">
         <div className="section-heading">
-          <h2 id="planning-candidates-heading" tabIndex={-1}>{t("planning.sub.title")}</h2>
+          <h2 id="planning-candidates-heading" tabIndex={-1} aria-describedby={sectionPeriod}>{t("planning.sub.title")}</h2>
           {pendingCandidates.length ? <p>{t("planning.sub.intro")}</p> : null}
         </div>
         {showSubscriptionLink &&

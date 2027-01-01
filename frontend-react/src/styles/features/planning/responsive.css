@@ -81,6 +81,13 @@
   .planning-composer-actions h3 { flex-basis: 100%; }
 }
 
+@container planning (max-width: 11rem) {
+  .planning-section-context { row-gap: 0; line-height: 1.2; }
+  .planning-section-context + .panel { padding-block-start: var(--space-xs); }
+  .planning-section-context + .panel:not(.planning-empty-panel) { padding-inline: var(--space-xs); }
+  .planning-section-context + .panel h2 { line-height: 1.2; }
+}
+
 @container planning (max-width: 23rem) {
   .planning-liquidity-filters { grid-template-columns: minmax(0, 1fr); }
   .planning-annual-reserves li > :is(small, .ui-button) { grid-column: 1 / -1; justify-self: start; }

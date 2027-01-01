@@ -60,13 +60,14 @@ export type CalendarActions = {
 
 export function PlanningTracking({
   planning, selectedMonth, load, loading, setError, setStatus, onEdit, savedResult, onEntryComplete,
-  actions, onBudgetCopySaved, children, isActive, showRecurringLink, overview, section = "all",
+  actions, onBudgetCopySaved, children, isActive, showRecurringLink, overview, section = "all", sectionPeriod,
 }: {
   planning: PlanningPayload;
   selectedMonth: string;
   showRecurringLink?: boolean;
   overview?: (actions: CalendarActions) => ReactNode;
   section?: "all" | "budget" | "recurring" | "occurrences" | "closed";
+  sectionPeriod?: string;
   load: () => Promise<void>;
   loading: boolean;
   setError: (error: string) => void;
@@ -196,7 +197,7 @@ export function PlanningTracking({
         <h2 id="planning-tracking-title" tabIndex={-1}>{t("planning.tracking.title")}</h2>
       </div>
       {children}
-      {budgetsVisible && <Panel id="planning-budgets" tabIndex={-1} className={!planning.budget_progress.length ? "planning-empty-panel" : undefined}>
+      {budgetsVisible && <Panel id="planning-budgets" tabIndex={-1} aria-describedby={sectionPeriod} className={!planning.budget_progress.length ? "planning-empty-panel" : undefined}>
         <SectionHeader
           title={t("planning.budgets.title", {month: formatMonth(planning.period.start)})}
           action={<Button
@@ -247,7 +248,7 @@ export function PlanningTracking({
         }) : emptyList("budget", t("planning.budgets.empty"))}
       </Panel>}
 
-      {occurrencesVisible && <Panel id="planning-occurrences" tabIndex={-1} className={!planning.occurrences.length ? "planning-empty-panel" : undefined}>
+      {occurrencesVisible && <Panel id="planning-occurrences" tabIndex={-1} aria-describedby={sectionPeriod} className={!planning.occurrences.length ? "planning-empty-panel" : undefined}>
         <SectionHeader title={t("planning.occurrences.title")}
           action={section === "occurrences" && <TextLink href="#planning-recurring-rules">{t("planning.cal.manage")}</TextLink>}
           detail={planning.occurrences.length ? t("planning.occurrences.detail") : undefined} />
@@ -272,7 +273,7 @@ export function PlanningTracking({
         })}</div> : emptyList("occurrence", t("planning.occurrences.empty"))}
       </Panel>}
 
-      {(section === "all" || section === "recurring") && <Panel id="planning-recurring-rules" tabIndex={-1} className={!ruleGroups.length ? "planning-empty-panel" : undefined}>
+      {(section === "all" || section === "recurring") && <Panel id="planning-recurring-rules" tabIndex={-1} aria-describedby={sectionPeriod} className={!ruleGroups.length ? "planning-empty-panel" : undefined}>
         <SectionHeader title={t("planning.rules.title")} action={showRecurringLink &&
           <TextLink href="#planning-recurring">{t("planning.cal.viewRecurring")}</TextLink>} />
         {section === "recurring" && <TextLink href="#planning-occurrences">{t("planning.occurrences.title")}</TextLink>}

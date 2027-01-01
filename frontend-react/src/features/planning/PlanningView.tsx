@@ -101,7 +101,7 @@ export function PlanningView({
   const reduceMotion = useReducedMotion();
   const {preparedBudget, issue, pending} = budgetFor(planning, loading);
   const followSection = useFocusPlanningRouteTarget(
-    routeKey, isActive && planning?.period.month === selectedMonth, planning?.period.month, navigate,
+    routeKey, isActive, planning?.period.month === selectedMonth ? selectedMonth : undefined, navigate,
   );
   useEffect(() => {
     if (!isActive || error || !status) return;
@@ -129,13 +129,18 @@ export function PlanningView({
     return showSaved({kind, id});
   };
 
-  const {status: period, start, as_of} = planning.period;
+  const {status: period, start, as_of, partial} = planning.period;
+  // The last day still belongs to the current period, but covers the full month.
+  const lastDay = period === "current" && !partial;
+  const asOf = {date: formatDate(as_of)};
   const label = retained
     ? t("planning.dataOf", {month: formatMonth(start), closed: period === "past" ? t("planning.closedSuffix") : ""})
-    : period === "current" ? t("planning.partialPeriod") : period === "future" ? t("planning.forecast") : t("planning.closedPeriod");
-  const details = period === "past" ? "" : period === "current"
-    ? t(retained ? "planning.partialDataAsOf" : "planning.dataAsOf", {date: formatDate(as_of)})
-    : t(retained ? "planning.forecastCalcAsOf" : "planning.calcAsOf", {date: formatDate(as_of)});
+    : lastDay ? t("planning.dataAsOf", asOf)
+    : period === "current" ? t("planning.partialPeriod")
+    : period === "future" ? t("planning.forecast") : t("planning.closedPeriod");
+  const details = period === "past" || (lastDay && !retained) ? ""
+    : period === "current" ? t(retained && partial ? "planning.partialDataAsOf" : "planning.dataAsOf", asOf)
+    : t(retained ? "planning.forecastCalcAsOf" : "planning.calcAsOf", asOf);
   const reviewCategory = () => {
     if (issue?.categoryId) navigateToSettings(new URLSearchParams({settings_section: "classification", category: String(issue.categoryId)}));
   };
@@ -152,6 +157,19 @@ export function PlanningView({
     pendingMonth={retained && loading ? calendar?.month : undefined}
     disabled={actions[0] === "budget-copy"} onChange={changeMonth} />;
   const periodNote = <span className="planning-period-note"><strong>{label}</strong>{details && <span> · {details}</span>}</span>;
+  const sectionPeriod = calendar && section !== "calendar" ? "planning-section-period" : undefined;
+  // These lists reflect the ledger as of today, even when opened from a different month.
+  const currentList = section === "savings" || section === "recurring" || section === "subscriptions";
+  const trackingPanel = tracking !== "closed" && tracking !== "all";
+  const sectionContext = sectionPeriod && <div className="planning-section-context">
+    <TextLink className="planning-back" href="#planning-all" onClick={followSection} aria-describedby={sectionPeriod}>
+      <ArrowLeft aria-hidden="true" />{t("planning.sections.back")}
+    </TextLink>
+    <span id={sectionPeriod} className="planning-period-note">
+      {(!retained || currentList) && <><strong>{t("dashboard.planOfMonth", {month: formatMonth(start)})}</strong> · </>}
+      {currentList ? t("planning.dataAsOf", asOf) : <>{label}{details && ` · ${details}`}</>}
+    </span>
+  </div>;
   const monthError = isActive && showMonthNotice && !feedbackHost && !issue?.retry && error;
   const monthNotice = showMonthNotice && <div className="planning-month-notice">
     <span id="planning-shown-month">{periodNote}</span>
@@ -214,7 +232,7 @@ export function PlanningView({
       </div> : null}
 
       <PlanningTracking
-        section={tracking}
+        section={tracking} sectionPeriod={sectionPeriod}
         overview={(calendarActions) => <>
           {calendar ? <>
             <PlanningCalendar calendar={calendar} subscriptions={planning.calendar_subscriptions}
@@ -224,16 +242,15 @@ export function PlanningView({
               onEdit={openComposer} onMovement={onMovement}>
               {section === "calendar" && <PlanningSections planning={planning} onOpen={followSection} />}
             </PlanningCalendar>
-            {!showMonthNotice && period === "past" && <div className="planning-month-notice">{periodNote}</div>}
-            {section !== "calendar" &&
-              <TextLink className="planning-back" href="#planning-all" onClick={followSection}><ArrowLeft aria-hidden="true" />{t("planning.sections.back")}</TextLink>}
+            {section === "calendar" && !showMonthNotice && period === "past" && <div className="planning-month-notice">{periodNote}</div>}
+            {!trackingPanel && sectionContext}
           </> : <PlanningResults planning={planning} monthControl={monthControl} periodNote={periodNote}>{goals}</PlanningResults>}
           {calendar && section === "margin" && <PlanningMarginPanel planning={planning} periodNote={periodNote} />}
           {calendar && <Activity mode={section === "savings" ? "visible" : "hidden"}>
-            <div className="planning-goals" id="planning-savings" tabIndex={-1}>{goals}</div>
+            <div className="planning-goals" id="planning-savings" tabIndex={-1} aria-describedby={sectionPeriod}>{goals}</div>
           </Activity>}
           <Activity mode={!calendar || section === "forecast" ? "visible" : "hidden"}>
-            <div id="planning-forecast" className="view-stack" tabIndex={-1}>
+            <div id="planning-forecast" className="view-stack" tabIndex={-1} aria-describedby={sectionPeriod}>
               {calendar && <PlanningProjectionPanel planning={planning} />}
               <PlanningLiquidityPanel accounts={planning.accounts} today={as_of} routeKey={routeKey} navigate={navigate} isActive={isActive} />
             </div>
@@ -253,9 +270,10 @@ export function PlanningView({
             return saved(kind, id, message);
           }}
         />
+        {trackingPanel && sectionContext}
       </PlanningTracking>
       <Activity mode={!calendar || section === "subscriptions" ? "visible" : "hidden"}>
-        <PlanningAutomationPanel planning={planning} load={reload} navigateToSettings={navigateToSettings} isActive={isActive}
+        <PlanningAutomationPanel planning={planning} load={reload} navigateToSettings={navigateToSettings} isActive={isActive} sectionPeriod={sectionPeriod}
           showSubscriptionLink={Boolean(calendar && planning.calendar_subscriptions?.length) && calendarFilter !== "subscriptions"}
           {...feedback} />
       </Activity>

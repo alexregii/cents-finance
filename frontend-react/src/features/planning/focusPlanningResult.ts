@@ -62,16 +62,40 @@ function restoreSectionLink(link: HTMLAnchorElement, top: number, fromHistory: b
   return () => window.removeEventListener("hashchange", restore);
 }
 
+function sectionInset(target: HTMLElement) {
+  const period = document.getElementById("planning-section-period");
+  if (!period || target.getAttribute("aria-describedby") !== period.id) return 0;
+  const bounds = getComputedStyle(document.documentElement);
+  const room = window.innerHeight - (parseFloat(bounds.scrollPaddingTop) || 0) - (parseFloat(bounds.scrollPaddingBottom) || 0);
+  const heading = (target.querySelector("h2") ?? target).getBoundingClientRect();
+  const {top} = target.getBoundingClientRect();
+  // Keep the heading visible first. Include the month, return link and
+  // creation controls above it whenever they fit in the same viewport.
+  for (const start of [period.closest(".planning-tracking"), period.parentElement, period]) {
+    const edge = start?.getBoundingClientRect().top;
+    if (edge != null && heading.bottom - edge <= room) return top - edge;
+  }
+  // With enlarged text in landscape, only the heading may fit between the bars.
+  return heading.bottom - top <= room ? 0 : top - heading.top + (room - heading.height) / 2;
+}
+
 export function useFocusPlanningRouteTarget(
   routeKey: string, isActive: boolean, renderedMonth?: string, navigate?: AppNavigation["navigate"],
 ) {
   const origin = useRef<{route: string; month: string; href: string; top: number} | null>(null);
+  const visit = useRef<string | null>(null);
   const {hash, searchParams} = new URL(routeKey || window.location.href, window.location.origin);
+  const destination = (searchParams.get("__appEntry") ?? "") + hash;
   const month = searchParams.get("plan_month");
   const ready = isActive && Boolean(renderedMonth) && (!month || renderedMonth === month);
   useEffect(() => {
     if (!ready || origin.current?.month !== renderedMonth) origin.current = null;
+    if (!isActive) visit.current = null;
     if (!ready) return;
+    // Changing the month replaces the same history entry. Completing that
+    // read (including a retry) is not another request to focus the fragment.
+    if (visit.current === destination) return;
+    visit.current = destination;
     // The section links unmount on entry. Only restore one that opened this visit.
     const source = origin.current;
     const returning = source && (hash === "#planning-all" || routeKey === source.route);
@@ -88,9 +112,15 @@ export function useFocusPlanningRouteTarget(
       "#planning-recurring-rules", "#planning-calendar-title", "#planning-subscriptions", "#planning-recurring", "#planning-all", "#planning-candidates-heading", "#planning-savings-goal", "#planning-margin-title",
     ].includes(hash))) return;
     const target = document.getElementById(hash.slice(1));
-    target?.scrollIntoView?.({block: recurring ? "nearest" : "start"});
-    if (!target?.contains(document.activeElement)) target?.focus({preventScroll: true});
-  }, [ready, renderedMonth, hash, routeKey]);
+    if (!target) return;
+    // The browser may repeat the fragment jump after React has displayed
+    // the section. Give both jumps the same starting position.
+    const inset = sectionInset(target);
+    if (inset) target.style.scrollMarginTop = `${inset}px`;
+    target.scrollIntoView?.({block: recurring ? "nearest" : "start"});
+    if (!target.contains(document.activeElement)) target.focus({preventScroll: true});
+    return () => {if (inset) target.style.removeProperty("scroll-margin-top");};
+  }, [isActive, ready, renderedMonth, hash, routeKey, destination]);
 
   return (event: MouseEvent<HTMLAnchorElement>) => {
     if (!ready || !renderedMonth || event.defaultPrevented || event.button !== 0 ||

@@ -22,6 +22,24 @@ it("waits for the linked month before focusing a recurring rule, even if the pre
   expect(view.getByRole("article")).toHaveFocus();
 });
 
+it("focuses a section once per visit and respects focus moved during a monthly retry", () => {
+  function Plan({entry, month}: {entry: number; month?: string}) {
+    useFocusPlanningRouteTarget(`/?tab=planning&__appEntry=${entry}#planning-forecast`, true, month);
+    return <><button>Volver</button><article id="planning-forecast" tabIndex={-1} /></>;
+  }
+  const view = render(<Plan entry={1} />);
+  const back = view.getByRole("button");
+  const forecast = view.getByRole("article");
+  view.rerender(<Plan entry={1} month="2026-04" />);
+  expect(forecast).toHaveFocus();
+  view.rerender(<Plan entry={1} />);
+  back.focus();
+  view.rerender(<Plan entry={1} month="2026-05" />);
+  expect(back).toHaveFocus();
+  view.rerender(<Plan entry={2} month="2026-05" />);
+  expect(forecast).toHaveFocus();
+});
+
 it("only returns to a section link for the same visit and month", () => {
   function Plan({hash = "", month = "2026-04", active = true}) {
     const remember = useFocusPlanningRouteTarget(`/?tab=planning&plan_month=${month}${hash}`, active, month);
