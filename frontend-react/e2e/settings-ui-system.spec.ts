@@ -193,6 +193,33 @@ for (const [browserTag, widths] of [["@chromium-only", [320, 1024]], ["@webkit-o
   });
 }
 
+test("los cuatro idiomas de Ajustes caben y se pueden elegir con el texto al doble", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page, "/?tab=settings");
+  const selector = page.locator(".settings-language .ui-segmented");
+  const languages = selector.getByRole("button");
+  await expect(languages).toHaveText(["ES", "EN", "FR", "DE"]);
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  await selector.scrollIntoViewIfNeeded();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  for (const language of await languages.all()) {
+    expect(await language.evaluate(button => {
+      const {width, height} = button.getBoundingClientRect();
+      return width >= 44 && height >= 44 && button.scrollWidth <= button.clientWidth;
+    })).toBe(true);
+    await language.press("Enter");
+    await expect(language).toBeFocused();
+    await expect(language).toHaveAttribute("aria-pressed", "true");
+    await expect(selector.locator('[aria-pressed="true"]')).toHaveCount(1);
+  }
+  await page.reload();
+  await expect(selector.locator('[lang="de"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("html")).toHaveAttribute("lang", "de");
+});
+
 test("Ajustes conserva los avisos temporales al volver y reintenta sin invertir la privacidad", async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await openApp(page, "/?tab=settings");

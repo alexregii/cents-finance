@@ -599,6 +599,12 @@
 .settings-language strong { font-size: .97rem; font-weight: 565; }
 .settings-language .ui-segmented { margin-left: auto; width: auto; }
 .settings-language .ui-segmented__item { min-width: 44px; min-height: 44px; padding-inline: .5rem; }
+
+@container settings (width < 12rem) {
+  .settings-language .ui-segmented { width: 100%; }
+  .settings-language .ui-segmented__item { flex: 1; padding-inline: 0; }
+}
+
 .settings-credits { grid-column: 1 / -1; margin: .5rem 3px; }
 .settings-credits h2 { margin-inline: 0; }
 .settings-credits p { display: inline; color: var(--ink-2); margin-right: .65rem; }
