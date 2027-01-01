@@ -52,3 +52,33 @@
   .dashboard-shell .dashboard-activation,
   .dashboard-activation-actions .ui-button { padding-inline: var(--space-2xs); }
 }
+
+.dashboard-movement-meta { display: none; }
+@media (min-width: 64rem) {
+  @container dashboard (min-width: 42rem) {
+    .dashboard-columns {
+      grid-template-columns: minmax(0, 1.38fr) minmax(21rem, 1fr);
+      gap: clamp(1.25rem, 3cqi, 2.5rem);
+    }
+    .dashboard-activity { gap: 1.25rem; }
+    .dashboard-shell .dashboard-results {
+      background: transparent;
+      box-shadow: none;
+      border-radius: 0;
+      --dashboard-inset: .25rem;
+    }
+    .dashboard-results > h2 { padding-top: .25rem; font-size: 1.125rem; }
+    .dashboard-columns + .dashboard-recent {
+      margin-top: 1.5rem;
+      --dashboard-inset: 1.25rem;
+    }
+    .dashboard-columns + .dashboard-recent .dashboard-movement {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1.5fr) 6rem minmax(0, 1fr) minmax(0, .8fr) minmax(7rem, max-content);
+      gap: clamp(.5rem, 1.4cqi, 1.25rem);
+      min-height: 3.5rem;
+    }
+    .dashboard-movement-meta { display: block; color: var(--ink-2); font-size: .875rem; font-weight: 450; overflow-wrap: anywhere; }
+    .dashboard-shell .dashboard-more-content { border-top: 1px solid var(--rule); padding-top: var(--space-md); }
+  }
+}

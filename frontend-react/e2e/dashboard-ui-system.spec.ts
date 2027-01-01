@@ -804,10 +804,16 @@ test("Resumen recupera el foco y la posición inicial al cerrar Avisos y detalle
       if (input === "teclado") await trigger.press("Enter");
       else await trigger.click();
       await expect(region).toBeVisible();
-      await expect(main).toBeHidden();
+      if (viewport.width >= 1024) {
+        await expect(main).toBeVisible();
+        await expect(back).toHaveAttribute("aria-expanded", "true");
+      } else {
+        await expect(main).toBeHidden();
+      }
       await expect(back).toBeFocused();
       await expectFocusTargetVisible(back);
-      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      if (viewport.width < 1024) expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      else await expect(region).toBeInViewport();
       if (input === "teclado") await back.press("Enter");
       else await back.click();
       await expect(trigger).toBeFocused();

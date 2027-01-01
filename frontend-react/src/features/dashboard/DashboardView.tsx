@@ -1,3 +1,4 @@
+import {useDesktop} from "../../shared/hooks/useDesktop";
 import {lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, useTransition} from "react";
 import {motion, useReducedMotion} from "motion/react";
 import {ArrowLeft, ArrowRight, Banknote, Bell, Settings2} from "lucide-react";
@@ -41,6 +42,7 @@ interface DashboardViewProps {
 
 export function DashboardView({data, isActive = true, validatingCache, onRefresh, privateAmounts: hiddenAmounts, onAddTransaction, onOpenAccounts, onCreateObjective, onOpenTransactions, onOpenReview, onOpenImport, onOpenPlanning, onOpenStatistics}: DashboardViewProps) {
   const {t} = useI18n();
+  const desktop = useDesktop();
   const [editorHeight, setEditorHeight] = useState<number>();
   const shell = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState<"idle" | "open" | "alerts" | "closed">("idle");
@@ -59,10 +61,14 @@ export function DashboardView({data, isActive = true, validatingCache, onRefresh
     origin.opened = moreOpen;
     const trigger = !moreOpen && origin.alerts ? alerts.current : null;
     (trigger ?? details.current)?.focus({preventScroll: true});
+    if (desktop && moreOpen) {
+      details.current?.scrollIntoView?.({block: "start", behavior: "instant"});
+      return;
+    }
     const top = moreOpen ? 0 : origin.top;
     if (window.scrollY !== top) window.scrollTo({top, behavior: "instant"});
     if (!moreOpen) beforeDetails.current = null;
-  }, [isActive, moreOpen]);
+  }, [desktop, isActive, moreOpen]);
   const privateAmounts = hiddenAmounts || areAmountsPrivate();
   const active = data.accounts.filter((account) => account.active).length;
   const history = useDashboardOverview(data.metrics, active > 0 && !privateAmounts && !validatingCache);
@@ -117,6 +123,8 @@ export function DashboardView({data, isActive = true, validatingCache, onRefresh
   const coverage = <AccountCoverage review={data.review} active={active} notices={notices}
     bankError={bankError && !decisions.some((item) => item.action === "accounts")} />;
 
+  const results = <MonthlyResults metrics={data.metrics} onOpenStatistics={openMonthReport} />;
+  const recent = visible.includes("recent") && renderWidget("recent");
   return <MoneyAmountPrivacy value={privateAmounts}>
     <SectionTools active={isActive && !moreOpen && hasAlerts}>
       <IconButton
@@ -141,7 +149,7 @@ export function DashboardView({data, isActive = true, validatingCache, onRefresh
         <DashboardCustomizer order={order} hidden={hidden} error={error} onClose={closeCustomizer} onMove={move}
           canMove={canMove} onToggle={toggle} onReset={reset} density={preferences.density} onDensity={setDensity} />
       </Suspense>}
-      <div hidden={moreOpen}>
+      <div hidden={!desktop && moreOpen}>
         <div className="dashboard-columns">
           <section className="dashboard-column" aria-label={t("dashboard.monthStatus")}>
             <BalanceCover total={data.metrics.total_balance} days={history.overview?.daily_balances}
@@ -149,19 +157,21 @@ export function DashboardView({data, isActive = true, validatingCache, onRefresh
             {due && <TextLink className="dashboard-bank-due" href={due.href}>
               {t("dashboard.bankBeforeDue", {name: due.name, reason: t(due.reason), date: formatDate(due.due)})}
             </TextLink>}
-            <MonthlyResults metrics={data.metrics} onOpenStatistics={openMonthReport} />
+            {!desktop && results}
           </section>
           <motion.div className="dashboard-column dashboard-activity" layout={!reduceMotion}
             transition={{layout: {duration: .18, ease: motionEase}}}>
+            {desktop && results}
             <ReviewBrief review={data.review} hasAlerts={hasAlerts} onOpenReview={onOpenReview} />
-            {visible.includes("recent") && renderWidget("recent")}
+            {!desktop && recent}
             <PlanLink start={data.metrics.start} count={history.overview?.savings_objective_count} onOpenPlanning={onOpenPlanning} />
           </motion.div>
         </div>
+        {desktop && recent}
         {visible.includes("activation") && renderWidget("activation")}
       </div>
       <div className={moreOpen ? "dashboard-tools dashboard-tools--back" : "dashboard-tools"}>
-        <TextButton className="dashboard-more-trigger" aria-busy={loadingMore || undefined}
+        <TextButton className="dashboard-more-trigger" aria-expanded={desktop ? moreOpen : undefined} aria-busy={loadingMore || undefined}
           aria-description={more === "alerts" ? alertLabel : undefined}
           ref={details} onClick={() => toggleMore(false)}>
           {moreOpen ? <><ArrowLeft aria-hidden="true" />{t("dashboard.backToOverview")}</> : <>{t("dashboard.moreInfo")}<ArrowRight aria-hidden="true" /></>}

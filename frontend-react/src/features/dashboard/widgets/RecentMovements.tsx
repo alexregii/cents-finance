@@ -1,3 +1,4 @@
+import {useDesktop} from "../../../shared/hooks/useDesktop";
 import {ArrowRight} from "lucide-react";
 import {MovementIllustration} from "../../../ui/finance/MovementIllustration";
 import {movementIllustration} from "../../../shared/adapters/movementIllustration";
@@ -17,6 +18,7 @@ export function RecentMovements({movements, onOpenTransactions, privateAmounts}:
   privateAmounts: boolean;
 }) {
   const {t} = useI18n();
+  const ledger = useDesktop() && Boolean(onOpenTransactions);
   return <section className="dashboard-recent">
     <div className="dashboard-list-heading">
       <h2>{t(onOpenTransactions ? "dashboard.recentTitle" : "dashboard.previousTitle")}</h2>
@@ -34,6 +36,11 @@ export function RecentMovements({movements, onOpenTransactions, privateAmounts}:
           <MovementIllustration kind={movement.is_transfer ? "shift" :
             movementIllustration(description, movement.category?.display_name, movement.category?.icon)} />
           <span className="dashboard-movement-name">{description || kindLabel}</span>
+          {ledger && <>
+            <time className="dashboard-movement-meta" dateTime={date} aria-hidden="true">{formatDate(date)}</time>
+            <span className="dashboard-movement-meta" aria-hidden="true">{movement.category?.display_name || kindLabel}</span>
+            <span className="dashboard-movement-meta" aria-hidden="true">{account.name}</span>
+          </>}
           <strong className={!privateAmounts && kind === "income" ? "positive" : undefined}>
             <MoneyAmount value={amount} animated={false} showPlus privateAmounts={privateAmounts} tone="inherit" label={kindLabel} />
           </strong>
