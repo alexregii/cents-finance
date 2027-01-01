@@ -423,7 +423,12 @@
 .stats-custom-range-row .field-error {
   grid-column: 1 / -1;
   margin: 0;
+  color: color-mix(in srgb, var(--danger) 80%, var(--ink));
   font-size: 0.84rem;
+}
+
+.stats-filter-panel .stats-custom-range-row input[aria-invalid="true"] {
+  border-color: var(--danger);
 }
 
 .stats-detail-heading {

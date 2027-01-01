@@ -34,6 +34,7 @@ export function StatisticsFilters({controls, scope, isActive, reportPending, chi
 }) {
   const {t: tr} = useI18n();
   const trigger = useRef<HTMLButtonElement>(null);
+  const submittedRange = useRef<HTMLFormElement | null>(null);
   const [openedFrom, setOpenedFrom] = useState<"header" | "toolbar" | null>(null);
   const open = openedFrom !== null;
   const showInvalidRange = useEffectEvent(() => {
@@ -45,6 +46,15 @@ export function StatisticsFilters({controls, scope, isActive, reportPending, chi
   useLayoutEffect(() => showInvalidRange(), [isActive, controls.rangeError]);
   const reduceMotion = useReducedMotion();
   const {basis, period, customEditorOpen, customApplyPending, draftRange, rangeError, setDraftRange} = controls;
+  // A repeated submission can produce exactly the same error. Editing a date must keep focus.
+  useLayoutEffect(() => {
+    const form = submittedRange.current;
+    if (!form) return;
+    submittedRange.current = null;
+    const error = form.querySelector<HTMLElement>("#statistics-range-error");
+    error?.focus({preventScroll: true});
+    error?.scrollIntoView?.({block: "start", behavior: "instant"});
+  });
   const activeFilterCount = Number(period !== "12") + Number(basis !== "analytics");
   const filterLabel = tr(activeFilterCount === 1 ? "stats.activeFilterOne" : "stats.activeFilterMany", {count: activeFilterCount});
   const today = ledgerDate();
@@ -62,9 +72,11 @@ export function StatisticsFilters({controls, scope, isActive, reportPending, chi
   };
   const submitRange = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (customApplyPending) return;
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     if (submitter instanceof HTMLButtonElement) submitter.focus({preventScroll: true});
-    if (!customApplyPending) controls.applyCustomRange();
+    submittedRange.current = event.currentTarget;
+    controls.applyCustomRange();
   };
   const feedback = reportPending ? <span className="sr-status" role="status" aria-live="polite" aria-atomic="true">{tr("stats.updatingReport")}</span> : children;
 
@@ -143,7 +155,9 @@ export function StatisticsFilters({controls, scope, isActive, reportPending, chi
 
         {customEditorOpen ? (
           <form className="stats-custom-range-row" onFocus={revealFilter} onSubmit={submitRange} noValidate>
-            {rangeError ? <p className="field-error" id="statistics-range-error" role="alert">{rangeError}</p> : null}
+            {rangeError ? <p className="field-error" id="statistics-range-error" tabIndex={-1}>
+              <span role="alert">{rangeError}</span>
+            </p> : null}
             {dates.map(({field, label, min, max}) => (
               <FormField key={field} label={label}>
                 <Input
