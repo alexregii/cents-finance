@@ -192,6 +192,25 @@ it("changes months only on horizontal swipes, keeping the filter and closing sta
   expect(screen.queryByRole("article")).toBeNull();
 });
 
+it("keeps the selected day until Escape is free to dismiss it", () => {
+  const {container} = render(<PlanningCalendar calendar={july} />);
+  const day = container.querySelector<HTMLButtonElement>('[data-date="2024-07-03"]')!;
+  fireEvent.click(day);
+  fireEvent.keyDown(day, {key: "Escape", isComposing: true});
+  const handled = new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true});
+  handled.preventDefault();
+  fireEvent(day, handled);
+  expect(screen.getByRole("article")).toBeVisible();
+  const dialog = render(<dialog open><button>Acción</button></dialog>);
+  const button = screen.getByRole("button", {name: "Acción"});
+  fireEvent.click(button, {detail: 1});
+  fireEvent.keyDown(button, {key: "Escape"});
+  expect(screen.getByRole("article")).toBeVisible();
+  dialog.unmount();
+  fireEvent.keyDown(day, {key: "Escape"});
+  expect(screen.queryByRole("article")).toBeNull();
+});
+
 it("sorts the agenda without changing the calendar and opens the corresponding day", () => {
   const calendar = activityMonth();
   const larger = calendar.days[3].forecast[0];

@@ -1,4 +1,6 @@
 import {useLayoutEffect, useRef, type ReactNode} from "react";
+import {hasOpenDialog} from "../../shared/lib/dialogFocus";
+import {isComposing} from "../../ui/foundations/isComposing";
 
 export function CalendarDetail({date, anchored, children, onDismiss}: {
   date: string;
@@ -48,10 +50,14 @@ export function CalendarDetail({date, anchored, children, onDismiss}: {
     const card = panel.current;
     const month = card?.closest(".planning-calendar-layout")?.querySelector(".planning-calendar-month");
     const dismiss = (event: MouseEvent) => {
-      if (event.detail && event.target instanceof Node && !card?.contains(event.target) && !month?.contains(event.target)) onDismiss(false);
+      const target = event.target;
+      if (!event.detail || !(target instanceof Element) || card?.contains(target) || month?.contains(target)) return;
+      // Capture runs before the opener can mount a dialog, including global search.
+      if (!target.closest('[aria-haspopup="dialog"]') && !hasOpenDialog()) onDismiss(false);
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && card?.isConnected && !card.closest("[inert]")) {
+      if (event.key !== "Escape" || event.defaultPrevented || isComposing(event) || hasOpenDialog()) return;
+      if (card?.isConnected && !card.closest("[inert]")) {
         onDismiss(!month?.contains(document.activeElement));
       }
     };

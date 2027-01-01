@@ -100,6 +100,30 @@ test("los atajos no abren otro diálogo detrás de Más opciones", async ({page}
   }
 });
 
+test("Escape cierra primero Buscar y después el detalle del día en Plan", async ({page}) => {
+  for (const width of [1366, 390]) {
+    await page.setViewportSize({width, height: 768});
+    await openApp(page, "/?tab=planning&plan_month=2026-12");
+    const day = page.locator('.planning-calendar-day[data-date="2026-12-10"]');
+    const detail = page.locator("#planning-calendar-detail-2026-12-10");
+    const trigger = page.locator(width === 390 ? "#app-command-trigger" : "#rail-command-trigger");
+    for (const shortcut of [true, false]) {
+      await day.press("Enter");
+      await expect(detail).toBeVisible();
+      if (shortcut) await page.keyboard.press("Control+k");
+      else await trigger.click();
+      await page.locator(".command-palette input").click();
+      await page.keyboard.press("Escape");
+      await expect(page.locator(".command-palette")).toHaveCount(0);
+      await expect(detail).toBeVisible();
+      await expect(shortcut ? day : trigger).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(detail).toHaveCount(0);
+      await expect(day).toBeFocused();
+    }
+  }
+});
+
 test("al abrir Plan se anuncia la sección y Atrás recupera la consulta, el foco y la fila", async ({page}) => {
   for (const width of [1366, 390]) {
     await page.setViewportSize({width, height: 700});
