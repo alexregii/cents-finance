@@ -542,6 +542,38 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
   });
 }
 
+test("Movimientos conserva el listado y el foco al reintentar una búsqueda interrumpida", appStep(scenarioTimeout, async (page) => {
+  const query = "Compra con adjuntos E2E";
+  let attempts = 0;
+  await page.route("**/api/transactions/**", (route) => {
+    if (new URL(route.request().url()).searchParams.get("q") !== query) return route.continue();
+    attempts += 1;
+    if (attempts === 1) return route.abort("failed");
+    if (attempts === 2) return route.fulfill({contentType: "application/json", body: '{"results":['});
+    return route.continue();
+  });
+  await openApp(page, "/?tab=transactions&q=E2E");
+  const first = ledgerRows(page).first();
+  await first.evaluate(row => row.setAttribute("data-retained", "true"));
+  const field = page.getByRole("searchbox", {name: "Búsqueda"});
+  await field.fill(query);
+  const retry = page.getByRole("button", {name: "Reintentar", exact: true});
+  await expect(page.getByRole("alert")).toContainText("Puedes reintentar sin perder los filtros. Se muestran los resultados anteriores.");
+  await expect(field).toBeFocused();
+  await retry.press("Enter");
+  await expect.poll(() => attempts).toBe(2);
+  await expect(retry).toBeFocused();
+  await expect(first).toHaveAttribute("data-retained", "true");
+  await expect(page.locator("[data-transaction-count]")).toHaveText("Resultados anteriores");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("[data-transaction-count]")).toHaveText("1 resultado en el registro");
+  await expect(page.locator('.transactions-page [data-ledger-slot="results"]')).toBeFocused();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(field).toHaveValue(query);
+  expect(new URL(page.url()).searchParams.get("q")).toBe(query);
+  expect(attempts).toBe(3);
+}));
+
 for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "desktop", width: 1280, height: 480}]) {
 addTransactionStep("webkit", `Movimientos conserva la fila y el ancla si falla una nueva búsqueda en ${viewport.label}`, async (page) => {
   await page.setViewportSize({width: viewport.width, height: viewport.height});

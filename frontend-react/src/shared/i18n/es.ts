@@ -990,7 +990,7 @@ export const es = {
   "stats.analysis.viewPrevTx": "Ver movimientos del periodo anterior de {name}",
 
   "tx.inactiveAccountSuffix": " (inactiva · solo conservar)",
-  "tx.loadError": "No se pudieron cargar los movimientos.",
+  "tx.loadError": "Puedes reintentar sin perder los filtros.",
   "tx.refreshError": "No se pudieron actualizar los movimientos.",
   "tx.keepPrevious": "{error} Se muestran los resultados anteriores.",
   "tx.previousResults": "Resultados anteriores",

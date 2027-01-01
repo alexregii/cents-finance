@@ -432,6 +432,41 @@ describe("statistical transaction drill-down", () => {
     expect(screen.queryByText("Excluido")).not.toBeInTheDocument();
   });
 
+  it("keeps a failed read actionable through an incomplete retry, then focuses the recovered results", async () => {
+    apiMock.transactions.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(null);
+    render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveAccessibleName("No se pudieron cargar los movimientos");
+    expect(alert).toHaveAccessibleDescription("Puedes reintentar sin perder los filtros.");
+    const retry = within(alert).getByRole("button", {name: "Reintentar"});
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByRole("button", {name: "Reintentar"})).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveAccessibleDescription("Puedes reintentar sin perder los filtros.");
+    expect(screen.queryByText("No hay movimientos para mostrar.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Reintentar"}));
+    await screen.findByText("Sobre-reembolso");
+    expect(screen.getByRole("region", {name: "Resultados del ledger"})).toHaveFocus();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(apiMock.transactions).toHaveBeenCalledTimes(3);
+    expect(apiMock.transactions.mock.calls.slice(1).map(([, options]) => options.cache)).toEqual(["reload", "reload"]);
+  });
+
+  it("leaves the search field focused when a user moves on during a retry", async () => {
+    const request = deferred<typeof listPayload>();
+    apiMock.transactions.mockResolvedValueOnce({count: 0}).mockReturnValueOnce(request.promise);
+    render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
+    const retry = await screen.findByRole("button", {name: "Reintentar"});
+    retry.focus();
+    fireEvent.click(retry);
+    expect(screen.getByRole("region", {name: "Resultados del ledger"})).toHaveFocus();
+    const field = screen.getByRole("searchbox", {name: "Búsqueda"});
+    field.focus();
+    await act(async () => request.resolve(listPayload));
+    await screen.findByText("Sobre-reembolso");
+    expect(field).toHaveFocus();
+  });
+
   it("offers a reset only for a filtered empty ledger", async () => {
     apiMock.transactions.mockResolvedValueOnce({...listPayload, count: 0, results: [], summary: {income: 0, expense: 0, net: 0, excluded: 0, count: 0}});
     const firstEmpty = render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);

@@ -992,7 +992,7 @@ export const de: Record<MessageKey, string> = {
   "stats.analysis.viewPrevTx": "Buchungen für {name} im vorherigen Zeitraum anzeigen",
 
   "tx.inactiveAccountSuffix": " (inaktiv · nur beibehalten)",
-  "tx.loadError": "Die Buchungen konnten nicht geladen werden.",
+  "tx.loadError": "Beim erneuten Versuch bleiben deine Filter erhalten.",
   "tx.refreshError": "Die Buchungen konnten nicht aktualisiert werden.",
   "tx.keepPrevious": "{error} Die bisherigen Ergebnisse werden weiterhin angezeigt.",
   "tx.previousResults": "Bisherige Treffer",

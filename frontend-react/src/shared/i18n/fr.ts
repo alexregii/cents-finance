@@ -992,7 +992,7 @@ export const fr: Record<MessageKey, string> = {
   "stats.analysis.viewPrevTx": "Voir les opérations de « {name} » pour la période précédente",
 
   "tx.inactiveAccountSuffix": " (inactif · à conserver uniquement)",
-  "tx.loadError": "Impossible de charger les opérations.",
+  "tx.loadError": "Vous pouvez réessayer sans perdre vos filtres.",
   "tx.refreshError": "Impossible d’actualiser les opérations.",
   "tx.keepPrevious": "{error} Les résultats précédents restent affichés.",
   "tx.previousResults": "Résultats précédents",

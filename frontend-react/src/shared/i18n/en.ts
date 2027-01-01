@@ -992,7 +992,7 @@ export const en: Record<MessageKey, string> = {
   "stats.analysis.viewPrevTx": "View previous period transactions for {name}",
 
   "tx.inactiveAccountSuffix": " (inactive · keep only)",
-  "tx.loadError": "Could not load transactions.",
+  "tx.loadError": "You can retry without losing your filters.",
   "tx.refreshError": "Could not refresh transactions.",
   "tx.keepPrevious": "{error} Previous results are still shown.",
   "tx.previousResults": "Previous results",
