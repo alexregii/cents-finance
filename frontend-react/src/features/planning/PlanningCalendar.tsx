@@ -13,7 +13,7 @@ import type {CalendarActions} from "./PlanningResults";
 import type {ComposerRequest} from "./PlanningForms";
 import {CalendarPaymentSheet} from "./CalendarPaymentSheet";
 import {ActionSheet} from "../../ui/layout/ActionSheet";
-import {calendarActivity, type CalendarFilter} from "./calendarActivity";
+import {annualCostLabel, calendarActivity, type CalendarFilter} from "./calendarActivity";
 import {planningDate} from "./planningDates";
 
 const weekdayKeys = [
@@ -183,7 +183,7 @@ export function PlanningCalendar({
       <dl className="planning-calendar-totals">
         <div><dt>{t("planning.cal.paid")}</dt><dd className="money">{money(paid)}</dd></div>
         <div><dt>{t("planning.cal.pending")}</dt><dd className="money">{money(due)}</dd></div>
-        {tracked && <div><dt>{t("planning.sub.annualEstimate")}</dt><dd className="money">{money(annual)}</dd></div>}
+        {tracked && <div><dt>{t(annualCostLabel(subscriptions))}</dt><dd className="money">{money(annual)}</dd></div>}
       </dl>
       {items(agenda, t(paidOnly ? "planning.cal.paid" : "planning.cal.pending"), true)}
       {tracked && <p className="planning-period-note">{t("planning.cal.patterns")}</p>}

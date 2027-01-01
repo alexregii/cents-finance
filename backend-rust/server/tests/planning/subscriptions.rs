@@ -662,6 +662,26 @@ fn rule_indicators_report_existing_identities_not_applicability() {
 }
 
 #[test]
+fn calendar_distinguishes_a_confirmed_cost_even_when_it_matches_the_estimate() {
+    let (_dir, mut db) = ledger();
+    charges(&db);
+    for (cost, confirmed) in [
+        (Value::Null, false),
+        (json!("1.26"), true),
+        (Value::Null, false),
+    ] {
+        let mut accept = acceptance(&db);
+        accept["confirmed_annual_cost"] = cost;
+        subscriptions::review(&mut db, &accept, today()).unwrap();
+
+        let plan = planning::month(&db, "2026-06-01".parse().unwrap(), today()).unwrap();
+        let entry = &plan["calendar_subscriptions"][0];
+        assert_eq!(entry["annual_cost"], 1.26);
+        assert_eq!(entry["annual_cost_confirmed"], confirmed);
+    }
+}
+
+#[test]
 fn calendar_keeps_accepted_patterns_beyond_the_card_limit_and_respects_account_identity() {
     let (_dir, mut db) = ledger();
     charges(&db);
@@ -683,6 +703,7 @@ fn calendar_keeps_accepted_patterns_beyond_the_card_limit_and_respects_account_i
     assert_eq!(entry["rule_ids"], json!([1]));
     assert_eq!(entry["transaction_ids"].as_array().unwrap().len(), 8);
     assert_eq!(entry["annual_cost"], 144.02);
+    assert_eq!(entry["annual_cost_confirmed"], true);
     assert_eq!(entry["changed_id"], "8");
     assert_eq!(entry["previous_median"], 0.10);
     assert_eq!(db.total_changes(), changes);

@@ -449,6 +449,7 @@ impl PlanningCandidate<'_> {
             "rule_ids": rule_ids,
             "transaction_ids": self.charges.iter().map(|charge| charge.id.to_string()).collect::<Vec<_>>(),
             "annual_cost": money(review.annual_cost.unwrap_or_else(|| self.pattern.annual_cost())),
+            "annual_cost_confirmed": review.annual_cost.is_some(),
             "changed_id": changed.then(|| latest.id.to_string()),
             "previous_median": money(previous),
         })

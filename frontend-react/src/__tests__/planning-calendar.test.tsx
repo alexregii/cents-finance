@@ -197,6 +197,26 @@ it("sums only expenses in the selected month at cent precision and uses explicit
   expect(filtered.days[1].confirmed.map(item => item.id)).toEqual(["1"]);
 });
 
+it.each([
+  [[], "Coste anual", "0,00"],
+  [[undefined], "Coste anual", "144,02"],
+  [[true], "Coste anual confirmado", "144,02"],
+  [[false], "Estimación anual", "144,02"],
+  [[true, true], "Coste anual confirmado", "227,90"],
+  [[false, false], "Estimación anual", "227,90"],
+  [[true, false], "Coste anual (incluye estimaciones)", "227,90"],
+  [[true, undefined], "Coste anual", "227,90"],
+] as const)("labels annual costs by source for %j", (flags, label, amount) => {
+  const tracked = flags.map((annual_cost_confirmed, index) => ({
+    ...subscriptions[0], rule_ids: [7 + index], transaction_ids: [String(1 + index)],
+    annual_cost_confirmed, annual_cost: index ? 83.88 : 144.02,
+  }));
+  render(<PlanningCalendar calendar={activityMonth()} filter="subscriptions" subscriptions={tracked} />);
+  fireEvent.click(screen.getByRole("button", {name: /Pendiente de pago/}));
+  const summary = within(screen.getByRole("dialog"));
+  expect(summary.getByText(label).nextElementSibling).toHaveTextContent(amount + " €");
+});
+
 it("filters the day, shows the prior price and overdue breakdown, and masks all amounts", () => {
   const view = <PlanningCalendar calendar={activityMonth()} subscriptions={subscriptions} filter="subscriptions" />;
   const {container, rerender} = render(view);

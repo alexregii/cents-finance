@@ -2169,7 +2169,7 @@ for (const [locale, text] of [["es", es], ["en", en], ["fr", fr], ["de", de]] as
     await page.addInitScript(lang => localStorage.setItem("app.locale.v1", lang), locale);
     await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {
       ...planningFixture, calendar_subscriptions: [
-        {rule_ids: [702], transaction_ids: ["701"], changed_id: "701", previous_median: 6.99, annual_cost: 83.88},
+        {rule_ids: [702], transaction_ids: ["701"], changed_id: "701", previous_median: 6.99, annual_cost: 83.88, annual_cost_confirmed: true},
       ],
     }}));
     await page.route("**/api/planning/calendar/?month=2026-09", async route => {
@@ -2192,6 +2192,14 @@ for (const [locale, text] of [["es", es], ["en", en], ["fr", fr], ["de", de]] as
     await expect(calendar.locator(".planning-calendar-change")).toContainText(/6[.,]99/);
     await page.keyboard.press("Escape");
     await expect(charge).toBeFocused();
+    await charge.press("Enter");
+    const payment = calendar.locator(".planning-calendar-detail .planning-calendar-item-description").filter({hasText: "Música del Sur"});
+    await payment.press("Enter");
+    const cost = calendar.getByRole("dialog").locator(".planning-calendar-totals > div").last();
+    await expect(cost.locator("dt")).toHaveText(text["planning.sub.confirmedAnnual"]);
+    await expect(cost.locator("dd")).toContainText(/83[.,]88/);
+    await page.keyboard.press("Escape");
+    await expect(charge).toBeFocused();
     const pending = calendar.getByRole("button", {name: new RegExp(text["planning.cal.pending"])});
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({width, height: 844});
@@ -2200,6 +2208,7 @@ for (const [locale, text] of [["es", es], ["en", en], ["fr", fr], ["de", de]] as
       await pending.click();
       const dialog = calendar.getByRole("dialog");
       await expect(dialog.locator(".planning-calendar-totals")).toContainText(/7[.,]01.*6[.,]99.*83[.,]88/);
+      await expect(dialog.locator(".planning-calendar-totals dt").last()).toHaveText(text["planning.sub.confirmedAnnual"]);
       await expect(dialog.getByRole("listitem")).toContainText("Música del Sur");
       await expect(dialog.locator(".ui-movement-illustration use")).toHaveAttribute("href", /#theater$/);
       await expect(dialog.locator("time")).toHaveAttribute("datetime", "2026-09-16");
