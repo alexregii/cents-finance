@@ -817,6 +817,30 @@ test("Movimientos mantiene el signo y la moneda con la cifra y alinea las column
   await expect.poll(geometry).toEqual(before);
 });
 
+test("al ampliar la letra, volver al movimiento anterior lo deja debajo de la cabecera fija", async ({page}) => {
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await openApp(page, "/?tab=transactions");
+  const action = ledgerRows(page).nth(5).getByRole("button", {name: /^Acciones para/});
+  await expect(action).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  const visibleTop = () => action.evaluate(button =>
+    button.getBoundingClientRect().top - document.querySelector(".app-header")!.getBoundingClientRect().bottom);
+  for (const width of [320, 1024]) {
+    await page.setViewportSize({width, height: 640});
+    await action.focus();
+    await action.evaluate(button => button.scrollIntoView({block: "start", behavior: "instant"}));
+    await expect.poll(visibleTop).toBeGreaterThanOrEqual(0);
+    await page.keyboard.press("Tab");
+    await page.evaluate(() => window.scrollBy({top: 270, behavior: "instant"}));
+    await page.keyboard.press("Shift+Tab");
+    await expect(action).toBeFocused();
+    await expect.poll(visibleTop).toBeGreaterThanOrEqual(0);
+  }
+});
+
 test("Movimientos mantiene legibles la cabecera, el concepto y el importe con letra doble al seleccionar", async ({page}) => {
   await page.setViewportSize({width: 320, height: 640});
   await openApp(page, "/?tab=transactions");

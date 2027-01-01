@@ -1,6 +1,9 @@
 :root:has(.app-frame) {
-  --app-header-height: calc(env(safe-area-inset-top) + 3.5rem);
-  scroll-padding-top: calc(var(--app-header-height) + 0.5rem);
+  --app-header-size: 3.5;
+  --app-header-height: calc(env(safe-area-inset-top) + var(--app-header-size) * 1rem);
+  /* WebKit resolves rem on the root against the initial text size. On the
+     root itself, em tracks the text size used by the sticky header. */
+  scroll-padding-top: calc(env(safe-area-inset-top) + (var(--app-header-size) + 0.5) * 1em);
 }
 
 /* The sticky header does not cover its own controls or the rail. Reserving

@@ -39,7 +39,7 @@
 
 @media (min-width: 45rem) {
   :root:has(.app-frame) {
-    --app-header-height: calc(env(safe-area-inset-top) + 4rem);
+    --app-header-size: 4;
   }
 
   .app-frame {
