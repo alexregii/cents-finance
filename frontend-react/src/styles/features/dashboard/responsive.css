@@ -39,3 +39,16 @@
   .dashboard-shell .dashboard-movement { gap: 8px; font-size: .91rem; }
   .dashboard-movement strong { font-size: .92rem; }
 }
+
+@container dashboard (width < 18rem) {
+  .dashboard-activation-actions button { line-height: 1.25; text-wrap: balance; }
+  .dashboard-activation-actions .ui-button {
+    padding: var(--space-2xs) var(--space-xs);
+    border-radius: var(--ui-radius-control);
+  }
+}
+
+@container dashboard (max-width: 11rem) {
+  .dashboard-shell .dashboard-activation,
+  .dashboard-activation-actions .ui-button { padding-inline: var(--space-2xs); }
+}

@@ -55,6 +55,28 @@ test("instalación vacía ofrece una cuenta accesible por teclado", async ({page
   await expect(page.getByRole("button", {name: /Añadir cuenta/})).toBeVisible();
 });
 
+test("Primeros pasos mantiene las dos acciones dentro del panel al ampliar el texto", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await showActivationState(page, {...empty, has_active_account: true});
+  await openApp(page);
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  const guide = page.locator(".dashboard-activation");
+  const add = guide.getByRole("button", {name: "Añadir mi primer movimiento"});
+  const hide = guide.getByRole("button", {name: "Ocultar guía"});
+  await add.focus();
+  for (const action of [add, hide]) {
+    if (action === hide) await page.keyboard.press("Tab");
+    await expect(action).toBeFocused();
+    await action.evaluate(button => button.scrollIntoView({block: "center", behavior: "instant"}));
+    await expect.poll(() => action.evaluate(button => {
+      const panel = button.closest(".dashboard-activation")!.getBoundingClientRect();
+      const {left, right, top, height} = button.getBoundingClientRect();
+      return left >= panel.left && right <= panel.right && button.scrollWidth <= button.clientWidth
+        && [left + 7, right - 7].every(x => button.contains(document.elementFromPoint(x, top + height / 2)));
+    })).toBe(true);
+  }
+});
+
 test("los recorridos de activación y preferencia Dashboard conservan foco y navegación @chromium-only", async ({browser}, testInfo) => {
   const steps: ReadonlyArray<{title: string; run: (page: Page, info: TestInfo) => Promise<void>}> = [
     {
