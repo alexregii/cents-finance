@@ -2031,7 +2031,7 @@ describe("ReviewView", () => {
     await waitFor(() => expect(retryFile).toHaveFocus());
   });
 
-  it("keeps the upload draft when opening import settings", async () => {
+  it("resumes the upload draft on return from profiles and respects a later dismissal", async () => {
     const navigateToSettings = vi.fn();
     const view = (isActive: boolean) => <ReviewView connections={[]} isActive={isActive} navigateToSettings={navigateToSettings} />;
     const {rerender} = render(view(true));
@@ -2042,10 +2042,16 @@ describe("ReviewView", () => {
     expect(navigateToSettings.mock.calls[0][0].toString()).toBe("settings_section=imports");
     rerender(view(false));
     await act(async () => rerender(view(true)));
-    reviewAction("Importar CSV");
+    expect(await screen.findByRole("dialog", {name: "Importar CSV"})).toBeVisible();
     const currentFile = await screen.findByLabelText<HTMLInputElement>("Archivo CSV");
+    expect(currentFile).toHaveFocus();
     expect(currentFile.files?.[0]).toMatchObject({name: "pendiente.csv"});
     expect(screen.getByText("pendiente.csv")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", {name: "Cerrar carga CSV"}));
+    expect(screen.getByRole("button", {name: "Más opciones de revisión"})).toHaveFocus();
+    rerender(view(false));
+    await act(async () => rerender(view(true)));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(apiMock.uploadImport).not.toHaveBeenCalled();
   });
 

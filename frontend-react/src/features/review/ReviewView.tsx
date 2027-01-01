@@ -1,4 +1,4 @@
-import {Activity, useEffect, useEffectEvent, useMemo, useRef, useState} from "react";
+import {Activity, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {RefreshCw, X} from "lucide-react";
 import {useRetryFocus} from "../../shared/hooks/useRetryFocus";
 import {ViewLoadError} from "../../shared/components/ViewLoadError";
@@ -48,6 +48,11 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
   const [warningsOnly, setWarnings] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState(false);
   const lastRoute = useRef<string | null>(null);
+  const uploadVisit = useRef<{entry: string; reopen: boolean} | null>(null);
+  const leaveUpload = (reopen: boolean) => {
+    uploadVisit.current = {entry: routeUrl, reopen};
+    show(null);
+  };
   function finishBatch(source: ReviewAdapterSource, allProcessed: boolean) {
     show((current) => current === "safe" || current === "actions" ? null : current);
     if (!allProcessed || !selectionMode) return;
@@ -112,8 +117,28 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
     setWarnings(focus === "review-warnings" || Boolean(duplicate));
     if (focus === "csv-import") show("upload");
   });
+  // An external opener may have unmounted. Keep the native dialog's return
+  // target when it survived, otherwise use the menu that contains Import CSV.
+  useLayoutEffect(() => {
+    const visit = uploadVisit.current;
+    if (!isActive || sheet || visit?.entry !== routeUrl || visit.reopen) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || active.closest("dialog:not([open])")) {
+      document.getElementById("review-menu-trigger")?.focus({preventScroll: true});
+    }
+  }, [isActive, sheet, routeUrl]);
   useEffect(() => {
-    if (!isActive || !ready || (lastRoute.current === routeUrl && focus !== "review-rules")) return;
+    if (!isActive || !ready) return;
+    // Managing profiles suspends this visit's draft. Explicit dismissal leaves
+    // the same URL in history but must never re-open the sheet on Forward.
+    const visit = uploadVisit.current;
+    uploadVisit.current = null;
+    if (visit?.entry === routeUrl) {
+      lastRoute.current = routeUrl;
+      if (visit.reopen) show("upload");
+      return;
+    }
+    if (lastRoute.current === routeUrl && focus !== "review-rules") return;
     if (!focus || !["bank-duplicate", "bank-review", "csv-review", "csv-import", "review-attention", "review-warnings", "review-rules"].includes(focus)) {
       if (requestedRule) show(null);
       lastRoute.current = routeUrl;
@@ -178,8 +203,8 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
         onOpenBankConnections={onOpenBankConnections && (() => {show(null); onOpenBankConnections();})} />
     </ActionSheet>}
     {sheet === "batches" && <CsvReviewPanel queue={csv} onClose={() => show(null)} onReview={viewBatch} />}
-    <Activity mode={isActive && sheet === "upload" ? "visible" : "hidden"}><CsvReviewHeader queue={csv} open={sheet === "upload"} onClose={() => show(null)} onReview={viewBatch}
-      navigateToSettings={(search) => {show(null); navigateToSettings(search);}} /></Activity>
+    <Activity mode={isActive && sheet === "upload" ? "visible" : "hidden"}><CsvReviewHeader queue={csv} open={sheet === "upload"} onClose={() => leaveUpload(false)} onReview={viewBatch}
+      navigateToSettings={(search) => {leaveUpload(true); navigateToSettings(search);}} /></Activity>
     {review.error && sheet !== "actions" && sheet !== "safe" && <ViewLoadError partial={partial} onRetry={retry}
       message={review.error + (partial ? " " + t(review.bank ? "review.onlyBankCounts" : "review.onlyCsvCounts") : "")} />}
     {!review.error && retryCategories &&

@@ -1188,6 +1188,16 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
     await expect(newProfile).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(openImporter).toBeFocused();
+    await page.goBack();
+    await expect(importer.locator('input[type="file"]')).toBeFocused();
+    await page.keyboard.press("Escape");
+    const reviewMenu = page.getByRole("button", {name: "Más opciones de revisión"});
+    await expect(reviewMenu).toBeFocused();
+    await page.goForward();
+    await expect(openImporter).toBeFocused();
+    await page.goBack();
+    await expect(reviewMenu).toBeFocused();
+    await expect(importer).toBeHidden();
   });
 }
 
