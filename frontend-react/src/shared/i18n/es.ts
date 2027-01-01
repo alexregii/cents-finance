@@ -268,6 +268,7 @@ export const es = {
   "auth.passwordRequired": "Introduce una contraseña.",
   "auth.usernameRequired": "Introduce un usuario.",
   "auth.submitLogin": "Entrar",
+  "auth.signInWithPassword": "Entrar con contraseña",
   "auth.submitSetup": "Entrar en Cents",
   "auth.submitting": "Comprobando…",
   "auth.submittingSetup": "Creando cuenta…",

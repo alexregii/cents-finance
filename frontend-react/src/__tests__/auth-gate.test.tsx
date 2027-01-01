@@ -184,10 +184,40 @@ describe("application authentication gate", () => {
     vi.stubGlobal("fetch", transport);
     renderGate();
     const demo = await screen.findByRole("button", {name: "Entrar en la demo"});
+    expect(demo).toHaveClass("ui-button--primary");
+    expect(screen.getByRole("button", {name: "Entrar con contraseña"})).toHaveClass("ui-button--secondary");
+    expect(screen.queryByRole("button", {name: "Entrar"})).not.toBeInTheDocument();
     act(() => { demo.click(); demo.click(); });
     expect(transport).toHaveBeenCalledTimes(2);
     await act(async () => login.resolve(jsonResponse(sessionPayload({authenticated: true, demo_mode: true}))));
     expect(screen.getByText("Datos financieros privados")).toBeVisible();
+  });
+
+  it("uses the credentials form for the separate password action in demo mode", async () => {
+    const transport = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(sessionPayload({demo_mode: true})))
+      .mockResolvedValueOnce(jsonResponse(sessionPayload({authenticated: true, demo_mode: true})));
+    vi.stubGlobal("fetch", transport);
+    renderGate();
+    const manual = await screen.findByRole("button", {name: "Entrar con contraseña"});
+    fireEvent.submit(manual.closest("form")!);
+    expect(screen.getByLabelText("Usuario")).toHaveFocus();
+    expect(transport).toHaveBeenCalledOnce();
+    fireEvent.change(screen.getByLabelText("Usuario"), {target: {value: "  operator  "}});
+    fireEvent.change(screen.getByLabelText("Contraseña"), {target: {value: crypto.randomUUID()}});
+    fireEvent.click(manual);
+    expect(await screen.findByText("Datos financieros privados")).toBeVisible();
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(transport.mock.calls[1][1].body).username).toBe("operator");
+  });
+
+  it("retains the passkey and password fallback labels when the demo offers both", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(sessionPayload({demo_mode: true, passkeys_enabled: true}))));
+    renderGate();
+    expect(await screen.findByRole("button", {name: "Entrar en la demo"})).toBeEnabled();
+    expect(screen.getByRole("button", {name: "Entrar con passkey"})).toBeEnabled();
+    expect(screen.getByRole("button", {name: "Usar contraseña"})).toBeEnabled();
+    expect(screen.queryByRole("button", {name: "Entrar con contraseña"})).not.toBeInTheDocument();
   });
 
   it("never finishes an old passkey assertion that succeeds after session invalidation", async () => {

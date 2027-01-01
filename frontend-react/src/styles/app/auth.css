@@ -160,10 +160,27 @@
 
 .auth-form .ui-button {
   min-height: var(--control-height-lg);
+}
+
+.auth-demo .ui-button,
+.auth-form .ui-button {
   padding: 0.4rem min(1rem, 4vw);
   white-space: normal;
   line-height: 1.25;
   overflow-wrap: anywhere;
+}
+
+.auth-panel:has(.auth-demo) :is(input, button) {
+  scroll-margin-block: .5rem;
+}
+
+.auth-panel:has(.auth-demo) .ui-button {
+  text-wrap: balance;
+}
+
+.auth-form .auth-demo-alternative {
+  border-color: var(--accent-solid);
+  color: var(--accent-text);
 }
 
 .auth-error,

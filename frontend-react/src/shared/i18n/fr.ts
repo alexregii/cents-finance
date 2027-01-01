@@ -270,6 +270,7 @@ export const fr: Record<MessageKey, string> = {
   "auth.passwordRequired": "Saisissez un mot de passe.",
   "auth.usernameRequired": "Saisissez un nom d’utilisateur.",
   "auth.submitLogin": "Se connecter",
+  "auth.signInWithPassword": "Se connecter avec un mot de passe",
   "auth.submitSetup": "Commencer à utiliser Cents",
   "auth.submitting": "Vérification…",
   "auth.submittingSetup": "Création du compte…",

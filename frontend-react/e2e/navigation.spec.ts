@@ -9,7 +9,7 @@ async function loginAsE2eOperator(page: Page) {
   await expect(page.getByRole("heading", {name: "Inicia sesión"})).toBeVisible();
   await page.getByLabel("Usuario").fill("e2e-operator");
   await page.getByLabel("Contraseña").fill("E2E-only-test-password-2026!");
-  await page.getByRole("button", {name: "Entrar"}).click();
+  await page.getByRole("button", {name: "Entrar", exact: true}).click();
   await expect(page.getByRole("heading", {name: "Resumen"})).toBeVisible();
 }
 

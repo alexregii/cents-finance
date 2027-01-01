@@ -109,7 +109,7 @@ async function runSmoke() {
           fail("No se pudo completar el formulario de acceso del smoke.");
         }
         assertExpectedOrigin();
-        await page.getByRole("button", {name: "Entrar"}).click();
+        await page.getByRole("button", {name: "Entrar", exact: true}).click();
         assertExpectedOrigin();
         await page.getByRole("heading", {name: "Resumen", exact: true}).waitFor();
         // Login renders the header before bootstrap, then starts optional dashboard requests.
