@@ -3201,6 +3201,32 @@ describe("ReviewView", () => {
     expect(screen.getByText("Compra CSV")).toBeVisible();
   });
 
+  it("withdraws a rejected CSV count through a failed refresh and retries only the read", async () => {
+    let fail!: (reason: Error) => void;
+    apiMock.imports.mockResolvedValue(csvImports);
+    apiMock.importRows.mockResolvedValueOnce(twoPendingRows)
+      .mockImplementationOnce(() => new Promise((_, reject) => {fail = reject;}))
+      .mockResolvedValue(csvRows);
+    apiMock.confirmImportBatch.mockRejectedValueOnce(new ApiError("Conflict", 409));
+    render(<ReviewView connections={[]} />);
+    await screen.findByText("Segunda compra CSV");
+    fireEvent.click(screen.getByRole("button", {name: "Revisar lote"}));
+    await act(async () => {fireEvent.click(screen.getByRole("button", {name: "Importar 2 del CSV"}));});
+    const filter = screen.getByRole("button", {name: "Pendientes"});
+    expect(filter).toHaveFocus();
+    expect(screen.queryByRole("region", {name: "Confirmación rápida"})).toBeNull();
+    expect(screen.queryByText("Todo revisado.")).toBeNull();
+    await act(async () => fail(new Error("Sin respuesta")));
+    expect(screen.getByText("Sin respuesta")).toBeVisible();
+    expect(screen.queryByRole("button", {name: "Revisar lote"})).toBeNull();
+    expect(screen.queryByText("Todo revisado.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Reintentar"}));
+    expect(await screen.findByText("1 movimiento listo")).toBeVisible();
+    expect(apiMock.confirmImportBatch).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", {name: "Revisar lote"}));
+    expect(screen.getByRole("button", {name: "Importar 1 del CSV"})).toBeVisible();
+  });
+
   it("blocks safe confirmation for a dirty draft on a different page", async () => {
     mockCsvPagination();
     render(<ReviewView connections={[]} />);

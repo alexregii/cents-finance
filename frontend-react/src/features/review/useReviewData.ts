@@ -65,7 +65,7 @@ export function useReviewData(connections: Connection[], isActive = true, refres
     refreshSummary();
     void loadBank(true).catch((reason) => setError(errorMessage(reason, t("review.bankComparisonsError"))));
   }
-  const {refreshCsv, samePage, canEditRows, refreshAfterWrite, suspend, resume, csvError, ...page} =
+  const {refreshCsv, samePage, canEditRows, invalidateRows, refreshAfterWrite, suspend, resume, csvError, ...page} =
     useCsvPages(csv, setStatus, isActive, active, csvBatchesChanged, route, Boolean(ruleEntry));
   const [syncReadError, setSyncReadError] = useState<{id: number; message: string}>();
   async function refreshAll(syncId?: number) {
@@ -253,7 +253,7 @@ export function useReviewData(connections: Connection[], isActive = true, refres
         }
         await Promise.all([loadBank(true), refreshAfterWrite(isCsv)]);
       }, () => {
-        if (!active.current || !samePage()) return;
+        if (!invalidateRows() || !active.current) return;
         // Close the obsolete confirmation without marking any rows as committed.
         onRemoved([]);
         reload();

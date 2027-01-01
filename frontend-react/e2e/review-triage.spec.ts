@@ -74,15 +74,33 @@ test("Revisión confirma el CSV completo por origen y detecta un cambio en otra 
   const otherPage = await (await page.request.get(path + "rows/?page=2")).json();
   const skip = await page.request.post(`/api/import-rows/${otherPage.results[0].id}/skip/`, {headers, data: {}});
   expect(skip.ok()).toBe(true);
+  let submissions = 0;
+  page.on("request", request => {
+    if (request.method() === "POST" && request.url().endsWith(path + "confirm/")) submissions++;
+  });
+  await page.route(url => url.pathname === path + "rows/", route => route.fulfill({
+    status: 503, json: {error: "No se pudo actualizar el CSV."},
+  }), {times: 1});
   await confirm.click();
-  await expect(page.getByRole("alert")).toContainText("Ha cambiado el número de filas");
+  await expect(page.getByRole("alert").filter({hasText: "Ha cambiado el número de filas"})).toBeVisible();
   await expect(dialog).toHaveCount(0);
+  const retry = page.getByRole("button", {name: "Reintentar"});
+  await expect(retry).toBeVisible();
+  await expect(page.locator('[data-review-item^="csv:"]')).toHaveCount(0);
+  await expect(page.locator('[data-review-item^="bank:"]')).toHaveCount(2);
+  await page.getByRole("button", {name: "Revisar lote"}).click();
+  await expect(dialog.getByRole("button", {name: "Importar 1 del banco"})).toBeVisible();
+  await expect(dialog.getByRole("button", {name: /del CSV/})).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await retry.press("Enter");
   await expect(page.locator(".review-page [data-review-item]")).toHaveCount(102);
+  expect(submissions).toBe(1);
   expect((await (await page.request.get(path)).json()).batch.pending_count).toBe(104);
   await trigger.click();
   const response = page.waitForResponse(r => r.url().endsWith(path + "confirm/"));
   await dialog.getByRole("button", {name: "Importar 102 del CSV"}).click();
   expect((await (await response).json()).imported).toBe(102);
+  expect(submissions).toBe(2);
   await expect(page.locator('[data-review-item^="csv:"]')).toHaveCount(2);
   await expect(page.locator('[data-review-item^="bank:"]')).toHaveCount(2);
   expect((await (await page.request.get(path)).json()).batch.pending_count).toBe(2);

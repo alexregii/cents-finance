@@ -53,6 +53,14 @@ export function useCsvPages(csv: ReturnType<typeof useReviewRows>, setStatus: (m
   const canEditRows = () => samePage() && cursor.current.status === "ready" && rows && !csv.pending("batch");
   const showError = (reason: unknown) => setError(reason instanceof TypeError ? reason : errorMessage(reason, t("review.csvLoadError")));
 
+  function invalidateRows() {
+    if (!query || !samePage()) return false;
+    // Keep the destination for retry, but retire both the stale rows and their action handlers.
+    rowReads.invalidate();
+    show({status: "ready", page: {query: {...query}, rows: null}});
+    return true;
+  }
+
   function applyRows(query: CsvQuery, rows: ImportRowsPayload, afterWrite = false) {
     // The server clamps a page that emptied after import. A different batch,
     // row owner or page must never reach reconciliation or bulk confirmation.
@@ -227,6 +235,6 @@ export function useCsvPages(csv: ReturnType<typeof useReviewRows>, setStatus: (m
 
   return {
     csvError: error, imports, rows, query, replacement, catalogStale, csvRowsPending: view.status !== "ready",
-    openCsvBatch, refreshUploadedCsv, selectCsvBatch, deleteCsvBatch, refreshCsv, canEditRows, samePage, refreshAfterWrite, suspend, resume,
+    openCsvBatch, refreshUploadedCsv, selectCsvBatch, deleteCsvBatch, refreshCsv, canEditRows, samePage, invalidateRows, refreshAfterWrite, suspend, resume,
   };
 }

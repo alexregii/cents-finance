@@ -131,6 +131,12 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
   const loading = !review.error && missingRows;
   const partial = Boolean(review.error && missingRows && pendingRows.length);
   const countsKnown = !waitingForPage && (!missingRows || partial);
+  const lostBatch = !sheet && !rows && review.csvActionFeedback?.kind === "error";
+  useEffect(() => {
+    if (isActive && lostBatch && document.activeElement === document.body) {
+      document.querySelector<HTMLElement>(".review-segments [aria-pressed=true]")?.focus({preventScroll: true});
+    }
+  }, [isActive, lostBatch]);
   const retryFocus = useRef(false);
   const retry = () => {
     retryFocus.current = true;
