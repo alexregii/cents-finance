@@ -189,7 +189,7 @@ describe("dashboard architecture", () => {
     expect(apiMocks.dashboardOverview).toHaveBeenCalledOnce();
   });
 
-  it.each([[0, "0 metas de ahorro"], [1, "1 meta de ahorro"]] as const)("names %i savings goals separately from the monthly target", async (count, label) => {
+  it.each([[0, "0 metas de ahorro activas"], [1, "1 meta de ahorro activa"]] as const)("names %i active goals separately from the monthly target", async (count, label) => {
     apiMocks.dashboardOverview.mockResolvedValue({...overview, savings_objective_count: count});
     const view = render(<DashboardView data={data} {...callbacks} />);
     const plan = screen.getByRole("button", {name: /Plan de julio/});
@@ -209,7 +209,7 @@ describe("dashboard architecture", () => {
     expect(screen.getByText(/Arrastra o usa/)).toHaveAttribute("aria-hidden", "true");
     expect(range).toHaveValue("2");
     expect(range).toHaveAttribute("aria-valuetext", expect.stringMatching(/^3 jul, 1000,00/));
-    expect(screen.getByRole("button", {name: /Plan de julio/})).toHaveTextContent("2 metas de ahorro");
+    expect(screen.getByRole("button", {name: /Plan de julio/})).toHaveTextContent("2 metas de ahorro activas");
     fireEvent.change(range, {target: {value: "1"}});
     expect(screen.getByRole("heading", {name: "Saldo del 2 jul"})).toBeInTheDocument();
     expect(range).toHaveAttribute("aria-valuetext", expect.stringMatching(/^2 jul, -90,08/));

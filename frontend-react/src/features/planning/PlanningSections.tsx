@@ -18,9 +18,10 @@ export function planSection(routeKey: string) {
 
 export function PlanningSections({planning, onOpen}: {planning: PlanningPayload; onOpen: MouseEventHandler<HTMLAnchorElement>}) {
   const {t} = useI18n();
+  const activeGoals = planning.savings_objectives.items.filter(goal => !goal.archived).length;
   const links = [
     ["#planning-budgets", WalletCards, t("planning.sections.budgets"), planning.budget_progress.length],
-    ["#planning-savings", Target, t("planning.sections.savings"), planning.savings_objectives.items.length],
+    ["#planning-savings", Target, t("planning.sections.savings"), activeGoals],
     ["#planning-forecast", ChartNoAxesCombined, t("planning.sections.forecast")],
     ["#planning-recurring-rules", Repeat2, t("planning.cal.recurring"), planning.rules.length],
     ["#planning-candidates-heading", CreditCard, t("planning.cal.subscriptions"), planning.calendar_subscriptions?.length],

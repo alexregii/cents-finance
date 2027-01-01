@@ -5,6 +5,7 @@ import {beforeEach, describe, expect, it, vi} from "vitest";
 import {AccountsView} from "../features/accounts/AccountsView";
 import {AccountDetailView} from "../features/accounts/AccountDetailView";
 import {PlanningView} from "../features/planning/PlanningView";
+import {PlanningSections} from "../features/planning/PlanningSections";
 import {PlanningResults} from "../features/planning/PlanningResults";
 import {setPrivacyMode} from "../format";
 import {ApiError} from "../shared/api/client";
@@ -287,6 +288,22 @@ function resetAccountDetailScenario() {
     created_at: "2026-07-16T10:00:00+02:00",
   }});
 }
+
+it("keeps the savings link when every goal is archived and counts achieved goals still in use", () => {
+  const goal = {
+    id: 1, name: "Viaje", target_amount: 660, assigned_amount: 660, remaining_amount: 0,
+    target_date: "2027-07-26", priority: 1, achieved: true, archived: true,
+    revision: 1, recurring_rule_id: null, annual_reserve: null,
+  } as const;
+  const sections = (items: PlanningPayload["savings_objectives"]["items"]) =>
+    <PlanningSections onOpen={vi.fn()} planning={{...planningPayload,
+      savings_objectives: {...planningPayload.savings_objectives, items},
+    }} />;
+  const view = render(sections([goal]));
+  expect(screen.getByRole("link", {name: "Ahorro y metas"})).toHaveAttribute("href", "#planning-savings");
+  view.rerender(sections([goal, {...goal, id: 2, archived: false}]));
+  expect(screen.getByRole("link", {name: /^Ahorro y metas\s*1$/})).toHaveAttribute("href", "#planning-savings");
+});
 
 describe("PlanningView", () => {
   const routeKey = "http://localhost/?tab=planning&plan_month=2026-07&budget_category=2";
