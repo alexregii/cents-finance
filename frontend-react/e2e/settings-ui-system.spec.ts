@@ -269,6 +269,45 @@ test("las acciones de datos, seguridad y asistentes caben con texto ampliado", a
   }
 });
 
+test("Clasificación separa el nombre de las acciones y mantiene el menú accesible al ampliar", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page, "/?tab=settings&settings_section=classification");
+  const rows = page.locator(".catalog-row");
+  const child = page.locator(".catalog-row--child").last();
+  await expect(child).toBeVisible();
+  const separated = () => rows.evaluateAll(items => items.every(row => {
+    const name = row.querySelector(".catalog-name")!.getBoundingClientRect();
+    const actions = row.querySelector(".catalog-row-actions")!.getBoundingClientRect();
+    return name.width > 0 && name.bottom <= actions.top && actions.right <= document.documentElement.clientWidth;
+  }));
+  const sort = page.locator(".catalog-view-actions .catalog-utility-button");
+  await sort.press("Enter");
+  await expect.poll(separated).toBe(true);
+  await sort.press("Enter");
+  await page.evaluate(() => {document.documentElement.style.fontSize = "32px";});
+  await expect.poll(separated).toBe(true);
+  const trigger = child.locator(".ui-overflow-menu__trigger");
+  await trigger.evaluate(button => button.scrollIntoView({block: "center", behavior: "instant"}));
+  await trigger.press("Enter");
+  const menu = child.locator(".ui-overflow-menu__panel");
+  await expect(menu).toBeInViewport({ratio: 1});
+  await expect.poll(() => menu.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const items = await menu.locator(".ui-overflow-menu__item:enabled").all();
+  expect(items.length).toBeGreaterThan(1);
+  const origin = await page.evaluate(() => window.scrollY);
+  for (const item of items) {
+    await page.keyboard.press("Tab");
+    if (await menu.evaluate(panel => panel === document.activeElement)) await page.keyboard.press("Tab");
+    await expect(item).toBeFocused();
+    await expect(item).toBeInViewport({ratio: 1});
+    expect(Math.abs(await page.evaluate(() => window.scrollY) - origin)).toBeLessThanOrEqual(1);
+  }
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await expect(menu).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
 test("Ajustes conserva los avisos temporales al volver y reintenta sin invertir la privacidad", async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await openApp(page, "/?tab=settings");
