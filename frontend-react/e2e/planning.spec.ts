@@ -2212,9 +2212,28 @@ for (const [locale, text] of [["es", es], ["en", en], ["fr", fr], ["de", de]] as
       await expect(dialog.getByRole("listitem")).toContainText("Música del Sur");
       await expect(dialog.locator(".ui-movement-illustration use")).toHaveAttribute("href", /#theater$/);
       await expect(dialog.locator("time")).toHaveAttribute("datetime", "2026-09-16");
+      if (width === 1280) await expect(dialog.getByRole("button", {name: "Música del Sur"})).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(pending).toBeFocused();
     }
+    await page.setViewportSize({width: 320, height: 640});
+    await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+    await pending.press("Enter");
+    const dialog = calendar.getByRole("dialog");
+    const close = dialog.locator(".ui-sheet__close");
+    await expect(close).toBeFocused();
+    await expect(close).toBeInViewport({ratio: 1});
+    await expect(dialog.getByRole("heading")).toBeInViewport({ratio: 1});
+    await expect(dialog.locator("dd").first()).toBeInViewport({ratio: 1});
+    await page.keyboard.press("Tab");
+    const first = dialog.getByRole("button", {name: "Música del Sur"});
+    await expect(first).toBeFocused();
+    await expect(first).toBeInViewport({ratio: 1});
+    await page.keyboard.press("Shift+Tab");
+    await expect(close).toBeFocused();
+    await expect(close).toBeInViewport({ratio: 1});
+    await page.keyboard.press("Escape");
+    await expect(pending).toBeFocused();
   }));
 }
 

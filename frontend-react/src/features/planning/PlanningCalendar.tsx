@@ -115,7 +115,7 @@ export function PlanningCalendar({
       const previous = changed.get(item.id);
       const {direction, value} = formatCalendarPayment(item, code);
       const state = confirmed ? "planning.cal.confirmed" : item.date < today ? "planning.cal.verify" : "planning.cal.forecast";
-      return <li className={"planning-calendar-item " + item.state + " " + item.kind} key={item.id}>
+      return <li className={"planning-calendar-item " + item.state + " " + item.kind} key={item.id} data-initial-focus-row>
         <PaymentIcon item={item} />
         <div>
           {planning ? <button className="planning-calendar-item-description" type="button" aria-haspopup="dialog"

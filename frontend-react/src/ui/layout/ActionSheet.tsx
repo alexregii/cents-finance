@@ -8,8 +8,9 @@ function initialFocus(dialog: HTMLDialogElement) {
   const requested = dialog.querySelector<HTMLElement>("[data-initial-focus], [autofocus]");
   if (requested) return requested;
   const action = dialog.querySelector<HTMLElement>(".ui-sheet__body :is(button,input,select,textarea,a[href]):not(:disabled)");
-  // Keep the summary in view when the first action is below the fold.
-  if (action && action.getBoundingClientRect().bottom <= dialog.getBoundingClientRect().bottom) return action;
+  // A payment name can fit while its amount is still below the fold.
+  const row = action?.closest("[data-initial-focus-row]") ?? action;
+  if (row && row.getBoundingClientRect().bottom <= dialog.getBoundingClientRect().bottom) return action;
   return dialog.querySelector<HTMLElement>(".ui-sheet__close");
 }
 
