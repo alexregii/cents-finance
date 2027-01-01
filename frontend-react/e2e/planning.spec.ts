@@ -1562,6 +1562,34 @@ test("Plan vuelve a leer un calendario interrumpido sin preparar el mes dos vece
   expect(requests).toEqual(["prepare", "plan", "calendar", "plan", "calendar"]);
 }));
 
+test("Plan identifica el calendario conservado y deja reintentar después de cerrar el aviso", appStep(scenarioTimeout, async (page) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await page.route("**/api/planning/calendar/?month=2026-12", (route) => route.abort("failed"), {times: 1});
+  await openApp(page, "/?tab=planning&plan_month=2026-11");
+  const month = page.getByLabel("Mes del plan");
+  const title = page.locator(".planning-calendar-month");
+  await expect(title).toHaveAccessibleName("Calendario de noviembre de 2026");
+  const margin = await marginText(page);
+  await page.locator(".planning-calendar-navigation button").last().press("Enter");
+  const retry = page.getByRole("button", {name: "Reintentar", exact: true});
+  await expect(retry).toHaveAccessibleDescription(/No se ha podido cargar el plan de diciembre/);
+  await expect(retry).toBeInViewport({ratio: 1});
+  await expect(month).toHaveValue("2026-12");
+  await expect(month).toHaveAccessibleDescription(/Datos de noviembre de 2026/);
+  await expect(title).toHaveAccessibleName("Calendario de noviembre de 2026");
+  expect(await marginText(page)).toEqual(margin);
+  await page.getByRole("button", {name: "Descartar aviso"}).press("Enter");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(retry).toBeFocused();
+  await expect(retry).toHaveAccessibleDescription("diciembre de 2026");
+  await expect(page.locator(".planning-month-notice")).toContainText("Datos de noviembre de 2026");
+  await page.keyboard.press("Enter");
+  await expect(title).toHaveAccessibleName("Calendario de diciembre de 2026");
+  await expect(month).toBeFocused();
+  await expect(month).not.toHaveAttribute("aria-describedby");
+  await expect(retry).toHaveCount(0);
+}));
+
 addPlanningStep("@chromium-only", "Plan conserva datos actuales y cerrados ante fallos de refresh mensual", async (page) => {
   const augustPlan = structuredClone(planningFixture);
   augustPlan.period = {...augustPlan.period, start: "2026-08-01", end: "2026-08-31", month: "2026-08", status: "past", partial: false};

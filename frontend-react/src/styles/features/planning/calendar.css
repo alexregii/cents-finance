@@ -77,6 +77,26 @@
   text-align: center;
   overflow-wrap: anywhere;
 }
+.planning-calendar-card .planning-month-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2xs) var(--space-sm);
+  padding-block: var(--space-xs);
+  border-top: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+  font-size: .88rem;
+}
+.planning-month-error {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-xs);
+  align-items: start;
+  width: 100%;
+  color: var(--danger);
+}
+.planning-month-notice .ui-text-button { max-width: 100%; white-space: normal; }
 .planning-calendar .ui-icon-button { width: var(--control-height); min-height: var(--control-height); flex-shrink: 0; }
 .planning-calendar .ui-icon-button svg { width: 18px; height: 18px; }
 .planning-calendar-month { touch-action: pan-y pinch-zoom; }

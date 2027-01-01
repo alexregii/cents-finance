@@ -39,6 +39,7 @@ type Props = {
   planning?: PlanningPayload;
   children?: ReactNode;
   monthControl?: ReactNode;
+  monthNotice?: ReactNode;
   periodNote?: ReactNode;
   actions?: CalendarActions;
   onEdit?: (request: ComposerRequest) => void;
@@ -46,7 +47,7 @@ type Props = {
 };
 
 export function PlanningCalendar({
-  calendar, subscriptions = [], onMonth, planning, children, monthControl, periodNote, actions, onEdit, onMovement, filter = "all",
+  calendar, subscriptions = [], onMonth, planning, children, monthControl, monthNotice, periodNote, actions, onEdit, onMovement, filter = "all",
 }: Props) {
   const {t} = useI18n();
   const [sheet, setSheet] = useState<"month" | "margin" | Pick<PlanningCalendarItem, "date" | "id" | "state">>();
@@ -186,6 +187,7 @@ export function PlanningCalendar({
     <div className="planning-calendar-layout">
       <div className="planning-calendar-card">
         {navigation}
+        {monthNotice}
         {planning && <button className="planning-calendar-margin" type="button" aria-haspopup="dialog"
           onClick={event => {dismiss(false); event.currentTarget.focus({preventScroll: true}); setSheet("margin");}}>
           <span>{t("planning.cal.margin")}</span>

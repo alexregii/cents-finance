@@ -73,8 +73,14 @@ export const planningApi = {
     write<SavingsObjectiveMutation>("PATCH", `/api/planning/savings-objectives/${id}/`, input),
   updateSavingsObjectiveAllocation: (id: number, input: SavingsObjectiveAllocation) =>
     write<SavingsObjectiveMutation>("PUT", `/api/planning/savings-objectives/${id}/allocation/`, input),
-  planning: (month?: string, options?: RequestInit, shouldCache?: (payload: PlanningPayload) => boolean) =>
-    request<PlanningPayload>(`/api/planning/${month ? `?month=${encodeURIComponent(month)}` : ""}`, options, shouldCache),
+  planning: async (month?: string, options?: RequestInit, shouldCache?: (payload: PlanningPayload) => boolean) => {
+    const matches = (plan: PlanningPayload) => Boolean(plan?.period?.month && (!month || plan.period.month === month)
+      && plan.period.start?.startsWith(plan.period.month + "-"));
+    const plan = await request<PlanningPayload>(`/api/planning/${month ? `?month=${encodeURIComponent(month)}` : ""}`,
+      options, (value) => matches(value) && (!shouldCache || shouldCache(value)));
+    if (!matches(plan)) throw new TypeError();
+    return plan;
+  },
   calendar: async (month: string, signal?: AbortSignal, cache?: "reload") => {
     const calendar = await request<PlanningCalendarPayload>(`/api/planning/calendar/?month=${encodeURIComponent(month)}`, {signal, cache});
     if (calendar?.month !== month || !Array.isArray(calendar.days)) throw new TypeError();
