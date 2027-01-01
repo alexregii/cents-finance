@@ -93,7 +93,17 @@
   outline: none;
 }
 .donut-segment[data-dimmed="true"] { opacity: 0.28; }
-.donut-segment:focus-visible { stroke-width: 26; opacity: 1; }
+.category-donut .donut-svg:has(.donut-focus) .donut-segment:focus {
+  outline: none;
+  opacity: 1;
+}
+.donut-focus { stroke: var(--focus); }
+.donut-focus path:first-child { stroke: var(--ui-card-surface); }
+[data-input-modality="pointer"] .donut-focus { display: none; }
+@media (forced-colors: active) {
+  .donut-focus { forced-color-adjust: none; stroke: CanvasText; }
+  .donut-focus path:first-child { stroke: Canvas; }
+}
 
 @media (hover: hover) {
   .donut-segment:hover { stroke-width: 24; opacity: 1; }
@@ -250,6 +260,13 @@
 }
 
 .stats-category-quick-links a:focus-visible { outline-offset: -3px; }
+.stats-category-quick-links [data-chart-focus] :is(strong, small, .ui-money-amount) {
+  text-decoration: underline 2px var(--focus);
+  text-underline-offset: .17em;
+}
+[data-input-modality="pointer"] .stats-category-quick-links [data-chart-focus] :is(strong, small, .ui-money-amount) {
+  text-decoration: none;
+}
 .stats-category-quick-links a[aria-current] {
   position: relative;
   background: var(--accent-soft);

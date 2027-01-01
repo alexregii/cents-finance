@@ -193,21 +193,24 @@ export const CategoryTableAction = memo(function CategoryTableAction({items, cat
   );
 });
 
-export function CategoryQuickLinks({rows, label, monthly = false, barTotal, selectedKey}: {
-  rows: CategorySegment[]; label: string; monthly?: boolean; barTotal?: number; selectedKey?: string | null;
+export function CategoryQuickLinks({rows, label, monthly = false, barTotal, selectedKey, focusedKey}: {
+  rows: CategorySegment[]; label: string; monthly?: boolean; barTotal?: number;
+  selectedKey?: string | null; focusedKey?: string | null;
 }) {
   const {t} = useI18n();
   const hidden = useAmountsPrivate();
-  const selected = !hidden && selectedKey ? rows.findIndex(row => categorySegmentKey(row) === selectedKey) : -1;
+  const indexFor = (key?: string | null) => !hidden && key ? rows.findIndex(row => categorySegmentKey(row) === key) : -1;
+  const selected = indexFor(selectedKey);
+  const focused = indexFor(focusedKey);
   const title = t(monthly ? "stats.openTxMonthFamily" : "stats.openTxPeriodFamily");
   return (
     <nav className="stats-category-rank stats-category-quick-links" aria-label={title}>
-      <StatisticsList items={rows} pageSize={monthly ? 4 : 9} minVisible={selected + 1}
+      <StatisticsList items={rows} pageSize={monthly ? 4 : 9} minVisible={Math.max(selected, focused) + 1}
         data-wide={!hidden && rows.some(({amount}) => amount >= 1_000_000) || undefined}
         moreLabel={(count) => t(count === 1 ? "stats.viewMoreCatsOne" : "stats.viewMoreCatsMany", {count})}>
         {(item, index) => (
           <li key={`${item.family_id ?? "uncategorized"}-${item.family_name}`}>
-            <a href={item.movements_url} aria-current={index === selected || undefined}>
+            <a href={item.movements_url} aria-current={index === selected || undefined} data-chart-focus={index === focused || undefined}>
               {barTotal !== undefined && barTotal > 0 && !hidden ? <i className="stats-share" aria-hidden="true">
                 <span style={{width: Math.min(100, item.amount / barTotal * 100) + "%"}} />
               </i> : <i style={{background: item.color}} aria-hidden="true" />}

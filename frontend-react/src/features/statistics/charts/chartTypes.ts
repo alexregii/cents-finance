@@ -60,4 +60,6 @@ export interface CategoryPlotProps extends CategoryChartProps {
   format: ChartFormat;
   selectedKey: string | null;
   onSelectSegment: (key: string | null) => void;
+  focusedKey?: string | null;
+  onFocusSegment?: (key: string | null) => void;
 }

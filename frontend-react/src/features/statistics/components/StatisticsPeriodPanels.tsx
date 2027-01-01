@@ -53,20 +53,22 @@ export const StatisticsOverview = memo(function StatisticsOverview({data, catego
   const [circular, setCircular] = useState(false);
   const [income, setIncome] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const hidden = useAmountsPrivate();
+  const showRing = !wide || circular;
   const label = t(income ? "dashboard.income" : "dashboard.expenses");
   const total = income ? data.summary.income : data.summary.net_expense;
   const rows = useMemo(() => income
     ? (data.income_categories ?? []).map(item => ({...item, amount: item.income, color: categoryChartColor(item, categoryColors)}))
     : expenseSegments(data.categories, categoryColors), [income, data, categoryColors]);
   useEffect(() => {setSelectedKey(null);}, [label, rows, hidden]);
+  useEffect(() => {setFocusedKey(null);}, [label, rows, hidden, showRing]);
   const empty = total > 0
     ? t("stats.noCategoryBreakdown")
     : t(income ? "stats.noIncomePeriod" : "stats.noExpensePeriod");
   if (data.activity_status !== "recorded") return <StatisticsSummaryPanel data={data} />;
   const heading = <h2 id="statistics-categories-title" aria-live="polite" aria-atomic="true">{t("stats.labelByCategory", {label})}</h2>;
   const summary = <StatisticsSummaryPanel data={data} showTitle={wide} />;
-  const showRing = !wide || circular;
   const reports = Boolean(data.categories.length || data.analysis);
   return (
     <div className={wide ? "stats-overview stats-compare" : "stats-overview"}>
@@ -82,13 +84,13 @@ export const StatisticsOverview = memo(function StatisticsOverview({data, catego
             {t(circular ? "stats.showBars" : "stats.showRing")}
           </TextButton>}
           {showRing && <CategoryDonut segments={rows} total={total} label={label}
-            selectedKey={selectedKey} onSelectSegment={setSelectedKey} />}
+            selectedKey={selectedKey} onSelectSegment={setSelectedKey} focusedKey={focusedKey} onFocusSegment={setFocusedKey} />}
         </div>
         {!wide && summary}
         <section className="stats-category-panel" aria-labelledby={wide ? undefined : "statistics-categories-title"}>
           {!wide && heading}
           {rows.length ? <CategoryQuickLinks key={label} rows={rows} label={label} selectedKey={selectedKey}
-            barTotal={showRing ? undefined : total} /> : <p className="stats-empty-breakdown">{empty}</p>}
+            focusedKey={showRing ? focusedKey : null} barTotal={showRing ? undefined : total} /> : <p className="stats-empty-breakdown">{empty}</p>}
           {data.movements_url ? <a className="stats-all-movements" href={data.movements_url}>
             {t(wide ? "stats.periodMovements" : "stats.viewAllMovements")} <ArrowRight aria-hidden="true" />
           </a> : null}

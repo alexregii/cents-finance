@@ -184,9 +184,33 @@ addStatisticsStep("shared", "compara importes antes del anillo y acota el select
   await expect(expenses.locator(".donut-segment")).toHaveCount(3);
   await expect(bars).toHaveCount(0);
   const sector = expenses.getByRole("button", {name: /Ocio E2E:/});
-  await sector.press("Enter");
   const current = expenses.locator(".stats-category-quick-links a[aria-current=true]");
+  const preview = expenses.locator(".stats-category-quick-links a[data-chart-focus]");
+  const indicator = expenses.locator(".donut-focus");
+  await expenses.getByRole("button", {name: /Comida E2E:/}).press("Space");
+  await page.keyboard.press("Tab");
+  await expect(sector).toBeFocused();
+  await expect(sector).toHaveAttribute("aria-pressed", "false");
+  await expect(sector).toHaveCSS("outline-style", "none");
+  await expect(indicator).toBeVisible();
+  await expect(indicator).toHaveCSS("pointer-events", "none");
+  await expect(current).toHaveAttribute("href", categories[1].movements_url);
+  await expect(expenses.locator(".donut-copy--selected")).toHaveAttribute("href", categories[1].movements_url);
+  await expect(preview).toHaveAttribute("href", categories[2].movements_url);
+  for (const text of ["strong", "small", ".ui-money-amount"]) {
+    await expect(preview.locator(text)).toHaveCSS("text-decoration-line", "underline");
+  }
+  await page.keyboard.press("Enter");
   await expect(current).toHaveAttribute("href", categories[2].movements_url);
+  await page.keyboard.press("Escape");
+  await expect(current).toHaveCount(0);
+  await expect(sector).toBeFocused();
+  await expect(indicator).toBeVisible();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(expenses.locator(".donut-copy--selected")).toBeFocused();
+  await expect(indicator).toHaveCount(0);
+  await expect(preview).toHaveCount(0);
   await list.press("Enter");
   await expect(chart).toBeFocused();
   await expect(current).toHaveAttribute("href", categories[2].movements_url);

@@ -12,7 +12,7 @@ function amountSize(whole: string): "medium" | "long" | undefined {
   return whole.length > 9 ? "long" : whole.length > 6 ? "medium" : undefined;
 }
 
-export function CategoryDonut({segments, total, label, selectedKey, onSelectSegment}: Omit<CategoryPlotProps, "title" | "format">) {
+export function CategoryDonut({segments, total, label, selectedKey, ...interaction}: Omit<CategoryPlotProps, "title" | "format">) {
   const {t, locale} = useI18n();
   const hidden = useAmountsPrivate();
   const format = useChartFormat();
@@ -41,7 +41,7 @@ export function CategoryDonut({segments, total, label, selectedKey, onSelectSegm
             label={label}
             format={format}
             selectedKey={selected ? categorySegmentKey(selected) : null}
-            onSelectSegment={onSelectSegment}
+            {...interaction}
             title={t("stats.labelByCategory", {label})}
           />
         </Suspense>
