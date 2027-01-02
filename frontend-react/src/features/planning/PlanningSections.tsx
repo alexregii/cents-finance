@@ -6,7 +6,7 @@ import type {PlanningPayload} from "../../shared/model/planning";
 export function planSection(hash: string, searchParams?: URLSearchParams) {
   if (hash === "#planning-margin-title") return "margin";
   if (hash === "#planning-tracking-title") return "tracking";
-  if (hash === "#planning-budgets" || searchParams?.has("budget_category")) return "budget";
+  if (hash === "#planning-budgets" || /^#planning-budget-\d+$/.test(hash) || searchParams?.has("budget_category")) return "budget";
   if (hash === "#planning-savings" || hash === "#planning-savings-goal" || hash === "#planning-objective-create") return "savings";
   if (hash === "#planning-forecast" || (!hash && searchParams?.has("liquidity_account"))) return "forecast";
   if (hash === "#planning-occurrences") return "occurrences";

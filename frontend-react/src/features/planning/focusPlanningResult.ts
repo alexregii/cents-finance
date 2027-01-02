@@ -113,18 +113,18 @@ export function useFocusPlanningRouteTarget(
       const link = document.querySelector<HTMLAnchorElement>(`.planning-sections a[href="${source.href}"]`);
       if (link) return restoreSectionLink(link, source.top, routeKey === source.route);
     }
-    const recurring = /^#planning-recurring-\d+$/.test(hash);
-    if (!(recurring || [
+    const row = /^#planning-(recurring|budget)-\d+$/.test(hash);
+    if (!(row || [
       "#planning-savings", "#planning-forecast", "#rules-expired", "#planning-budgets", "#planning-occurrences", "#planning-tracking-title",
       "#planning-recurring-rules", "#planning-calendar-title", "#planning-subscriptions", "#planning-recurring", "#planning-all", "#planning-candidates-heading", "#planning-savings-goal", "#planning-margin-title",
     ].includes(hash))) return;
-    const target = document.getElementById(hash.slice(1));
+    const target = document.getElementById(hash.slice(1)) ?? (hash.startsWith("#planning-budget-") ? document.getElementById("planning-budgets") : null);
     if (!target) return;
     // The browser may repeat the fragment jump after React has displayed
     // the section. Give both jumps the same starting position.
     const inset = sectionInset(target);
     if (inset) target.style.scrollMarginTop = `${inset}px`;
-    target.scrollIntoView?.({block: recurring ? "nearest" : "start"});
+    target.scrollIntoView?.({block: row ? "nearest" : "start"});
     if (!target.contains(document.activeElement)) target.focus({preventScroll: true});
     return () => {if (inset) target.style.removeProperty("scroll-margin-top");};
   }, [isActive, ready, renderedMonth, hash, routeKey, destination]);

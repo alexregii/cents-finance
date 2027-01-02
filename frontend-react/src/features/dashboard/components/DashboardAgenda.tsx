@@ -10,7 +10,8 @@ import {t, useI18n} from "../../../shared/i18n/catalog";
 const priorityLabel = (priority?: number): {label: string; tone: NoticeTone} | null =>
   priority == null ? null : priority <= 5 ? {label: t("dashboard.priorityCritical"), tone: "critical"} : priority <= 20 ? {label: t("dashboard.priorityHigh"), tone: "high"} : {label: t("dashboard.priorityNormal"), tone: "default"};
 
-export function DashboardAgenda({decisions, attentionTitle, hidden, recurring, onOpenAccounts, onOpenTransactions, onOpenPlanning, onOpenReview}: {
+export function DashboardAgenda({desktop, decisions, attentionTitle, hidden, recurring, onOpenAccounts, onOpenTransactions, onOpenPlanning, onOpenReview}: {
+  desktop: boolean;
   decisions: DashboardDecision[];
   attentionTitle?: string;
   hidden: string[];
@@ -36,6 +37,7 @@ export function DashboardAgenda({decisions, attentionTitle, hidden, recurring, o
       detail: showDetail(decision.id) ? decision.detail : undefined,
       srNote: priority ? tr("dashboard.priorityLabel", {label: priority.label}) : undefined,
       copyId: label,
+      "data-history-focus": desktop ? `dashboard-alert-${decision.id.startsWith("signal-") ? index : decision.id}` : undefined,
       "aria-describedby": label,
       "aria-label": decision.actionLabel,
     };
@@ -70,7 +72,7 @@ export function DashboardAgenda({decisions, attentionTitle, hidden, recurring, o
           <span>{formatDate(recurring.date)} · {recurring.account}</span>
         </div>
       </div>
-      <CardAction href={`/?tab=planning&plan_month=${recurring.date.slice(0, 7)}#planning-occurrences`}>
+      <CardAction data-history-focus={desktop ? "dashboard-recurring" : undefined} href={`/?tab=planning&plan_month=${recurring.date.slice(0, 7)}#planning-occurrences`}>
         {tr("dashboard.viewForecast")}
       </CardAction>
     </section>}

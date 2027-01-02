@@ -59,17 +59,19 @@ export function PlanLink({start, count, onOpenPlanning}: {start: string; count?:
   </TextButton>;
 }
 
-export function AccountCoverage({review, active, bankError, notices}: {
+export function AccountCoverage({desktop, review, active, bankError, notices}: {
+  desktop: boolean;
   review: Review; active: number; bankError: boolean; notices: ReturnType<typeof bankNotices>;
 }) {
   const {t} = useI18n();
   const stale = review.bank_connections_stale ?? 0;
   const linked = review.bank_accounts_linked ?? 0;
   return <div className="dashboard-coverage">
+    {desktop && <h2>{t("dashboard.bankCoverage")}</h2>}
     <strong><AnimatedNumber value={active} /> {t(active === 1 ? "dashboard.activeAccountOne" : "dashboard.activeAccountMany")}</strong>
     <span><AnimatedNumber value={linked} /> {t(linked === 1 ? "dashboard.linkedAccountOne" : "dashboard.linkedAccountMany")}</span>
-    {notices.map(item => <TextLink key={item.href} href={item.href}>{item.name} · {t(item.reason)}</TextLink>)}
-    {!notices.length && (bankError || stale > 0) && <TextLink href="/?tab=accounts#bank-connections">
+    {notices.map(item => <TextLink key={item.href} data-history-focus={desktop ? `dashboard-coverage-${item.href}` : undefined} href={item.href}>{item.name} · {t(item.reason)}</TextLink>)}
+    {!notices.length && (bankError || stale > 0) && <TextLink data-history-focus={desktop ? "dashboard-bank" : undefined} href="/?tab=accounts#bank-connections">
       {bankError ? t("dashboard.checkBankIssue") : t(stale === 1 ? "dashboard.staleConnectionsOne" : "dashboard.staleConnectionsMany", {count: stale})}
     </TextLink>}
     {review.last_bank_sync_at ? <span>{t("dashboard.lastSync", {date: formatDate(review.last_bank_sync_at.slice(0, 10))})}</span>

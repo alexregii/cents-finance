@@ -55,6 +55,18 @@
 
 .dashboard-movement-meta { display: none; }
 @media (min-width: 64rem) {
+  .dashboard-close-explanation,
+  .dashboard-customizer-hint { color: var(--ink-2); margin: 0; font-size: .9rem; line-height: 1.45; }
+  .dashboard-more-content :is(.dashboard-coverage, .dashboard-month-notes-body) { align-content: start; gap: var(--space-xs); }
+  .dashboard-more-content :is(.dashboard-coverage, .dashboard-month-notes-body) h2 { color: var(--ink); margin: 0; }
+  .account-balance-list strong a {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    color: var(--accent-text);
+    min-height: 2.5rem;
+  }
+  .account-balance-list strong svg { flex: none; width: 1rem; height: 1rem; }
   @container dashboard (min-width: 42rem) {
     .dashboard-columns {
       grid-template-columns: minmax(0, 1.38fr) minmax(21rem, 1fr);
@@ -77,13 +89,21 @@
       margin-top: 1.5rem;
       --dashboard-inset: 1.25rem;
     }
-    .dashboard-columns + .dashboard-recent .dashboard-movement {
+    .dashboard-more-content .dashboard-recent { grid-column: 1 / -1; }
+    .dashboard-shell .dashboard-recent .dashboard-movement {
       display: grid;
       grid-template-columns: auto minmax(0, 1.5fr) 6rem minmax(0, 1fr) minmax(0, .8fr) minmax(7rem, max-content);
       gap: clamp(.5rem, 1.4cqi, 1.25rem);
       min-height: 3.5rem;
     }
     .dashboard-movement-meta { display: block; color: var(--ink-2); font-size: .875rem; font-weight: 450; overflow-wrap: anywhere; }
+    .dashboard-more-content > .snapshot-widget {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: var(--space-md);
+    }
+    .dashboard-more-content .snapshot-widget .inline-actions { grid-area: 1 / 2 / 3; align-self: center; }
+    .dashboard-more-content .snapshot-widget > :is(.snapshot-preview, .message) { grid-column: 1 / -1; }
     .dashboard-shell .dashboard-more-content { border-top: 1px solid var(--rule); padding-top: var(--space-md); }
   }
 }
