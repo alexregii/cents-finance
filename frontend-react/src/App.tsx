@@ -7,6 +7,7 @@ import {useOfflineStatus} from "./app/hooks/useOfflineStatus";
 import {usePwaUpdate} from "./app/hooks/usePwaUpdate";
 import {useUnhandledAppError} from "./app/hooks/useUnhandledAppError";
 import {AuthGate} from "./app/auth/AuthGate";
+import {useDesktop} from "./shared/hooks/useDesktop";
 import {useStoredBoolean} from "./shared/hooks/useStoredBoolean";
 import {setPrivacyMode} from "./format";
 import {sectionById, sectionDefinitions} from "./app/sections";
@@ -63,6 +64,7 @@ function AuthenticatedApp({onLogout, demoMode}: {onLogout: () => Promise<void>; 
   const openCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const privacyMode = appPreferences.privacyMode;
+  const desktop = useDesktop();
   useLayoutEffect(() => {
     const root = document.documentElement;
     const previousTheme = root.getAttribute("data-theme");
@@ -75,7 +77,7 @@ function AuthenticatedApp({onLogout, demoMode}: {onLogout: () => Promise<void>; 
       if (previousTheme === null) root.removeAttribute("data-theme");
       else root.setAttribute("data-theme", previousTheme);
     };
-  }, [appPreferences.theme]);
+  }, [appPreferences.theme, desktop]);
   const updateAppPreferences = useCallback((next: typeof appPreferences) => {
     const result = writeAppPreferences(next);
     setAppPreferences(next);

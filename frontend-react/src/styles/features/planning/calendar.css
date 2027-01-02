@@ -23,9 +23,9 @@
 }
 .planning-calendar-card {
   min-width: 0;
-  border-radius: var(--ui-radius-surface);
+  border-radius: var(--ui-section-radius);
   background: var(--ui-card-surface);
-  box-shadow: var(--ui-card-shadow);
+  box-shadow: var(--ui-section-shadow);
   padding: var(--space-sm);
 }
 .planning-calendar-summary button,
@@ -255,9 +255,9 @@
 .planning-calendar-detail p { font-size: .83rem; color: var(--ink-2); margin: 8px 0 0; }
 .planning-calendar-detail {
   margin-bottom: var(--space-md);
-  border-radius: var(--ui-radius-surface);
+  border-radius: var(--ui-section-radius);
   background: var(--ui-card-surface);
-  box-shadow: var(--ui-card-shadow);
+  box-shadow: var(--ui-section-shadow);
 }
 .planning-calendar-detail-content {
   padding: 4px 14px 10px;
@@ -442,7 +442,7 @@
     position: static;
     width: auto;
     margin: 0 0 1rem;
-    box-shadow: var(--ui-card-shadow);
+    box-shadow: var(--ui-section-shadow);
     animation: none;
   }
   .planning-view[data-tracking] .planning-calendar-detail[data-anchored]::before { display: none; }

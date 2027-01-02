@@ -25,7 +25,8 @@
   height: 2.75rem;
   min-width: 0;
   padding-left: 0.875rem;
-  background: var(--ui-card-surface);
+  background: var(--ui-field-fill, var(--ui-card-surface));
+  box-shadow: var(--ui-field-outline, none);
   border-radius: 2rem;
   color: var(--ink-2);
 }

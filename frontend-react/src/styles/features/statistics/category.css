@@ -349,7 +349,8 @@
 .stats-compare .stats-overview-primary {
   gap: 0;
   background: var(--ui-card-surface);
-  border-radius: var(--ui-radius-surface);
+  border-radius: var(--ui-section-radius);
+  box-shadow: var(--ui-section-divider, none);
   padding-block: 10px 6px;
 }
 

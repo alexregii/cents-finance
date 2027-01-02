@@ -61,9 +61,14 @@
       gap: clamp(1.25rem, 3cqi, 2.5rem);
     }
     .dashboard-activity { gap: 1.25rem; }
+    .dashboard-shell :is(.dashboard-review, .dashboard-plan):where(:not(.dashboard-review--pending)) {
+      background: var(--shortcut-surface, var(--ui-card-surface));
+      border-radius: var(--shortcut-radius, var(--ui-radius-surface));
+      box-shadow: var(--ui-card-shadow);
+    }
     .dashboard-shell .dashboard-results {
       background: transparent;
-      box-shadow: none;
+      box-shadow: var(--ui-section-divider, none);
       border-radius: 0;
       --dashboard-inset: .25rem;
     }

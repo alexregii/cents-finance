@@ -84,9 +84,9 @@
 }
 
 .planning-margin-card {
-  border-radius: var(--ui-radius-surface);
+  border-radius: var(--ui-section-radius);
   background: var(--ui-card-surface, var(--surface-strong));
-  box-shadow: var(--ui-card-shadow, none);
+  box-shadow: var(--ui-section-shadow);
 }
 
 .planning-margin-card { container-type: inline-size; padding: 22px 16px 10px; }

@@ -10,9 +10,9 @@
   flex-direction: column;
   min-width: 0;
   scroll-margin-block-start: var(--space-lg);
-  border-radius: var(--ui-radius-surface);
+  border-radius: var(--ui-section-radius);
   background: var(--ui-card-surface, var(--surface-strong));
-  box-shadow: var(--ui-card-shadow, none);
+  box-shadow: var(--ui-section-shadow);
   overflow: hidden;
 }
 
@@ -82,9 +82,9 @@
 
 .stats-flow-card {
   padding: var(--stats-inset) var(--stats-inset) var(--space-sm);
-  border-radius: var(--ui-radius-surface);
+  border-radius: var(--ui-section-radius);
   background: var(--ui-card-surface, var(--surface-strong));
-  box-shadow: var(--ui-card-shadow, none);
+  box-shadow: var(--ui-section-shadow);
 }
 
 .stats-flow-head {

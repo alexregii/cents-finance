@@ -176,8 +176,8 @@
   max-height: none;
   margin: 0;
   overflow: visible;
-  box-shadow: none;
-  border-radius: var(--ui-radius-surface);
+  box-shadow: var(--ui-row-shadow, none);
+  border-radius: var(--ui-section-radius);
   animation: none;
 }
 .ui-sheet[data-inline] > .ui-sheet__heading { position: static; background: transparent; padding-block: .625rem 0; }

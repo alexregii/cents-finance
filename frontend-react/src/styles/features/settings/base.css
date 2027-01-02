@@ -321,7 +321,8 @@
   min-width: 0;
   padding: clamp(1rem, 2.4cqi, 1.4rem);
   border: 1px solid var(--ui-soft-line);
-  border-radius: var(--ui-radius-surface);
+  border-color: var(--ui-panel-edges, var(--ui-soft-line));
+  border-radius: var(--ui-section-radius);
   background: var(--ui-card-surface);
   box-shadow: none;
   overflow-wrap: anywhere;
@@ -704,6 +705,10 @@
     border: 1px solid var(--rule-strong);
     border-radius: 12px;
   }
+  .settings-theme[aria-pressed="false"] {
+    background: var(--ui-field-fill, transparent);
+    box-shadow: var(--ui-field-outline, none);
+  }
   .settings-index .settings-theme[aria-pressed="true"] {
     background: var(--ui-card-surface);
     border-color: var(--accent-strong);
@@ -775,5 +780,8 @@
     overflow-wrap: anywhere;
   }
   .settings-view[data-desktop] .settings-secondary-nav button:hover { background: var(--ui-faint); }
-  .settings-view[data-desktop] .settings-secondary-nav button[aria-current] { color: var(--accent-text); background: var(--accent-surface); }
+  .settings-view[data-desktop] .settings-secondary-nav button[aria-current] {
+    color: var(--settings-current-ink, var(--accent-text));
+    background: var(--settings-current, var(--accent-surface));
+  }
 }

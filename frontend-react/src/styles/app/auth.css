@@ -4,7 +4,7 @@
   min-height: 100svh;
   place-items: center;
   padding: max(1.25rem, env(safe-area-inset-top)) 1rem max(1.25rem, env(safe-area-inset-bottom));
-  background: var(--paper);
+  background: var(--ui-panel-surface, var(--paper));
 }
 
 .auth-content {
@@ -99,9 +99,10 @@
   gap: 1.4rem;
   padding: clamp(20px, 5vw, 2rem);
   border: 1px solid var(--rule);
-  border-radius: var(--ui-radius-surface);
+  border-color: var(--ui-panel-edges, var(--rule));
+  border-radius: var(--ui-section-radius);
   background: var(--surface-strong);
-  box-shadow: var(--ui-overlay-shadow);
+  box-shadow: var(--auth-panel-shadow, var(--ui-overlay-shadow));
 }
 
 .auth-heading {

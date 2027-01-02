@@ -207,7 +207,8 @@
 .catalog-group,
 .rules-manager {
   border: 1px solid var(--ui-soft-line);
-  border-radius: var(--ui-radius-surface);
+  border-color: var(--ui-panel-edges, var(--ui-soft-line));
+  border-radius: var(--ui-section-radius);
   background: var(--ui-card-surface);
 }
 .catalog-group {

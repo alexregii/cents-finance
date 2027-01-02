@@ -174,7 +174,7 @@
 @media (hover: hover) {
   button.review-identity:hover strong { color: var(--accent-text); }
   .review-list .ui-review-transaction-card[data-review-layout="compact"]:hover {
-    box-shadow: inset 0 0 0 1px var(--accent-border), var(--ui-card-shadow);
+    box-shadow: inset 0 0 0 1px var(--accent-border), var(--ui-row-shadow, var(--ui-card-shadow));
   }
 }
 

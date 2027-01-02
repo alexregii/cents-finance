@@ -142,7 +142,8 @@
 .dashboard-shell .snapshot-widget {
   background: var(--ui-card-surface, var(--surface-strong));
   border: 0;
-  box-shadow: var(--ui-card-shadow, none);
+  box-shadow: var(--ui-section-shadow);
+  border-radius: var(--ui-section-radius);
 }
 
 .dashboard-shell .dashboard-widget--actionable {

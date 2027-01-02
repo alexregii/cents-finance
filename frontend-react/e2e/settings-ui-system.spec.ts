@@ -196,6 +196,27 @@ for (const [browserTag, widths] of [["@chromium-only", [320, 1024]], ["@webkit-o
   });
 }
 
+test("Mineral reserva el blanco continuo para PC y sincroniza el color del navegador", async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await openApp(page, "/?tab=settings");
+  const header = page.locator(".app-header");
+  const rail = page.locator(".desktop-rail");
+  const mobile = await header.evaluate(el => getComputedStyle(el).backgroundColor);
+  const white = "rgb(255, 255, 255)";
+  expect(mobile).not.toBe(white);
+  for (const width of [1024, 1023, 1440, 390]) {
+    await page.setViewportSize({width, height: 844});
+    const color = width >= 1024 ? white : mobile;
+    await expect(header).toHaveCSS("background-color", color);
+    await expect(page.locator(".app-frame")).toHaveCSS("background-color", color);
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", color);
+    if (width >= 1024) {
+      await expect(rail).toHaveCSS("background-color", "rgb(234, 240, 243)");
+      await expect(rail.locator("button.active")).toHaveCSS("background-color", white);
+    } else await expect(rail).toBeHidden();
+  }
+});
+
 test("los cuatro idiomas de Ajustes caben y se pueden elegir con el texto al doble", async ({page}) => {
   await page.setViewportSize({width: 320, height: 640});
   await openApp(page, "/?tab=settings");

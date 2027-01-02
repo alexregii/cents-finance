@@ -4,6 +4,8 @@
   min-width: 0;
 }
 
+.ui-statement-ledger__day { box-shadow: var(--ui-day-shadow, none); }
+
 .ui-statement-ledger__day + .ui-statement-ledger__day {
   margin-top: 1.375rem;
 }
@@ -39,7 +41,7 @@
   margin: 0;
   padding: 0;
   min-width: 0;
-  border-radius: var(--ui-radius-surface);
+  border-radius: var(--ui-section-radius);
   list-style: none;
   background: var(--ui-card-surface);
   box-shadow: var(--ui-card-shadow);
@@ -49,7 +51,7 @@
   position: relative;
   min-width: 0;
   scroll-margin-block: 0.5rem;
-  border-radius: var(--ui-radius-surface);
+  border-radius: var(--ui-section-radius);
 }
 
 .ui-statement-ledger__row:focus-visible {
