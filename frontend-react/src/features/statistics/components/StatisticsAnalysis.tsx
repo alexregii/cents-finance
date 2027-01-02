@@ -1,6 +1,6 @@
 import {useDesktop} from "../../../shared/hooks/useDesktop";
 import {ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, List, Repeat2, Store, Table2} from "lucide-react";
-import {memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties} from "react";
+import {memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties} from "react";
 import {formatMonth} from "../../../format";
 import {useAmountsPrivate, useChartFormat} from "../charts/chartPresentation";
 import {Panel, SectionHeader} from "../../../shared/components/ui";
@@ -18,7 +18,6 @@ const analysisSectionKeys = ["evolution", "changes", "patterns"] as const;
 type AnalysisSectionKey = typeof analysisSectionKeys[number];
 
 const matrixFamilyKey = (family: Pick<StatisticsAnalysis["category_matrix"]["rows"][number], "family_id" | "family_name">) => `${family.family_id ?? "uncategorized"}-${family.family_name}`;
-const formatMatrixMonth = (month: string, intlLocale: string) => new Intl.DateTimeFormat(intlLocale, {month: "short", year: "numeric"}).format(new Date(`${month}T00:00:00`));
 const matrixIntensity = (amount: number, maximum: number) => maximum > 0 ? Math.sqrt(amount / maximum) : 0;
 const matrixLink = (amount: string, url: string, label: string) => (
   <a href={url} aria-label={label}>{amount}</a>
@@ -118,6 +117,7 @@ function StatisticsCategoryMatrixPanel({analysis, categoryColors}: {analysis: St
   const [family, setFamily] = useState("");
   const toggle = useRef<HTMLButtonElement>(null);
   const lastFocus = useRef<HTMLElement | null>(null);
+  const colors = useMemo(() => categoryChartColors(rows, categoryColors), [rows, categoryColors]);
   const populated = rows.length > 0 && months.length > 0;
   // The compact layout hides the switch. Regrouping months can also replace a
   // focused cell in the same resize. In both cases follow the movement URL.
@@ -146,7 +146,6 @@ function StatisticsCategoryMatrixPanel({analysis, categoryColors}: {analysis: St
     <p className="empty-state empty-state--plain stats-matrix-empty">{t("stats.analysis.noCategorized")}</p>
   </Panel>;
   const maximum = privateAmounts ? 0 : rows.reduce((max, row) => Math.max(max, ...row.values.map((value) => value.net_expense)), 0);
-  const colors = categoryChartColors(rows, categoryColors);
   const SwitchIcon = single ? Table2 : List;
   return <Panel className="stats-analysis-panel" data-single-family={single || undefined} onFocusCapture={event => {
     lastFocus.current = event.target;
@@ -209,11 +208,12 @@ function matrixColumns(region: HTMLElement, months: number) {
   return month * 3 <= width * .7 ? 3 : 2;
 }
 
-function StatisticsCategoryMatrixTable({rows, months, maximum, colors, restoreFocus}: StatisticsAnalysis["category_matrix"] & {
+const StatisticsCategoryMatrixTable = memo(function StatisticsCategoryMatrixTable({rows, months, maximum, colors, restoreFocus}: StatisticsAnalysis["category_matrix"] & {
   maximum: number; colors: string[]; restoreFocus: () => void;
 }) {
   const {t, intlLocale} = useI18n();
   const {amount: euro} = useChartFormat();
+  const monthFormat = useMemo(() => new Intl.DateTimeFormat(intlLocale, {month: "short", year: "numeric"}), [intlLocale]);
   const matrixId = useId();
   const region = useRef<HTMLDivElement>(null);
   const [columns, setColumns] = useState(6);
@@ -249,7 +249,7 @@ function StatisticsCategoryMatrixTable({rows, months, maximum, colors, restoreFo
         data-layout={columns > 6 ? "continuous" : columns < 6 ? "short" : undefined}>
         {groups.map((group, groupIndex) => <table className="stats-category-matrix" key={group[0].month}>
           <caption className="sr-only">{groupIndex === 0 ? t("stats.analysis.matrixCaption") : t("stats.analysis.matrixCaptionRange", {from: formatMonth(group[0].month), to: formatMonth(group[group.length - 1].month)})}</caption>
-          <thead><tr><th scope="col"><span>{t("stats.analysis.family")}</span><small>{t("stats.analysis.periodTotal")}</small></th>{group.map((month) => <th scope="col" id={`${matrixId}-${month.month}`} key={month.month} title={formatMonth(month.month)}><span aria-hidden="true">{formatMatrixMonth(month.month, intlLocale)}{month.is_partial && <small>{t("stats.partial")}</small>}</span><span className="sr-only">{formatMonth(month.month)}{month.is_partial ? t("stats.partialSuffix") : ""}</span></th>)}</tr></thead>
+          <thead><tr><th scope="col"><span>{t("stats.analysis.family")}</span><small>{t("stats.analysis.periodTotal")}</small></th>{group.map((month) => <th scope="col" id={`${matrixId}-${month.month}`} key={month.month} title={formatMonth(month.month)}><span aria-hidden="true">{monthFormat.format(new Date(`${month.month}T00:00:00`))}{month.is_partial && <small>{t("stats.partial")}</small>}</span><span className="sr-only">{formatMonth(month.month)}{month.is_partial ? t("stats.partialSuffix") : ""}</span></th>)}</tr></thead>
           <tbody>
             {rows.map((row, index) => <tr key={matrixFamilyKey(row)} style={{"--stats-category-color": colors[index]} as CSSProperties}>
               <th scope="row" id={`${matrixId}-${groupIndex}-${index}`}><span className="stats-matrix-family-label">{row.family_name}</span><small><MoneyAmount animated={false} tone="inherit" value={row.net_expense} label={row.family_name} /></small></th>
@@ -266,7 +266,7 @@ function StatisticsCategoryMatrixTable({rows, months, maximum, colors, restoreFo
         </table>)}
       </div>
   );
-}
+});
 
 export const StatisticsAdvancedAnalysis = memo(function StatisticsAdvancedAnalysis({analysis, comparison, categoryColors, showScope}: {
   analysis: StatisticsAnalysis; comparison: StatisticsComparison; categoryColors: StatisticsCategoryColorMap; showScope?: boolean;

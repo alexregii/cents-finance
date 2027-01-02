@@ -1,4 +1,5 @@
 import {useCallback, useLayoutEffect, useRef, useState} from "react";
+import {desktopMedia} from "../../shared/hooks/useDesktop";
 import {wrapTabFocus} from "../../ui/controls/wrapTabFocus";
 
 export type MoreSheetState = ReturnType<typeof useMoreSheet>;
@@ -19,7 +20,7 @@ export function useMoreSheet() {
       }
       return;
     }
-    const desktop = window.matchMedia("(min-width: 64rem)");
+    const desktop = desktopMedia();
     desktop.addEventListener("change", close);
     const scrollY = window.scrollY;
     const html = document.documentElement;

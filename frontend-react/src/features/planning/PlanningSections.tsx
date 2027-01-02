@@ -3,13 +3,12 @@ import {CalendarRange, ChartNoAxesCombined, ChevronRight, CreditCard, Repeat2, T
 import {useI18n} from "../../shared/i18n/catalog";
 import type {PlanningPayload} from "../../shared/model/planning";
 
-export function planSection(routeKey: string) {
-  const {hash, searchParams} = new URL(routeKey, location.origin);
+export function planSection(hash: string, searchParams?: URLSearchParams) {
   if (hash === "#planning-margin-title") return "margin";
   if (hash === "#planning-tracking-title") return "tracking";
-  if (hash === "#planning-budgets" || searchParams.has("budget_category")) return "budget";
+  if (hash === "#planning-budgets" || searchParams?.has("budget_category")) return "budget";
   if (hash === "#planning-savings" || hash === "#planning-savings-goal" || hash === "#planning-objective-create") return "savings";
-  if (hash === "#planning-forecast" || (!hash && searchParams.has("liquidity_account"))) return "forecast";
+  if (hash === "#planning-forecast" || (!hash && searchParams?.has("liquidity_account"))) return "forecast";
   if (hash === "#planning-occurrences") return "occurrences";
   if (hash === "#rules-expired" || hash.startsWith("#planning-recurring-")) return "recurring";
   if (hash === "#planning-candidates-heading") return "subscriptions";

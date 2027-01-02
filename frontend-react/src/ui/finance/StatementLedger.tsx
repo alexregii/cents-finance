@@ -40,12 +40,19 @@ function groupDays(items: readonly LedgerItem[]) {
   return [...days];
 }
 
-const DayHeading = memo(function DayHeading({date, locale}: {date: string; locale: UiLocale}) {
+function dayLabels(locale: UiLocale) {
+  const intl = getUiIntlLocale(locale);
+  const weekday = new Intl.DateTimeFormat(intl, {weekday: "long"});
+  const month = new Intl.DateTimeFormat(intl, {month: "long"});
+  return {locale, weekday, month};
+}
+
+const DayHeading = memo(function DayHeading({date, labels}: {date: string; labels: ReturnType<typeof dayLabels>}) {
+  const {locale, weekday, month} = labels;
   const day = new Date(`${date}T12:00:00`);
   if (!Number.isFinite(day.getTime())) return <h2>{date || uiText("noDate", locale)}</h2>;
-  const intl = getUiIntlLocale(locale);
-  const name = new Intl.DateTimeFormat(intl, {weekday: "long"}).format(day);
-  const monthName = new Intl.DateTimeFormat(intl, {month: "long"}).format(day);
+  const name = weekday.format(day);
+  const monthName = month.format(day);
   return <h2><time dateTime={date}>
     <span>{name[0].toUpperCase() + name.slice(1)}</span>
     <b>{day.getDate()}</b>
@@ -149,6 +156,7 @@ function triggerFor(item: LedgerItem, props: StatementLedgerProps, locale: UiLoc
 export function StatementLedger(props: StatementLedgerProps) {
   const locale = useUiLocale();
   const {items, privateAmounts, selectionMode, onSelect} = props;
+  const labels = useMemo(() => dayLabels(locale), [locale]);
   const days = useMemo(() => groupDays(items), [items]);
   const selectedIds = new Set(props.selectedIds);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -158,7 +166,7 @@ export function StatementLedger(props: StatementLedgerProps) {
   return <div className="ui-statement-ledger" role="region" aria-label={uiText("ledgerTransactions", locale)}>
     <div className="ui-statement-ledger__days">
       {days.map(([date, rows]) => <section key={date} className="ui-statement-ledger__day">
-        <DayHeading date={date} locale={locale} />
+        <DayHeading date={date} labels={labels} />
         <ol>
           {rows.map((item) => <StatementRow key={item.id} item={item} privateAmounts={privateAmounts}
             expanded={expanded === item.id} expand={setExpanded} selected={selectedIds.has(item.id)} reduced={reduced}

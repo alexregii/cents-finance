@@ -86,11 +86,11 @@ export function PlanningView({
   navigateToSettings = (search) => navigateRoute({tab: "settings", search}),
 }: Props) {
   const {t} = useI18n();
-  const {routeKey, selectedMonth, selectMonth, clearPreparedBudgetRoute, budgetFor} =
+  const {routeKey, hash, search, selectedMonth, selectMonth, clearPreparedBudgetRoute, budgetFor} =
     usePlanRoute(suppliedRoute, isActive, navigate);
   const desktop = useDesktop();
-  const calendarFilter = routeKey.endsWith("#planning-subscriptions") ? "subscriptions"
-    : routeKey.endsWith("#planning-recurring") ? "recurring" : "all";
+  const calendarFilter = hash === "#planning-subscriptions" ? "subscriptions"
+    : hash === "#planning-recurring" ? "recurring" : "all";
   const clearCreateLink = useCallback(() => navigate("planning", {hash: "#planning-savings", history: "replace"}), [navigate]);
   const {
     planning, calendar, loading, error, setError, savedResult, setSavedResult, showSaved, retry, load, reload, refreshMargin,
@@ -147,12 +147,12 @@ export function PlanningView({
     if (issue?.categoryId) navigateToSettings(new URLSearchParams({settings_section: "classification", category: String(issue.categoryId)}));
   };
 
-  const section = planSection(routeKey);
+  const section = planSection(hash, search);
   const tracking = !calendar || section === "tracking" ? "all"
     : section === "budget" || section === "recurring" || section === "occurrences" ? section : "closed";
   const changeMonth = (month: string) => {
     setStatus("");
-    selectMonth(month, new URL(routeKey, location.origin).hash);
+    selectMonth(month, hash);
   };
   const showMonthNotice = Boolean(calendar && retained && !loading);
   const monthControl = <PlanningMonthControl centered={Boolean(calendar)} month={selectedMonth} retained={showMonthNotice}

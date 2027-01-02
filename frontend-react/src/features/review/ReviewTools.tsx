@@ -107,6 +107,10 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
   const chosen = visibleQueues.filter(queue => queue.selected.size);
   const detail = chosen.map(queue => sources[queue.source] + (chosen.length > 1 ? " " + queue.selected.size : "")).join(" · ");
   const close = () => show(null);
+  const togglePanel = (button: HTMLButtonElement, next: ReviewSheet) => {
+    button.focus({preventScroll: true});
+    show(sheet === next ? null : next);
+  };
   const bankCount = visibleQueues.includes(bank) ? bank.selectable.size : 0;
   const csvCount = visibleQueues.includes(csv) ? csv.selectable.size : 0;
   const canSelect = !warningsOnly && bankCount + csvCount > 0;
@@ -136,27 +140,21 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
         <div className="review-tools" ref={measure}>
           {inline && segments}
           <TextButton className="review-rules-trigger" aria-haspopup="dialog" aria-expanded={sheet === "rules"}
-            onClick={(event) => {event.currentTarget.focus({preventScroll: true}); show(sheet === "rules" ? null : "rules");}}>
+            onClick={event => togglePanel(event.currentTarget, "rules")}>
             {wide && <WandSparkles aria-hidden="true" />}{tr("review.rules")}
           </TextButton>
           {wide && <TextButton ref={selectButton} disabled={!canSelect} onClick={begin}><ListChecks aria-hidden="true" />{tr("tx.select")}</TextButton>}
           <IconButton id="review-menu-trigger" ref={menuButton} aria-label={tr("review.moreOptions")} aria-haspopup="dialog" aria-expanded={sheet === "menu"}
             data-filtered={!permanentSources && filter !== "all" || undefined}
-            onClick={(event) => {event.currentTarget.focus({preventScroll: true}); show("menu");}}><Ellipsis aria-hidden="true" /></IconButton>
+            onClick={event => togglePanel(event.currentTarget, "menu")}><Ellipsis aria-hidden="true" /></IconButton>
         </div>}
     </SectionTools>
     {!inline && !selectionMode && segments}
     {!selectionMode && permanentSources && <div className="review-sources">
       <span>{tr("tx.source")}</span>
       {sourceSelector}
-      <TextButton disabled={csv.batchBusy} aria-haspopup="dialog" onClick={event => {
-        event.currentTarget.focus({preventScroll: true});
-        show("upload");
-      }}><FileUp aria-hidden="true" />{tr("nav.importCsv")}</TextButton>
-      <TextButton aria-haspopup="dialog" aria-expanded={sheet === "batches"} onClick={event => {
-        event.currentTarget.focus({preventScroll: true});
-        show(sheet === "batches" ? null : "batches");
-      }}><Files aria-hidden="true" />{tr("review.csvBatches")}</TextButton>
+      <TextButton disabled={csv.batchBusy} aria-haspopup="dialog" onClick={event => togglePanel(event.currentTarget, "upload")}><FileUp aria-hidden="true" />{tr("nav.importCsv")}</TextButton>
+      <TextButton aria-haspopup="dialog" aria-expanded={sheet === "batches"} onClick={event => togglePanel(event.currentTarget, "batches")}><Files aria-hidden="true" />{tr("review.csvBatches")}</TextButton>
     </div>}
     {!selectionMode && canReview && <div className="review-primary-bar" role="region" aria-label={tr("review.quickConfirm")}>
       <span className="review-primary-bar__copy">

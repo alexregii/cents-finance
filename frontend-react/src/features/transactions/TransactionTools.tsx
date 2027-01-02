@@ -113,6 +113,10 @@ export function TransactionTools({filterState, payload, bootstrap, isActive, onO
     setFinding(false);
     setSheet(next);
   };
+  const togglePanel = (button: HTMLButtonElement, next: Sheet) => {
+    button.focus({preventScroll: true});
+    if (sheet === next) close(); else open(next);
+  };
   return <>
     <SectionTools active={isActive}>
       {selection.active ? <SelectionHeader count={selection.selectedIds.length} pending={selection.pending}
@@ -141,30 +145,21 @@ export function TransactionTools({filterState, payload, bootstrap, isActive, onO
           </div>
           <IconButton className="transactions-tools__filters" aria-label={filterCount ? t(filterCount === 1 ? "tx.filtersAppliedOne" : "tx.filtersAppliedMany", {count: filterCount}) : t("tx.filters")}
             aria-haspopup="dialog" aria-expanded={desktop ? sheet === "filters" : undefined} data-filtered={filterCount > 0 || undefined}
-            onClick={event => {
-              event.currentTarget.focus({preventScroll: true});
-              if (sheet === "filters") close(); else open("filters");
-            }}>
+            onClick={event => togglePanel(event.currentTarget, "filters")}>
             <SlidersHorizontal aria-hidden="true" />
           </IconButton>
           <div className="transactions-tools__desktop">
             <TextButton disabled={!payload} aria-label={t("tx.viewTotals")} aria-haspopup="dialog"
-              aria-expanded={desktop ? sheet === "totals" : undefined} onClick={event => {
-                event.currentTarget.focus({preventScroll: true});
-                if (sheet === "totals") close(); else open("totals");
-              }}>
+              aria-expanded={desktop ? sheet === "totals" : undefined} onClick={event => togglePanel(event.currentTarget, "totals")}>
               <Rows3 aria-hidden="true" />{t("tx.totalsShort")}
             </TextButton>
-            <TextButton aria-label={t("tx.savedViews")} aria-expanded={sheet === "views"} aria-haspopup="dialog" onClick={event => {
-              event.currentTarget.focus({preventScroll: true});
-              if (sheet === "views") close(); else open("views");
-            }}>
+            <TextButton aria-label={t("tx.savedViews")} aria-expanded={sheet === "views"} aria-haspopup="dialog" onClick={event => togglePanel(event.currentTarget, "views")}>
               <Bookmark aria-hidden="true" />{t("tx.viewsShort")}
             </TextButton>
           </div>
           <IconButton id="transactions-menu-trigger" className="transactions-tools__menu" ref={menuButton} aria-label={t("tx.moreOptions")}
             aria-haspopup="dialog" aria-expanded={sheet === "menu"}
-            onClick={event => {event.currentTarget.focus({preventScroll: true}); open("menu");}}><Ellipsis aria-hidden="true" /></IconButton>
+            onClick={event => togglePanel(event.currentTarget, "menu")}><Ellipsis aria-hidden="true" /></IconButton>
         </div>}
     </SectionTools>
     <Activity mode={isActive ? "visible" : "hidden"}>
