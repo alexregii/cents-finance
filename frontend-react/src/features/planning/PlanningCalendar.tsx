@@ -1,4 +1,5 @@
-import {useMemo, useRef, useState, type KeyboardEvent, type ReactNode} from "react";
+import {ensureCurrentHistoryEntryId, historyEntryId} from "../../shared/lib/navigation";
+import {useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode} from "react";
 import {ArrowLeft, Check, ChevronLeft, ChevronRight, CircleAlert, X} from "lucide-react";
 import {currency, formatMonth} from "../../format";
 import {CalendarDetail} from "./CalendarDetail";
@@ -36,6 +37,8 @@ function moveFocus(event: KeyboardEvent<HTMLButtonElement>, index: number) {
 type Props = {
   calendar: PlanningCalendarPayload;
   filter?: CalendarFilter;
+  desktop?: boolean;
+  isActive?: boolean;
   subscriptions?: CalendarSubscription[];
   onMonth?: (month: string) => void;
   planning?: PlanningPayload;
@@ -48,11 +51,31 @@ type Props = {
   onMovement?: (date: string) => void;
 };
 
+function shiftMonth(month: string, offset: number, onMonth?: Props["onMonth"]) {
+  if (!onMonth || (offset < 0 ? month === "0001-01" : month === "9999-12")) return;
+  const next = new Date(month + "-01");
+  next.setUTCMonth(next.getUTCMonth() + offset);
+  onMonth(next.toISOString().slice(0, 7));
+}
+
+export function PlanningMonthNavigation({month, monthControl, onMonth}: Pick<Props, "monthControl" | "onMonth"> & {month: string}) {
+  const {t} = useI18n();
+  return (
+    <div className="planning-calendar-navigation">
+      <IconButton variant="subtle" aria-label={t("planning.cal.previous")} aria-disabled={!onMonth || month === "0001-01"}
+        onClick={() => shiftMonth(month, -1, onMonth)}><ChevronLeft aria-hidden="true" /></IconButton>
+      {monthControl ?? <strong aria-live="polite">{formatMonth(month + "-01")}</strong>}
+      <IconButton variant="subtle" aria-label={t("planning.cal.next")} aria-disabled={!onMonth || month === "9999-12"}
+        onClick={() => shiftMonth(month, 1, onMonth)}><ChevronRight aria-hidden="true" /></IconButton>
+    </div>
+  );
+}
+
 export function PlanningCalendar({
-  calendar, subscriptions = [], onMonth, planning, children, monthControl, monthNotice, periodNote, actions, onEdit, onMovement, filter = "all",
+  calendar, desktop = false, isActive = true, subscriptions = [], onMonth, planning, children, monthControl, monthNotice, periodNote, actions, onEdit, onMovement, filter = "all",
 }: Props) {
   const {t} = useI18n();
-  const [sheet, setSheet] = useState<"month" | "margin" | Pick<PlanningCalendarItem, "date" | "id" | "state">>();
+  const [sheet, setSheet] = useState<"month" | "margin" | (Pick<PlanningCalendarItem, "date" | "id" | "state"> & {entry?: string})>();
   const [byAmount, setByAmount] = useState(false);
   const touch = useRef<{clientX: number; clientY: number} | null>(null);
   const grid = useRef<HTMLDivElement>(null);
@@ -66,13 +89,6 @@ export function PlanningCalendar({
   if (cursor.month !== month || cursor.filter !== filter) {
     setCursor(initial);
     setSheet(undefined);
-  }
-
-  function changeMonth(offset: number) {
-    if (!onMonth || (offset < 0 ? month === "0001-01" : month === "9999-12")) return;
-    const next = new Date(month + "-01");
-    next.setUTCMonth(next.getUTCMonth() + offset);
-    onMonth(next.toISOString().slice(0, 7));
   }
 
   function dismiss(restoreFocus: boolean) {
@@ -102,13 +118,22 @@ export function PlanningCalendar({
   const charges = paidOnly ? payments : pending;
   const agenda = byAmount ? [...charges].sort((a, b) => b.amount - a.amount) : charges;
   const openMonth = () => {dismiss(false); setSheet("month");};
-  const selectedItem = typeof sheet === "object" ? days.find(day => day.date === sheet.date)
+  // The retained Plan screen can reopen a payment only on its own history entry.
+  const selectedItem = isActive && typeof sheet === "object" && (!sheet.entry || sheet.entry === historyEntryId()) ? days.find(day => day.date === sheet.date)
     ?.[sheet.state === "confirmed" ? "confirmed" : "forecast"].find(item => item.id === sheet.id) : undefined;
   const close = () => setSheet(undefined);
+  const returnDay = useRef(false);
+  useLayoutEffect(() => {
+    if (!returnDay.current || sheet) return;
+    returnDay.current = false;
+    if (isActive && desktop && document.activeElement === document.body) {
+      focusPlanningControl(grid.current?.querySelector(".planning-calendar-day.selected"));
+    }
+  }, [desktop, isActive, sheet]);
   const openPayment = (item: PlanningCalendarItem) => {
     if (!planning) return openFromAgenda(item.date);
-    if (cursor.selected) dismiss(true);
-    setSheet({id: item.id, date: item.date, state: item.state});
+    if (cursor.selected && (!desktop || cursor.selected !== item.date)) dismiss(true);
+    setSheet({id: item.id, date: item.date, state: item.state, entry: desktop ? ensureCurrentHistoryEntryId() : undefined});
   };
   const items = (list: PlanningCalendarItem[], label: string, showDate = false) => list.length ? (
     <ul className="planning-calendar-items" aria-label={label}>{list.map(item => {
@@ -121,7 +146,10 @@ export function PlanningCalendar({
         <div>
           {planning ? <button className="planning-calendar-item-description" type="button" aria-haspopup="dialog"
             aria-label={direction ? [item.description, direction, item.account].join(" · ") : undefined}
-            onClick={() => openPayment(item)}>{item.description}</button> :
+            onClick={event => {
+              if (desktop) event.currentTarget.focus({preventScroll: true});
+              openPayment(item);
+            }}>{item.description}</button> :
             <span className="planning-calendar-item-description">{item.description}</span>}
           <small className={direction ? "planning-calendar-transfer" : undefined}>
             {showDate && <time dateTime={item.date}>{planningDate.short(item.date)} · </time>}
@@ -134,16 +162,6 @@ export function PlanningCalendar({
       </li>;
     })}</ul>
   ) : null;
-
-  const navigation = (
-    <div className="planning-calendar-navigation">
-      <IconButton variant="subtle" aria-label={t("planning.cal.previous")} aria-disabled={!onMonth || month === "0001-01"}
-        onClick={() => changeMonth(-1)}><ChevronLeft aria-hidden="true" /></IconButton>
-      {monthControl ?? <strong aria-live="polite">{monthLabel}</strong>}
-      <IconButton variant="subtle" aria-label={t("planning.cal.next")} aria-disabled={!onMonth || month === "9999-12"}
-        onClick={() => changeMonth(1)}><ChevronRight aria-hidden="true" /></IconButton>
-    </div>
-  );
 
   const title = t(tracked ? "planning.cal.subscriptions" : filter === "recurring" ? "planning.cal.recurring" : "planning.cal.title");
   const amount = paidOnly ? paid : due;
@@ -179,7 +197,10 @@ export function PlanningCalendar({
       </div>
     </ActionSheet>}
     {selectedItem && planning && <CalendarPaymentSheet item={selectedItem} planning={planning}
-      code={code} actions={actions} onEdit={onEdit} onClose={close} />}
+      code={code} actions={actions} onEdit={onEdit} keepOnNavigate={desktop} onClose={() => {
+        returnDay.current = desktop && Boolean(cursor.selected);
+        close();
+      }} />}
     {sheet === "month" && <ActionSheet title={t("planning.cal.monthSummary", {month: monthLabel})} onClose={close}>
       <dl className="planning-calendar-totals">
         <div><dt>{t("planning.cal.paid")}</dt><CalendarTotal value={money(paid)} /></div>
@@ -192,7 +213,7 @@ export function PlanningCalendar({
     </ActionSheet>}
     <div className="planning-calendar-layout">
       <div className="planning-calendar-card">
-        {navigation}
+        <PlanningMonthNavigation month={month} monthControl={monthControl} onMonth={onMonth} />
         {monthNotice}
         {planning && <button className="planning-calendar-margin" type="button" aria-haspopup="dialog"
           onClick={event => {dismiss(false); event.currentTarget.focus({preventScroll: true}); setSheet("margin");}}>
@@ -219,7 +240,7 @@ export function PlanningCalendar({
             if (!start || event.touches.length) return;
             const end = event.changedTouches[0];
             const distance = end.clientX - start.clientX;
-            if (Math.abs(distance) >= 60 && Math.abs(distance) > 2 * Math.abs(end.clientY - start.clientY)) changeMonth(distance < 0 ? 1 : -1);
+            if (Math.abs(distance) >= 60 && Math.abs(distance) > 2 * Math.abs(end.clientY - start.clientY)) shiftMonth(month, distance < 0 ? 1 : -1, onMonth);
           }}>
           <div className="planning-calendar-weekdays">
             {days.slice(0, 7).map(({date}) => <span key={date}>{t(weekdayKeys[new Date(date).getUTCDay()])}</span>)}

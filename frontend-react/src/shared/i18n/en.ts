@@ -1635,6 +1635,7 @@ export const en: Record<MessageKey, string> = {
   "planning.rules.updating": "Updating recurring item…",
   "planning.rules.pause": "Pause",
   "planning.rules.reactivate": "Resume",
+  "planning.rules.emptyHint": "Recurring income and payments will appear on the calendar on their scheduled dates.",
   "planning.rules.addEmpty": "Add recurring income or payment",
   "planning.action.ruleReactivated": "Recurring item resumed.",
   "planning.action.rulePaused": "Recurring item paused.",

@@ -51,7 +51,7 @@ export function CalendarDetail({date, anchored, children, onDismiss}: {
     const month = card?.closest(".planning-calendar-layout")?.querySelector(".planning-calendar-month");
     const dismiss = (event: MouseEvent) => {
       const target = event.target;
-      if (!event.detail || !(target instanceof Element) || card?.contains(target) || month?.contains(target)) return;
+      if (!event.detail || card?.closest("[inert]") || !(target instanceof Element) || card?.contains(target) || month?.contains(target)) return;
       // Capture runs before the opener can mount a dialog, including global search.
       if (!target.closest('[aria-haspopup="dialog"]') && !hasOpenDialog()) onDismiss(false);
     };

@@ -207,7 +207,7 @@ for (const [locale, text, status, asOf, partial, method] of [
     });
     for (const width of [320, 360, 390, 1280]) {
       await page.setViewportSize({width, height: 844});
-      for (const [hash, name] of [["savings", text["planning.obj.addGoal"]], ["recurring-rules", text["planning.rules.addEmpty"]]]) {
+      for (const [hash, name] of [["savings", text["planning.obj.addGoal"]], ["recurring-rules", text[width >= 1024 ? "planning.forms.newRecurring" : "planning.rules.addEmpty"]]]) {
         await page.evaluate(hash => {location.hash = "planning-" + hash;}, hash);
         const action = page.getByRole("button", {name, exact: true});
         await expect(action).toBeVisible();
@@ -370,7 +370,7 @@ test("Plan conserva el mes y la vuelta junto a cada destino incluso en listas la
       await expect(section).toBeFocused();
       const currentList = ["savings", "recurring-rules", "candidates-heading"].includes(key);
       await expect(section).toHaveAccessibleDescription(currentList ?
-        "Plan de septiembre de 2026 · Datos a 08/09/2026" :
+        width >= 1024 ? "Datos a 08/09/2026" : "Plan de septiembre de 2026 · Datos a 08/09/2026" :
         "Plan de septiembre de 2026 · Periodo parcial · Datos a 08/09/2026");
       await expect.poll(() => note.evaluate(element => {
         const header = document.querySelector(".app-header")!.getBoundingClientRect();
@@ -1805,13 +1805,13 @@ test("Previsión describe el mes mostrado hasta que se recupera el solicitado", 
   await openApp(page, "/?tab=planning&plan_month=2026-11#planning-forecast");
   const section = page.locator("#planning-forecast");
   await expect(section).toHaveAccessibleDescription(/Plan de noviembre de 2026/);
-  const dailyRange = await section.locator(".planning-liquidity-summary span").first().innerText();
+  const dailyRange = await section.locator(".planning-liquidity-panel .section-heading p, .planning-liquidity-summary span").first().innerText();
   await page.locator(".planning-calendar-navigation button").last().press("Enter");
   const retry = page.getByRole("button", {name: "Reintentar", exact: true});
   await expect(retry).toBeVisible();
   await expect(page.getByLabel("Mes del plan")).toHaveValue("2026-12");
   await expect(section).toHaveAccessibleDescription(/Datos de noviembre de 2026/);
-  await expect(section.locator(".planning-liquidity-summary span").first()).toHaveText(dailyRange);
+  await expect(section.locator(".planning-liquidity-panel .section-heading p, .planning-liquidity-summary span").first()).toHaveText(dailyRange);
   await retry.press("Enter");
   await expect(section).toHaveAccessibleDescription(/Plan de diciembre de 2026/);
   await expect(page.getByLabel("Mes del plan")).toBeFocused();
@@ -2200,6 +2200,11 @@ for (const [locale, text] of [["es", es], ["en", en], ["fr", fr], ["de", de]] as
     await expect(cost.locator("dt")).toHaveText(text["planning.sub.confirmedAnnual"]);
     await expect(cost.locator("dd")).toContainText(/83[.,]88/);
     await page.keyboard.press("Escape");
+    if (await page.evaluate(() => matchMedia("(min-width: 64rem)").matches)) {
+      await expect(payment).toBeFocused();
+      await expect(charge).toHaveAttribute("aria-expanded", "true");
+      await page.keyboard.press("Escape");
+    }
     await expect(charge).toBeFocused();
     const pending = calendar.getByRole("button", {name: new RegExp(text["planning.cal.pending"])});
     for (const width of [320, 390, 1280]) {
@@ -2611,4 +2616,81 @@ test("Plan en PC mantiene el calendario y las secciones junto al seguimiento", a
   await page.setViewportSize({width: 1280, height: 800});
   await page.evaluate(() => document.fonts.ready);
   await expect.poll(() => nav.locator("a").evaluateAll(links => new Set(links.map(link => link.offsetTop)).size)).toBe(1);
+});
+
+test("Plan en PC separa el cierre de la liquidez y de las listas vigentes", async ({page}) => {
+  await page.setViewportSize({width: 1056, height: 768});
+  await openApp(page, "/?tab=planning&plan_month=2026-12#planning-forecast");
+  const month = page.locator(".planning-projection-panel .planning-month-control input");
+  const range = page.locator(".planning-liquidity-panel .section-heading p");
+  await expect(month).toHaveValue("2026-12");
+  await expect(range).toHaveText(/\d{2}\/\d{2}\/\d{4} – \d{2}\/\d{2}\/\d{4}/);
+  const dates = await range.innerText();
+  await page.getByRole("button", {name: "Mes anterior"}).press("Enter");
+  await expect(month).toHaveValue("2026-11");
+  await expect(page.locator("#planning-section-period")).toContainText("noviembre de 2026");
+  await expect(range).toHaveText(dates);
+  await expect(page.locator(".planning-liquidity-panel .section-header button")).toHaveText(es["planning.liq.editAria"]);
+  for (const section of ["savings", "candidates-heading"]) {
+    await page.locator(`.planning-sections a[href="#planning-${section}"]`).press("Enter");
+    await expect(page.locator("#planning-section-period")).toHaveText(/^Datos a /);
+    await expect(page.locator(".planning-month-control")).toHaveCount(0);
+  }
+  await page.locator('.planning-sections a[href="#planning-all"]').press("Enter");
+  await expect(page.getByLabel("Mes del plan")).toHaveValue("2026-11");
+});
+
+test("Plan en PC recupera el pago y su día al volver de Movimientos", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await openApp(page, "/?tab=planning&plan_month=2026-07");
+  const day = page.locator('[data-date="2026-07-02"]');
+  await day.press("Enter");
+  await page.locator(".planning-calendar-detail .planning-calendar-item-description").first().press("Enter");
+  const dialog = page.getByRole("dialog", {name: "Nómina mensual E2E"});
+  const link = dialog.getByRole("link", {name: "Ver movimientos"});
+  await link.press("Enter");
+  await expect(page.locator(".transactions-page")).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await page.goBack();
+  await expect(link).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(day).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(".planning-calendar-detail")).toContainText("Nómina mensual E2E");
+});
+
+test("Plan en PC prioriza el gasto ya excedido y evita duplicar la creación de recurrentes", async ({page}) => {
+  await preparePlanningPage(page);
+  await page.setViewportSize({width: 1280, height: 780});
+  await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {
+    ...planningFixture,
+    margin: {...planningFixture.margin, expected_income: 100, confirmed_expense: 120, available: -320},
+    budget_progress: [{id: 1, category: planningFixture.categories[0], limit: 100, spent: 120, remaining: -20,
+      actual_percent: 120, projected_percent: 120, percent: 120, pace: "high"}],
+  }}));
+  await openApp(page, "/?tab=planning&plan_month=2026-09");
+  await page.locator(".planning-calendar-margin").click();
+  await expect(page.locator(".planning-margin-alert")).toHaveAttribute("href", "#planning-budgets");
+  await expect(page.locator('.planning-margin-sheet a[href="#planning-budgets"]')).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await page.locator('.planning-sections a[href="#planning-recurring-rules"]').press("Enter");
+  await expect(page.locator("#planning-new-recurring")).toBeVisible();
+  await expect(page.locator("#planning-recurring-rules .planning-empty")).toHaveText(es["planning.rules.emptyHint"]);
+  await expect(page.getByRole("button", {name: es["planning.rules.addEmpty"]})).toHaveCount(0);
+});
+
+test("Plan en PC enfoca la siguiente sugerencia al terminar la revisión", async ({page}) => {
+  await preparePlanningPage(page);
+  await page.setViewportSize({width: 1280, height: 480});
+  const planning = structuredClone(planningFixture);
+  await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: planning}));
+  await page.route("**/api/subscription-reviews/", route => {
+    planning.subscription_candidates[0].review_status = "dismissed";
+    return route.fulfill({json: {ok: true}});
+  });
+  await openApp(page, "/?tab=planning&plan_month=2026-09#planning-candidates-heading");
+  await page.getByRole("button", {name: "Revisar Alquiler mensual E2E"}).press("Enter");
+  await page.getByRole("button", {name: "Descartar sugerencia"}).press("Enter");
+  const next = page.getByRole("button", {name: "Revisar Compra supermercado E2E"});
+  await expect(next).toBeFocused();
+  await expect(next).toBeInViewport({ratio: 1});
 });

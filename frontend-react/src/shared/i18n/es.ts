@@ -1633,6 +1633,7 @@ export const es = {
   "planning.rules.updating": "Actualizando recurrente…",
   "planning.rules.pause": "Pausar",
   "planning.rules.reactivate": "Reactivar",
+  "planning.rules.emptyHint": "Los ingresos y pagos recurrentes aparecerán en el calendario en sus fechas previstas.",
   "planning.rules.addEmpty": "Añadir un ingreso o pago recurrente",
   "planning.action.ruleReactivated": "Recurrente reactivado.",
   "planning.action.rulePaused": "Recurrente pausado.",

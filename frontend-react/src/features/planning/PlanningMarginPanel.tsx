@@ -1,3 +1,4 @@
+import {useDesktop} from "../../shared/hooks/useDesktop";
 import type {ReactNode} from "react";
 import {AlertTriangle, ArrowUpRight, CircleAlert} from "lucide-react";
 import {useI18n} from "../../shared/i18n/catalog";
@@ -20,7 +21,7 @@ export function useMarginDecisions(planning?: PlanningPayload) {
   const overPace = planning.budget_progress.filter((item) => item.actual_percent <= 100 && item.projected_percent > 100);
   return [
     ...(overdue.length ? [{title: t(overdue.length === 1 ? "planning.margin.overdueOne" : "planning.margin.overdueMany", {count: overdue.length}), href: "#planning-occurrences", action: t("planning.margin.reviewOccurrences")}] : []),
-    ...(exceeded.length ? [{title: t(exceeded.length === 1 ? "planning.margin.exceededOne" : "planning.margin.exceededMany", {count: exceeded.length}), href: "#planning-budgets", action: t("planning.margin.reviewBudgets")}] : []),
+    ...(exceeded.length ? [{exceeded: true, title: t(exceeded.length === 1 ? "planning.margin.exceededOne" : "planning.margin.exceededMany", {count: exceeded.length}), href: "#planning-budgets", action: t("planning.margin.reviewBudgets")}] : []),
     ...(overPace.length ? [{title: t(overPace.length === 1 ? "planning.margin.overPaceOne" : "planning.margin.overPaceMany", {count: overPace.length}), href: "#planning-budgets", action: t("planning.margin.reviewBudgets")}] : []),
   ];
 }
@@ -37,8 +38,13 @@ export function PlanningMarginPanel({planning, monthControl, periodNote, inSheet
   const longAmount = !privateAmounts && Math.abs(margin.available) >= 100_000;
   // A deficit or a refund cannot be represented as shares of expected income.
   const showBar = !privateAmounts && margin.expected_income > 0 && marginItems.every(([key]) => margin[key] >= 0);
-  const decisions = useMarginDecisions(planning);
-  const shortfall = margin.pending_recurring > 0 && planning.rules.length
+  const desktop = useDesktop();
+  const warnings = useMarginDecisions(planning);
+  // When booked expenses alone exceed income, reducing the savings goal cannot cover the gap.
+  const overspend = desktop && margin.available < 0 && margin.confirmed_expense > margin.expected_income
+    ? warnings.find(item => "exceeded" in item) : undefined;
+  const decisions = overspend ? warnings.filter(item => item !== overspend) : warnings;
+  const shortfall = overspend ? {...overspend, detail: ""} : margin.pending_recurring > 0 && planning.rules.length
     ? {detail: "", href: "#planning-recurring-rules", action: t("planning.margin.reviewRecurring")}
     : margin.savings_goal > 0
       ? {detail: "", href: "#planning-savings-goal", action: t("planning.margin.reviewSavingsGoal")}
@@ -72,9 +78,9 @@ export function PlanningMarginPanel({planning, monthControl, periodNote, inSheet
           </div>)}
         </dl>
         {margin.available < 0 && (shortfall.href ? (
-          <a className="planning-margin-alert" href={shortfall.href} aria-label={shortfall.action}>
+          <a className="planning-margin-alert" href={shortfall.href} aria-label={overspend ? overspend.title + " · " + shortfall.action : shortfall.action}>
             <span className="planning-margin-alert__label">
-              <CircleAlert aria-hidden="true" />{t("planning.margin.negative")}
+              <CircleAlert aria-hidden="true" />{overspend?.title ?? t("planning.margin.negative")}
             </span>
             <span className="planning-margin-alert__action" aria-hidden="true">
               {shortfall.action}<ArrowUpRight />

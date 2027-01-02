@@ -125,8 +125,8 @@ function accountProvenance({provenance: {kind, cut_date}}: LiquidityAccountForec
   return source ? t("planning.liq.prov.cut", {source, date: cut_date ? planningDate.full(cut_date) : t("planning.liq.prov.noDate")}) : t("planning.liq.prov.reconstructed");
 }
 
-export function PlanningLiquidityPanel({accounts, today, routeKey, navigate, isActive = true}: {
-  accounts: Account[]; today: string; routeKey: string; navigate: AppNavigation["navigate"]; isActive?: boolean;
+export function PlanningLiquidityPanel({accounts, desktop, today, routeKey, navigate, isActive = true}: {
+  desktop?: boolean; accounts: Account[]; today: string; routeKey: string; navigate: AppNavigation["navigate"]; isActive?: boolean;
 }) {
   const {t} = useI18n();
   const [editing, setEditing] = useState(false);
@@ -200,17 +200,20 @@ export function PlanningLiquidityPanel({accounts, today, routeKey, navigate, isA
   const editingFilters = editing && isActive && !(daysOpen && result?.status === "known");
   const validation = draftError && <p className="planning-liquidity-validation" role="alert">{draftError}</p>;
   const editLabel = t("planning.liq.editAria");
+  const range = validDate(draft.dateFrom) && validDate(draft.dateTo) ? formatDate(draft.dateFrom) + " – " + formatDate(draft.dateTo) : "";
+  const openFilters = (event: MouseEvent<HTMLButtonElement>) => {
+    event.currentTarget.focus({preventScroll: true});
+    setEditing(true);
+  };
   return <Panel className="planning-liquidity-panel" aria-busy={loading}>
-    <SectionHeader title={t("planning.liq.title")} action={
-      <IconButton title={editLabel} aria-label={editLabel} aria-haspopup="dialog" onClick={(event) => {
-        event.currentTarget.focus({preventScroll: true});
-        setEditing(true);
-      }}><Pencil aria-hidden="true" /></IconButton>
+    <SectionHeader title={t("planning.liq.title")} detail={desktop && range} action={desktop ?
+      <Button variant="secondary" aria-haspopup="dialog" onClick={openFilters}><Pencil aria-hidden="true" />{editLabel}</Button> :
+      <IconButton title={editLabel} aria-label={editLabel} aria-haspopup="dialog" onClick={openFilters}><Pencil aria-hidden="true" /></IconButton>
     } />
     <div className="planning-liquidity-summary">
       <div>
         <strong>{account?.name ?? t("planning.liq.err.account")}</strong>
-        <span>{validDate(draft.dateFrom) && validDate(draft.dateTo) && <>{formatDate(draft.dateFrom)} – {formatDate(draft.dateTo)} · </>}
+        <span>{!desktop && range && range + " · "}
           {t(draft.scenario === "base" ? "planning.liq.withIncome" : "planning.liq.withoutIncome")}</span>
       </div>
       <Button variant="secondary" aria-disabled={loading || Boolean(draftError)} aria-busy={loading} onClick={calculate}>

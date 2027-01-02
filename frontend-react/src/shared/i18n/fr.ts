@@ -1635,6 +1635,7 @@ export const fr: Record<MessageKey, string> = {
   "planning.rules.updating": "Mise à jour de l’opération récurrente…",
   "planning.rules.pause": "Mettre en pause",
   "planning.rules.reactivate": "Réactiver",
+  "planning.rules.emptyHint": "Les revenus et paiements récurrents apparaîtront dans le calendrier aux dates prévues.",
   "planning.rules.addEmpty": "Ajouter un revenu ou un paiement récurrent",
   "planning.action.ruleReactivated": "Opération récurrente réactivée.",
   "planning.action.rulePaused": "Opération récurrente mise en pause.",

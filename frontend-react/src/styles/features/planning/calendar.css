@@ -104,7 +104,8 @@
   text-align: center;
   overflow-wrap: anywhere;
 }
-.planning-calendar-card .planning-month-notice {
+.planning-calendar-card .planning-month-notice,
+.planning-view[data-section] > .planning-month-notice {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -427,6 +428,20 @@
   .planning-view > .planning-sections a[aria-current] { box-shadow: inset 0 -3px var(--accent); }
   .planning-view > .planning-sections a[aria-current] span { color: var(--accent-text); font-weight: 680; }
   .planning-view > .planning-sections .lucide-chevron-right { display: none; }
+  .planning-view[data-section="forecast"] :is(.planning-projection-panel, .planning-liquidity-panel) .section-header {
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .planning-projection-panel .planning-calendar-navigation {
+    width: min(100%, 20rem);
+    flex: none;
+    margin: 0;
+  }
+  .planning-view[data-section="forecast"] .planning-liquidity-panel .section-header .ui-button {
+    white-space: normal;
+    line-height: 1.25;
+    max-width: 100%;
+  }
   .planning-view[data-tracking] {
     display: grid;
     grid-template-columns: minmax(0, .85fr) minmax(0, 1.35fr);

@@ -1635,6 +1635,7 @@ export const de: Record<MessageKey, string> = {
   "planning.rules.updating": "Serienbuchung wird aktualisiert…",
   "planning.rules.pause": "Pausieren",
   "planning.rules.reactivate": "Fortsetzen",
+  "planning.rules.emptyHint": "Regelmäßige Einnahmen und Zahlungen erscheinen an den geplanten Tagen im Kalender.",
   "planning.rules.addEmpty": "Regelmäßige Einnahme oder Zahlung hinzufügen",
   "planning.action.ruleReactivated": "Serienbuchung fortgesetzt.",
   "planning.action.rulePaused": "Serienbuchung pausiert.",

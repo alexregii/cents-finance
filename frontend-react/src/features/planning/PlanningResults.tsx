@@ -1,3 +1,4 @@
+import {useDesktop} from "../../shared/hooks/useDesktop";
 import {annualDueDate} from "./planningDates";
 import {AnimatedNumber} from "../../ui/finance/AnimatedNumber";
 import {MoneyAmount} from "../../ui/finance/MoneyAmount";
@@ -81,6 +82,7 @@ export function PlanningTracking({
   isActive: boolean;
 }) {
   const {t} = useI18n();
+  const desktop = useDesktop();
   const [pendingAction, execute] = actions;
   const privateAmounts = usePrivateAmounts();
   const copying = pendingAction === "budget-copy";
@@ -317,7 +319,8 @@ export function PlanningTracking({
             ))}
           </div>
         ) : <div className="planning-empty">
-          <TextButton disabled={busy} onClick={() => onEdit({kind: "recurring"})}>{t("planning.rules.addEmpty")}</TextButton>
+          {desktop && section === "recurring" ? <span>{t("planning.rules.emptyHint")}</span> :
+            <TextButton disabled={busy} onClick={() => onEdit({kind: "recurring"})}>{t("planning.rules.addEmpty")}</TextButton>}
         </div>}
       </Panel>}
     </section>
