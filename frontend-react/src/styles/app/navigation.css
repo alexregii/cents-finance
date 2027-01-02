@@ -81,9 +81,9 @@
   box-shadow: 0 -4px 20px -9px color-mix(in srgb, var(--ink) 13%, transparent);
 }
 
+/* Keep the moving indicator behind every label and icon as it crosses buttons. */
 .bottom-nav button {
   position: relative;
-  isolation: isolate;
   display: grid;
   place-items: center;
   align-content: center;
