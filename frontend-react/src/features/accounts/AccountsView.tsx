@@ -1,6 +1,6 @@
 import {type ComponentProps, type MouseEvent, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from "react";
 import {useReducedMotion} from "motion/react";
-import {Building2, ChevronRight, FileSpreadsheet, FileUp, GalleryVerticalEnd, List, Plus} from "lucide-react";
+import {Building2, GalleryVerticalEnd, List, Plus} from "lucide-react";
 import {bankingApi} from "../../shared/api/banking";
 import {areAmountsPrivate, maskedEuro} from "../../format";
 import {useDesktop} from "../../shared/hooks/useDesktop";
@@ -8,6 +8,7 @@ import {transactionIntentHref} from "../../shared/lib/transactionIntent";
 import {navigateRoute} from "../../shared/lib/navigation";
 import {accountsApi as api} from "./api";
 import {AccountDetailView} from "./AccountDetailView";
+import {AccountImports} from "./AccountImports";
 import {AccountCard} from "./AccountCard";
 import {AccountEditor, useAccountEditor} from "./AccountEditor";
 import {BankReturnNotice, hasBankReturn} from "./BankReturnNotice";
@@ -112,14 +113,16 @@ export function AccountsView({
   const statusAt = (target: NoticeArea) => notice.message && notice.area === target && <StatusBanner message={notice.message} />;
   const activeAccounts = accounts.filter((account) => account.active);
   const inactiveAccounts = accounts.filter((account) => !account.active);
-  const openBankReview = () => onOpenReview(new URLSearchParams({focus: "bank-review"}));
-  const hasCsvReview = Boolean(pendingCsvReviewCount);
-  const openCsvImport = () => onOpenReview(new URLSearchParams({focus: "csv-import"}));
+  const review = (focus: "bank-review" | "csv-import" | "csv-review") => onOpenReview(new URLSearchParams({focus}));
+  const connectBank = (event: MouseEvent<HTMLButtonElement>) => {
+    event.currentTarget.focus({preventScroll: true});
+    setShowBankConnect(true);
+  };
   const addAccount = (event: MouseEvent<HTMLButtonElement>) => {event.currentTarget.focus({preventScroll: true}); editor.open();};
   const bankReturn = (!notice.message || bankChoice) && <BankReturnNotice bank={bank} choice={bankChoice}
     refresh={() => {setStatus(""); return refresh();}}
     needsAccount={!activeAccounts.length && !selectedAccountId}
-    connections={selectedAccountId ? [] : connections} onImport={openCsvImport} onReview={() => {
+    connections={selectedAccountId ? [] : connections} onImport={() => review("csv-import")} onReview={() => {
       if (!selectedAccountId) return focusConnections();
       returnToCard.current = null;
       navigateRoute({tab: "accounts", search: new URLSearchParams(), hash: "#bank-connections"});
@@ -261,20 +264,14 @@ export function AccountsView({
           <section id="bank-connections" tabIndex={-1} className="bank-connections-panel" aria-labelledby="bank-connections-title">
             <div className="accounts-section-heading">
               <h2 id="bank-connections-title">{tr("accounts.bankConnected")}</h2>
-              {pendingBankReviewCount > 0 && <TextButton onClick={openBankReview} aria-describedby="bank-review-caption">{tr("accounts.reviewCount", {count: pendingBankReviewCount})}</TextButton>}
+              {pendingBankReviewCount > 0 && <TextButton onClick={() => review("bank-review")} aria-describedby="bank-review-caption">{tr("accounts.reviewCount", {count: pendingBankReviewCount})}</TextButton>}
               {!bankChoice && bankingConfigured && connections.length > 0 && <IconButton variant="subtle" aria-label={tr("accounts.connectAnotherBank")} title={tr("accounts.connectAnotherBank")} aria-haspopup="dialog"
-                onClick={(event) => {
-                  event.currentTarget.focus({preventScroll: true});
-                  setShowBankConnect(true);
-                }}><Building2 aria-hidden="true" /></IconButton>}
+                onClick={connectBank}><Building2 aria-hidden="true" /></IconButton>}
             </div>
             {pendingBankReviewCount > 0 && <span className="sr-only" id="bank-review-caption">{tr("accounts.bankReviewCaption")}</span>}
             <ConnectionsAttentionNotice count={attentionConnections.length} />
             {bankUnavailable && <div className="empty-state empty-state--plain">{tr("accounts.bankNotConfigured")}</div>}
-            {!bankChoice && (bankingConfigured ? !connections.length : canSetupBank) && <Button variant="secondary" aria-haspopup="dialog" onClick={(event) => {
-              event.currentTarget.focus({preventScroll: true});
-              setShowBankConnect(true);
-            }}><Building2 aria-hidden="true" />{tr(bankingConfigured ? "accounts.connectBank" : "bankSetup.begin")}</Button>}
+            {!bankChoice && (bankingConfigured ? !connections.length : canSetupBank) && <Button variant="secondary" aria-haspopup="dialog" onClick={connectBank}><Building2 aria-hidden="true" />{tr(bankingConfigured ? "accounts.connectBank" : "bankSetup.begin")}</Button>}
             {(bankingConfigured || canSetupBank) && showBankConnect && <ActionSheet title={tr(bankingConfigured ? "accounts.connectBank" : "bankSetup.begin")} closeLabel={tr("accounts.closeBankConnect")} onClose={() => setShowBankConnect(false)}>
               {bankingConfigured ? <BankConnectForm {...bankForm} /> : <BankSetup onReady={refresh} />}
             </ActionSheet>}
@@ -291,23 +288,7 @@ export function AccountsView({
             </div>}
             {statusAt("bank")}
           </section>
-          <section aria-labelledby="account-imports-title">
-            <div className="accounts-section-heading">
-              <h2 id="account-imports-title">{tr("accounts.importsTitle")}</h2>
-              {hasCsvReview && <IconButton variant="subtle" aria-label={tr("nav.importCsv")} title={tr("nav.importCsv")} onClick={openCsvImport}>
-                <FileUp aria-hidden="true" />
-              </IconButton>}
-            </div>
-            <div className="accounts-origins">
-              <Button className="accounts-origin" onClick={hasCsvReview ? () => onOpenReview(new URLSearchParams({focus: "csv-review"})) : openCsvImport}>
-                <FileSpreadsheet aria-hidden="true" />
-                <span>{tr("accounts.csvFiles")}{" "}<small>{hasCsvReview
-                  ? tr(pendingCsvReviewCount === 1 ? "accounts.csvPendingOne" : "accounts.csvPendingMany", {count: pendingCsvReviewCount ?? 0})
-                  : tr(activeCount ? "nav.importCsv" : "accounts.csvNeedsAccount")}</small></span>
-                <ChevronRight aria-hidden="true" />
-              </Button>
-            </div>
-          </section>
+          <AccountImports pendingCount={pendingCsvReviewCount} hasAccounts={activeCount > 0} onOpenReview={review} />
           {editor.opened && <AccountEditor editor={editor} />}
         </div>
       </div>
