@@ -855,6 +855,8 @@ export const fr: Record<MessageKey, string> = {
   "stats.showRing": "Voir l’anneau",
   "stats.showBars": "Voir les barres",
   "stats.periodMovements": "Opérations de la période",
+  "stats.backToChart": "Revenir au graphique mensuel",
+  "stats.expensesOnly": "Ces rapports affichent uniquement les dépenses",
   "stats.expenseReports": "Rapports de dépenses",
   "stats.expenseAnalysis": "Analyse des dépenses",
   "stats.viewAllMovements": "Voir toutes les opérations",

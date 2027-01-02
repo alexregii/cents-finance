@@ -1,10 +1,12 @@
+import {ArrowUp} from "lucide-react";
+import {useDesktop} from "../../../shared/hooks/useDesktop";
 import {formatMonth} from "../../../format";
 import {SectionHeader} from "../../../shared/components/ui";
 import {useI18n} from "../../../shared/i18n/catalog";
 import type {useStatisticsData} from "../hooks/useStatisticsData";
 import {CategoryBreakdown} from "./StatisticsTables";
 import {StatisticsInsightsPanel} from "./StatisticsInsights";
-import {Button, CardAction} from "../../../ui/controls/Button";
+import {Button, CardAction, TextButton} from "../../../ui/controls/Button";
 import type {StatisticsCategoryColorMap} from "../statisticsFormatting";
 import {MoneyAmount} from "../../../ui/finance/MoneyAmount";
 import {useAmountsPrivate} from "../charts/chartPresentation";
@@ -25,6 +27,7 @@ export function StatisticsDetailPanels({detail, categoryColors, onPrepareBudget}
   onPrepareBudget: (categoryId: number, month: string) => void;
 }) {
   const {t} = useI18n();
+  const desktop = useDesktop();
   const {selectedMonth, monthData, monthPending, monthError, retryMonth, recorded} = detail;
   const privateAmounts = useAmountsPrivate();
   if (!selectedMonth) return null;
@@ -67,7 +70,7 @@ export function StatisticsDetailPanels({detail, categoryColors, onPrepareBudget}
             {monthData.categories.length ? (
               <section className="stats-detail-section" aria-labelledby="statistics-month-categories-title">
                 <div className="stats-detail-heading"><h3 id="statistics-month-categories-title">{t("stats.categoriesOfMonth")}</h3></div>
-                <CategoryBreakdown items={monthData.categories} categoryColors={categoryColors} />
+                <CategoryBreakdown month={desktop ? monthLabel : undefined} items={monthData.categories} categoryColors={categoryColors} />
               </section>
             ) : null}
 
@@ -76,8 +79,13 @@ export function StatisticsDetailPanels({detail, categoryColors, onPrepareBudget}
         ) : null}
       </div>
       {recorded && !monthPending && !monthError && monthData?.movements_url ? (
-        <CardAction href={monthData.movements_url}>{t("stats.viewTxOfMonth", {month: monthLabel})}</CardAction>
+        <CardAction data-history-focus={desktop ? "stats-month-movements" : undefined} href={monthData.movements_url}>{t("stats.viewTxOfMonth", {month: monthLabel})}</CardAction>
       ) : null}
+      {desktop && <TextButton className="stats-back-to-chart" onClick={() => {
+        const chart = document.querySelector(".stats-trend-panel");
+        chart?.querySelector("select")?.focus({preventScroll: true});
+        chart?.scrollIntoView({block: "start"});
+      }}><ArrowUp aria-hidden="true" />{t("stats.backToChart")}</TextButton>}
     </section>
   );
 }

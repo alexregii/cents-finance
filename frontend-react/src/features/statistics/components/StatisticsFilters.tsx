@@ -37,6 +37,17 @@ export function StatisticsFilters({controls, scope, isActive, wide, reportPendin
   const {t: tr} = useI18n();
   const desktop = useDesktop();
   const trigger = useRef<HTMLButtonElement>(null);
+  const scopeTitle = useRef<HTMLElement>(null);
+  const previousScope = useRef(scope);
+  useLayoutEffect(() => {
+    const before = previousScope.current;
+    previousScope.current = scope;
+    // A late response can remove the report row the user returned to while waiting.
+    if (!desktop || !isActive || !before || !scope || document.activeElement !== document.body) return;
+    if (before.date_from !== scope.date_from || before.date_to !== scope.date_to || before.basis !== scope.basis) {
+      scopeTitle.current?.focus();
+    }
+  }, [scope, desktop, isActive]);
   const submittedRange = useRef<HTMLFormElement | null>(null);
   const [openedFrom, setOpenedFrom] = useState<"header" | "toolbar" | null>(null);
   const open = openedFrom !== null;
@@ -107,7 +118,7 @@ export function StatisticsFilters({controls, scope, isActive, wide, reportPendin
     </SectionTools>}
     <div className="stats-scope-toolbar">
       <div className="stats-scope-meta" aria-live="polite">
-        <strong>{scope?.label || (period === "custom" ? tr("stats.customPeriod") : tr("stats.monthsCount", {count: period}))}</strong>
+        <strong ref={scopeTitle} tabIndex={desktop ? -1 : undefined}>{scope?.label || (period === "custom" ? tr("stats.customPeriod") : tr("stats.monthsCount", {count: period}))}</strong>
         <span>{tr(basis === "analytics" ? "stats.analyticalCategories" : "stats.allCategories")}</span>
         {!open && rangeError ? <span className="field-error" role="alert">{rangeError}</span>
           : activeFilterCount ? <span className="status-chip">{filterLabel}</span> : null}

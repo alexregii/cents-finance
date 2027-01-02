@@ -12,7 +12,8 @@ import {CategoryFamilyTable} from "./StatisticsTables";
 type Report = "breakdown" | "analysis";
 type Mark = {offset: number; anchor?: {element: HTMLElement; top: number}};
 
-export function PeriodReports({data, categoryColors, wide}: {
+export function PeriodReports({data, categoryColors, wide, income}: {
+  income: boolean;
   data: StatisticsPayload; categoryColors: StatisticsCategoryColorMap; wide: boolean;
 }) {
   const {t} = useI18n();
@@ -105,7 +106,7 @@ export function PeriodReports({data, categoryColors, wide}: {
     onFocusCapture={event => {
       if (event.target.closest(".ui-sheet__body")) lastFocus.current = event.target;
     }}>
-    {wide && <h3>{t("stats.expenseReports")}</h3>}
+    {wide && <h3 aria-live={desktop ? "polite" : undefined}>{t(desktop && income ? "stats.expensesOnly" : "stats.expenseReports")}</h3>}
     {categories.length > 0 && <TextButton {...trigger("breakdown")}>
       <Table2 aria-hidden="true" />
       <span>{wide ? labels.breakdown : t("stats.exactAmounts")}</span>

@@ -855,6 +855,8 @@ export const en: Record<MessageKey, string> = {
   "stats.showRing": "Show donut",
   "stats.showBars": "Show bars",
   "stats.periodMovements": "Transactions for this period",
+  "stats.backToChart": "Back to monthly chart",
+  "stats.expensesOnly": "These reports only show spending",
   "stats.expenseReports": "Expense reports",
   "stats.expenseAnalysis": "Expense analysis",
   "stats.viewAllMovements": "View all transactions",

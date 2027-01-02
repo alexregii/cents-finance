@@ -366,3 +366,5 @@
 .stats-connectivity-status {
   justify-content: flex-start;
 }
+
+.stats-back-to-chart { align-self: flex-start; margin: var(--space-xs) var(--space-md); min-height: 44px; }

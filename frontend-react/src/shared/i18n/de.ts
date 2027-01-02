@@ -855,6 +855,8 @@ export const de: Record<MessageKey, string> = {
   "stats.showRing": "Ringdiagramm",
   "stats.showBars": "Balkendiagramm",
   "stats.periodMovements": "Umsätze im Zeitraum",
+  "stats.backToChart": "Zurück zum Monatsdiagramm",
+  "stats.expensesOnly": "Diese Berichte zeigen nur Ausgaben",
   "stats.expenseReports": "Ausgabenberichte",
   "stats.expenseAnalysis": "Ausgabenanalyse",
   "stats.viewAllMovements": "Alle Buchungen anzeigen",

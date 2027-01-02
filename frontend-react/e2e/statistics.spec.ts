@@ -1789,3 +1789,65 @@ test("Desglose sin Análisis presenta un título sin conmutador", async ({page})
   await expect(report.locator(".stats-report-bar strong")).toHaveText("Desglose de gastos");
   await expect(report.locator(".stats-report-switch")).toHaveCount(0);
 });
+
+test("Al volver desde Movimientos en PC se recupera el enlace de gastos incluso al cambiar de ancho", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await openPresetStatistics(page);
+  await page.locator(".stats-kind button").last().click();
+  const reports = page.locator(".stats-period-reports");
+  await expect(reports.locator("h3")).toHaveText("Estos informes muestran solo gastos");
+  await reports.locator(".stats-report-action").first().press("Enter");
+  const rows = reports.locator(".category-summary-table a");
+  const link = rows.nth(1);
+  await link.click();
+  await expect(page.locator(".transactions-page")).toBeVisible();
+  await page.setViewportSize({width: 1056, height: 768});
+  await page.goBack();
+  await expect(link).toBeFocused();
+  await expect(link).toBeInViewport();
+  await page.keyboard.press("Tab");
+  await expect(rows.nth(2)).toBeFocused();
+});
+
+test("El detalle de julio en PC identifica el mes en las dos tablas y devuelve el foco al gráfico", async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 720});
+  await openApp(page, seededStatistics);
+  await monthSelector(page).selectOption("2026-07");
+  const trigger = page.locator(".stats-month-detail-panel .stats-report-action");
+  await trigger.press("Enter");
+  const dialog = page.locator("dialog:modal");
+  await expect(dialog).toHaveAccessibleName("Gastos · julio de 2026");
+  await dialog.getByRole("button", {name: "Cerrar · julio de 2026"}).click();
+  await expect(trigger).toBeFocused();
+  await page.locator(".stats-back-to-chart").press("Enter");
+  await expect(monthSelector(page)).toBeFocused();
+  await expect(page.locator(".stats-trend-panel .section-header")).toBeInViewport();
+  await monthlyTableTrigger(page).click();
+  await expect(dialog).toHaveAccessibleName("Evolución mensual · julio de 2026");
+  await page.keyboard.press("Escape");
+  await expect(monthlyTableTrigger(page)).toBeFocused();
+});
+
+test("Al cambiar de periodo en PC se anuncia el nuevo título si desaparece la fila enfocada", async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 800});
+  await openPresetStatistics(page);
+  let deliver!: () => void;
+  const waiting = new Promise<void>(resolve => { deliver = resolve; });
+  await page.route(/\/api\/statistics\/\?period=6&basis=analytics$/, async route => {
+    await waiting;
+    const report = statisticsScreenshotFixture;
+    await route.fulfill({json: {...report, categories: [], analysis: null,
+      scope: {...report.scope, date_from: "2026-06-01", period: "6", label: "Últimos seis meses"}}});
+  });
+  await page.locator(".stats-period-reports .stats-report-action").first().press("Enter");
+  await page.locator(".stats-edit-scope").click();
+  await filterSheet(page).getByRole("button", {name: "6 meses", exact: true}).click();
+  const link = page.locator(".stats-period-reports .category-summary-table a").first();
+  await link.focus();
+  await expect(link).toBeFocused();
+  deliver();
+  const heading = page.locator(".stats-scope-meta strong");
+  await expect(heading).toHaveText("Últimos seis meses");
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+});

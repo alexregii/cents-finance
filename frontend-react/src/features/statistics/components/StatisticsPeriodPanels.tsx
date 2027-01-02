@@ -98,7 +98,7 @@ export const StatisticsOverview = memo(function StatisticsOverview({data, catego
       </div>
       {(wide || reports) && <div className="stats-overview-secondary">
         {wide && summary}
-        {reports && <PeriodReports key={[data.scope.date_from, data.scope.date_to, data.scope.basis].join(":")} data={data} categoryColors={categoryColors} wide={wide} />}
+        {reports && <PeriodReports income={income} key={[data.scope.date_from, data.scope.date_to, data.scope.basis].join(":")} data={data} categoryColors={categoryColors} wide={wide} />}
       </div>}
     </div>
   );

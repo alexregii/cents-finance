@@ -853,6 +853,8 @@ export const es = {
   "stats.showRing": "Ver anillo",
   "stats.showBars": "Ver barras",
   "stats.periodMovements": "Movimientos del periodo",
+  "stats.backToChart": "Volver al gráfico mensual",
+  "stats.expensesOnly": "Estos informes muestran solo gastos",
   "stats.expenseReports": "Informes de gastos",
   "stats.expenseAnalysis": "Análisis de gastos",
   "stats.viewAllMovements": "Ver todos los movimientos",
