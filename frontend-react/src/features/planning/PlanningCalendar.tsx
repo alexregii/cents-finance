@@ -122,16 +122,18 @@ export function PlanningCalendar({
   const selectedItem = isActive && typeof sheet === "object" && (!sheet.entry || sheet.entry === historyEntryId()) ? days.find(day => day.date === sheet.date)
     ?.[sheet.state === "confirmed" ? "confirmed" : "forecast"].find(item => item.id === sheet.id) : undefined;
   const close = () => setSheet(undefined);
-  const returnDay = useRef(false);
+  const paymentOrigin = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    if (!returnDay.current || sheet) return;
-    returnDay.current = false;
+    if (sheet || !paymentOrigin.current) return;
+    const origin = paymentOrigin.current;
+    paymentOrigin.current = null;
     if (isActive && desktop && document.activeElement === document.body) {
-      focusPlanningControl(grid.current?.querySelector(".planning-calendar-day.selected"));
+      focusPlanningControl(origin.isConnected ? origin : grid.current?.querySelector(".planning-calendar-day.selected"));
     }
   }, [desktop, isActive, sheet]);
   const openPayment = (item: PlanningCalendarItem) => {
     if (!planning) return openFromAgenda(item.date);
+    if (desktop && document.activeElement instanceof HTMLElement) paymentOrigin.current = document.activeElement;
     if (cursor.selected && (!desktop || cursor.selected !== item.date)) dismiss(true);
     setSheet({id: item.id, date: item.date, state: item.state, entry: desktop ? ensureCurrentHistoryEntryId() : undefined});
   };
@@ -197,10 +199,7 @@ export function PlanningCalendar({
       </div>
     </ActionSheet>}
     {selectedItem && planning && <CalendarPaymentSheet item={selectedItem} planning={planning}
-      code={code} actions={actions} onEdit={onEdit} keepOnNavigate={desktop} onClose={() => {
-        returnDay.current = desktop && Boolean(cursor.selected);
-        close();
-      }} />}
+      code={code} actions={actions} onEdit={onEdit} keepOnNavigate={desktop} onClose={close} />}
     {sheet === "month" && <ActionSheet title={t("planning.cal.monthSummary", {month: monthLabel})} onClose={close}>
       <dl className="planning-calendar-totals">
         <div><dt>{t("planning.cal.paid")}</dt><CalendarTotal value={money(paid)} /></div>

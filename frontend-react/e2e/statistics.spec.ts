@@ -1851,3 +1851,36 @@ test("Al cambiar de periodo en PC se anuncia el nuevo título si desaparece la f
   await expect(heading).toBeFocused();
   await expect(heading).toBeInViewport();
 });
+
+test("Regreso a Desglose al pasar de PC a ventana compacta desde Movimientos", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await openPresetStatistics(page);
+  await page.locator(".stats-period-reports .stats-report-action").first().press("Enter");
+  const links = page.locator(".stats-period-reports .category-summary-table a");
+  await links.nth(1).press("Enter");
+  await expect(page.locator(".transactions-page")).toBeVisible();
+  await page.setViewportSize({width: 900, height: 768});
+  await page.goBack();
+  await expect(links.nth(1)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(links.nth(2)).toBeFocused();
+});
+
+test("Regreso al desglose mensual de PC desde Movimientos", async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 800});
+  await openApp(page, seededStatistics);
+  await monthSelector(page).selectOption("2026-07");
+  await page.locator(".stats-month-detail-panel .stats-report-action").press("Enter");
+  const row = page.locator("dialog:modal .category-summary-table tbody tr").first();
+  const link = row.getByRole("link");
+  await expect.soft(link).toHaveAccessibleName("Ver movimientos · " + await row.locator("th").innerText() + " · julio de 2026");
+  await link.click();
+  await expect(page.locator(".transactions-page")).toBeVisible();
+  const refreshed = page.waitForResponse(/\/api\/statistics\/2026\/0?7\//);
+  await page.goBack();
+  await refreshed;
+  await expect(page.locator("#statistics-month-detail")).not.toHaveAttribute("aria-busy", "true");
+  await expect(link).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".stats-month-detail-panel .stats-report-action")).toBeFocused();
+});

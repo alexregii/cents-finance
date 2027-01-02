@@ -2694,3 +2694,34 @@ test("Plan en PC enfoca la siguiente sugerencia al terminar la revisión", async
   await expect(next).toBeFocused();
   await expect(next).toBeInViewport({ratio: 1});
 });
+
+test("Al volver al pago recurrente de la agenda de PC se recuperan el enlace y su botón de origen", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await preparePlanningPage(page);
+  await page.route(/\/api\/planning\/\?month=/, route => route.fulfill({json: {
+    ...planningFixture, rules: [monthlyRule(1)],
+    calendar_subscriptions: [{transaction_ids: [], rule_ids: [1], annual_cost: 300, changed_id: null, previous_median: 25}],
+  }}));
+  await page.route("**/api/planning/calendar/?month=2026-09", async route => {
+    const response = await route.fetch();
+    const calendar = await response.json();
+    const date = "2026-09-10";
+    calendar.days.find((day: {date: string}) => day.date === date).forecast.push({
+      id: "forecast:1", date, state: "forecast", amount: 25, rule_id: 1, description: "Club de cine",
+      account: "Principal", kind: "expense", is_transfer: false,
+    });
+    await route.fulfill({response, json: {...calendar, period: planningFixture.period}});
+  });
+  await openApp(page, "/?tab=planning&plan_month=2026-09");
+  const opener = page.locator(".planning-calendar-agenda").getByRole("button", {name: /Club de cine/});
+  await opener.click();
+  const dialog = page.getByRole("dialog", {name: "Club de cine"});
+  await expect(dialog.getByRole("button", {name: "Editar recurrente"})).toBeVisible();
+  const link = dialog.getByRole("link", {name: "Ver movimientos"});
+  await link.click();
+  await expect(page.locator(".transactions-page")).toBeVisible();
+  await page.goBack();
+  await expect.soft(link).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
+});

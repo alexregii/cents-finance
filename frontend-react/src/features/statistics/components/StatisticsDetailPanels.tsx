@@ -34,7 +34,7 @@ export function StatisticsDetailPanels({detail, categoryColors, onPrepareBudget}
   const monthLabel = formatMonth(selectedMonth);
 
   return (
-    <section className="stats-month-detail-panel" id="statistics-month-detail" tabIndex={-1} aria-label={t("stats.monthDetailLabel", {month: monthLabel})}>
+    <section className="stats-month-detail-panel" id="statistics-month-detail" aria-busy={detail.monthRefreshing || undefined} tabIndex={-1} aria-label={t("stats.monthDetailLabel", {month: monthLabel})}>
       <div className="stats-month-detail-body">
         <SectionHeader
           title={monthLabel}

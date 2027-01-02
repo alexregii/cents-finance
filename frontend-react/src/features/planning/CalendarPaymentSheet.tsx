@@ -56,7 +56,7 @@ export function CalendarPaymentSheet({item, planning, code, actions, onEdit, onC
       }}>{rule.active ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
         {t(rule.active ? "planning.rules.pause" : "planning.rules.reactivate")}</Button>}
       {(history || confirmed) && <TextLink href={history ?? transactionIntentHref({date_from: item.date, date_to: item.date})}
-        onClick={keepOnNavigate ? undefined : onClose}>{t("nav.viewTransactions")}</TextLink>}
+        data-history-focus={keepOnNavigate ? "planning-payment" : undefined} onClick={keepOnNavigate ? undefined : onClose}>{t("nav.viewTransactions")}</TextLink>}
     </div>
   </ActionSheet>;
 }

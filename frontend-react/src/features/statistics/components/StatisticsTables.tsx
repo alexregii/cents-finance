@@ -166,11 +166,19 @@ export function CategoryBreakdown({items, categoryColors, month}: {
 }) {
   const {t} = useI18n();
   const [open, setOpen] = useState(false);
+  const origin = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    // After Back the native modal was reopened without its original invoker.
+    if (open || !origin.current) return;
+    if (month) origin.current.focus({preventScroll: true});
+    origin.current = null;
+  }, [open, month]);
   const period = t("stats.ofMonth");
   const rows = useMemo(() => expenseSegments(items, categoryColors), [items, categoryColors]);
   return <>
     {rows.length ? <CategoryQuickLinks rows={rows} monthly label={t("stats.col.netExpense")} /> : <p className="stats-empty-breakdown">{t("stats.noCategorizedExpense")}</p>}
     <TextButton className="stats-report-action" aria-haspopup="dialog" onClick={event => {
+      if (month) origin.current = event.currentTarget;
       event.currentTarget.focus({preventScroll: true});
       setOpen(true);
     }}>
@@ -180,7 +188,7 @@ export function CategoryBreakdown({items, categoryColors, month}: {
     </TextButton>
     {open && <ActionSheet title={month ? t("dashboard.expenses") + " · " + month : t("stats.expensesTitle", {period})}
       closeLabel={month ? t("common.close") + " · " + month : undefined} className="stats-report-sheet" onClose={() => setOpen(false)}>
-      <CategoryFamilyTable rows={items} title={t("stats.distributionTitle", {period})} categoryColors={categoryColors} />
+      <CategoryFamilyTable monthly scopeLabel={month} rows={items} title={t("stats.distributionTitle", {period})} categoryColors={categoryColors} />
     </ActionSheet>}
   </>;
 }
@@ -220,12 +228,14 @@ export function CategoryQuickLinks({rows, label, monthly = false, barTotal, sele
   );
 }
 
-export function CategoryFamilyTable({rows, title, categoryColors, scopeLabel}: {
+export function CategoryFamilyTable({rows, title, categoryColors, scopeLabel, monthly = false}: {
+  monthly?: boolean;
   rows: StatisticsCategoryFamily[]; title: string; categoryColors: StatisticsCategoryColorMap; scopeLabel?: string;
 }) {
   const {t} = useI18n();
   const hidden = useAmountsPrivate();
   const {amount: euro} = useChartFormat();
+  const historyPrefix = monthly ? "stats-month" : "stats-period";
   const withSubcategories = rows.filter((item) => item.subcategories.length);
   const [subcategories, setSubcategories] = useState(false);
   return (
@@ -259,7 +269,7 @@ export function CategoryFamilyTable({rows, title, categoryColors, scopeLabel}: {
                 <td data-label={t("stats.col.refunds")}><MoneyAmount animated={false} tone="inherit" value={item.refunds_applied} label={t("stats.col.refunds")} /></td>
                 <td data-label={t("stats.col.netExpense")}><MoneyAmount animated={false} tone="inherit" value={item.net_expense} label={t("stats.col.netExpense")} /></td>
                 <td data-label={t("stats.col.action")}>
-                  <a className="stats-table-link" href={item.movements_url} data-history-focus={scopeLabel ? `stats-family-${item.family_id}` : undefined}>
+                  <a className="stats-table-link" href={item.movements_url} data-history-focus={scopeLabel ? `${historyPrefix}-family-${item.family_id}` : undefined}>
                     {scopeLabel ? <>{t("nav.viewTransactions")}<span className="sr-only"> · {item.family_name} · {scopeLabel}</span></> : t("stats.viewAllMovements")}
                   </a>
                 </td>
@@ -275,7 +285,7 @@ export function CategoryFamilyTable({rows, title, categoryColors, scopeLabel}: {
               <ul>
                 {family.subcategories.map((subcategory) => (
                   <li key={`${subcategory.category_id ?? "uncategorized"}-${subcategory.name}`}>
-                    <a href={subcategory.movements_url} data-history-focus={scopeLabel ? `stats-sub-${family.family_id}-${subcategory.category_id}` : undefined}>{subcategory.name}</a>
+                    <a href={subcategory.movements_url} data-history-focus={scopeLabel ? `${historyPrefix}-sub-${family.family_id}-${subcategory.category_id}` : undefined}>{subcategory.name}</a>
                     <span>{hidden ? euro(subcategory.net_expense) : subcategory.refunds_applied > 0
                       ? t("stats.grossMinusRefund", {gross: euro(subcategory.gross_expense), refund: euro(subcategory.refunds_applied), net: euro(subcategory.net_expense)})
                       : `${euro(subcategory.net_expense)} · ${t("stats.ofFamily", {pct: formatPercent(subcategory.percentage_of_family)})}`}</span>

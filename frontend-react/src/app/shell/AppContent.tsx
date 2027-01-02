@@ -40,7 +40,7 @@ export function AppContent({bootstrapState, runtime}: {
     const target = event.target;
     if (!(target instanceof Element)) return;
     // Pointer activation in WebKit does not always focus the history trigger.
-    const action = target.closest<HTMLElement>(":is(.dashboard-more-content, .stats-view) [data-history-focus]");
+    const action = target.closest<HTMLElement>(":is(.dashboard-more-content, .stats-view, .planning-payment-actions) [data-history-focus]");
     action?.focus({preventScroll: true});
     const link = target.closest<HTMLAnchorElement>("a[href]");
     if (!link || link.target || link.hasAttribute("download")) return;
