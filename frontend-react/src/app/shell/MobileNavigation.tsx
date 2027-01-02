@@ -40,7 +40,8 @@ export function MobileNavigation({navigation, more, pendingReviews, updateAvaila
     layoutId={reduced ? undefined : "mobile-current-section"}
     transition={{duration: 0.24, ease: motionEase}} />;
   return (
-    <motion.nav ref={nav} layoutRoot className="bottom-nav" aria-label={t("nav.primaryNav")}>
+    // Measure the fixed bar in viewport coordinates when a tab restores its scroll position.
+    <motion.nav ref={nav} layoutRoot layoutScroll className="bottom-nav" aria-label={t("nav.primaryNav")}>
       {primarySections.map((section) => (
         <NavigationItem key={section.id} section={section} navigation={navigation} pendingReviews={pendingReviews}
           indicator={navigation.activeTab === section.id ? indicator : undefined} />

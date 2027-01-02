@@ -3,6 +3,45 @@ import {expect, openApp, runAppSteps, test} from "./helpers";
 
 const visiblePrimaryLabels = ["Resumen", "Movimientos", "Revisión", "Estadísticas"] as const;
 
+test("el indicador móvil se desliza bajo las etiquetas sin seguir el scroll de cada pestaña", async ({page}) => {
+  await page.setViewportSize({width: 390, height: 680});
+  await openApp(page, "/?tab=transactions&q=E2E");
+  await expect(page.locator("[data-ledger-item-id]").nth(4)).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 180));
+  const saved = await page.evaluate(() => window.scrollY);
+  expect(saved).toBeGreaterThan(0);
+  const nav = page.locator(".bottom-nav");
+  await nav.getByRole("button", {name: "Resumen"}).click();
+  await expect(page.locator(".dashboard-shell")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+
+  // Include the decorative indicator in hit testing to check its paint order.
+  await page.addStyleTag({content: ".bottom-nav .nav-indicator { pointer-events: auto }"});
+  const frames = await nav.evaluate(async bar => {
+    const indicator = () => bar.querySelector(".nav-indicator")!;
+    const start = indicator().getBoundingClientRect();
+    const label = bar.querySelector(".nav-label")!;
+    const target = bar.querySelectorAll("button")[1];
+    const samples = [];
+    target.click();
+    for (let i = 0; i < 24; i++) {
+      await new Promise(requestAnimationFrame);
+      const rect = indicator().getBoundingClientRect();
+      const {x, y, width, height} = label.getBoundingClientRect();
+      const layers = document.elementsFromPoint(x + width / 2, y + height / 2);
+      samples.push({
+        drift: Math.abs(rect.top - start.top),
+        covered: layers.includes(indicator()) && layers.indexOf(indicator()) < layers.indexOf(label),
+      });
+    }
+    return samples;
+  });
+  expect(Math.max(...frames.map(frame => frame.drift))).toBeLessThan(1);
+  expect(frames.some(frame => frame.covered)).toBe(false);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(saved);
+  await expect(nav.getByRole("button", {name: "Movimientos"}).locator(".nav-indicator")).toBeVisible();
+});
+
 for (const reduced of [false, true]) {
   test(`detalle e indicador móvil respetan el movimiento reducido (${reduced}) @chromium-only`, async ({page}) => {
     await page.setViewportSize({width: 360, height: 844});
