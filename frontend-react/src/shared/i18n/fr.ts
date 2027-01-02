@@ -751,6 +751,8 @@ export const fr: Record<MessageKey, string> = {
   "accounts.backToAccounts": "Retour aux comptes",
   "accounts.loadingDetail": "Chargement des détails du compte…",
   "accounts.inactiveLabel": "Inactif",
+  "accounts.balanceHistory": "Soldes du compte",
+  "accounts.deactivated": "Compte désactivé. Retrouvez-le dans Comptes inactifs.",
   "accounts.currentBalance": "Solde actuel",
   "accounts.actionsLabel": "Actions sur le compte",
   "accounts.moreActions": "Autres actions",

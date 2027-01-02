@@ -897,7 +897,7 @@ addAccountStep("@webkit-only", "Detalle de cuenta conserva su workbench y usa ac
   await expect(page.getByText("Sin verificar")).toBeVisible();
   const accountName = (await page.locator(".account-detail-header h1").textContent())?.trim();
   await expect(page.getByRole("button", {name: "Volver a cuentas"})).toHaveClass(/ui-text-button/);
-  await expect(page.getByRole("button", {name: "Ver movimientos"})).toHaveClass(/ui-button--primary/);
+  await expect(page.getByRole("button", {name: "Ver historial"})).toHaveClass(/ui-button--primary/);
 
   await page.getByText("Más acciones", {exact: true}).click();
   const actions = page.getByLabel("Acciones de la cuenta", {exact: true});
@@ -906,9 +906,80 @@ addAccountStep("@webkit-only", "Detalle de cuenta conserva su workbench y usa ac
   await expect(actions.locator('a[href^="/exportar/"]')).toHaveCount(0);
   expect((await stableControlGeometry(page)).legacyControls).toBe(0);
   await page.getByRole("button", {name: "Editar", exact: true}).click();
-  await expect(page.getByRole("region", {name: "Resumen de cuentas"})).toBeVisible();
+  await expect(page.locator(".account-detail-header h1")).toHaveText(accountName || "");
   await expect(page.getByLabel("Nombre")).toHaveValue(accountName || "");
   await expect(page.getByLabel("Nombre")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(actions.locator(".ui-overflow-menu__trigger")).toBeFocused();
+});
+
+test("Cuentas PC conserva detalle, borradores y foco al editar una cuenta manual", async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 900});
+  let changes: Record<string, unknown> = {};
+  await page.route("**/api/accounts/1/", async route => {
+    if (route.request().method() === "PATCH") {
+      changes = route.request().postDataJSON();
+      await route.fulfill({json: {ok: true, account: {id: 1, ...changes}}});
+      return;
+    }
+    const response = await route.fetch();
+    const detail = await response.json();
+    detail.connection = null;
+    detail.account = {...detail.account, bank_link: null, ...changes};
+    await route.fulfill({response, json: detail});
+  });
+  await openApp(page, "/?tab=accounts&account=1");
+  const url = page.url();
+  const edit = page.getByRole("button", {name: "Editar", exact: true});
+  const statement = page.getByLabel("Saldo según el extracto");
+  await statement.fill("87");
+  await expect(page.locator(".account-detail-more-actions")).toHaveCount(0);
+  await edit.press("Enter");
+  const name = page.getByRole("dialog").getByLabel("Nombre");
+  await name.fill("Borrador de cuenta");
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(url);
+  await expect(edit).toBeFocused();
+  await expect(statement).toHaveValue("87");
+  await edit.click();
+  await expect(name).toHaveValue("Borrador de cuenta");
+  await page.getByRole("button", {name: "Cerrar editor de cuenta"}).click();
+  await expect(edit).toBeFocused();
+  await edit.click();
+  await expect(name).toHaveValue("Borrador de cuenta");
+  await page.getByRole("checkbox", {name: "Cuenta activa"}).uncheck();
+  await page.getByRole("button", {name: "Guardar cuenta"}).click();
+  await expect(page.getByText("Cuenta desactivada. La encontrarás en Cuentas inactivas.")).toBeVisible();
+  await expect(page.locator(".account-detail-header h1")).toHaveText("Borrador de cuenta");
+  await expect(page).toHaveURL(url);
+  await expect(edit).toBeFocused();
+  await expect(statement).toHaveValue("87");
+});
+
+test("Cuentas PC diferencia el historial de los movimientos del periodo", async ({page}) => {
+  await page.setViewportSize({width: 1056, height: 800});
+  await page.route("**/api/accounts/1/", async route => {
+    const response = await route.fetch();
+    const detail = await response.json();
+    detail.period = {...detail.period, start: "2026-07-01", end: "2026-07-31"};
+    await route.fulfill({response, json: detail});
+  });
+  await openApp(page, "/?tab=accounts&account=1");
+  await expect(page.locator(".account-detail-balances")).toContainText("Saldo inicial");
+  const flows = page.locator(".account-detail-flows");
+  await expect(flows).toContainText("01/07/2026 – 31/07/2026");
+  await flows.getByRole("button", {name: "Movimientos del periodo"}).click();
+  await expect(page).toHaveURL(/tab=transactions/);
+  const params = new URL(page.url()).searchParams;
+  expect(params.get("account")).toBe("1");
+  expect(params.get("date_from")).toBe("2026-07-01");
+  expect(params.get("date_to")).toBe("2026-07-31");
+  await page.goBack();
+  await page.getByRole("button", {name: "Ver historial"}).click();
+  await expect(page).toHaveURL(/tab=transactions/);
+  const history = new URL(page.url()).searchParams;
+  expect(history.get("account")).toBe("1");
+  expect(history.has("date_from") || history.has("date_to")).toBe(false);
 });
 
 addAccountStep("@chromium-only", "los diagnósticos de conciliación abren las colas bancarias y CSV correctas", async (page) => {

@@ -749,6 +749,8 @@ export const es = {
   "accounts.backToAccounts": "Volver a cuentas",
   "accounts.loadingDetail": "Cargando detalle de cuenta…",
   "accounts.inactiveLabel": "Inactiva",
+  "accounts.balanceHistory": "Saldos de la cuenta",
+  "accounts.deactivated": "Cuenta desactivada. La encontrarás en Cuentas inactivas.",
   "accounts.currentBalance": "Saldo actual",
   "accounts.actionsLabel": "Acciones de la cuenta",
   "accounts.moreActions": "Más acciones",

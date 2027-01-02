@@ -3,6 +3,8 @@ import {useReducedMotion} from "motion/react";
 import {Building2, ChevronRight, FileSpreadsheet, FileUp, GalleryVerticalEnd, List, Plus} from "lucide-react";
 import {bankingApi} from "../../shared/api/banking";
 import {areAmountsPrivate, maskedEuro} from "../../format";
+import {useDesktop} from "../../shared/hooks/useDesktop";
+import {transactionIntentHref} from "../../shared/lib/transactionIntent";
 import {navigateRoute} from "../../shared/lib/navigation";
 import {accountsApi as api} from "./api";
 import {AccountDetailView} from "./AccountDetailView";
@@ -78,11 +80,16 @@ export function AccountsView({
   const [error, setError] = useState("");
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
   const reduceMotion = useReducedMotion();
-  const editor = useAccountEditor(refresh, (text) => setStatus(text, "registry"));
+  const desktop = useDesktop();
   const bank = useBankConnectionSync({connections, refresh, setStatus, status: notice.message});
   const preserveConnectionAnchor = useBankConnectionRemovalAnchor(connections);
   const {searchParams, hash} = new URL(routeKey || window.location.href, window.location.origin);
   const selectedAccountId = Number(searchParams.get("account")) || null;
+  const [detailUpdate, setDetailUpdate] = useState<{id: number; message: string}>();
+  const editor = useAccountEditor(refresh, (message) => {
+    if (selectedAccountId && message) setDetailUpdate({id: selectedAccountId, message});
+    else setStatus(message, "registry");
+  });
   const returnToCard = useRef<number | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const bankForm = useBankConnectionConnect(bankingConfigured && showBankConnect && !selectedAccountId, returnToAccounts());
@@ -95,6 +102,7 @@ export function AccountsView({
     if (hash === "#bank-connections" && !hasBankReturn(searchParams)) focusConnections();
   }, [hash, reduceMotion, selectedAccountId]);
   useEffect(() => {
+    setDetailUpdate(undefined);
     const previous = returnToCard.current;
     returnToCard.current = selectedAccountId;
     if (!previous || selectedAccountId) return;
@@ -171,16 +179,26 @@ export function AccountsView({
   const selectedBank = selectedAccountId && connections.find((connection) => connection.accounts.some((item) => item.id === selectedAccountId));
   if (selectedAccountId) return <>{bankReturn}<AccountDetailView accounts={accounts} onSwitch={id => onNavigateAccount(id, "replace")}
     accountId={selectedAccountId}
+    updated={detailUpdate?.id === selectedAccountId ? detailUpdate : undefined}
+    editError={!editor.opened ? editor.error : ""}
     privateAmounts={privateAmounts}
     syncing={selectedBank ? bank.isSyncing(selectedBank) : false}
     syncNotice={selectedBank ? bank.retryNotice(selectedBank.id) : ""}
     onBack={() => onNavigateAccount(null)}
-    onEdit={(account) => {returnToCard.current = null; editor.open(account); onNavigateAccount(null, "replace");}}
-    onOpenTransactions={(day) => onOpenTransactions(`/?tab=transactions&account=${selectedAccountId}${day ? `&date_from=${day}&date_to=${day}` : ""}`)}
+    onEdit={(account) => {
+      editor.open(account);
+      if (!desktop) {
+        returnToCard.current = null;
+        onNavigateAccount(null, "replace");
+      }
+    }}
+    onOpenTransactions={(start, end = start) => onOpenTransactions(transactionIntentHref({
+      account: selectedAccountId, date_from: start, date_to: end,
+    }))}
     onOpenReview={onOpenReview}
     onSync={bank.requestSync}
     onReconnect={reconnectBank}
-  /></>;
+  />{editor.opened && editor.editing?.id === selectedAccountId && <AccountEditor editor={editor} />}</>;
   const card = (account: Account) => <AccountCard
     key={account.id}
     account={account}

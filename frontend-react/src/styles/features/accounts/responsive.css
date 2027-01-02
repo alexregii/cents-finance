@@ -201,6 +201,25 @@
   .account-switcher button[aria-current] { background: var(--accent-surface); color: var(--accent-text); }
   .account-switcher button:focus-visible { outline: 2px solid var(--focus); }
   .account-detail { container: account-detail / inline-size; }
+  .account-detail .accounts-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-lg);
+  }
+  .account-detail .accounts-summary dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-block-start: var(--space-sm);
+  }
+  .account-detail-flows { border-inline-start: 1px solid var(--rule); padding-inline-start: var(--space-lg); }
+  .account-detail-flows .ui-text-button { margin-block-start: var(--space-xs); padding-inline: 0; }
+  @container account-detail (width < 38rem) {
+    .account-detail .accounts-summary { grid-template-columns: minmax(0, 1fr); }
+    .account-detail-flows {
+      border-inline-start: 0;
+      padding-inline-start: 0;
+      border-block-start: 1px solid var(--rule);
+      padding-block-start: var(--space-md);
+    }
+  }
   @container account-detail (width < 41rem) {
     .account-detail-workbench { grid-template-columns: minmax(0, 1fr); }
   }

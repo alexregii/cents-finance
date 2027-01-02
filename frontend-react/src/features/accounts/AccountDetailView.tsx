@@ -8,7 +8,7 @@ import {AnimatePresence, motion, useReducedMotion} from "motion/react";
 import {ArrowLeft, Pencil, RefreshCw} from "lucide-react";
 import {areAmountsPrivate, formatBankTime, formatDate} from "../../format";
 import {errorMessage} from "../../shared/lib/errors";
-import {ErrorBanner, LoadingPanel, Panel, SectionHeader} from "../../shared/components/ui";
+import {ErrorBanner, LoadingPanel, Panel, SectionHeader, StatusBanner} from "../../shared/components/ui";
 import type {AccountDetail, ReconciliationSnapshot} from "./types";
 import {MoneyAmount, MoneyAmountPrivacy} from "../../ui/finance/MoneyAmount";
 import {TransactionRow} from "../../ui/finance/TransactionRow";
@@ -28,7 +28,7 @@ const bankBalanceTypeKeys: Record<string, "accounts.bankBalanceType.CLBD" | "acc
   CLAV: "accounts.bankBalanceType.CLAV",
   ITAV: "accounts.bankBalanceType.ITAV",
 };
-export function AccountDetailView({accounts = [], onSwitch, ...props}: ComponentProps<typeof AccountDetails> & {
+export function AccountDetailView({accounts = [], onSwitch, ...props}: Omit<ComponentProps<typeof AccountDetails>, "desktop"> & {
   accounts?: Account[];
   onSwitch?: (id: number) => void;
 }) {
@@ -45,12 +45,15 @@ export function AccountDetailView({accounts = [], onSwitch, ...props}: Component
             label={t("accounts.balanceOf", {name: item.name})} />
         </button>)}
     </nav>}
-    <AccountDetails key={props.accountId} {...props} />
+    <AccountDetails key={props.accountId} {...props} desktop={desktop} />
   </div>;
 }
 
 function AccountDetails({
   accountId,
+  desktop,
+  updated,
+  editError,
   privateAmounts = false,
   syncing = false,
   syncNotice,
@@ -62,12 +65,15 @@ function AccountDetails({
   onReconnect = async () => undefined,
 }: {
   accountId: number;
+  desktop: boolean;
+  updated?: {message: string};
+  editError?: string;
   privateAmounts?: boolean;
   syncing?: boolean;
   syncNotice?: string;
   onBack: () => void;
   onEdit: (detail: AccountDetail["account"]) => void;
-  onOpenTransactions: (day?: string) => void;
+  onOpenTransactions: (start?: string, end?: string) => void;
   onOpenReview?: (search?: URLSearchParams) => void;
   onSync: (connectionId: number) => Promise<void>;
   onReconnect?: (connectionId: number) => Promise<void>;
@@ -92,7 +98,8 @@ function AccountDetails({
     }),
   ), [accountId, read]);
 
-  useEffect(() => {void load();}, [load]);
+  // Refresh balances after a successful edit without remounting the statement form.
+  useEffect(() => {void load();}, [load, updated]);
   // The account list polls active connections while the detail stays mounted.
   const wasSyncing = useRef(syncing);
   useEffect(() => {
@@ -166,6 +173,15 @@ function AccountDetails({
       <MoneyAmount value={value} animated={!longAmount} privateAmounts={privateAmounts} label={label} />
     </dd></div>;
   };
+  const balances = <>
+    {amount(tr("accounts.currentBalance"), account.balance)}
+    {amount(tr("accounts.openingBalance"), account.opening_balance)}
+  </>;
+  const flows = <>
+    {amount(tr("dashboard.income"), period.income)}
+    {amount(tr("dashboard.expenses"), period.expense)}
+  </>;
+  const dates = `${formatDate(period.start)} – ${formatDate(period.end)}`;
   return <div className="view-stack account-detail" aria-busy={loading}>
     <header className="account-detail-header">
       {back}
@@ -173,22 +189,34 @@ function AccountDetails({
         <i style={{backgroundColor: account.color}} aria-hidden="true" />
         <div><h1>{account.name}</h1><p>{account.kind === "checking" ? tr("accounts.checking") : account.kind === "savings" ? tr("accounts.savings") : account.kind_display}{!account.active && ` · ${tr("accounts.inactiveLabel")}`}{bankLink && bankLink.display_name !== account.name && ` · ${tr("accounts.linkedTo", {name: bankLink.display_name})}`}</p></div>
       </div>
-      <div className="accounts-summary" aria-label={tr("accounts.detailSummaryLabel", {name: account.name})}><dl>
-        {amount(tr("accounts.currentBalance"), account.balance)}
-        {amount(tr("accounts.openingBalance"), account.opening_balance)}
-        {amount(tr("dashboard.income"), period.income)}
-        {amount(tr("dashboard.expenses"), period.expense)}
-      </dl>
-        <p>{formatDate(period.start)} – {formatDate(period.end)}</p>
+      <div className="accounts-summary" aria-label={tr("accounts.detailSummaryLabel", {name: account.name})}>
+        {desktop ? <>
+          <div className="account-detail-balances">
+            <p>{tr("accounts.balanceHistory")}</p>
+            <dl>{balances}</dl>
+          </div>
+          <div className="account-detail-flows">
+            <p>{dates}</p>
+            <dl>{flows}</dl>
+            <TextButton onClick={() => onOpenTransactions(period.start, period.end)}>{tr("stats.periodMovements")}</TextButton>
+          </div>
+        </> : <><dl>{balances}{flows}</dl><p>{dates}</p></>}
       </div>
       <nav className="inline-actions account-detail-actions" aria-label={tr("accounts.actionsLabel")}>
-        <Button variant="primary" className="account-detail-open-ledger" onClick={() => onOpenTransactions()}>{tr("nav.viewTransactions")}</Button>
+        <Button variant="primary" className="account-detail-open-ledger" onClick={() => onOpenTransactions()}>{tr(desktop ? "review.viewHistory" : "nav.viewTransactions")}</Button>
+        {desktop && !connectionCanSync && !reconnectRequired ?
+          <Button variant="secondary" aria-haspopup="dialog" onClick={event => {
+            event.currentTarget.focus({preventScroll: true});
+            onEdit(account);
+          }}><Pencil aria-hidden="true" />{tr("common.edit")}</Button> :
         <OverflowMenu className="account-detail-more-actions" label={tr("accounts.actionsOf", {name: account.name})} triggerText={tr("accounts.moreActions")} align="start">
           {connection && reconnectRequired ? <OverflowMenuItem aria-describedby={reconnectHintId} disabled={bankBusy} onClick={bankAction}>{tr(bankPending ? "accounts.openingBank" : "accounts.reconnect")}</OverflowMenuItem> : connectionCanSync ? <OverflowMenuItem disabled={bankBusy} onClick={bankAction}><RefreshCw aria-hidden="true" />{tr(syncInProgress ? "accounts.syncing" : "accounts.sync")}</OverflowMenuItem> : null}
           <OverflowMenuItem onClick={() => onEdit(account)}><Pencil aria-hidden="true" />{tr("common.edit")}</OverflowMenuItem>
-        </OverflowMenu>
+        </OverflowMenu>}
       </nav>
     </header>
+    {updated && <StatusBanner message={updated.message} />}
+    {editError && <ErrorBanner message={editError} />}
     {loadError}
     <div className="account-detail-workbench">
       <Panel className={`account-detail-bank ${needsAttention || syncError ? "needs-attention" : ""}`}>

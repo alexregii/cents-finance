@@ -751,6 +751,8 @@ export const en: Record<MessageKey, string> = {
   "accounts.backToAccounts": "Back to accounts",
   "accounts.loadingDetail": "Loading account details…",
   "accounts.inactiveLabel": "Inactive",
+  "accounts.balanceHistory": "Account balances",
+  "accounts.deactivated": "Account deactivated. You can find it under Inactive accounts.",
   "accounts.currentBalance": "Current balance",
   "accounts.actionsLabel": "Account actions",
   "accounts.moreActions": "More actions",
