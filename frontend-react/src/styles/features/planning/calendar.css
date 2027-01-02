@@ -417,8 +417,10 @@
     font-size: .875rem;
     padding-inline: .25rem;
   }
-  @container planning (width < 61rem) {
+  @container planning (width < 66rem) {
     .planning-view > .planning-sections { column-gap: .625rem; }
+  }
+  @container planning (width < 61rem) {
     .planning-view > .planning-sections a[href] { font-size: .84375rem; }
     .planning-view > .planning-sections a[href] svg { display: none; }
   }
