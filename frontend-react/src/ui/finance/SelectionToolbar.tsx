@@ -15,7 +15,7 @@ export type SelectionToolbarAction = Readonly<{
 type SelectionToolbarProps = {
   selectionMode: boolean;
   selectionAvailable?: boolean;
-  onToggleSelection: () => void;
+  onToggleSelection?: () => void;
   selectedCount: number;
   actions: readonly SelectionToolbarAction[];
   feedback?: {kind: "status" | "error"; message: string} | null;
@@ -49,7 +49,7 @@ export function SelectionToolbar(props: SelectionToolbarProps) {
     className="ui-selection-toolbar"
     aria-label={selectionMode ? uiText("selectionActions", locale) : uiText("transactionSelection", locale)}
   >
-    <div className="ui-selection-toolbar__primary-row">
+    {(onToggleSelection || feedback || noActionsAvailable) && <div className="ui-selection-toolbar__primary-row">
       <p
         className={joinClasses("ui-selection-toolbar__summary", summaryHidden && "is-hidden")}
         role={hasError ? "alert" : feedback?.kind}
@@ -63,7 +63,7 @@ export function SelectionToolbar(props: SelectionToolbarProps) {
           {noActionsAvailable && uiText("noActions", locale)}
         </>}
       </p>
-      <div className="ui-selection-toolbar__toggle-row">
+      {onToggleSelection && <div className="ui-selection-toolbar__toggle-row">
         <button
           className="ui-selection-toolbar__toggle"
           type="button"
@@ -78,8 +78,8 @@ export function SelectionToolbar(props: SelectionToolbarProps) {
         >
           {selectionMode ? uiText("cancel", locale) : uiText("select", locale)}
         </button>
-      </div>
-    </div>
+      </div>}
+    </div>}
     {showActions && <div className="ui-selection-toolbar__actions">
       {actions.map((action) => (
         <span className="ui-selection-toolbar__action" key={action.id}>

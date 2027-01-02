@@ -1395,3 +1395,63 @@ test("El filtro de escritorio conserva la búsqueda, el borrador y los movimient
   await page.keyboard.press("Escape");
   await expect(totals).toBeFocused();
 });
+
+test("PC protege el borrador de traspaso en las cuatro salidas y distingue datos revertidos", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await openApp(page, "/?tab=transactions");
+  const open = async () => {
+    await ledgerMenu(page).click();
+    await page.getByRole("button", {name: "Registrar traspaso", exact: true}).click();
+  };
+  await open();
+  const dialog = page.getByRole("dialog", {name: "Nuevo traspaso"});
+  const amount = dialog.getByLabel("Importe");
+  const concept = dialog.getByLabel("Concepto");
+  const initial = await concept.inputValue();
+  await amount.fill("93,41");
+  await concept.fill("Prueba");
+  const prompt = page.getByRole("dialog", {name: "¿Descartar este traspaso?"});
+  for (const exit of [
+    () => page.mouse.click(10, 10),
+    () => page.keyboard.press("Escape"),
+    () => dialog.locator(".ui-sheet__close").click(),
+    () => dialog.getByRole("button", {name: "Cancelar"}).click(),
+  ]) {
+    await exit();
+    await expect(prompt.getByRole("button", {name: "Seguir editando"})).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(amount).toHaveValue("93.41");
+    await expect(concept).toHaveValue("Prueba");
+  }
+  await amount.fill("");
+  await concept.fill(initial);
+  await page.keyboard.press("Escape");
+  await expect(ledgerMenu(page)).toBeFocused();
+  await open();
+  await dialog.getByLabel("Notas").fill("Borrador");
+  await page.keyboard.press("Escape");
+  await prompt.getByRole("button", {name: "Descartar traspaso"}).click();
+  await expect(ledgerMenu(page)).toBeFocused();
+  await open();
+  await expect(dialog.getByLabel("Notas")).toHaveValue("");
+});
+
+test("PC distingue cerrar Acciones de cancelar la selección", async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 800});
+  await openApp(page, "/?tab=transactions");
+  await selectRows(page);
+  const rows = ledgerRows(page).getByRole("checkbox");
+  const actions = page.getByRole("button", {name: "Acciones", exact: true});
+  for (const count of [1, 2]) {
+    await rows.nth(count - 1).check();
+    await actions.press("Enter");
+    const dialog = page.getByRole("dialog", {name: count === 1 ? "Acciones para 1 movimiento" : "Acciones para 2 movimientos"});
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", {name: /Cancelar/})).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(actions).toBeFocused();
+    await expect(rows.first()).toBeChecked();
+  }
+  await page.getByRole("button", {name: "Cancelar selección"}).click();
+  await expect(ledgerMenu(page)).toBeFocused();
+});

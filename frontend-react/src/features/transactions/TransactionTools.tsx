@@ -46,6 +46,7 @@ export function TransactionTools({filterState, payload, bootstrap, isActive, onO
 }) {
   const {t} = useI18n();
   const desktop = useDesktop();
+  const count = selection.selectedIds.length;
   const host = useContext(SectionToolsHost);
   const {query, filters, changeFilter, applyFilters, clearFilters} = filterState;
   const [sheet, setSheet] = useState<Sheet | null>(null);
@@ -119,7 +120,7 @@ export function TransactionTools({filterState, payload, bootstrap, isActive, onO
   };
   return <>
     <SectionTools active={isActive}>
-      {selection.active ? <SelectionHeader count={selection.selectedIds.length} pending={selection.pending}
+      {selection.active ? <SelectionHeader count={count} pending={selection.pending}
         onCancel={selection.toggle} onActions={() => open("actions")} /> :
         <div className="transactions-tools" data-finding={visibleSearch || undefined}>
           {searchCount && <span className="transactions-tools__count" aria-hidden="true">{searchCount}</span>}
@@ -185,7 +186,8 @@ export function TransactionTools({filterState, payload, bootstrap, isActive, onO
         <span>{t((payload?.count ?? 0) === 1 ? "accounts.movementOne" : "accounts.movementMany", {count: payload?.count ?? 0})}</span>
         {totals}
       </ActionSheet>}
-      {sheet === "actions" && selection.active && <ActionSheet title={t("common.actions")} onClose={close}>
+      {sheet === "actions" && selection.active && <ActionSheet
+        title={desktop ? t(count === 1 ? "tx.actionsOne" : "tx.actionsMany", {count}) : t("common.actions")} onClose={close}>
         {selectionSlot}
       </ActionSheet>}
       <SavedTransactionViewsPanel filters={{...filters, query, statisticsAttribution: query.trim() ? "" : filters.statisticsAttribution}}

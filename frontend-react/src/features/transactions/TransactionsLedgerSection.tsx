@@ -1,3 +1,4 @@
+import {useDesktop} from "../../shared/hooks/useDesktop";
 import {Activity, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {ListPlus} from "lucide-react";
 import {prepareRuleForMovement} from "../../shared/lib/categoryRuleDraftHandoff";
@@ -212,10 +213,11 @@ export function TransactionsLedgerSection({
     [tr("tx.attributedIncome"), attribution.income],
     [tr("stats.col.result"), attribution.analytical_result],
   ] : [];
+  const desktop = useDesktop();
   const selectionSlot = <SelectionToolbar
     selectionMode={selectionMode}
     selectionAvailable={Boolean(payload?.count)}
-    onToggleSelection={selection.toggle}
+    onToggleSelection={desktop ? undefined : selection.toggle}
     selectedCount={selection.selectedIds.length}
     actions={selection.actions}
     feedback={feedback}

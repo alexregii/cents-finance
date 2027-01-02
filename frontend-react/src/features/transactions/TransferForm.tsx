@@ -11,10 +11,11 @@ import {Button, TextButton} from "../../ui/controls/Button";
 import {DecimalInput, FormField, Input, Select, Textarea} from "../../ui/controls/FormField";
 
 export function TransferForm({
-  accounts,
+  ref, accounts,
   onSubmit,
   onCancel,
 }: {
+  ref?: React.Ref<HTMLFormElement>;
   accounts: Account[];
   onSubmit: (input: TransferInput) => Promise<void>;
   onCancel: () => void;
@@ -43,7 +44,7 @@ export function TransferForm({
   ));
 
   return (
-    <form
+    <form ref={ref}
       className="entry-form transaction-transfer-form"
       aria-label={t("tx.transferFormLabel")}
       autoComplete="off"
