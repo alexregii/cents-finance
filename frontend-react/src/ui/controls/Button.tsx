@@ -15,6 +15,7 @@ function buttonClasses(variant: ButtonVariant, fullWidth: boolean, className?: s
   return joinClasses(
     "ui-button",
     variant !== "default" && `ui-button--${variant}`,
+    (variant === "primary" || variant === "secondary") && "ui-pill",
     fullWidth && "ui-button--full",
     className,
   );

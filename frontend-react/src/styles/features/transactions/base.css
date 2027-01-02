@@ -77,8 +77,7 @@
 }
 
 .transactions-page .ui-ledger-filter-strip__chip {
-  border-radius: 1.5rem;
-  padding-inline: 0.875rem;
+  --pill-base: 0.875rem;
   color: var(--accent-text);
   background: var(--ui-card-surface);
 }
@@ -151,7 +150,9 @@
 
 .transactions-page .ui-selection-toolbar__bulk-control > .ui-button {
   flex: 1 1 auto;
-  border-radius: 2rem;
+  --pill-base: .65rem;
+  border-radius: var(--pill-radius);
+  padding-inline: var(--pill-text);
 }
 
 .transactions-page .ui-selection-toolbar__bulk-control > .ui-button:not([aria-disabled=true]) {

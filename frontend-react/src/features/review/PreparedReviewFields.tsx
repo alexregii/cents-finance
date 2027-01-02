@@ -92,7 +92,7 @@ export function ReviewCategory({prepared, categoriesByKind, onCategoryChange, di
       onCancel={(restoreFocus) => toggleEditor(false, Boolean(restoreFocus))} />
   </div>;
   const choice = t(suggested ? "review.suggestion.change" : "review.chooseCategory");
-  return <Button id={buttonId} className="review-category-choice" disabled={disabled}
+  return <Button id={buttonId} className="review-category-choice ui-pill" disabled={disabled}
     aria-label={label ? t("review.categoryValueAria", {label}) : choice} aria-haspopup="listbox"
     onClick={() => toggleEditor(true)}>
     <span>{label || choice}</span><Pencil aria-hidden="true" />

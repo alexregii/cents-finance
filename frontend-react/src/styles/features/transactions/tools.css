@@ -169,20 +169,21 @@
   }
 
   .app-frame:has(.motion-page:not([inert]) .ui-ledger-state--error[data-compact]) .app-header .app-connection-state {
-    padding: 6px 8px;
+    --pill-height: calc(max(1lh, var(--pill-icon-size)) + 12px);
+    --pill-icon-size: 24px;
+    --pill-base: 8px;
+    padding-block: 6px;
     max-width: 37vw;
     white-space: normal;
     line-height: 1.15;
   }
-
-  .app-frame:has(.motion-page:not([inert]) .ui-ledger-state--error[data-compact]) .app-header .app-connection-state svg {
-    width: 24px;
-    height: 24px;
-    flex: none;
-  }
 }
 
 @media (height < 480px) and (width < 32rem) {
+  .app-frame:has(.motion-page:not([inert]) .ui-ledger-state--error[data-compact]) .app-connection-state {
+    --pill-text: var(--pill-icon);
+  }
+
   .app-frame:has(.motion-page:not([inert]) .ui-ledger-state--error[data-compact]) .app-connection-state .app-offline-indicator-label {
     display: none;
   }

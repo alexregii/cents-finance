@@ -51,6 +51,9 @@ for (const [locale, text] of Object.entries({fr, de})) {
     await page.getByRole("button", {name: text["tx.filters"], exact: true}).click();
     const filters = page.getByRole("dialog", {name: text["tx.filters"]});
     const dates = filters.getByRole("combobox", {name: text["tx.dates"], exact: true});
+    await expect(filters.getByRole("button", {name: text["common.close"]})).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(dates).toBeFocused();
     await dates.selectOption("month");
     await expect(filters.locator('input[type="month"]')).toHaveValue("2026-12");
     await dates.selectOption("range");

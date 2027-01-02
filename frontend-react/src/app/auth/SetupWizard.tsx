@@ -174,7 +174,7 @@ export function SetupWizard({busy, error, codeRequired, onSetup}: {
             {step > 0 && <Button variant="secondary" disabled={busy} onClick={() => move(step - 1)}><ArrowLeft aria-hidden="true" />{t("setup.back")}</Button>}
             <Button type="submit" variant="primary" loading={busy} loadingLabel={t("auth.submittingSetup")}>
               {last ? <><LockKeyhole aria-hidden="true" />{t("auth.submitSetup")}</> :
-                <>{t(step === 1 && !account && !opening ? "setup.skip" : "setup.next")}<ArrowRight aria-hidden="true" /></>}
+                <><span>{t(step === 1 && !account && !opening ? "setup.skip" : "setup.next")}</span><ArrowRight aria-hidden="true" /></>}
             </Button>
           </div>}
         </form>

@@ -235,7 +235,7 @@ function PreparedReviewCard({prepared, queue, transfer, onRuleEditor, onAccept, 
             }}>{identity}</button>}
         {!creatingCategory && <div className="review-category" data-review-inline-field="category">
           {categoryDraft && editable ?
-            <Button className="review-category-choice" disabled={editingDisabled} onClick={() => setPanel("details")}>
+            <Button className="review-category-choice ui-pill" disabled={editingDisabled} onClick={() => setPanel("details")}>
               {t("review.newCategory")} · {categoryDraft}
             </Button> :
           <ReviewCategory prepared={prepared} disabled={editingDisabled} editable={editable}

@@ -54,7 +54,7 @@ export function AppHeader({toolsRef, activeLabel, navigation, sectionAction, off
           <CircleAlert aria-hidden="true" />
           <span className="app-offline-indicator-label">{t("common.errorInApp")}</span>
           <span className="sr-only">{appError}</span>
-        </span> : offlineMessage ? <span className="app-offline-indicator app-connection-state" role="status" aria-label={offlineMessage} title={offlineMessage}>
+        </span> : offlineMessage ? <span className="app-offline-indicator app-connection-state ui-pill" role="status" aria-label={offlineMessage} title={offlineMessage}>
           <WifiOff aria-hidden="true" />
           <span className="app-offline-indicator-label">{t("common.offline")}</span>
         </span> : null}

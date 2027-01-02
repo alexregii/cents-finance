@@ -186,6 +186,8 @@ describe("statistical transaction drill-down", () => {
     await screen.findByText("Sobre-reembolso");
     fireEvent.change(screen.getByRole("searchbox"), {target: {value: "Tienda"}});
     fireEvent.click(screen.getByRole("button", {name: "Filtros, 1 aplicado"}));
+    const filters = within(screen.getByRole("dialog", {name: "Filtros"}));
+    expect(filters.getByRole("button", {name: "Cerrar"})).toHaveFocus();
     expect(screen.getByRole("combobox", {name: "Origen"})).toBeVisible();
     expect(screen.getByRole("textbox", {name: "Concepto exacto"})).toBeVisible();
     expect(screen.getByRole("combobox", {name: "Reembolsos"})).toHaveAccessibleDescription(/fecha de compra/);

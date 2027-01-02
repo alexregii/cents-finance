@@ -160,12 +160,13 @@
 }
 
 .auth-form .ui-button {
-  min-height: var(--control-height-lg);
+  --pill-height: var(--control-height-lg);
 }
 
 .auth-demo .ui-button,
 .auth-form .ui-button {
-  padding: 0.4rem min(1rem, 4vw);
+  --pill-base: min(1rem, 4vw);
+  padding-block: 0.4rem;
   white-space: normal;
   line-height: 1.25;
   overflow-wrap: anywhere;
@@ -286,7 +287,7 @@
 .setup-hint svg, .setup-checks svg { align-self: flex-start; margin-top: .15rem; }
 .setup-checks [data-ok=true] { color: var(--accent-strong); font-weight: 600; }
 .setup-actions { display: flex; gap: .7rem; margin-top: .75rem; }
-.setup-actions .ui-button { min-height: 3.2rem; }
+.setup-actions .ui-button { --pill-height: 3.2rem; }
 .setup-actions .ui-button:last-child { flex: 1; }
 @media (min-width: 52rem) {
   .setup-layout {
@@ -316,7 +317,7 @@
 }
 @media (max-width: 24rem) {
   .setup-progress li { gap: .25rem; font-size: .76rem; }
-  .setup-actions .ui-button { padding-inline: .7rem; }
+  .setup-actions .ui-button { --pill-base: .7rem; }
 }
 .setup-screen { overflow-x: clip; }
 .setup-location, .setup-zone-search button:not(.ui-button) {

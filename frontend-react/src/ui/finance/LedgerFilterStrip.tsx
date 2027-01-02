@@ -195,22 +195,22 @@ export function LedgerFilterStrip<Key extends string = LedgerFilterKey>(props: L
           key={key}
           type="button"
           disabled={locked}
-          className="ui-ledger-filter-strip__chip"
+          className="ui-ledger-filter-strip__chip ui-pill"
           aria-label={uiText("removeFilter", locale, {label, value})}
           title={`${label}: ${value}`}
           onClick={() => onRemoveFilter(key)}
         >
-          {label}: <strong>{value}</strong><X aria-hidden="true" />
+          <span>{label}: <strong>{value}</strong></span><X aria-hidden="true" />
         </button>
       ))}
       {range && <button
         type="button"
         disabled={locked}
-        className="ui-ledger-filter-strip__chip ui-ledger-filter-strip__chip--period"
+        className="ui-ledger-filter-strip__chip ui-ledger-filter-strip__chip--period ui-pill"
         aria-label={range.accessibleLabel}
         onClick={clearRange}
       >
-        {range.label}<X aria-hidden="true" />
+        <span>{range.label}</span><X aria-hidden="true" />
       </button>}
       <button type="button" disabled={locked} className="ui-ledger-filter-strip__clear" onClick={() => {
         setChoosingRange(false);

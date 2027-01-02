@@ -199,8 +199,10 @@
 }
 
 .dashboard-review-cta {
-  padding: 5px 11px;
-  border-radius: 999px;
+  --badge-inset: 5px;
+  --pill-radius: calc(.5lh + var(--badge-inset));
+  padding: var(--badge-inset) calc(11px + var(--ui-pill-text-factor) * var(--pill-radius));
+  border-radius: var(--pill-radius);
   background: var(--accent-strong);
   color: var(--accent-ink);
   font-size: .8rem;

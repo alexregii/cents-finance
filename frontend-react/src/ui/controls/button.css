@@ -19,7 +19,8 @@
 .ui-icon-button {
   gap: 0.46rem;
   padding: 0 0.86rem;
-  border: 1px solid var(--ui-separator);
+  --button-border-width: 1px;
+  border: var(--button-border-width) solid var(--ui-separator);
   border-radius: var(--ui-radius-control);
   background: var(--ui-surface);
   color: var(--ink);
@@ -54,10 +55,34 @@
   transform: translateY(1px);
 }
 
-.ui-button--primary,
-.ui-button--secondary {
-  border-radius: 2rem;
-  padding-inline: 1rem;
+/* Measure from the outside of the border. A wider button gives the spare
+   space to the label, keeping the icon on the centre of its round end. */
+.ui-pill {
+  --pill-radius: calc(var(--pill-height, var(--control-height)) / 2);
+  --pill-text: calc(var(--pill-base, 1rem) + var(--ui-pill-text-factor) * var(--pill-radius));
+  --pill-icon: max(0px, var(--pill-radius) - var(--pill-icon-size, 1rem) / 2 - var(--button-border-width, 0px));
+  min-height: var(--pill-height, var(--control-height));
+  padding-inline: var(--pill-text);
+  border-radius: var(--pill-radius);
+}
+
+.ui-pill:where(:has(> svg)) {
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  justify-items: center;
+  padding-inline: var(--pill-icon) var(--pill-text);
+}
+
+/* Trailing icons follow an explicit label. Bare text nodes do not count
+   for :first-child, so an unwrapped label would look like a leading icon. */
+.ui-pill:where(:has(> span + svg:last-child)) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-inline: var(--pill-text) var(--pill-icon);
+}
+
+.ui-pill > svg {
+  width: var(--pill-icon-size, 1rem);
+  height: var(--pill-icon-size, 1rem);
 }
 
 .ui-button--primary,
