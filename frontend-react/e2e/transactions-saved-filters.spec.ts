@@ -144,6 +144,11 @@ test("Vistas en PC devuelve el foco a la lista y permite cerrarla desde la barra
   const name = page.getByRole("textbox", {name: "Nombre de la vista"});
   await name.fill("Pendientes");
   await name.press("Enter");
+  await expect(views).toBeFocused();
+  await views.click();
+  await page.getByRole("button", {name: "Gestionar vistas"}).press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(views).toBeFocused();
   await views.click();
   await page.getByRole("button", {name: "Gestionar vistas"}).press("Enter");
   await page.getByRole("dialog").getByRole("button", {name: "Volver", exact: true}).press("Enter");

@@ -15,8 +15,7 @@ function initialFocus(dialog: HTMLDialogElement) {
 }
 
 // A callback ref pairs the native top layer with React's mount, including Activity.
-function present(dialog: HTMLDialogElement | null) {
-  if (!dialog) return;
+function present(dialog: HTMLDialogElement, opener: Element | null) {
   const trigger = document.activeElement;
   const resuming = dialog.hasAttribute("data-presented");
   dialog.setAttribute("data-presented", "");
@@ -29,9 +28,9 @@ function present(dialog: HTMLDialogElement | null) {
   return () => {
     if (typeof dialog.close === "function") dialog.close();
     else dialog.removeAttribute("open");
-    if (trigger instanceof HTMLElement && trigger.isConnected && !trigger.closest("[inert]") &&
+    if (opener instanceof HTMLElement && opener.isConnected && !opener.closest("[inert]") &&
         (!document.activeElement || document.activeElement === document.body || dialog.contains(document.activeElement))) {
-      trigger.focus({preventScroll: true});
+      opener.focus({preventScroll: true});
     }
   };
 }
@@ -74,8 +73,9 @@ export function ActionSheet({title, onClose, children, icon, className, closeLab
     if (!node) return;
     // An editor can temporarily replace an inline list with a modal. Its
     // controls disappear on return, but the original opener is still there.
-    if (!node.hasAttribute("data-presented")) opener.current = document.activeElement;
-    const cleanup = inline ? presentInline(node, opener.current) : present(node);
+    if (inline && !node.hasAttribute("data-presented")) opener.current = document.activeElement;
+    const trigger = opener.current ?? document.activeElement;
+    const cleanup = inline ? presentInline(node, trigger) : present(node, trigger);
     const saved = previous.current;
     previous.current = null;
     if (saved && saved.inline !== inline) {
