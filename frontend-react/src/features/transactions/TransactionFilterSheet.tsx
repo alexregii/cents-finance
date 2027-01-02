@@ -42,13 +42,13 @@ export function TransactionFilterSheet({initial, bootstrap, payload, onApply, on
   };
   const invalidRange = Boolean(draft.dateFrom && draft.dateTo && draft.dateFrom > draft.dateTo);
   const explainRefund = !initial.statisticsAttribution && !invalidRange && refundOptions.some(({disabled}) => disabled);
-  return <ActionSheet inline={inline} title={t("tx.filters")} onClose={onClose}>
+  return <ActionSheet inline={inline} title={t("tx.filters")} onClose={onClose} focusCloseOnOpen>
     <form className="transactions-filter-form" onSubmit={(event) => {
       event.preventDefault();
       if (!invalidRange) onApply({...draft, page: 1});
     }}>
       <label>{t("tx.dates")}
-        <select value={period} data-initial-focus onChange={(event) => {
+        <select value={period} onChange={(event) => {
           const value = event.currentTarget.value;
           setPeriod(value);
           patch({dateFrom: "", dateTo: "", month: value === "month" ? ledgerMonth() : ""});
