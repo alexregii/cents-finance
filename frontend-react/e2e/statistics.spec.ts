@@ -44,7 +44,7 @@ const categoryTable = (page: Page) => page.getByRole("table", {name: "Distribuci
 const monthSelector = (page: Page) => page.getByLabel("Mes para profundizar");
 const monthlyTableTrigger = (page: Page) => page.locator(".stats-month-table-trigger");
 const filterSheet = (page: Page) => page.getByRole("dialog", {name: "Cambiar periodo y base"});
-const analysisSheet = (page: Page) => page.getByRole("dialog", {name: "Análisis avanzado"});
+const analysisSheet = (page: Page) => page.getByRole("dialog", {name: /^Análisis (avanzado|de gastos)$/});
 
 const waitForStableStatisticsLayout = async (page: Page) => {
   await expect(page.locator(".chart-engine-loading")).toHaveCount(0);
@@ -939,7 +939,7 @@ addStatisticsStep("shared", "las categorías conservan colores únicos y el dril
   expect(new Set(colors).size).toBe(colors.length);
   const breakdown = page.getByRole("button", {name: /Desglose de gastos/}).first();
   await breakdown.click();
-  const sheet = page.getByRole("dialog", {name: "Gastos del periodo"});
+  const sheet = page.getByRole("dialog", {name: /^(Gastos del periodo|Desglose de gastos)$/});
   await expect(categoryTable(page)).toBeVisible();
   await expect(sheet.getByRole("button", {name: "Familias"})).toBeFocused();
   await sheet.getByRole("button", {name: "Subcategorías"}).click();
@@ -1665,4 +1665,127 @@ test("Al volver a Estadísticas el informe abierto respeta el foco de navegació
   await expect(page.locator(".stats-view")).toBeVisible();
   await expect(page.locator(".stats-advanced-analysis :focus")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(reading);
+});
+
+test("Desglose y Análisis comparten espacio y recuperan selección, foco y lectura en PC", async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 720});
+  await openPresetStatistics(page);
+  const group = page.locator(".stats-period-reports");
+  const triggers = group.locator(".stats-report-action");
+  const sheet = group.locator("dialog[open]");
+  const bar = sheet.locator(".stats-report-switch");
+  const breakdown = bar.getByRole("button", {name: "Desglose de gastos"});
+  const analysis = bar.getByRole("button", {name: "Análisis de gastos"});
+  await triggers.first().press("Enter");
+  await expect(sheet).toHaveCount(1);
+  await expect(sheet).toHaveAccessibleName("Desglose de gastos");
+  await expect(sheet).toContainText(statisticsScreenshotFixture.scope.label);
+  await expect(sheet).toContainText("Categorías analíticas");
+  const subs = sheet.getByRole("button", {name: "Subcategorías", exact: true});
+  await subs.press("Enter");
+  const last = sheet.locator(".stats-subcategory-groups a").last();
+  await last.focus();
+  await expect(last).toBeInViewport();
+  const top = (await last.boundingBox())!.y;
+  await expect(analysis).toBeInViewport();
+  await analysis.click();
+  await expect(sheet).toHaveCount(1);
+  await expect(last).toBeHidden();
+  await expect(sheet).toHaveAccessibleName("Análisis de gastos");
+  await expect(analysis).toHaveAttribute("aria-pressed", "true");
+  await expect(analysis).toHaveCSS("text-decoration-line", "none");
+  await sheet.getByRole("button", {name: "Ver una familia"}).press("Enter");
+  const family = sheet.getByRole("combobox", {name: "Familia para explorar"});
+  await family.selectOption({index: 1});
+  await family.focus();
+  await page.mouse.move(900, 480);
+  await page.mouse.wheel(0, 325);
+  await expect.poll(async () => (await sheet.boundingBox())!.y).toBeLessThan(0);
+  await waitForStableStatisticsLayout(page);
+  const familyTop = (await family.boundingBox())!.y;
+  const monthTop = (await sheet.locator(".stats-matrix-mobile-explorer li").last().boundingBox())!.y;
+  const header = (await sheet.locator(".ui-sheet__heading").boundingBox())!;
+  expect((await sheet.locator(".stats-matrix-selection").boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height);
+  await breakdown.press("Enter");
+  await expect(subs).toHaveAttribute("aria-pressed", "true");
+  await expect(last).toBeFocused();
+  await expect.poll(async () => Math.abs((await last.boundingBox())!.y - top)).toBeLessThan(2);
+  await analysis.press("Enter");
+  await expect(family.locator("option:checked")).toHaveText(statisticsScreenshotFixture.analysis!.category_matrix.rows[1].family_name);
+  await expect(family).toBeFocused();
+  expect(Math.abs((await family.boundingBox())!.y - familyTop)).toBeLessThan(2);
+  expect(Math.abs((await sheet.locator(".stats-matrix-mobile-explorer li").last().boundingBox())!.y - monthTop)).toBeLessThan(2);
+  await expect(triggers.last()).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(triggers.last()).toBeFocused();
+  await expect(triggers.last()).toBeInViewport();
+});
+
+test("Cambiar de informe y de ancho conserva una sola consulta de gastos", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await openPresetStatistics(page);
+  const reports = page.locator(".stats-period-reports");
+  const controls = reports.locator(".stats-report-action");
+  await controls.last().press("Enter");
+  await reports.getByRole("button", {name: "Patrones", exact: true}).press("Enter");
+  await controls.first().press("Enter");
+  await expect(reports.locator("dialog[open]")).toHaveCount(1);
+  await expect(reports.getByRole("link", {name: /Ver movimientos.*Vivienda E2E/})).toBeVisible();
+  await reports.locator(".stats-report-switch button").last().press("Enter");
+  const patterns = reports.getByRole("button", {name: "Patrones", exact: true});
+  await expect(patterns).toHaveAttribute("aria-pressed", "true");
+  await page.setViewportSize({width: 390, height: 844});
+  await expect(reports.locator("dialog:modal")).toHaveCount(1);
+  await expect(reports.locator(".stats-report-switch")).toHaveCount(0);
+  await expect(patterns).toHaveAttribute("aria-pressed", "true");
+  await page.setViewportSize({width: 1056, height: 768});
+  await expect(reports.locator("dialog[open][data-inline]")).toHaveCount(1);
+  await expect(patterns).toHaveAttribute("aria-pressed", "true");
+  await reports.locator(".ui-sheet__close").click();
+  await expect(controls.last()).toBeFocused();
+
+  await controls.first().press("Enter");
+  await reports.locator(".stats-report-switch button").last().click();
+  await page.setViewportSize({width: 390, height: 844});
+  await expect(reports.locator("dialog:modal")).toHaveCount(1);
+  await expect(reports.locator(".category-summary-table")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(controls.last()).toBeFocused();
+});
+
+test("Análisis recuerda la lectura sin selección y el foco de un mes", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 780});
+  await openPresetStatistics(page);
+  await page.locator(".stats-period-reports .stats-report-action").last().press("Enter");
+  const sheet = page.locator(".stats-period-reports dialog[open]");
+  const buttons = sheet.locator(".stats-report-switch button");
+  const top = async () => (await sheet.boundingBox())!.y;
+  await expect(buttons.last()).toBeInViewport();
+  await page.mouse.move(900, 480);
+  await page.mouse.wheel(0, 235);
+  await expect.poll(top).toBeLessThan(-100);
+  await waitForStableStatisticsLayout(page);
+  const position = await top();
+  await buttons.first().click();
+  await buttons.last().click();
+  expect(Math.abs(await top() - position)).toBeLessThan(2);
+  const month = sheet.locator(".stats-matrix-scroll a:visible").last();
+  await month.focus();
+  const y = (await month.boundingBox())!.y;
+  await buttons.first().click();
+  await buttons.last().click();
+  await expect(month).toBeFocused();
+  expect(Math.abs((await month.boundingBox())!.y - y)).toBeLessThan(2);
+});
+
+test("Desglose sin Análisis presenta un título sin conmutador", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 720});
+  await page.route(/\/api\/statistics\/\?period=12&basis=analytics$/, route =>
+    route.fulfill({json: {...statisticsScreenshotFixture, analysis: null}}));
+  await openApp(page, "/?tab=statistics");
+  await page.locator(".stats-period-reports .stats-report-action").press("Enter");
+  const report = page.getByRole("dialog", {name: "Desglose de gastos"});
+  await expect(report.locator(".stats-report-bar strong")).toHaveText("Desglose de gastos");
+  await expect(report.locator(".stats-report-switch")).toHaveCount(0);
 });

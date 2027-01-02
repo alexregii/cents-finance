@@ -99,6 +99,9 @@
     min-width: 0;
   }
 
+  .stats-report-sheet[data-inline] .stats-analysis-panel[data-single-family] { overflow: visible; }
+  .stats-report-sheet[data-inline] .stats-matrix-selection { top: calc(var(--app-header-height) + 6rem); }
+
   .stats-matrix-mobile-explorer label,
   .stats-matrix-mobile-explorer li { font-size: .9rem; }
   .stats-matrix-family-total { grid-template-columns: minmax(0, 1fr); padding-block: var(--space-md); }

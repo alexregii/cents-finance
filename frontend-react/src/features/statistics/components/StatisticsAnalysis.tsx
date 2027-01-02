@@ -1,5 +1,4 @@
-import {useDesktop} from "../../../shared/hooks/useDesktop";
-import {ArrowDownRight, ArrowUpRight, ChartNoAxesCombined, List, Repeat2, Store, Table2} from "lucide-react";
+import {ArrowDownRight, ArrowUpRight, List, Repeat2, Store, Table2} from "lucide-react";
 import {memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties} from "react";
 import {formatMonth} from "../../../format";
 import {useAmountsPrivate, useChartFormat} from "../charts/chartPresentation";
@@ -9,7 +8,6 @@ import type {StatisticsAnalysis, StatisticsComparison} from "../types";
 import {Select} from "../../../ui/controls/FormField";
 import {ButtonLink, TextButton} from "../../../ui/controls/Button";
 import {SegmentedControl, SegmentedItem} from "../../../ui/controls/SegmentedControl";
-import {ActionSheet} from "../../../ui/layout/ActionSheet";
 import {StatisticsList} from "./StatisticsList";
 import {MoneyAmount} from "../../../ui/finance/MoneyAmount";
 import {useI18n} from "../../../shared/i18n/catalog";
@@ -268,34 +266,21 @@ const StatisticsCategoryMatrixTable = memo(function StatisticsCategoryMatrixTabl
   );
 });
 
-export const StatisticsAdvancedAnalysis = memo(function StatisticsAdvancedAnalysis({analysis, comparison, categoryColors, showScope}: {
-  analysis: StatisticsAnalysis; comparison: StatisticsComparison; categoryColors: StatisticsCategoryColorMap; showScope?: boolean;
+export function StatisticsAdvancedAnalysis({analysis, comparison, categoryColors}: {
+  analysis: StatisticsAnalysis; comparison: StatisticsComparison; categoryColors: StatisticsCategoryColorMap;
 }) {
   const {t} = useI18n();
-  const desktop = useDesktop();
-  const [section, setSection] = useState<AnalysisSectionKey | null>(null);
-  return (
-    <>
-      <TextButton className="stats-report-action" aria-haspopup="dialog" aria-expanded={desktop ? Boolean(section) : undefined} onClick={(event) => {
-        event.currentTarget.focus({preventScroll: true});
-        setSection(section ? null : "evolution");
-      }}>
-        <ChartNoAxesCombined aria-hidden="true" />
-        <span>{t(showScope ? "stats.expenseAnalysis" : "stats.analysis.title")}</span>
-        <small>{t("stats.analysis.subtitle")}</small>
-      </TextButton>
-      {section && <ActionSheet inline={desktop} title={t("stats.analysis.title")} className="stats-report-sheet stats-advanced-analysis" onClose={() => setSection(null)}>
-        <SegmentedControl className="stats-report-options" aria-label={t("stats.analysis.type")}>
-          {analysisSectionKeys.map((key) =>
-            <SegmentedItem key={key} selected={section === key} onClick={() => setSection(key)}>{t(`stats.analysis.${key}`)}</SegmentedItem>
-          )}
-        </SegmentedControl>
-        <div className="stats-advanced-analysis-content">
-          {section === "changes" && <StatisticsCategoryVariationPanel comparison={comparison} categoryColors={categoryColors} />}
-          {section === "patterns" && <StatisticsObservedPatternsPanel analysis={analysis} />}
-          {section === "evolution" && <StatisticsCategoryMatrixPanel analysis={analysis} categoryColors={categoryColors} />}
-        </div>
-      </ActionSheet>}
-    </>
-  );
-});
+  const [section, setSection] = useState<AnalysisSectionKey>("evolution");
+  return <>
+    <SegmentedControl className="stats-report-options" aria-label={t("stats.analysis.type")}>
+      {analysisSectionKeys.map((key) =>
+        <SegmentedItem key={key} selected={section === key} onClick={() => setSection(key)}>{t(`stats.analysis.${key}`)}</SegmentedItem>
+      )}
+    </SegmentedControl>
+    <div className="stats-advanced-analysis-content">
+      {section === "changes" && <StatisticsCategoryVariationPanel comparison={comparison} categoryColors={categoryColors} />}
+      {section === "patterns" && <StatisticsObservedPatternsPanel analysis={analysis} />}
+      {section === "evolution" && <StatisticsCategoryMatrixPanel analysis={analysis} categoryColors={categoryColors} />}
+    </div>
+  </>;
+}

@@ -56,12 +56,13 @@ function presentInline(dialog: HTMLDialogElement, trigger: Element | null) {
   };
 }
 
-export function ActionSheet({title, onClose, children, icon, className, closeLabel, inline = false}: {
+export function ActionSheet({title, onClose, children, icon, heading, className, closeLabel, inline = false}: {
   inline?: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
   icon?: ReactNode;
+  heading?: ReactNode;
   className?: string;
   closeLabel?: string;
 }) {
@@ -112,7 +113,8 @@ export function ActionSheet({title, onClose, children, icon, className, closeLab
       if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) onClose();
     }}>
     <div className="ui-sheet__heading">
-      <h2 id={titleId}>{icon}{title}</h2>
+      <h2 className={heading ? "sr-only" : undefined} id={titleId}>{icon}{title}</h2>
+      {heading}
       <IconButton className="ui-sheet__close" aria-label={closeLabel ?? uiText("close", locale)} onClick={onClose}><X aria-hidden="true" /></IconButton>
     </div>
     <div className="ui-sheet__body">{children}</div>

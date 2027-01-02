@@ -8,8 +8,8 @@ import type {StatisticsPayload} from "../types";
 import {CategoryDonut} from "../charts/CategoryDonut";
 import {ChartLegendInline, FinanceLineChart} from "../charts/FinanceLineChart";
 import {monthlyChartPoint, useAmountsPrivate} from "../charts/chartPresentation";
-import {StatisticsAdvancedAnalysis} from "./StatisticsAnalysis";
-import {CategoryQuickLinks, CategoryTableAction, expenseSegments, MonthlySeriesControls} from "./StatisticsTables";
+import {PeriodReports} from "./PeriodReports";
+import {CategoryQuickLinks, expenseSegments, MonthlySeriesControls} from "./StatisticsTables";
 import {StatisticsSummaryPanel} from "./StatisticsSummary";
 import {categoryChartColor, type StatisticsCategoryColorMap} from "../statisticsFormatting";
 
@@ -98,11 +98,7 @@ export const StatisticsOverview = memo(function StatisticsOverview({data, catego
       </div>
       {(wide || reports) && <div className="stats-overview-secondary">
         {wide && summary}
-        {reports && <div className="stats-period-reports" role="group" aria-label={t(wide ? "stats.expenseReports" : "stats.periodReports")}>
-          {wide && <h3>{t("stats.expenseReports")}</h3>}
-          {data.categories.length ? <CategoryTableAction items={data.categories} categoryColors={categoryColors} showScope={wide} /> : null}
-          {data.analysis ? <StatisticsAdvancedAnalysis analysis={data.analysis} comparison={data.comparison} categoryColors={categoryColors} showScope={wide} /> : null}
-        </div>}
+        {reports && <PeriodReports key={[data.scope.date_from, data.scope.date_to, data.scope.basis].join(":")} data={data} categoryColors={categoryColors} wide={wide} />}
       </div>}
     </div>
   );
