@@ -494,3 +494,19 @@ test("Fusionar categorías muestra el impacto y permite deshacerlo sin salir de 
   await page.getByRole("button", {name: "Ver movimientos", exact: true}).click();
   await expect(page).toHaveURL((url) => url.searchParams.get("tab") === "transactions" && url.searchParams.get("category") === "6");
 });
+
+test("Ajustes en PC conserva el foco del índice y muestra el inicio de cada destino", async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 650});
+  await openApp(page, "/?tab=settings");
+  const catalog = page.locator('[data-settings-section="classification"]');
+  await catalog.press("Enter");
+  await expect(page.locator(".catalog-tree")).toBeVisible();
+  await page.setViewportSize({width: 390, height: 720});
+  await expect(page.locator(".settings-back")).toBeFocused();
+  await page.setViewportSize({width: 1280, height: 650});
+  await expect(catalog).toBeFocused();
+  await page.evaluate(() => window.scrollTo({top: 450, behavior: "instant"}));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await page.locator('[data-settings-section="data"]').press("Enter");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+});

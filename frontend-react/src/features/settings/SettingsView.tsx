@@ -79,6 +79,8 @@ export function SettingsView({
   if (page.source !== source || page.demoMode !== demoMode) setPage(visit(source, page.visited, source, demoMode));
   const {section, classification, visited} = page;
   const previous = useRef(section);
+  const layout = useRef(desktop);
+  const navigationFocus = useRef<HTMLElement | null>(null);
   const [status, setStatus] = useState("");
   const {imports, error, loading, load} = useSettingsData(visited.has("imports"));
   const retryImports = useRetryFocus(load, {
@@ -91,7 +93,19 @@ export function SettingsView({
   useLayoutEffect(() => {
     const from = previous.current;
     previous.current = section;
+    const resized = layout.current !== desktop;
+    layout.current = desktop;
     if (section !== from) setStatus("");
+    if (desktop && section !== from && isActive) window.scrollTo({top: 0, behavior: "instant"});
+    if (resized && section === from) {
+      const last = navigationFocus.current;
+      if (!isActive || !last || (document.activeElement !== last && document.activeElement !== document.body)) return;
+      const id = last.dataset.settingsSection ?? last.dataset.settingsIndexSection ?? section ?? "appearance";
+      const target = desktop ? `[data-settings-section="${id}"]` : section ? ".settings-back"
+        : id === "appearance" ? ".settings-theme" : `[data-settings-index-section="${id}"]`;
+      document.querySelector<HTMLElement>(target)?.focus();
+      return;
+    }
     if (catalog.categoryId !== null) {
       document.querySelector<HTMLElement>(`.catalog-row[data-category-id="${catalog.categoryId}"]`)?.focus();
       return;
@@ -108,7 +122,7 @@ export function SettingsView({
       else if (!document.querySelector(".settings-secondary-nav")?.getClientRects().length) focus(".settings-back");
       else if (!from) focus(`[data-settings-section="${section}"]`);
     }
-  }, [page.href, section, catalog.categoryId, catalog.status, unavailable, desktop]);
+  }, [page.href, section, catalog.categoryId, catalog.status, unavailable, desktop, isActive]);
 
   const go = (next: SettingsSection | null, view: ClassificationView = "categories") => {
     const url = new URL(source);
@@ -182,7 +196,10 @@ export function SettingsView({
   };
 
   return (
-    <div ref={measure} className="view-stack settings-view" data-desktop={desktop || undefined} aria-busy={section === "imports" && loading}>
+    <div ref={measure} className="view-stack settings-view" data-desktop={desktop || undefined} aria-busy={section === "imports" && loading}
+      onFocusCapture={event => {
+        navigationFocus.current = event.target.closest("[data-settings-section], [data-settings-index-section], .settings-back");
+      }}>
       {status && <StatusBanner message={status} />}
       {desktop && <nav className="settings-secondary-nav" aria-label={t("settings.navLabel")}>
         <h2>{t("settings.management")}</h2>
