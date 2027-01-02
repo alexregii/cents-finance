@@ -134,6 +134,10 @@ export function useFocusPlanningRouteTarget(
       event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const link = event.currentTarget;
     if (link.hash === "#planning-all") {
+      if (link.closest(".planning-sections")) {
+        origin.current = null;
+        return;
+      }
       // A native fragment jump would steal focus from the remounted source link.
       if (origin.current && navigate) {
         event.preventDefault();

@@ -2604,4 +2604,8 @@ test("Plan en PC mantiene el calendario y las secciones junto al seguimiento", a
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   }
+  const month = nav.locator('[href="#planning-all"]');
+  await month.press("Enter");
+  await expect(month).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("#planning-all")).toBeFocused();
 });
