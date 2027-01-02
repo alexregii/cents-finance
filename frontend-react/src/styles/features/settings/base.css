@@ -785,3 +785,14 @@
     background: var(--settings-current, var(--accent-surface));
   }
 }
+
+.recovery-guide { margin-block: var(--space-sm) var(--space-md); }
+.recovery-steps { display: grid; gap: var(--space-sm); min-width: 0; }
+.recovery-steps code { background: var(--ui-faint); padding: var(--space-sm); overflow-wrap: anywhere; user-select: all; }
+.recovery-exports { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); padding-top: var(--space-sm); border-top: 1px solid var(--rule); }
+.recovery-exports > span { color: var(--ink-2); font-size: .875rem; }
+.recovery-exports svg { width: 1rem; height: 1rem; }
+.recovery-panel .recovery-actions .ui-button { white-space: normal; height: auto; min-height: var(--control-height); }
+@media (max-width: 600px) {
+  .recovery-panel .recovery-actions > *, .recovery-exports > span { flex-basis: 100%; }
+}
