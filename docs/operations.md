@@ -310,9 +310,9 @@ tap the floating **Update** button when it appears. In newer clients use
 **More → Update app**. On desktop use the sidebar. Closing all app tabs
 also lets a waiting update activate.
 
-### Builds after v0.1.0
+### Upgrading from v0.1.0 to v0.2.0
 
-These steps apply to builds that include the [unreleased changes](../CHANGELOG.md).
+Review the [0.2.0 changes](../CHANGELOG.md) before upgrading.
 The v0.1.0 image lacks the write receipt checks, the recurring link counter
 and the legacy aggregate command below. With a newer server an older client
 receives `write_upgrade` when saving without the required key or revision.

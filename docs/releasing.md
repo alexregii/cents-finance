@@ -11,7 +11,7 @@ a Compose file with a fixed multi-platform digest from the release itself.
    URLs and checksums in Compose, `deploy/install.sh` and `AGENTS.md`
    together until the new image digest is available.
 2. Run the [contributor checks](../CONTRIBUTING.md#before-opening-a-pull-request)
-   and the [release checks](audit-0.1.0.md). Check for secrets in the full
+   and the [release checks](audit-0.2.0.md). Check for secrets in the full
    proposed Git tree, including example data, screenshots and scripts.
 3. Push the candidate to a trusted branch. Run **Container** with
    `workflow_dispatch` on that branch. Keep publication permissions off untrusted

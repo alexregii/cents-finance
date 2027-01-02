@@ -114,8 +114,7 @@ To build from source, see [local development](CONTRIBUTING.md#local-development)
 Cents is designed for **one owner and one euro ledger**. You can track EUR
 accounts from any country. Cents does not convert currencies.
 
-Version 0.1.0 offers English and Spanish. A build from this branch also offers
-French and German. Your setup language determines the names of the ten starter
+Cents supports English, Spanish, French and German. Your setup language determines the names of the ten starter
 categories and the CSV profile. You can rename them. Changing the interface
 language later leaves your records and the ledger time zone alone.
 
@@ -135,7 +134,7 @@ language later leaves your records and the ledger time zone alone.
   you choose to. Use a summary file or grant temporary read-only access.
   An AI provider may keep the answers. Cents needs no AI service to run.
 
-[Release checks and limitations](docs/audit-0.1.0.md) ·
+[Release checks and limitations](docs/audit-0.2.0.md) ·
 [Upgrade an existing installation](docs/operations.md#updates)
 
 ## Build with us

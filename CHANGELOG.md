@@ -1,6 +1,17 @@
 # Changes
 
-## Unreleased
+## 0.2.0 · 2027-01-02
+
+- On desktop, keep the list in view while inspecting an account, switch
+  between spending reports without losing your place and return to the
+  same alert or payment after checking its transactions.
+- Check the period and category basis above each report. Monthly tables
+  identify the selected month and link back to the chart.
+- Review a transfer before discarding changes. Closing the batch actions
+  panel keeps the selected transactions. Review shows the number of entries
+  without warnings when the full count is available.
+- Use the keyboard to move between calendar days, chart points and
+  settings sections. Enlarged text fits more controls on small screens.
 
 - Plan opens on the monthly calendar. Tap the forecast margin for its
   breakdown or the payment total for the full list. Select a payment to

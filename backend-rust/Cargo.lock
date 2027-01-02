@@ -132,7 +132,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "backend-rust"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "backend-rust-auth",
  "base64 0.22.1",
@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "backend-rust-admin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "backend-rust",
  "cents-storage",
@@ -167,7 +167,7 @@ dependencies = [
 
 [[package]]
 name = "backend-rust-auth"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -182,11 +182,11 @@ dependencies = [
 
 [[package]]
 name = "backend-rust-health"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "backend-rust-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "backend-rust",
  "backend-rust-admin",
@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "backup-rust"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cents-storage",
  "chrono",
@@ -230,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "bank-sync"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cents-storage",
  "chrono",
@@ -388,7 +388,7 @@ dependencies = [
 
 [[package]]
 name = "cents-storage"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "icu_normalizer",
  "ring",
@@ -644,7 +644,7 @@ dependencies = [
 
 [[package]]
 name = "csv-import"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cents-storage",
  "chrono",
@@ -1592,7 +1592,7 @@ dependencies = [
 
 [[package]]
 name = "ledger-sqlite-migrations"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cents-storage",
  "rusqlite",
@@ -1689,7 +1689,7 @@ dependencies = [
 
 [[package]]
 name = "mis_cuentas_excel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "backend-rust",
  "cents-storage",
@@ -1966,7 +1966,7 @@ dependencies = [
 
 [[package]]
 name = "portable-rust"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cents-storage",
  "chrono",
@@ -2247,7 +2247,7 @@ dependencies = [
 
 [[package]]
 name = "reset-finance-rust"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "backup-rust",
  "cents-storage",

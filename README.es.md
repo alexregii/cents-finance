@@ -118,8 +118,7 @@ Para compilar la aplicación desde el código fuente, consulta
 Cents está pensado para **una persona y un libro en euros**. Puedes llevar
 cuentas de cualquier país en EUR. Cents no convierte divisas.
 
-La versión 0.1.0 ofrece español e inglés. Al compilar esta rama también puedes
-elegir francés o alemán. El idioma del alta da nombre a las diez categorías
+Cents está disponible en español, inglés, francés y alemán. El idioma del alta da nombre a las diez categorías
 iniciales y al perfil CSV. Puedes cambiarles el nombre. Cambiar el idioma de la
 interfaz conserva tus datos y la zona horaria del libro.
 
@@ -139,7 +138,7 @@ interfaz conserva tus datos y la zona horaria del libro.
   te interesa. Puedes usar un archivo o dar acceso temporal de solo lectura.
   El proveedor de IA podría conservar las respuestas. Cents funciona sin IA.
 
-[Pruebas y límites de la versión](docs/audit-0.1.0.md) ·
+[Pruebas y límites de la versión](docs/audit-0.2.0.md) ·
 [Actualizar una instalación](docs/operations.md#updates)
 
 ## Construyámoslo juntos

@@ -3,7 +3,7 @@
   "private": true,
   "author": "Alejandro Regidor Orellana",
   "license": "AGPL-3.0-only",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite --config vite.config.ts --host 127.0.0.1 --port 5173",
