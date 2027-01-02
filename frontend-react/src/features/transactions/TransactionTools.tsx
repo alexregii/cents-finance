@@ -155,7 +155,10 @@ export function TransactionTools({filterState, payload, bootstrap, isActive, onO
               }}>
               <Rows3 aria-hidden="true" />{t("tx.totalsShort")}
             </TextButton>
-            <TextButton aria-label={t("tx.savedViews")} aria-expanded={sheet === "views"} aria-haspopup="dialog" onClick={() => open("views")}>
+            <TextButton aria-label={t("tx.savedViews")} aria-expanded={sheet === "views"} aria-haspopup="dialog" onClick={event => {
+              event.currentTarget.focus({preventScroll: true});
+              if (sheet === "views") close(); else open("views");
+            }}>
               <Bookmark aria-hidden="true" />{t("tx.viewsShort")}
             </TextButton>
           </div>

@@ -133,3 +133,26 @@ test("abrir una vista sin filtros limpia el estado anterior y reinicia la págin
     await expect(search).toHaveValue("");
   }
 });
+
+test("Vistas en PC devuelve el foco a la lista y permite cerrarla desde la barra", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await openApp(page, "/?tab=transactions");
+  const views = page.getByRole("button", {name: "Vistas guardadas", exact: true});
+  await views.click();
+  const save = page.getByRole("button", {name: "Guardar filtros actuales"});
+  await save.press("Enter");
+  const name = page.getByRole("textbox", {name: "Nombre de la vista"});
+  await name.fill("Pendientes");
+  await name.press("Enter");
+  await views.click();
+  await page.getByRole("button", {name: "Gestionar vistas"}).press("Enter");
+  await page.getByRole("dialog").getByRole("button", {name: "Volver", exact: true}).press("Enter");
+  await expect(save).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(views).toBeFocused();
+  await views.click();
+  await expect(save).toBeFocused();
+  await views.click();
+  await expect(save).toBeHidden();
+  await expect(views).toBeFocused();
+});

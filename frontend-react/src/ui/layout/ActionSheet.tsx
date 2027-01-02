@@ -38,8 +38,7 @@ function present(dialog: HTMLDialogElement | null) {
 
 // Keep the same subtree (including drafts and chart selection) when an open
 // sheet moves between the top layer and the page on a viewport change.
-function presentInline(dialog: HTMLDialogElement) {
-  const trigger = document.activeElement;
+function presentInline(dialog: HTMLDialogElement, trigger: Element | null) {
   const resuming = dialog.hasAttribute("data-presented");
   dialog.setAttribute("data-presented", "");
   // Opening declaratively avoids the browser's automatic focus step on a
@@ -69,10 +68,14 @@ export function ActionSheet({title, onClose, children, icon, className, closeLab
 }) {
   const locale = useUiLocale();
   const titleId = useId();
+  const opener = useRef<Element | null>(null);
   const previous = useRef<{inline: boolean; focus: HTMLElement} | null>(null);
   const mount = useCallback((node: HTMLDialogElement | null) => {
     if (!node) return;
-    const cleanup = inline ? presentInline(node) : present(node);
+    // An editor can temporarily replace an inline list with a modal. Its
+    // controls disappear on return, but the original opener is still there.
+    if (!node.hasAttribute("data-presented")) opener.current = document.activeElement;
+    const cleanup = inline ? presentInline(node, opener.current) : present(node);
     const saved = previous.current;
     previous.current = null;
     if (saved && saved.inline !== inline) {
