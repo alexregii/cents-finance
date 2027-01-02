@@ -28,8 +28,8 @@ if [ -n "$projects$volumes" ] || [ -e cents-finance ]; then
 fi
 mkdir cents-finance
 cd cents-finance
-curl -fsSL --proto '=https' --proto-redir '=https' -o compose.yml https://github.com/alexregii/cents-finance/releases/download/v0.1.0/compose.yml
-echo '8f71856c2ce5fd3a1820c86540c16d863a03b193c9a8ee4e2468cd89e55ce591  compose.yml' | sha256sum -c -
+curl -fsSL --proto '=https' --proto-redir '=https' -o compose.yml https://github.com/alexregii/cents-finance/releases/download/v0.2.0/compose.yml
+echo 'b0eb83bdc584a6fed53dfc9748f9ef19b578f9b4fb57a3d70a0eb3efb9d8f999  compose.yml' | sha256sum -c -
 printf 'CENTS_PORT=%s\n' "$1" > .env
 unset CENTS_IMAGE APP_SETUP_ENABLED APP_INTERNAL_WORKERS
 CENTS_PORT="$1" docker compose -p cents-finance -f compose.yml up -d --wait --wait-timeout 120

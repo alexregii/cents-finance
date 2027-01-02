@@ -4,8 +4,8 @@
   <p><strong>Tus cuentas en el móvil. Tus datos en tu servidor.</strong></p>
   <p>Finanzas personales autoalojadas por <a href="https://github.com/alexregii">Alejandro Regidor Orellana</a></p>
   <a href="https://github.com/alexregii/cents-finance/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/alexregii/cents-finance/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/alexregii/cents-finance/actions/workflows/release.yml?query=branch%3Av0.1.0"><img alt="Container" src="https://github.com/alexregii/cents-finance/actions/workflows/release.yml/badge.svg?branch=v0.1.0"></a>
-  <a href="https://github.com/alexregii/cents-finance/releases/tag/v0.1.0"><img alt="v0.1.0" src="https://img.shields.io/badge/release-0.1.0-156256"></a>
+  <a href="https://github.com/alexregii/cents-finance/actions/workflows/release.yml?query=branch%3Av0.2.0"><img alt="Container" src="https://github.com/alexregii/cents-finance/actions/workflows/release.yml/badge.svg?branch=v0.2.0"></a>
+  <a href="https://github.com/alexregii/cents-finance/releases/tag/v0.2.0"><img alt="v0.2.0" src="https://img.shields.io/badge/release-0.2.0-156256"></a>
   <a href="https://github.com/alexregii/cents-finance/pkgs/container/cents-finance"><img alt="GHCR" src="https://img.shields.io/badge/GHCR-amd64%20%7C%20arm64-304D5A"></a>
   <a href="LICENSE"><img alt="AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0-103B43"></a>
   <p><a href="README.md">English</a> · <strong><a href="https://cents.regiatlas.com/">Demo en vivo</a></strong> · <a href="deploy/README.es.md">Servidor o NAS</a> · <a href="deploy/README.es.md#desde-el-móvil">Guía para el móvil</a> · <a href="docs/operations.md">Copias de seguridad</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
@@ -33,7 +33,7 @@ Desde un directorio vacío, descarga [el archivo de la demo](docker-compose.demo
 y arráncala.
 
 ```sh
-curl -fLO https://github.com/alexregii/cents-finance/releases/download/v0.1.0/docker-compose.demo.yml
+curl -fLO https://github.com/alexregii/cents-finance/releases/download/v0.2.0/docker-compose.demo.yml
 docker compose -f docker-compose.demo.yml up -d --wait
 ```
 
@@ -81,7 +81,7 @@ Para instalar en este equipo, descarga [el archivo de instalación](compose.yml)
 has clonado este repositorio, ejecuta solo el segundo comando en su raíz.
 
 ```sh
-curl -fLO https://github.com/alexregii/cents-finance/releases/download/v0.1.0/compose.yml
+curl -fLO https://github.com/alexregii/cents-finance/releases/download/v0.2.0/compose.yml
 docker compose up -d --wait
 ```
 

@@ -382,7 +382,7 @@ The command cannot reverse other migrations.
 ## Offline installation
 
 On a connected computer, download `compose.yml`, `SHA256SUMS` and the archive
-for the server's Linux architecture from the [release](https://github.com/alexregii/cents-finance/releases/tag/v0.1.0).
+for the server's Linux architecture from the [release](https://github.com/alexregii/cents-finance/releases/tag/v0.2.0).
 Transfer them to an empty directory on the Docker host. Set the archive once for the target host.
 
 ```sh
@@ -396,7 +396,7 @@ sha256sum --ignore-missing -c SHA256SUMS
 grep -Fq "$(sha256sum "$archive")" SHA256SUMS
 grep -Fq "$(sha256sum compose.yml)" SHA256SUMS
 docker load -i "$archive"
-printf 'CENTS_IMAGE=cents-finance:v0.1.0\n' > .env
+printf 'CENTS_IMAGE=cents-finance:v0.2.0\n' > .env
 docker compose up -d --pull never --wait
 ```
 
