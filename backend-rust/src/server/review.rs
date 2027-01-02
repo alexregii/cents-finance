@@ -893,7 +893,7 @@ mod tests {
             Err(Error::Invalid(_))
         ));
         assert_eq!(
-            csv::confirm_safe_batch(&mut db, 1).unwrap()["removed"],
+            csv::confirm_safe_batch(&mut db, 1, None).unwrap()["removed"],
             json!([3])
         );
         assert_eq!(
@@ -1142,7 +1142,7 @@ mod tests {
             ))
             .unwrap();
             assert!(matches!(
-                csv::confirm_safe_batch(&mut db, 1),
+                csv::confirm_safe_batch(&mut db, 1, None),
                 Err(Error::Storage(_))
             ));
             assert_eq!(count(&db, "SELECT COUNT(*) FROM ledger_transaction"), 0);
@@ -1157,7 +1157,7 @@ mod tests {
         }
         for expected in [3, 0] {
             assert_eq!(
-                csv::confirm_safe_batch(&mut db, 1).unwrap()["imported"],
+                csv::confirm_safe_batch(&mut db, 1, None).unwrap()["imported"],
                 expected
             );
         }
@@ -1249,7 +1249,7 @@ mod tests {
             json!({"parent":"Comida","child":"Pan","ids":[8,1,2]})
         );
         assert!(list["results"][0]["category_suggestion"].is_null());
-        let safe = csv::confirm_safe_batch(&mut db, first.id).unwrap();
+        let safe = csv::confirm_safe_batch(&mut db, first.id, None).unwrap();
         assert_eq!(safe["removed"], json!([2, 4]));
         assert_eq!(safe["message"], "2 filas importadas.");
         assert_eq!(count(&db, "SELECT count(*) FROM ledger_transaction"), 2);
@@ -1325,7 +1325,7 @@ mod tests {
         let second = upload(&mut db).unwrap();
         for batch in [&first, &second] {
             assert_eq!(
-                csv::confirm_safe_batch(&mut db, batch.id).unwrap()["imported"],
+                csv::confirm_safe_batch(&mut db, batch.id, None).unwrap()["imported"],
                 0
             );
         }
@@ -1333,7 +1333,7 @@ mod tests {
             csv::row_action(&mut db, id, "force", &Default::default()).unwrap();
         }
         assert_eq!(
-            csv::confirm_safe_batch(&mut db, second.id).unwrap()["imported"],
+            csv::confirm_safe_batch(&mut db, second.id, None).unwrap()["imported"],
             0
         );
         assert_eq!(
@@ -1459,7 +1459,7 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(
-            csv::confirm_safe_batch(&mut db, 1),
+            csv::confirm_safe_batch(&mut db, 1, None),
             Err(Error::Storage(_))
         ));
         assert!(matches!(
@@ -1536,7 +1536,7 @@ mod tests {
         db.execute_batch("UPDATE ledger_importrow SET possible_duplicate=0 WHERE id=2;")
             .unwrap();
         assert_eq!(
-            csv::confirm_safe_batch(&mut db, 1).unwrap()["removed"],
+            csv::confirm_safe_batch(&mut db, 1, None).unwrap()["removed"],
             json!([2])
         );
         assert_eq!(

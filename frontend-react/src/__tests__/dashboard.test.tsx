@@ -110,8 +110,8 @@ function backToSummary() {
 }
 
 async function openMore() {
-  fireEvent.click(screen.getByRole("button", {name: "Más información"}));
-  return screen.findByRole("region", {name: "Más información"});
+  fireEvent.click(screen.getByRole("button", {name: "Avisos y detalles"}));
+  return screen.findByRole("region", {name: "Avisos y detalles"});
 }
 
 async function openCustomizer() {
@@ -189,14 +189,27 @@ describe("dashboard architecture", () => {
     expect(apiMocks.dashboardOverview).toHaveBeenCalledOnce();
   });
 
+  it.each([[0, "0 metas de ahorro activas"], [1, "1 meta de ahorro activa"]] as const)("names %i active goals separately from the monthly target", async (count, label) => {
+    apiMocks.dashboardOverview.mockResolvedValue({...overview, savings_objective_count: count});
+    const view = render(<DashboardView data={data} {...callbacks} />);
+    const plan = screen.getByRole("button", {name: /Plan de julio/});
+    expect(plan).toHaveTextContent("Metas de ahorro");
+    await waitFor(() => expect(plan).toHaveTextContent(label));
+    view.rerender(<DashboardView data={data} {...callbacks} privateAmounts />);
+    expect(plan).toHaveTextContent("Metas de ahorro");
+    expect(plan).not.toHaveTextContent(label);
+  });
+
   it("scrubs the server's closes without recomputing from recent movements or reloading on interaction", async () => {
     apiMocks.dashboardOverview.mockResolvedValue(overview);
     const view = render(<StrictMode><DashboardView data={data} {...callbacks} /></StrictMode>);
     expect(screen.getByText("Cargando evolución…")).toBeInTheDocument();
     const range = await screen.findByRole("slider", {name: "Saldo al cierre de cada día"});
+    expect(screen.getByRole("heading", {name: "Resultado de julio"})).toBeInTheDocument();
+    expect(screen.getByText(/Arrastra o usa/)).toHaveAttribute("aria-hidden", "true");
     expect(range).toHaveValue("2");
     expect(range).toHaveAttribute("aria-valuetext", expect.stringMatching(/^3 jul, 1000,00/));
-    expect(screen.getByRole("button", {name: /Plan de julio/})).toHaveTextContent("2 objetivos de ahorro");
+    expect(screen.getByRole("button", {name: /Plan de julio/})).toHaveTextContent("2 metas de ahorro activas");
     fireEvent.change(range, {target: {value: "1"}});
     expect(screen.getByRole("heading", {name: "Saldo del 2 jul"})).toBeInTheDocument();
     expect(range).toHaveAttribute("aria-valuetext", expect.stringMatching(/^2 jul, -90,08/));
@@ -209,6 +222,7 @@ describe("dashboard architecture", () => {
     view.rerender(<StrictMode><DashboardView data={data} {...callbacks} privateAmounts /></StrictMode>);
     expect(signal.aborted).toBe(true);
     expect(view.container.querySelector(".dashboard-curve")).toBeNull();
+    expect(screen.queryByText(/Arrastra o usa/)).toBeNull();
     expect(screen.getByText("Saldo y evolución ocultos")).toBeInTheDocument();
     expect(view.container.innerHTML).not.toMatch(/123,45|90,08|1000,00|500,00|250,00/);
     expect(apiMocks.dashboardOverview).toHaveBeenCalledOnce();
@@ -800,7 +814,8 @@ describe("dashboard architecture", () => {
       activation: {...movementNeeded.activation, has_reviewed_movement: true, distinct_activity_months: 1, time_to_first_reviewed_movement_seconds: 18},
     } as BootstrapPayload;
     rerender(<DashboardView data={objectiveNeeded} {...callbacks} />);
-    fireEvent.click(screen.getByRole("button", {name: "Crear un objetivo de ahorro"}));
+    expect(screen.getByText("Define una meta de ahorro")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name: "Crear una meta de ahorro"}));
     expect(callbacks.onCreateObjective).toHaveBeenCalledOnce();
     expect(screen.getByText("2 de 3 pasos completados")).toBeInTheDocument();
 
@@ -922,6 +937,42 @@ describe("dashboard architecture", () => {
     await backToSummary();
     fireEvent.click(screen.getByRole("button", {name: /Plan de julio/}));
     expect(callbacks.onOpenPlanning).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a budget alert separate from transaction review and returns to the chosen entry point", async () => {
+    const source = {...data, review_queue: [
+      {id: "budget", type: "review", priority: 10, title: "Comida", detail: "Ritmo alto", impact: 0, href: "/?tab=planning"},
+    ]} as BootstrapPayload;
+    render(<DashboardView data={source} {...callbacks} />);
+    const bell = screen.getByRole("button", {name: "1 aviso pendiente"});
+    expect(bell).toHaveTextContent("1");
+    fireEvent.click(screen.getByRole("button", {name: "Sin movimientos por revisar"}));
+    expect(callbacks.onOpenReview).toHaveBeenCalledOnce();
+    fireEvent.click(bell);
+    expect(await screen.findByRole("heading", {name: "1 aviso pendiente"})).toBeVisible();
+    const back = screen.getByRole("button", {name: "Volver al resumen"});
+    expect(back).toHaveFocus();
+    expect(back).toHaveAccessibleDescription("1 aviso pendiente");
+    await backToSummary();
+    expect(screen.getByRole("button", {name: "1 aviso pendiente"})).toHaveFocus();
+    await openMore();
+    expect(screen.getByRole("heading", {name: "Pendientes de atención"})).toBeVisible();
+    expect(screen.getByRole("button", {name: "Volver al resumen"})).not.toHaveAttribute("aria-description");
+  });
+
+  it("does not imply an exact alert count for bank notices or a clear queue for an inconsistent response", async () => {
+    const review = {...data.review, bank_connections_stale: 1};
+    const view = render(<DashboardView data={{...data, review}} {...callbacks} />);
+    expect(screen.getByRole("button", {name: "Conexiones sin actualizar"})).toHaveTextContent("!");
+    expect(screen.getByRole("button", {name: "Sin movimientos por revisar"})).toBeVisible();
+    view.rerender(<DashboardView data={{...data, review: {...review, csv_pending_count: 1}}} {...callbacks} />);
+    expect(screen.getByRole("button", {name: "Abrir revisión"})).toBeVisible();
+    view.rerender(<DashboardView data={{...data, review: {...review, has_pending_review: true}}} {...callbacks} />);
+    expect(screen.getByRole("button", {name: "Abrir revisión"})).toBeVisible();
+    expect(screen.queryByText("Sin movimientos por revisar")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", {name: "Pendientes de atención"})).toHaveTextContent("!");
+    await openMore();
+    expect(screen.getByRole("link", {name: "1 conexión necesita sincronización"})).toBeVisible();
   });
 
   it("highlights the review action only when pending operations exist", async () => {

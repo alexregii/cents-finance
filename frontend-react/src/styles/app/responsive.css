@@ -14,9 +14,32 @@
   }
 }
 
+@media (width < 45rem) {
+  /* Let the title and the global actions take separate lines when needed. */
+  .app-header-line:has(.app-section-tools:empty, [data-header-additive], .review-tools):not(:has(.app-section-action)) {
+    container: page-heading / inline-size;
+    flex-wrap: wrap;
+    align-content: center;
+  }
+
+  @container page-heading (width < 17rem) {
+    .app-header-context, .header-actions { --control-height: 44px; }
+    .app-header-context { gap: 6px; }
+    .header-actions { margin-inline: auto -6px; }
+    .brand-button { margin-left: -6px; }
+    .brand-icon { width: 36px; height: 36px; border-radius: 10px; }
+    .app-header .ui-icon-button svg { max-width: 28px; max-height: 28px; }
+    .app-header .app-movement-trigger svg {
+      max-width: 36px;
+      max-height: 36px;
+      padding: 5px;
+    }
+  }
+}
+
 @media (min-width: 45rem) {
   :root:has(.app-frame) {
-    --app-header-height: calc(env(safe-area-inset-top) + 4rem);
+    --app-header-size: 4;
   }
 
   .app-frame {
@@ -53,16 +76,34 @@
 @media (min-width: 64rem) {
   .app-frame {
     --app-inset: clamp(1.5rem, 3vw, 3rem);
-    --ui-page-title-size: 1.72rem;
+    --ui-page-title-size: 1.625rem;
+    --app-width: calc(var(--section-width, 75rem) + 2 * var(--app-inset));
+    /* At 52rem the ledger can keep the date beside the rows. Let the rail
+       and the two gutters share the rest before growing the workspace. */
+    --workspace-width: 52rem;
     display: grid;
-    grid-template-columns: 13rem minmax(0, 1fr);
+    grid-template-columns: clamp(9rem, 100% - var(--workspace-width) - 2.5rem, 13rem) minmax(0, 1fr);
     grid-template-rows: auto 1fr;
     transition: grid-template-columns 210ms var(--ui-motion-ease);
   }
 
+  .app-frame:is([data-section="transactions"], [data-section="review"], [data-section="planning"], [data-section="accounts"]) {
+    --section-width: 88rem;
+  }
+
+  .app-frame[data-section="statistics"] { --section-width: 104rem; }
+
   .app-frame.is-rail-collapsed {
     grid-template-columns: 4.25rem minmax(0, 1fr);
   }
+
+  .app-frame:not(.is-rail-collapsed) :is(.app-header-line, .app-shell) {
+    padding-inline: clamp(.875rem, (100% - var(--workspace-width)) / 2, var(--app-inset));
+  }
+
+  .app-frame:not(.is-rail-collapsed) .desktop-rail { container: rail / inline-size; }
+
+  .app-header { box-shadow: inset 0 -1px var(--ui-field-line, transparent); }
 
   .app-header, .app-shell {
     grid-column: 2;
@@ -77,6 +118,7 @@
   }
 
   .app-header .app-movement-trigger,
+  .app-header .app-command-trigger,
   .app-header .brand-button,
   .app-header-status:has(.app-connection-state):not(:has(.app-global-error-indicator)),
   .bottom-nav,
@@ -111,8 +153,10 @@
     grid-row: 1 / 3;
     height: 100dvh;
     overflow: hidden auto;
+    scroll-padding-block: .75rem;
     scrollbar-width: thin;
-    background: var(--app-page);
+    background: var(--rail-surface, var(--ui-card-surface));
+    box-shadow: inset -1px 0 var(--rail-divider, var(--rule));
     padding: 0.625rem 0.6875rem 0.9375rem;
   }
 
@@ -139,7 +183,7 @@
     min-height: 2.8125rem;
     padding: 0 0.75rem;
     border: 0;
-    border-radius: 0.8125rem;
+    border-radius: 0.625rem;
     background: transparent;
     color: var(--ink-2);
     font-size: 0.9125rem;
@@ -202,9 +246,9 @@
   }
 
   .rail-nav button.active {
-    background: var(--ui-card-surface);
-    color: var(--accent-text);
-    box-shadow: var(--ui-card-shadow);
+    background: var(--rail-current, var(--accent-surface));
+    box-shadow: var(--rail-current-shadow, none);
+    color: var(--rail-current-ink, var(--accent-text));
     font-weight: 685;
   }
 
@@ -217,15 +261,55 @@
     gap: 0.5rem;
     min-height: 2.75rem;
     margin: 1.1875rem 0 1.5rem;
-    border-radius: 0.875rem;
-    background: var(--accent-surface);
-    color: var(--accent-text);
+    background: var(--accent);
+    color: var(--accent-ink);
     font-size: 0.8625rem;
     font-weight: 645;
+    white-space: normal;
   }
 
-  .rail-nav > button:last-child {
+  .rail-new-movement .nav-label { text-wrap: balance; }
+
+  .rail-nav .rail-search {
     margin-top: auto;
+  }
+
+  .rail-search .nav-label {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: space-between;
+    gap: .125rem .375rem;
+    flex-wrap: wrap;
+  }
+
+  .rail-search kbd {
+    padding: .07rem .24rem;
+    border: 1px solid var(--ui-soft-line);
+    border-radius: .28rem;
+    font: 650 .7rem var(--font-mono, monospace);
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+
+  .rail-nav .rail-privacy {
+    white-space: normal;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+
+  .rail-nav .rail-privacy[data-masked] {
+    color: var(--accent-text);
+    background: var(--accent-surface);
+    font-weight: 630;
+  }
+
+  .rail-privacy-note {
+    margin: .25rem .375rem .5rem;
+    color: var(--danger);
+    font-size: .8125rem;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
   }
 
   .rail-actions button, .rail-offline-indicator {
@@ -249,9 +333,9 @@
     background: var(--ui-faint);
   }
 
-  .desktop-rail .rail-new-movement:not(.active):hover {
+  .desktop-rail .rail-new-movement:enabled:not(.active, [aria-disabled="true"]):hover {
     color: var(--accent-ink);
-    background: var(--accent);
+    background: var(--accent-strong);
   }
 
   .is-rail-collapsed .desktop-rail {
@@ -274,7 +358,7 @@
   .is-rail-collapsed .rail-nav .nav-count {
     left: auto;
     right: 0;
-    box-shadow: 0 0 0 1.5px var(--app-page);
+    box-shadow: 0 0 0 1.5px var(--rail-surface, var(--app-page));
   }
 
   .desktop-rail:has(.rail-hint) {
@@ -283,9 +367,10 @@
 
   .rail-hint {
     position: fixed;
+    top: var(--rail-hint-y);
     max-width: 12rem;
     padding-inline: 0.375rem;
-    transform: translateY(-50%);
+    transform: translateY(clamp(4px - var(--rail-hint-y), -50%, 100dvh - var(--rail-hint-y) - 100% - 4px));
   }
 
   .rail-hint[data-keyboard="false"] {
@@ -304,6 +389,58 @@
     line-height: 1.35;
     text-wrap: pretty;
   }
+
+  .rail-hint small {
+    display: block;
+    margin-top: .125rem;
+    font-size: inherit;
+    font-weight: 420;
+  }
+}
+
+@media (min-width: 64rem) and (height < 39rem) {
+  .rail-head { margin-bottom: .25rem; }
+  .rail-nav-group { gap: 0; }
+  .rail-nav-group + .rail-nav-group::before { margin-block: .375rem; }
+  .rail-nav .rail-new-movement { margin-block: .5rem; }
+}
+
+@container rail (width < 11.5rem) {
+  .desktop-rail :is(.rail-nav button, .rail-actions button, .rail-offline-indicator) {
+    gap: .375rem;
+    padding: .375rem;
+    font-size: .875rem;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .rail-head { gap: 0; }
+  .desktop-rail .rail-brand { gap: .25rem; font-size: .95rem; }
+  .rail-brand img { width: 1.5rem; height: 1.5rem; }
+  .rail-nav .nav-count {
+    flex: none;
+    min-width: 1.125rem;
+    padding-inline: .18rem;
+    font-size: .7rem;
+    white-space: nowrap;
+  }
+}
+
+@container rail (width < 8.25rem) {
+  .rail-nav, .rail-actions { margin-inline: -.25rem; }
+  .desktop-rail :is(.rail-nav button, .rail-actions button, .rail-offline-indicator) {
+    padding-inline: .25rem;
+    gap: .3125rem;
+  }
+}
+
+@media (min-width: 64rem) and (height < 32rem) {
+  .desktop-rail { padding-top: .25rem; }
+  .rail-head { min-height: 2.75rem; margin-bottom: 0; }
+  .desktop-rail .rail-nav button { min-height: 2.75rem; padding-block: .1875rem; }
+  .rail-nav-group + .rail-nav-group::before { margin-block: .1875rem; }
+  .rail-nav .rail-new-movement { margin-block: .1875rem; }
 }
 
 @keyframes rail-hint-in {

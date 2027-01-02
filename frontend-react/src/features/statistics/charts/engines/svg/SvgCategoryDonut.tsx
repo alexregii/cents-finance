@@ -5,24 +5,28 @@ const CX = 110;
 const CY = 110;
 const R = 90;
 
-function polar(angleDeg: number) {
+function polar(angleDeg: number, radius: number) {
   const rad = ((angleDeg - 90) * Math.PI) / 180;
-  return `${CX + R * Math.cos(rad)} ${CY + R * Math.sin(rad)}`;
+  return `${CX + radius * Math.cos(rad)} ${CY + radius * Math.sin(rad)}`;
 }
 
-function arcPath(startDeg: number, endDeg: number): string {
+function arcPath(startDeg: number, endDeg: number, radius = R): string {
   const sweep = endDeg - startDeg;
-  const start = polar(startDeg);
+  const start = polar(startDeg, radius);
+  const arc = `A ${radius} ${radius} 0`;
   if (sweep >= 359.9) {
-    const mid = polar(startDeg + 180);
-    return `M ${start} A ${R} ${R} 0 1 1 ${mid} A ${R} ${R} 0 1 1 ${start}`;
+    const mid = polar(startDeg + 180, radius);
+    return `M ${start} ${arc} 1 1 ${mid} ${arc} 1 1 ${start}`;
   }
   const large = sweep > 180 ? 1 : 0;
-  return `M ${start} A ${R} ${R} 0 ${large} 1 ${polar(endDeg)}`;
+  return `M ${start} ${arc} ${large} 1 ${polar(endDeg, radius)}`;
 }
 
-export default function SvgCategoryDonut({segments, total, title, format, selectedKey, onSelectSegment}: CategoryPlotProps) {
+export default function SvgCategoryDonut({
+  segments, total, title, format, selectedKey, onSelectSegment, focusedKey, onFocusSegment,
+}: CategoryPlotProps) {
   let cursorDeg = 0;
+  let focusPath: string | undefined;
   const hasSelection = selectedKey !== null;
   return (
     <svg
@@ -42,6 +46,7 @@ export default function SvgCategoryDonut({segments, total, title, format, select
         const startDeg = cursorDeg + gapDeg / 2;
         const endDeg = cursorDeg + spanDeg - gapDeg / 2;
         cursorDeg += spanDeg;
+        if (key === focusedKey) focusPath = arcPath(startDeg, endDeg, 106);
         const selected = selectedKey === key;
         const dimmed = hasSelection && !selected;
         const amount = format.amount(segment.amount);
@@ -61,6 +66,8 @@ export default function SvgCategoryDonut({segments, total, title, format, select
             tabIndex={0}
             aria-pressed={selected}
             aria-label={`${segment.family_name}: ${amount}, ${percent}`}
+            onFocus={() => onFocusSegment?.(key)}
+            onBlur={() => onFocusSegment?.(null)}
             onClick={(event) => {
               event.stopPropagation();
               toggle();
@@ -80,6 +87,10 @@ export default function SvgCategoryDonut({segments, total, title, format, select
           </path>
         );
       })}
+      {focusPath && <g className="donut-focus" aria-hidden="true" pointerEvents="none" strokeLinecap="round">
+        <path d={focusPath} strokeWidth="8" />
+        <path d={focusPath} strokeWidth="4" />
+      </g>}
     </svg>
   );
 }

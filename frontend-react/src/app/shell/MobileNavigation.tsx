@@ -1,3 +1,4 @@
+import {useLayoutEffect, useRef} from "react";
 import {motion, useReducedMotion} from "motion/react";
 import {motionEase} from "../../shared/lib/motion";
 import type {AppNavigationState} from "../contracts";
@@ -15,13 +16,31 @@ export function MobileNavigation({navigation, more, pendingReviews, updateAvaila
 }) {
   const {t} = useI18n();
   const reduced = useReducedMotion();
+  const nav = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const bar = nav.current;
+    if (!bar || typeof ResizeObserver === "undefined") return;
+    // Two rows can be taller than the usual 3.5rem. Reserve the actual height
+    // for scrolling, notices and actions, including the device's safe area.
+    const root = document.documentElement.style;
+    const clear = () => {root.removeProperty("--bottom-nav-measured");};
+    const reserve = () => {
+      const height = bar.getBoundingClientRect().height;
+      if (height) root.setProperty("--bottom-nav-measured", `${height}px`);
+      else clear();
+    };
+    const observer = new ResizeObserver(reserve);
+    observer.observe(bar, {box: "border-box"});
+    reserve();
+    return () => {observer.disconnect(); clear();};
+  }, []);
   const section = sectionById(navigation.activeTab);
   const secondary = section.navigationGroup === "secondary";
   const indicator = <motion.span aria-hidden="true" className="nav-indicator"
     layoutId={reduced ? undefined : "mobile-current-section"}
     transition={{duration: 0.24, ease: motionEase}} />;
   return (
-    <motion.nav layoutRoot className="bottom-nav" aria-label={t("nav.primaryNav")}>
+    <motion.nav ref={nav} layoutRoot className="bottom-nav" aria-label={t("nav.primaryNav")}>
       {primarySections.map((section) => (
         <NavigationItem key={section.id} section={section} navigation={navigation} pendingReviews={pendingReviews}
           indicator={navigation.activeTab === section.id ? indicator : undefined} />

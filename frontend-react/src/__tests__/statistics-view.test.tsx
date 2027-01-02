@@ -423,6 +423,31 @@ describe("StatisticsView", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("returns to the range error on each invalid submission without interrupting date edits", async () => {
+    render(<StatisticsView />);
+    fireEvent.click(await screen.findByRole("button", {name: "Cambiar informe"}));
+    fireEvent.click(screen.getByRole("button", {name: "Personalizado"}));
+    const from = screen.getByLabelText("Desde");
+    const to = screen.getByLabelText("Hasta");
+    const apply = screen.getByRole("button", {name: "Aplicar rango"});
+    fireEvent.change(from, {target: {value: "2026-07-14"}});
+    for (let attempt = 0; attempt < 2; attempt++) {
+      fireEvent.click(apply);
+      const error = screen.getByText("La fecha de inicio no puede ser posterior a la fecha de fin.");
+      await waitFor(() => expect(error.closest("#statistics-range-error")).toHaveFocus());
+      expect(from).toHaveAccessibleDescription(error.textContent!);
+      expect(to).toHaveAccessibleDescription(error.textContent!);
+      expect(apiMock.statistics).toHaveBeenCalledOnce();
+    }
+    from.focus();
+    fireEvent.change(from, {target: {value: ""}});
+    expect(from).toHaveFocus();
+    fireEvent.change(from, {target: {value: "2026-07-01"}});
+    expect(from).toHaveFocus();
+    expect(from).not.toHaveAttribute("aria-describedby");
+    expect(apiMock.statistics).toHaveBeenCalledOnce();
+  });
+
   it("applies custom range explicitly and preserves focus across pending and error states", async () => {
     render(<StatisticsView />);
     await screen.findByRole("button", {name: "Cambiar informe"});

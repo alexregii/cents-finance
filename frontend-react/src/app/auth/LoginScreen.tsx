@@ -1,4 +1,4 @@
-import {useLayoutEffect, useRef, useState, type FormEvent} from "react";
+import {useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent} from "react";
 import {KeyRound, LockKeyhole, RefreshCw} from "lucide-react";
 import {Button} from "../../ui/controls/Button";
 import {readAppPreferences} from "../../shared/lib/appPreferences";
@@ -9,6 +9,15 @@ import {SetupWizard} from "./SetupWizard";
 
 const DEMO_USERNAME = "demo";
 const DEMO_PASSWORD = "Cents-Demo-2026!";
+
+function revealDemoControl({target}: FocusEvent<HTMLElement>) {
+  // WebKit and Firefox can leave part of a tab stop below the fold on the long demo form.
+  requestAnimationFrame(() => {
+    if (document.activeElement !== target || !target.matches(":focus-visible")) return;
+    const box = target.getBoundingClientRect();
+    if (box.top < 0 || box.bottom > window.innerHeight) target.scrollIntoView({block: "nearest", inline: "nearest"});
+  });
+}
 
 export function LoginScreen({
   mode = "login",
@@ -49,6 +58,7 @@ export function LoginScreen({
   const submitting = useRef(false);
   const isSetup = mode === "setup";
   const usingPasskey = busy && passkeyPending;
+  const demoPassword = demoMode && !passkeysEnabled;
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = readAppPreferences().preferences.theme;
@@ -102,7 +112,7 @@ export function LoginScreen({
           </div>
           <LanguageSelector className="auth-language" />
         </div>
-        <section className="auth-panel" aria-labelledby="auth-title">
+        <section className="auth-panel" aria-labelledby="auth-title" onFocus={demoMode ? revealDemoControl : undefined}>
           <div className="auth-heading">
             <span className="auth-heading-icon" aria-hidden="true">
               {usingPasskey ? <KeyRound /> : <LockKeyhole />}
@@ -196,9 +206,10 @@ export function LoginScreen({
                   {t("auth.signInWithPasskey")}
                 </Button>
               )}
-              <Button type="submit" variant={passkeysEnabled ? "secondary" : "primary"} fullWidth
+              <Button type="submit" variant={passkeysEnabled || demoMode ? "secondary" : "primary"} fullWidth
+                className={demoPassword ? "auth-demo-alternative" : undefined}
                 disabled={busy} loading={busy && !usingPasskey} loadingLabel={t("auth.submitting")}>
-                {t(passkeysEnabled ? "auth.usePasswordInstead" : "auth.submitLogin")}
+                {t(passkeysEnabled ? "auth.usePasswordInstead" : demoPassword ? "auth.signInWithPassword" : "auth.submitLogin")}
               </Button>
               <p className="auth-note">{t("auth.noPublicSignup")}</p>
             </form>

@@ -2,6 +2,15 @@ import type {CalendarSubscription, PlanningCalendarItem, PlanningCalendarPayload
 
 export type CalendarFilter = "all" | "subscriptions" | "recurring";
 
+export function annualCostLabel(subscriptions: readonly CalendarSubscription[]) {
+  // Older calendars carry the amount without its source. The review list is capped.
+  if (!subscriptions.length || subscriptions.some(item => typeof item.annual_cost_confirmed !== "boolean")) {
+    return "planning.sub.annualCost";
+  }
+  if (subscriptions.every(item => item.annual_cost_confirmed)) return "planning.sub.confirmedAnnual";
+  return subscriptions.some(item => item.annual_cost_confirmed) ? "planning.sub.annualMixed" : "planning.sub.annualEstimate";
+}
+
 function total(items: PlanningCalendarItem[], kind: string) {
   return items.reduce((sum, item) => item.kind === kind && !item.is_transfer
     ? sum + Math.round(item.amount * 100) : sum, 0) / 100;

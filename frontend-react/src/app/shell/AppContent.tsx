@@ -39,12 +39,17 @@ export function AppContent({bootstrapState, runtime}: {
     if (!runtime || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
+    // Pointer activation in WebKit does not always focus the history trigger.
+    const action = target.closest<HTMLElement>(":is(.dashboard-more-content, .stats-view, .planning-payment-actions) [data-history-focus]");
+    action?.focus({preventScroll: true});
     const link = target.closest<HTMLAnchorElement>("a[href]");
     if (!link || link.target || link.hasAttribute("download")) return;
     const search = new URLSearchParams(link.search);
-    if (link.origin === location.origin && link.pathname === "/" && search.get("tab") === "accounts") {
+    const tab = search.get("tab");
+    if (link.origin === location.origin && link.pathname === "/" &&
+      (tab === "accounts" || (action && (tab === "planning" || tab === "review")))) {
       event.preventDefault();
-      runtime.navigate("accounts", {search, hash: link.hash});
+      runtime.navigate(tab, {search, hash: link.hash});
     } else if (isTransactionIntentHref(link.href)) {
       event.preventDefault();
       runtime.openTransactionIntent(link.href);

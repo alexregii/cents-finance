@@ -55,6 +55,76 @@
 .ui-ledger-state--error {
   padding-left: var(--space-md);
   box-shadow: inset 1px 0 0 var(--danger, var(--expense));
+  overflow-wrap: anywhere;
+}
+
+.ui-ledger-state--error[data-measuring] {
+  min-height: 0;
+  max-height: calc(100dvh - var(--app-header-height, 0px) - var(--bottom-nav-height, 0px) - var(--app-status-gap, 0px) - 1.75rem);
+}
+
+.ui-ledger-state--error[data-measuring] [aria-haspopup] {
+  position: absolute;
+}
+
+.ui-ledger-state--error[data-compact]:not([data-measuring]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 0;
+  padding: 8px;
+}
+
+.ui-ledger-state--error[data-compact]:not([data-measuring]) .ui-ledger-state__copy {
+  width: 100%;
+}
+
+.ui-ledger-state--error[data-compact]:not([data-measuring]) p {
+  display: none;
+}
+
+.ui-ledger-state--error[data-compact]:not([data-measuring]) button {
+  flex: 1 0 auto;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 4px 8px;
+  white-space: normal;
+}
+
+.ui-ledger-state--error [aria-haspopup] {
+  color: var(--danger);
+  border-color: transparent;
+}
+
+@media (height < 480px) {
+  .ui-ledger-state--error[data-compact]:not([data-measuring]) .ui-ledger-state__copy {
+    display: none;
+  }
+}
+
+.ui-sheet.ui-ledger-error-details {
+  --sheet-inset: min(5.34vw, 1.5rem);
+  --control-height: 44px;
+}
+
+.ui-ledger-error-details .ui-sheet__heading {
+  gap: 10px;
+  padding-block: .5rem;
+}
+
+.ui-ledger-error-details .ui-sheet__heading h2 {
+  font-size: .9375rem;
+}
+
+.ui-ledger-error-details .ui-sheet__close svg {
+  max-width: 28px;
+  max-height: 28px;
+}
+
+.ui-ledger-error-details p {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .ui-ledger-loading-state {

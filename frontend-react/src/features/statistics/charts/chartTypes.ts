@@ -30,6 +30,7 @@ export interface FinanceDatum extends FinanceChartPoint {
 
 export interface FinancePlotProps {
   points: FinanceDatum[];
+  datesOnly?: boolean;
   titleId: string;
   height: number;
   captionId: string;
@@ -59,4 +60,6 @@ export interface CategoryPlotProps extends CategoryChartProps {
   format: ChartFormat;
   selectedKey: string | null;
   onSelectSegment: (key: string | null) => void;
+  focusedKey?: string | null;
+  onFocusSegment?: (key: string | null) => void;
 }

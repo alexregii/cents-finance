@@ -117,6 +117,38 @@ describe("AccountsView", () => {
     expect(screen.queryByRole("button", {name: "Sincronizar Prueba"})).not.toBeInTheDocument();
   });
 
+  it("switches the existing accounts in place and preserves their actions, order and privacy", () => {
+    const accounts = [account, {...account, id: 2, name: "Otra", balance: -890.12, active: false}];
+    render(<AccountsView {...props} accounts={accounts} totalBalance={53.8} privateAmounts />);
+    const registry = screen.getByRole("region", {name: "Saldos por cuenta"});
+    const entries = () => within(registry).getAllByRole("button", {name: /^Abrir detalle de/});
+    const [first, other] = entries();
+    expect(registry).not.toHaveAttribute("data-list");
+    fireEvent.click(screen.getByRole("button", {name: "Ver lista"}));
+    expect(entries()[0]).toBe(first);
+    expect(entries()[1]).toBe(other);
+    expect(within(registry).getAllByLabelText("Importe oculto")).toHaveLength(2);
+    expect(registry).not.toHaveTextContent(/53,80|890,12/);
+    fireEvent.click(other);
+    expect(props.onNavigateAccount).toHaveBeenCalledWith(2);
+    fireEvent.click(screen.getByRole("button", {name: "Ver tarjetas"}));
+    expect(entries()[0]).toBe(first);
+    expect(props.refresh).not.toHaveBeenCalled();
+  });
+
+  it("only treats unavailable banking as a note when there is no bank task or first account to handle", () => {
+    const idle = {...props, bankingConfigured: false};
+    const view = render(<AccountsView {...idle} />);
+    const overview = view.container.querySelector(".accounts-overview");
+    expect(overview).toHaveAttribute("data-bank-notice");
+    expect(screen.getByText(/La banca conectada aún no/)).toBeVisible();
+    for (const change of [{accounts: []}, {canSetupBank: true}, {bankingConfigured: true}, {connections: [connection]},
+      {pendingBankReviewCount: 2}, {routeKey: "/?tab=accounts&bank_notice=error&bank_result=empty"}]) {
+      view.rerender(<AccountsView {...idle} {...change} />);
+      expect(overview).not.toHaveAttribute("data-bank-notice");
+    }
+  });
+
   it("uses the authoritative active balance and keeps bank and CSV queues separate", () => {
     const accounts = [account, {...account, id: 2, name: "Otra", balance: 980, active: false}];
     const view = render(<AccountsView {...props} accounts={accounts} connections={[connection]} totalBalance={870.23} pendingBankReviewCount={2} pendingCsvReviewCount={1} />);
@@ -161,6 +193,65 @@ describe("AccountsView", () => {
     rerender(view(true));
     expect(container.querySelector(".accounts-summary dd")).not.toHaveAttribute("data-long-amount");
     expect(screen.getAllByLabelText("Importe oculto")).toHaveLength(2);
+  });
+
+  it("labels the first manual account and distinguishes recovery from creating another account", () => {
+    const view = render(<AccountsView {...props} accounts={[]} totalBalance={0} />);
+    const add = screen.getByRole("button", {name: "Añadir cuenta"});
+    expect(add).toHaveTextContent("Añadir cuenta");
+    expect(screen.getByText(/Añade una cuenta manual/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", {name: /Importar CSV requiere una cuenta activa/}));
+    expect(props.onOpenReview.mock.calls[0][0].get("focus")).toBe("csv-import");
+    fireEvent.click(add);
+    expect(screen.getByLabelText("Nombre")).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", {name: "Cerrar editor de cuenta"}));
+    expect(add).toHaveFocus();
+    expect(api.createAccount).not.toHaveBeenCalled();
+
+    view.rerender(<AccountsView {...props} accounts={[{...account, active: false}]} totalBalance={0} />);
+    expect(screen.queryByText(/Añade una cuenta manual/)).not.toBeInTheDocument();
+    expect(screen.getByText(/«Editar».*«Cuenta activa»/)).toBeVisible();
+    expect(screen.getByRole("button", {name: "Añadir cuenta"})).toHaveTextContent("Añadir cuenta");
+    expect(screen.getByRole("button", {name: "Acciones de Día a día"})).toBeVisible();
+
+    view.rerender(<AccountsView {...props} />);
+    expect(screen.queryByText("Aún no hay cuentas activas.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", {name: "Añadir cuenta"})).not.toHaveTextContent("Añadir cuenta");
+  });
+
+  it("keeps the full account name while validating the server's trimmed Unicode limit", async () => {
+    api.createAccount.mockResolvedValueOnce({account});
+    render(<AccountsView {...props} />);
+    fireEvent.click(screen.getByRole("button", {name: "Añadir cuenta"}));
+    const field = screen.getByRole("textbox", {name: "Nombre"});
+    const save = screen.getByRole("button", {name: "Guardar cuenta"});
+    const limit = "A".repeat(79) + "🏠";
+    for (const invalid of ["   ", limit + "a"]) {
+      fireEvent.change(field, {target: {value: invalid}});
+      fireEvent.click(save);
+      expect(field).toHaveFocus();
+      expect(field).toHaveValue(invalid);
+      expect(field).toHaveAttribute("aria-invalid", "true");
+      expect(field).toHaveAccessibleDescription(screen.getByRole("alert").textContent!);
+      expect(api.createAccount).not.toHaveBeenCalled();
+    }
+    fireEvent.change(field, {target: {value: `  ${limit}  `}});
+    expect(field).not.toHaveAttribute("aria-invalid");
+    expect(field).not.toHaveAttribute("aria-describedby");
+    fireEvent.click(save);
+    expect(await screen.findByText("Cuenta creada.")).toBeVisible();
+    expect(api.createAccount).toHaveBeenCalledOnce();
+  });
+
+  it("returns focus to the compact add button when the first active account replaces the empty state", async () => {
+    api.createAccount.mockResolvedValueOnce({account});
+    const view = render(<AccountsView {...props} accounts={[]} />);
+    fireEvent.click(screen.getByRole("button", {name: "Añadir cuenta"}));
+    fireEvent.change(screen.getByLabelText("Nombre"), {target: {value: account.name}});
+    fireEvent.click(screen.getByRole("button", {name: "Guardar cuenta"}));
+    expect(await screen.findByText("Cuenta creada.")).toBeVisible();
+    view.rerender(<AccountsView {...props} />);
+    expect(screen.getByRole("button", {name: "Añadir cuenta"})).toHaveFocus();
   });
 
   it("uses the same editor from detail and registry, keeping the new account draft separate", async () => {

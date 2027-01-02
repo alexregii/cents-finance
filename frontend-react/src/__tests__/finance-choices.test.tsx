@@ -8,6 +8,24 @@ function active(input: HTMLElement) {
   return id ? document.getElementById(id) : null;
 }
 
+it("leaves space for the active outline unless a single option fills the list", () => {
+  const categories = [{id: 1, label: "Casa"}, {id: 2, label: "Ocio y salidas"}];
+  render(<CategoryCombobox categories={categories} value="1" allowUncategorized={false} onChange={vi.fn()} />);
+  const input = screen.getByRole("combobox");
+  act(() => input.focus());
+  const list = screen.getByRole("listbox");
+  const [first, second] = screen.getAllByRole("option");
+  let height = 150;
+  Object.defineProperty(list, "clientHeight", {get: () => height});
+  Object.defineProperties(first, {offsetTop: {value: 0}, offsetHeight: {value: 80}});
+  Object.defineProperties(second, {offsetTop: {value: 80}, offsetHeight: {value: 93}});
+  fireEvent.keyDown(input, {key: "ArrowDown"});
+  expect(list.scrollTop + height).toBeGreaterThan(second.offsetTop + second.offsetHeight);
+  height = first.offsetHeight;
+  fireEvent.keyDown(input, {key: "ArrowUp"});
+  expect(list.scrollTop).toBe(first.offsetTop);
+});
+
 it("keeps the selected category separate from the query and returns string IDs, including the empty choice", () => {
   const categories = [{id: 0, label: "Casa"}, {id: 8, label: "Café"}];
   const onChange = vi.fn();

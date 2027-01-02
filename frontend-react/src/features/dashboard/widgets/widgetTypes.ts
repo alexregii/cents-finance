@@ -6,6 +6,7 @@ export interface DashboardWidgetProps {
   data: BootstrapPayload;
   bootstrap: DashboardData;
   compact: boolean;
+  desktop: boolean;
   privateAmounts: boolean;
   onAddTransaction: () => void;
   onOpenAccounts: () => void;

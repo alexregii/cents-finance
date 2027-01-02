@@ -18,6 +18,46 @@ function month(start: string, value: string, length: number) {
 const july = month("2024-07-01", "2024-07", 17);
 const august = month("2024-07-29", "2024-08", 14);
 
+it("explains a positive margin warning with the same causes and destinations as the breakdown", () => {
+  const planning = {
+    period: july.period, rules: [], occurrences: [{due_date: "2024-06-30"}, {due_date: "2024-07-01"}],
+    margin: {available: 351.17, confirmed_expense: 1856.56, expected_income: 2759.66, pending_recurring: 0, savings_goal: 551.93},
+    budget_progress: [
+      {actual_percent: 101, projected_percent: 130}, {actual_percent: 105, projected_percent: 110},
+      {actual_percent: 80, projected_percent: 102}, {actual_percent: 100, projected_percent: 100},
+    ],
+  } as unknown as PlanningPayload;
+  const view = () => <PlanningCalendar calendar={july} planning={planning} />;
+  const {rerender} = render(view());
+  const margin = screen.getByRole("button", {name: /Margen previsto/});
+  const causes = ["1 movimiento previsto vencido", "Has superado 2 presupuestos", "Al ritmo actual, superarás 1 presupuesto"];
+  expect(margin).toHaveTextContent("351,17");
+  expect(margin).not.toHaveTextContent("Margen en negativo");
+  causes.forEach(cause => expect(margin).toHaveTextContent(cause));
+  fireEvent.click(margin);
+  const breakdown = within(screen.getByRole("dialog"));
+  causes.forEach((cause, i) => expect(breakdown.getByText(cause).closest("a"))
+    .toHaveAttribute("href", i === 0 ? "#planning-occurrences" : "#planning-budgets"));
+  try {
+    setPrivacyMode(true);
+    rerender(view());
+    expect(margin).toHaveTextContent("•••• €");
+    expect(margin).toHaveTextContent("Acciones que requieren atención");
+    expect(margin).not.toHaveTextContent(/351,17|presupuesto|vencido/);
+  } finally {setPrivacyMode(false);}
+});
+
+it("distinguishes a deficit from a month with no warnings", () => {
+  const planning = {period: july.period, rules: [], occurrences: [], budget_progress: [], margin: {available: -0.01}} as unknown as PlanningPayload;
+  const view = () => <PlanningCalendar calendar={july} planning={planning} />;
+  const {rerender} = render(view());
+  const margin = screen.getByRole("button", {name: /Margen previsto/});
+  expect(margin).toHaveAccessibleName(/Margen en negativo/);
+  planning.margin.available = 0;
+  rerender(view());
+  expect(margin).toHaveAccessibleName(/^Margen previsto 0,00\s€$/);
+});
+
 it("labels the columns from the returned week, including a Sunday outside the requested month", () => {
   const {container, rerender} = render(<PlanningCalendar calendar={month("2026-06-28", "2026-07", 35)} />);
   const headers = () => [...screen.getByRole("group", {name: /Calendario de/}).querySelectorAll(".planning-calendar-weekdays span")].map((day) => day.textContent);
@@ -66,8 +106,8 @@ it("keeps the expanded day separate from the cursor and restores its own grid on
   fireEvent.keyDown(days[4], {key: "ArrowRight"});
   expect(days[5]).toHaveFocus();
   expect(days[4]).toHaveAttribute("aria-expanded", "true");
-  expect(days[4].getAttribute("aria-controls")).toBe(grid.getByRole("article").id);
-  fireEvent.click(grid.getByRole("button", {name: "Cerrar detalle"}));
+  expect(days[4].getAttribute("aria-controls")).toBe(screen.getByRole("article").id);
+  fireEvent.click(within(screen.getByRole("article")).getByRole("button", {name: "Cerrar detalle"}));
   expect(days[4]).toHaveFocus();
   expect(days[4]).toHaveAttribute("aria-expanded", "false");
   expect(days[4].tabIndex).toBe(0);
@@ -111,6 +151,38 @@ it("uses the ledger illustrations for historical categories, refunds, transfers 
   expect(icons(".planning-calendar-detail")).toEqual(["theater", "metro", "back", "shift", "shift"]);
   fireEvent.click(within(screen.getByRole("article")).getByRole("button", {name: "Café"}));
   expect(icons("dialog")).toEqual(["back"]);
+  expect(screen.getByRole("dialog")).not.toHaveTextContent(/Traspaso|[+-]1,03/);
+});
+
+it.each([
+  ["transfer_out", "Traspaso enviado", "-10,01"],
+  ["transfer_in", "Traspaso recibido", "+10,01"],
+])("identifies a standalone %s in the day and its sheet, even with amounts hidden", (kind, label, amount) => {
+  const calendar = activityMonth();
+  const day = calendar.days[1];
+  day.confirmed = day.confirmed.filter(item => item.kind === kind || item.id === "1");
+  const planning = {period: calendar.period, margin: {available: 0}, budget_progress: [], occurrences: [], rules: []} as unknown as PlanningPayload;
+  const view = () => <PlanningCalendar calendar={calendar} planning={planning} />;
+  const {container, rerender} = render(view());
+  fireEvent.click(container.querySelector('[data-date="2024-07-01"]')!);
+  const detail = screen.getByRole("article");
+  const transfer = within(detail).getByRole("button", {name: "Video · " + label + " · A"});
+  expect(detail).toHaveTextContent(amount);
+  expect(within(detail).getByRole("button", {name: "Video"})).toBeVisible();
+  try {
+    setPrivacyMode(true);
+    rerender(view());
+    expect(detail).toHaveTextContent(label);
+    expect(detail).not.toHaveTextContent("10,01");
+    fireEvent.click(transfer);
+    const sheet = screen.getByRole("dialog");
+    expect(sheet).toHaveTextContent(label);
+    expect(sheet).toHaveTextContent("••••");
+    expect(sheet).not.toHaveTextContent("10,01");
+    setPrivacyMode(false);
+    rerender(view());
+    expect(sheet).toHaveTextContent(amount);
+  } finally {setPrivacyMode(false);}
 });
 
 it("sums only expenses in the selected month at cent precision and uses explicit links for recurring payments", () => {
@@ -125,6 +197,47 @@ it("sums only expenses in the selected month at cent precision and uses explicit
   expect(filtered.days[1].confirmed.map(item => item.id)).toEqual(["1"]);
 });
 
+it.each([
+  [[], "Coste anual", "0,00"],
+  [[undefined], "Coste anual", "144,02"],
+  [[true], "Coste anual confirmado", "144,02"],
+  [[false], "Estimación anual", "144,02"],
+  [[true, true], "Coste anual confirmado", "227,90"],
+  [[false, false], "Estimación anual", "227,90"],
+  [[true, false], "Coste anual (incluye estimaciones)", "227,90"],
+  [[true, undefined], "Coste anual", "227,90"],
+] as const)("labels annual costs by source for %j", (flags, label, amount) => {
+  const tracked = flags.map((annual_cost_confirmed, index) => ({
+    ...subscriptions[0], rule_ids: [7 + index], transaction_ids: [String(1 + index)],
+    annual_cost_confirmed, annual_cost: index ? 83.88 : 144.02,
+  }));
+  render(<PlanningCalendar calendar={activityMonth()} filter="subscriptions" subscriptions={tracked} />);
+  fireEvent.click(screen.getByRole("button", {name: /Pendiente de pago/}));
+  const summary = within(screen.getByRole("dialog"));
+  expect(summary.getByText(label).nextElementSibling).toHaveTextContent(amount + " €");
+});
+
+it("fits wide calendar totals without disclosing their length in private mode", () => {
+  const view = (annual_cost: number) => <PlanningCalendar calendar={activityMonth()} filter="subscriptions"
+    subscriptions={[{...subscriptions[0], annual_cost}]} />;
+  const {rerender} = render(view(12_345_678.90));
+  fireEvent.click(screen.getByRole("button", {name: /Pendiente de pago/}));
+  const total = within(screen.getByRole("dialog")).getByText("Coste anual").nextElementSibling!;
+  expect(total).toHaveAttribute("data-amount-width", "medium");
+  rerender(view(1_234_567_890_123.45));
+  expect(total).toHaveAttribute("data-amount-width", "long");
+  expect(total).toHaveTextContent("1.234.567.890.123,45 €");
+  try {
+    setPrivacyMode(true);
+    rerender(view(1_234_567_890_123.45));
+    expect(total).not.toHaveAttribute("data-amount-width");
+    expect(total).toHaveTextContent("•••• €");
+    const masked = total.outerHTML;
+    rerender(view(1));
+    expect(total.outerHTML).toBe(masked);
+  } finally {setPrivacyMode(false);}
+});
+
 it("filters the day, shows the prior price and overdue breakdown, and masks all amounts", () => {
   const view = <PlanningCalendar calendar={activityMonth()} subscriptions={subscriptions} filter="subscriptions" />;
   const {container, rerender} = render(view);
@@ -135,6 +248,7 @@ it("filters the day, shows the prior price and overdue breakdown, and masks all 
   fireEvent.click(screen.getByRole("button", {name: /Pendiente de pago.*0,20/}));
   const sheet = screen.getByRole("dialog");
   expect(sheet).toHaveTextContent(/Video.*2 jul.*Por verificar/);
+  expect(sheet).not.toHaveTextContent(/Traspaso|[+-]0,20/);
   expect(within(sheet).getAllByRole("listitem")).toHaveLength(1);
   try {
     setPrivacyMode(true);
@@ -156,6 +270,25 @@ it("changes months only on horizontal swipes, keeping the filter and closing sta
   expect(onMonth.mock.calls).toEqual([["2024-08"]]);
   rerender(<PlanningCalendar calendar={august} onMonth={onMonth} filter="recurring" />);
   expect(screen.getByRole("heading", {name: "Recurrentes"})).toBeVisible();
+  expect(screen.queryByRole("article")).toBeNull();
+});
+
+it("keeps the selected day until Escape is free to dismiss it", () => {
+  const {container} = render(<PlanningCalendar calendar={july} />);
+  const day = container.querySelector<HTMLButtonElement>('[data-date="2024-07-03"]')!;
+  fireEvent.click(day);
+  fireEvent.keyDown(day, {key: "Escape", isComposing: true});
+  const handled = new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true});
+  handled.preventDefault();
+  fireEvent(day, handled);
+  expect(screen.getByRole("article")).toBeVisible();
+  const dialog = render(<dialog open><button>Acción</button></dialog>);
+  const button = screen.getByRole("button", {name: "Acción"});
+  fireEvent.click(button, {detail: 1});
+  fireEvent.keyDown(button, {key: "Escape"});
+  expect(screen.getByRole("article")).toBeVisible();
+  dialog.unmount();
+  fireEvent.keyDown(day, {key: "Escape"});
   expect(screen.queryByRole("article")).toBeNull();
 });
 

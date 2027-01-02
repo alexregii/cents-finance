@@ -13,6 +13,10 @@
   .planning-tracking > .panel { grid-column: 1 / -1; }
   .planning-composer-actions { justify-content: end; }
   .planning-tracking-heading { margin: 0; }
+  .planning-candidate { grid-template-columns: minmax(0, 1fr) minmax(10rem, max-content) auto; gap: var(--space-lg); }
+  .planning-candidate > .ui-button { grid-column: 3; grid-row: 1; }
+  .planning-candidate-cost { text-align: end; }
+  .planning-candidates-panel .section-heading p span { display: block; }
 }
 
 @media (min-width: 40rem) {
@@ -48,9 +52,6 @@
 
   .planning-watchlist a:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
-  .planning-candidate { grid-template-columns: minmax(0, 1fr) minmax(10rem, max-content) auto; gap: var(--space-lg); }
-  .planning-candidate > .ui-button { grid-column: 3; grid-row: 1; }
-  .planning-candidate-cost { text-align: end; }
   .planning-candidate-sheet .ui-sheet__body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .planning-candidate-sheet .ui-sheet__body > :not(.inline-actions) { grid-column: 1 / -1; }
   .planning-candidate-sheet .planning-candidate-automation { padding-block-start: 0; border-block-start: 0; }
@@ -76,9 +77,45 @@
 }
 
 @container planning (max-width: 36rem) {
+  .planning-tracking .section-header,
+  .planning-candidates-panel .section-header,
+  .planning-liquidity-panel .section-header { flex-wrap: wrap; }
   .planning-liquidity-summary > .ui-button { width: 100%; }
   .planning-composer-actions > .ui-button { flex: auto; }
   .planning-composer-actions h3 { flex-basis: 100%; }
+}
+
+@container planning (width < 18rem) {
+  .planning-view .section-heading,
+  .planning-composer-actions > .ui-button { overflow-wrap: anywhere; }
+  .planning-tracking .ui-text-button,
+  .planning-rule-groups .ui-button,
+  .planning-candidates-panel .ui-text-button,
+  .planning-candidates-panel > .ui-button,
+  .planning-liquidity-summary > .ui-button {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+  .planning-rule-groups .ui-button { flex-wrap: wrap; padding-inline: var(--space-2xs); }
+  .planning-candidates-panel > .ui-button {
+    padding: var(--space-2xs);
+    border-radius: var(--ui-radius-control);
+    text-wrap: balance;
+  }
+  .planning-candidate { grid-template-columns: minmax(0, 1fr); }
+  .planning-candidate > .ui-button { grid-area: auto; }
+}
+
+@container planning (max-width: 11rem) {
+  .planning-section-context { row-gap: 0; line-height: 1.2; }
+  .planning-section-context + .panel { padding-block-start: var(--space-xs); }
+  .planning-section-context + .panel:not(.planning-empty-panel),
+  .planning-candidates-panel:not(.is-empty),
+  .planning-liquidity-panel,
+  .planning-projection-panel:not(.is-empty) { padding-inline: var(--space-2xs); }
+  .planning-section-context + .panel h2 { line-height: 1.2; }
 }
 
 @container planning (max-width: 23rem) {

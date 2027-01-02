@@ -56,7 +56,7 @@ function decisionActionForHref(href: string): Pick<DashboardDecision, "action" |
 
 export const marginHref = (start: string) => `/?tab=planning&plan_month=${start.slice(0, 7)}#planning-margin-title`;
 
-export function buildDashboardDecisionQueue(data: BootstrapPayload, privateAmounts = areAmountsPrivate()): DashboardDecision[] {
+export function buildDashboardDecisionQueue(data: BootstrapPayload, privateAmounts = areAmountsPrivate(), desktop = false): DashboardDecision[] {
   // The review queue replaces the bank and import summaries, not the
   // separately ranked spending signals or planning notices.
   const dashboard = dashboardData(data);
@@ -120,7 +120,7 @@ export function buildDashboardDecisionQueue(data: BootstrapPayload, privateAmoun
         }),
       actionLabel: t("dashboard.queue.reviewBudget"),
       action: "planning",
-      href: "/?tab=planning#planning-budgets",
+      href: desktop ? `/?tab=planning&plan_month=${data.metrics.start.slice(0, 7)}#planning-budget-${risk.id}` : "/?tab=planning#planning-budgets",
     });
   }
 

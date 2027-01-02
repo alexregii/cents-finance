@@ -432,6 +432,41 @@ describe("statistical transaction drill-down", () => {
     expect(screen.queryByText("Excluido")).not.toBeInTheDocument();
   });
 
+  it("keeps a failed read actionable through an incomplete retry, then focuses the recovered results", async () => {
+    apiMock.transactions.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(null);
+    render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveAccessibleName("No se pudieron cargar los movimientos");
+    expect(alert).toHaveAccessibleDescription("Puedes reintentar sin perder los filtros.");
+    const retry = within(alert).getByRole("button", {name: "Reintentar"});
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByRole("button", {name: "Reintentar"})).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveAccessibleDescription("Puedes reintentar sin perder los filtros.");
+    expect(screen.queryByText("No hay movimientos para mostrar.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Reintentar"}));
+    await screen.findByText("Sobre-reembolso");
+    expect(screen.getByRole("region", {name: "Resultados del ledger"})).toHaveFocus();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(apiMock.transactions).toHaveBeenCalledTimes(3);
+    expect(apiMock.transactions.mock.calls.slice(1).map(([, options]) => options.cache)).toEqual(["reload", "reload"]);
+  });
+
+  it("leaves the search field focused when a user moves on during a retry", async () => {
+    const request = deferred<typeof listPayload>();
+    apiMock.transactions.mockResolvedValueOnce({count: 0}).mockReturnValueOnce(request.promise);
+    render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
+    const retry = await screen.findByRole("button", {name: "Reintentar"});
+    retry.focus();
+    fireEvent.click(retry);
+    expect(screen.getByRole("region", {name: "Resultados del ledger"})).toHaveFocus();
+    const field = screen.getByRole("searchbox", {name: "Búsqueda"});
+    field.focus();
+    await act(async () => request.resolve(listPayload));
+    await screen.findByText("Sobre-reembolso");
+    expect(field).toHaveFocus();
+  });
+
   it("offers a reset only for a filtered empty ledger", async () => {
     apiMock.transactions.mockResolvedValueOnce({...listPayload, count: 0, results: [], summary: {income: 0, expense: 0, net: 0, excluded: 0, count: 0}});
     const firstEmpty = render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
@@ -522,7 +557,8 @@ describe("statistical transaction drill-down", () => {
     apiMock.transactions.mockResolvedValue({...listPayload, count: 73, page: 2, page_size: 25, num_pages: 3, has_previous: true, has_next: true});
     render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
     await screen.findByText("Sobre-reembolso");
-    expect(screen.getByText("26–50 de 73 movimientos")).toBeInTheDocument();
+    expect(screen.getByText("26–50 de 73 movimientos")).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByText("73 resultados en el registro")).toHaveAttribute("aria-live", "off");
   });
 
   it("debounces search queries by 250ms, resets pagination, resolves races, and preserves focus on search failure", async () => {
@@ -574,11 +610,13 @@ describe("statistical transaction drill-down", () => {
     expect(screen.getByText("Resultado actual")).toBeInTheDocument();
 
     await act(async () => {
-      requests[1].resolve(payloadWithDescription("Resultado anterior"));
+      requests[1].resolve({...payloadWithDescription("Resultado anterior"), count: 8});
       await Promise.resolve();
     });
     expect(screen.getByText("Resultado actual")).toBeInTheDocument();
     expect(screen.queryByText("Resultado anterior")).not.toBeInTheDocument();
+    expect(screen.getByText("1 resultado en el registro")).toHaveAttribute("aria-live", "polite");
+    expect(screen.queryByText("8 resultados en el registro")).not.toBeInTheDocument();
 
     resetScenario("/?tab=transactions");
     vi.useFakeTimers();
@@ -591,10 +629,12 @@ describe("statistical transaction drill-down", () => {
     const focusedSearch = screen.getByRole("searchbox");
     focusedSearch.focus();
     fireEvent.change(focusedSearch, {target: {value: "nuevo"}});
+    expect(resultCount).toHaveTextContent("Actualizando resultados…");
+    expect(resultCount).not.toHaveTextContent("1 resultado");
     await act(async () => { vi.advanceTimersByTime(250); await Promise.resolve(); await Promise.resolve(); });
     expect(screen.getByText("Sobre-reembolso")).toBeInTheDocument();
-    expect(screen.getByText("Actualizando resultados…")).toBeInTheDocument();
-    expect(screen.getByText("1 resultado en el registro")).toBe(resultCount);
+    expect(screen.getByText("Actualizando resultados…")).toBe(resultCount);
+    expect(container.querySelector(".view-stack > .sr-status")).toBeEmptyDOMElement();
     expect(container.querySelector(".view-stack")).toHaveAttribute("aria-busy", "true");
     expect(screen.getByRole("button", {name: "Totales de esta vista"})).toBeEnabled();
     expectTotalsClosed();
@@ -602,6 +642,8 @@ describe("statistical transaction drill-down", () => {
 
     await act(async () => { failingSearch.reject(new Error("Fallo de la nueva consulta")); await Promise.resolve(); await Promise.resolve(); });
     expect(screen.getByRole("alert")).toHaveTextContent("Fallo de la nueva consulta");
+    expect(resultCount).toHaveTextContent("Resultados anteriores");
+    expect(resultCount).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByText("Sobre-reembolso")).toBeInTheDocument();
     expect(screen.getByRole("button", {name: "Más opciones de movimientos"})).toBeInTheDocument();
     expect(screen.getByRole("button", {name: "Totales de esta vista"})).toBeEnabled();
@@ -611,6 +653,24 @@ describe("statistical transaction drill-down", () => {
     showTotals();
     const totals = screen.getByRole("dialog", {name: "Totales de esta vista"});
     expect(within(totals).getByLabelText(/Neto operativo: 80,00\s*€/)).toBeVisible();
+  });
+
+  it("does not attribute an empty response to a pending or failed search", async () => {
+    resetScenario("/?tab=transactions&q=ninguno");
+    const next = deferred<typeof listPayload>();
+    apiMock.transactions.mockResolvedValueOnce({...listPayload, results: [], count: 0}).mockReturnValueOnce(next.promise);
+    render(<TransactionsView options={options} bootstrap={bootstrap} onChanged={vi.fn(async () => undefined)} />);
+    const count = await screen.findByText("0 resultados en el registro");
+    expect(count).toHaveAttribute("aria-live", "polite");
+    expect(count).not.toHaveClass("sr-only");
+    fireEvent.change(screen.getByRole("searchbox"), {target: {value: "otro"}});
+    expect(count).toHaveTextContent("Actualizando resultados…");
+    expect(screen.queryByText("No hay movimientos para mostrar.")).not.toBeInTheDocument();
+    await waitFor(() => expect(apiMock.transactions).toHaveBeenCalledTimes(2));
+    await act(async () => next.reject(new Error("Consulta no disponible")));
+    expect(screen.getByRole("alert")).toHaveTextContent("Consulta no disponible");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("resultados anteriores");
+    expect(count).toBeEmptyDOMElement();
   });
 
   it("preserves statistical drill-down attribution, pagination/retry context, and privacy redaction", async () => {

@@ -4,11 +4,11 @@ import {useNamedAction} from "../../shared/hooks/useAsyncAction";
 import {MoneyAmount} from "../../ui/finance/MoneyAmount";
 import {AmountFact, InlineAmount} from "./PlanningAmounts";
 import {AnimatedNumber} from "../../ui/finance/AnimatedNumber";
-import {useRef, useState, type MouseEvent} from "react";
+import {useRef, useState, type MouseEvent, type ReactNode} from "react";
 import {AnimatePresence, motion, useReducedMotion} from "motion/react";
 import {ChevronRight, Loader2} from "lucide-react";
 import {ApiError} from "../../shared/api/client";
-import {formatDate} from "../../format";
+import {formatDate, formatMonth} from "../../format";
 import {addDays} from "./planningDates";
 import {ErrorBanner, Panel, SectionHeader} from "../../shared/components/ui";
 import {storeCategoryRuleDraftHandoff} from "../../shared/lib/categoryRuleDraftHandoff";
@@ -23,7 +23,7 @@ import {inViewport} from "./focusPlanningResult";
 import {usePlanningPage} from "./usePlanningPage";
 import {usePlanRefresh} from "./useMonthlyPlan";
 
-export function PlanningProjectionPanel({planning}: {planning: PlanningPayload}) {
+export function PlanningProjectionPanel({planning, monthNavigation}: {planning: PlanningPayload; monthNavigation?: ReactNode}) {
   const {t} = useI18n();
   const projection = planning.projection;
   const hasForecast = projection?.sufficient;
@@ -33,7 +33,7 @@ export function PlanningProjectionPanel({planning}: {planning: PlanningPayload})
     : partial ? "planning.proj.methodCombined" : "planning.proj.methodClosed";
   return (
     <Panel className={`planning-projection-panel${hasForecast ? "" : " is-empty"}`}>
-      <SectionHeader title={t(status === "past" ? "planning.proj.titlePast" : "planning.proj.titleForecast")} detail={hasForecast ? t(method) : undefined} />
+      <SectionHeader action={monthNavigation} title={t(status === "past" ? "planning.proj.titlePast" : "planning.proj.titleForecast")} detail={hasForecast ? t(method) : undefined} />
       {projection && hasForecast ? (
         <>
           <dl className="planning-projection-strip">
@@ -142,10 +142,12 @@ function SubscriptionReviewSheet({candidate, today, draft, pendingAction, error,
   </ActionSheet>;
 }
 
-export function PlanningAutomationPanel({planning, load, setError, setStatus, navigateToSettings, isActive = true, showSubscriptionLink}: {
+export function PlanningAutomationPanel({planning, desktop, load, setError, setStatus, navigateToSettings, isActive = true, showSubscriptionLink, sectionPeriod}: {
   planning: PlanningPayload;
+  desktop?: boolean;
   isActive?: boolean;
   showSubscriptionLink?: boolean;
+  sectionPeriod?: string;
   load: () => Promise<void>;
   setError: (message: string) => void;
   setStatus: (message: string) => void;
@@ -190,9 +192,9 @@ export function PlanningAutomationPanel({planning, load, setError, setStatus, na
     const nextAction = nextCard?.querySelector<HTMLButtonElement>('[data-candidate-action="review"]');
     const heading = document.getElementById("planning-candidates-heading");
     const empty = document.querySelector<HTMLElement>(".planning-candidate-empty");
-    const target = [nextAction, nextCard, empty, heading].find(inViewport) ?? nextAction ?? heading;
+    const target = desktop && nextAction ? nextAction : [nextAction, nextCard, empty, heading].find(inViewport) ?? nextAction ?? heading;
     target?.focus({preventScroll: true});
-    if (target && !inViewport(target)) target.scrollIntoView?.({block: "nearest"});
+    if (target && (desktop || !inViewport(target))) target.scrollIntoView?.({block: "nearest"});
   };
   const reviewCandidate = (candidate: SubscriptionCandidate, action: ReviewAction) => {
     const fail = (message: string) => {
@@ -251,8 +253,10 @@ export function PlanningAutomationPanel({planning, load, setError, setStatus, na
       className={`planning-candidates-panel${planning.subscription_candidates.length ? "" : " is-empty"}`}>
       <div className="section-header">
         <div className="section-heading">
-          <h2 id="planning-candidates-heading" tabIndex={-1}>{t("planning.sub.title")}</h2>
-          {pendingCandidates.length ? <p>{t("planning.sub.intro")}</p> : null}
+          <h2 id="planning-candidates-heading" tabIndex={-1} aria-describedby={sectionPeriod}>{t("planning.sub.title")}</h2>
+          {pendingCandidates.length ? <p>
+            {t("planning.sub.intro", {month: formatMonth(planning.period.as_of)})} <span>{t("planning.sub.acceptHint")}</span>
+          </p> : null}
         </div>
         {showSubscriptionLink &&
           <TextLink href="#planning-subscriptions">{t("planning.cal.viewSubscriptions")}</TextLink>}

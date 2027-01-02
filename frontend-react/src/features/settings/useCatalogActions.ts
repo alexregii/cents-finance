@@ -35,6 +35,16 @@ function useCatalogMenu(tree: Tree, filters: CatalogFilters, visibleIds: Set<num
       if (document.activeElement instanceof HTMLElement && root?.contains(document.activeElement)) document.activeElement.blur();
     };
     if (menu.filters !== filters || !visibleIds.has(menu.id) || !trigger || !panel) return close();
+    // A partially visible item can keep focus below the menu edge in Firefox.
+    // Scroll only the menu so the trigger stays put for Escape.
+    const reveal = (event: FocusEvent) => {
+      const item = event.target;
+      if (!(item instanceof HTMLElement) || item === panel || !item.matches(":focus-visible")) return;
+      const bounds = panel.getBoundingClientRect();
+      const row = item.getBoundingClientRect();
+      if (row.top < bounds.top + 4) panel.scrollTop += row.top - bounds.top - 4;
+      else if (row.bottom > bounds.bottom - 4) panel.scrollTop += row.bottom - bounds.bottom + 4;
+    };
     const measure = () => {
       const rect = trigger.getBoundingClientRect();
       const bottom = visibleBounds(".bottom-nav")?.top ?? window.innerHeight;
@@ -49,9 +59,11 @@ function useCatalogMenu(tree: Tree, filters: CatalogFilters, visibleIds: Set<num
       }
     };
     measure();
+    panel.addEventListener("focusin", reveal);
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, true);
     return () => {
+      panel.removeEventListener("focusin", reveal);
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
     };

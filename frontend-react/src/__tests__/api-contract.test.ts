@@ -31,6 +31,23 @@ describe("API client contract", () => {
   beforeEach(resetApiClientState);
   afterEach(resetApiClientState);
 
+  it("requests a private ZIP with CSRF and rejects error pages and empty downloads", async () => {
+    setCsrfToken("test-token");
+    const headers = {"Content-Type": "application/zip"};
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response("zip", {headers}))
+      .mockResolvedValueOnce(new Response("<html>login</html>"))
+      .mockResolvedValueOnce(new Response("", {headers}))
+      .mockResolvedValueOnce(jsonResponse({code: "backup_attachment"}, 500));
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await settingsApi.downloadBackup()).size).toBe(3);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/recovery/download/");
+    expect(requestInit(fetchMock)).toMatchObject({method: "POST", cache: "no-store", credentials: "same-origin"});
+    expect(new Headers(requestInit(fetchMock).headers).get("X-CSRFToken")).toBe("test-token");
+    await expect(settingsApi.downloadBackup()).rejects.toThrow();
+    await expect(settingsApi.downloadBackup()).rejects.toThrow();
+    await expect(settingsApi.downloadBackup()).rejects.toMatchObject({code: "backup_attachment"});
+  });
+
   it("sends the expected category and the matching historical preview before applying", async () => {
     const version = "a".repeat(64);
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({result: {impact_version: version}})).mockResolvedValueOnce(jsonResponse({ok: true}));
@@ -75,6 +92,25 @@ describe("API client contract", () => {
     expect(JSON.parse(String(requestInit(fetchMock).body))).toEqual({rows});
   });
 
+  it("requests a fresh whole-file CSV count and sends only the eligible count on confirmation", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({batch: {id: 7, pending_count: 244}, safe_count: 234}))
+      .mockResolvedValueOnce(jsonResponse({ok: true, imported: 234, removed: []}));
+    vi.stubGlobal("fetch", fetchMock);
+    const {batch, safe_count} = await importsApi.previewSafeBatch(7, new AbortController().signal);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/imports/7/");
+    const preview = requestInit(fetchMock);
+    expect(preview.method ?? "GET").toBe("GET");
+    expect(preview.cache).toBe("no-store");
+    expect(new Headers(preview.headers).get("Prefer")).toBe('include="review"');
+
+    await importsApi.confirmImportBatch(batch.id, safe_count);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/imports/7/confirm/");
+    expect(requestInit(fetchMock, 1).method).toBe("POST");
+    expect(JSON.parse(String(requestInit(fetchMock, 1).body))).toEqual({expected_count: 234});
+  });
+
   it("preserves the API surface and endpoint payload contracts across domain modules", async () => {
     const modules = [
       bootstrapApi,
@@ -99,13 +135,13 @@ describe("API client contract", () => {
       "createBackup", "createCategoryRule", "createCategoryRuleFromCandidate", "createImportProfile", "createRecurringRule", "createSavingsObjective", "createTransaction",
       "createTransactionWithAttachment", "createTransfer", "dashboardOverview", "dashboardPreferences", "dashboardSnapshot",
       "deactivateCategory", "deleteAccount", "deleteBudget", "deleteCategoryRule", "deleteImportBatch", "deletePasskey",
-      "disconnectBank", "importBulk", "importRowAction", "importRows", "imports",
+      "disconnectBank", "downloadBackup", "importBulk", "importRowAction", "importRows", "imports",
       "bankSetup", "prepareBank", "activateBank",
       "mcpClients", "mcpExport", "mcpIssue", "mcpRevoke",
       "mergeCategories", "monthStatistics", "monthlyClose", "occurrenceAction", "options",
       "passkeyRegisterFinish", "passkeyRegisterStart", "passkeys",
       "planning", "calendar", "liquidity", "prepare", "previewBudgetCopy", "previewCategoryMerge",
-      "previewCategoryRule", "previewDeactivateCategory", "previewRestore", "recovery", "reopenTransaction", "resetDashboardPreferences", "restore",
+      "previewCategoryRule", "previewDeactivateCategory", "previewRestore", "previewSafeBatch", "recovery", "reopenTransaction", "resetDashboardPreferences", "restore",
       "runtimeHealth", "saveDashboardSnapshot", "savingsGoal", "search", "setRecurringRuleActive", "startBankConnect", "statistics", "syncBank", "transactions",
       "reconciliations", "saveReconciliation", "undoCategoryMerge", "undoCategoryRule", "updateAccount", "updateBudget", "updateCategory",
       "updateCategoryRule", "updateDashboardPreferences", "updateRecurringRule", "updateSavingsGoal", "updateSavingsObjective", "updateSavingsObjectiveAllocation",

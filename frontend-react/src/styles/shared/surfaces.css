@@ -6,6 +6,9 @@
 }
 
 .panel {
+  border-color: var(--ui-panel-edges, var(--rule));
+  border-radius: var(--ui-section-radius);
+  background: var(--ui-panel-surface, var(--surface));
   position: relative;
   padding: 1.05rem;
   overflow: hidden;

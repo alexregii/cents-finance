@@ -1,7 +1,9 @@
-import {Activity, useEffect, useEffectEvent, useMemo, useRef, useState} from "react";
+import {useDesktop} from "../../shared/hooks/useDesktop";
+import {Activity, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {RefreshCw, X} from "lucide-react";
+import {useRetryFocus} from "../../shared/hooks/useRetryFocus";
 import {ViewLoadError} from "../../shared/components/ViewLoadError";
-import {ErrorBanner, LoadingPanel} from "../../shared/components/ui";
+import {LoadingPanel} from "../../shared/components/ui";
 import type {Connection} from "../../shared/model/accounts";
 import {useCsvQueue} from "./CsvReviewControls";
 import {BankReviewPanel, UnlinkedTransfers, useBankQueue, useTransferLink} from "./BankReviewPanel";
@@ -9,7 +11,7 @@ import {CsvPager, CsvReviewPanel} from "./CsvReviewPanel";
 import {CsvReviewHeader} from "./CsvReviewHeader";
 import {useReviewData} from "./useReviewData";
 import {hasUnsavedEdits} from "./useReviewRows";
-import {Button, IconButton, TextButton} from "../../ui/controls/Button";
+import {IconButton, TextButton} from "../../ui/controls/Button";
 import {ActionSheet} from "../../ui/layout/ActionSheet";
 import {ReviewTools, type ReviewSheet, type ReviewFilter} from "./ReviewTools";
 import {ReviewList, hasWarning} from "./ReviewList";
@@ -33,6 +35,7 @@ type ReviewViewProps = {
 export function ReviewView({connections, refreshConnections, privateAmounts = false, isActive = true, routeKey,
   onOpenBankConnections, navigateToSettings = () => undefined}: ReviewViewProps) {
   const {t} = useI18n();
+  const desktop = useDesktop();
   const routeUrl = routeKey || window.location.href;
   const params = new URL(routeUrl).searchParams;
   const focus = params.get("focus") === "bank" ? "bank-review" : params.get("focus");
@@ -47,6 +50,11 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
   const [warningsOnly, setWarnings] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState(false);
   const lastRoute = useRef<string | null>(null);
+  const uploadVisit = useRef<{entry: string; reopen: boolean} | null>(null);
+  const leaveUpload = (reopen: boolean) => {
+    uploadVisit.current = {entry: routeUrl, reopen};
+    show(null);
+  };
   function finishBatch(source: ReviewAdapterSource, allProcessed: boolean) {
     show((current) => current === "safe" || current === "actions" ? null : current);
     if (!allProcessed || !selectionMode) return;
@@ -111,8 +119,28 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
     setWarnings(focus === "review-warnings" || Boolean(duplicate));
     if (focus === "csv-import") show("upload");
   });
+  // An external opener may have unmounted. Keep the native dialog's return
+  // target when it survived, otherwise use the menu that contains Import CSV.
+  useLayoutEffect(() => {
+    const visit = uploadVisit.current;
+    if (!isActive || sheet || visit?.entry !== routeUrl || visit.reopen) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || active.closest("dialog:not([open])")) {
+      document.getElementById("review-menu-trigger")?.focus({preventScroll: true});
+    }
+  }, [isActive, sheet, routeUrl]);
   useEffect(() => {
-    if (!isActive || !ready || (lastRoute.current === routeUrl && focus !== "review-rules")) return;
+    if (!isActive || !ready) return;
+    // Managing profiles suspends this visit's draft. Explicit dismissal leaves
+    // the same URL in history but must never re-open the sheet on Forward.
+    const visit = uploadVisit.current;
+    uploadVisit.current = null;
+    if (visit?.entry === routeUrl) {
+      lastRoute.current = routeUrl;
+      if (visit.reopen) show("upload");
+      return;
+    }
+    if (lastRoute.current === routeUrl && focus !== "review-rules") return;
     if (!focus || !["bank-duplicate", "bank-review", "csv-review", "csv-import", "review-attention", "review-warnings", "review-rules"].includes(focus)) {
       if (requestedRule) show(null);
       lastRoute.current = routeUrl;
@@ -126,36 +154,50 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
     return () => cancelAnimationFrame(frame);
   }, [routeUrl, isActive, focus, ready]);
 
+  const missingRows = (showBank && !review.bank) || (showCsv && !review.csvReady);
+  const waitingForPage = showCsv && csvRowsPending;
+  const loading = !review.error && missingRows;
+  const partial = Boolean(review.error && missingRows && pendingRows.length);
+  const countsKnown = !waitingForPage && (!missingRows || partial);
+  const lostBatch = !sheet && !rows && review.csvActionFeedback?.kind === "error";
+  useEffect(() => {
+    if (isActive && lostBatch && document.activeElement === document.body) {
+      document.querySelector<HTMLElement>(".review-segments [aria-pressed=true]")?.focus({preventScroll: true});
+    }
+  }, [isActive, lostBatch]);
+  const retry = useRetryFocus(review.reload, {
+    active: isActive,
+    loading: review.refreshing || waitingForPage || loading,
+    target: review.error ? ".load-error-panel button" : selectionMode
+      ? ".app-selection-header button[aria-haspopup], #review-workspace input:checked"
+      : ".review-segments [aria-pressed=true]",
+  });
+
   if (sheet === "actions" && (!selectionMode || !(bank.selected.size || csv.selected.size))) show(null);
   if (!isActive && sheet && sheet !== "upload") show(null);
   if (requestedRule && (!isActive || sheet !== "rules")) requestRule(undefined);
   if (review.error && !review.bank && !review.imports) {
-    return <ViewLoadError title={t("nav.review")} message={review.error} onRetry={review.reload} />;
+    return <ViewLoadError message={review.error} onRetry={retry} />;
   }
 
-  const missingSource = (showBank && !review.bank) || (showCsv && !imports);
-  const waitingForPage = showCsv && csvRowsPending;
-  const loading = !review.error && (missingSource || (waitingForPage && !rows));
-  // The CSV catalog can render one frame before its first page is requested.
-  // Don't preselect a bank-only subset or silently omit a failed source.
-  const missingRuleRows = missingSource || (showCsv && !rows && Boolean(imports?.batches.length));
   const batchDisabled = visibleQueues.some((queue) => queue.batchDisabled);
-  const canSuggest = !selectionMode && !sheet && !missingRuleRows;
+  const canSuggest = !selectionMode && !sheet && !missingRows;
   const retryCategories = !review.refreshing && visibleQueues.some((queue) => queue.categoriesOutdated && !queue.batchBusy);
   const scope = [showBank && t("review.bank"), showCsv && rows && (rows.batch.filename +
     (rows.num_pages > 1 ? ` · ${t("review.pageOf", {page: rows.page, total: rows.num_pages})}` : "")), warningsOnly && t("review.warningsOnly")].filter(Boolean).join(" · ");
-  const empty = loading || waitingForPage ? "" : warningsOnly ? t("review.emptyWarnings") :
+  const empty = missingRows || waitingForPage || review.error ? "" : warningsOnly ? t("review.emptyWarnings") :
     history ? t("review.emptyBatch") : filter === "csv" ? t("review.emptyCsv") : t("review.emptyAll");
   return <div className="review-page" data-review-bank-ready={Boolean(review.bank)} data-review-imports-ready={Boolean(imports)}
     data-review-rows-ready={Boolean(rows)}
     data-unsaved-draft={hasUnsavedEdits(review.csvDrafts) || hasUnsavedEdits(review.bankDraftById) || undefined}>
-    <ReviewTools {...{bank, csv, visibleQueues, history, sheet, show, select, filter, warningsOnly}}
+    <ReviewTools {...{connections, bank, csv, visibleQueues, history, sheet, show, select, filter, warningsOnly}}
       onWarnings={(enabled) => {setWarnings(enabled); setGroupsOpen(false);}}
-      onFilter={filterBy} total={history ? csv.display.length : pendingRows.length} warnings={warningRows.length} />
+      onFilter={filterBy} total={countsKnown ? (history ? csv.display.length : pendingRows.length) : undefined}
+      warnings={countsKnown ? warningRows.length : undefined} />
     {sheet === "suggestion" && receipt}
     {sheet === "rules" && <ReviewRulesSheet key={requestedRule} requestedRule={requestedRule} review={review} rows={ruleRows} scope={scope || t("review.pendingThisView")}
-      privateAmounts={privateAmounts} disabled={missingRuleRows || review.refreshing || batchDisabled}
-      stale={retryCategories || (showCsv && review.catalogStale) || (missingRuleRows && Boolean(review.error)) || visibleQueues.some((queue) => queue.comparisonsStale)}
+      privateAmounts={privateAmounts} disabled={missingRows || review.refreshing || batchDisabled}
+      stale={retryCategories || (showCsv && review.catalogStale) || (missingRows && Boolean(review.error)) || visibleQueues.some((queue) => queue.comparisonsStale)}
       onClose={() => {requestRule(undefined); show(null);}} groupsOpen={groupsOpen} onSettings={navigateToSettings}
       onGroups={hasGroups ? () => {requestRule(undefined); show(null); setGroupsOpen(!groupsOpen);} : undefined} />}
     {sheet === "sync" && <ActionSheet title={t("review.bankSummary")} onClose={() => show(null)}>
@@ -163,20 +205,18 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
         onOpenBankConnections={onOpenBankConnections && (() => {show(null); onOpenBankConnections();})} />
     </ActionSheet>}
     {sheet === "batches" && <CsvReviewPanel queue={csv} onClose={() => show(null)} onReview={viewBatch} />}
-    <Activity mode={isActive && sheet === "upload" ? "visible" : "hidden"}><CsvReviewHeader queue={csv} open={sheet === "upload"} onClose={() => show(null)} onReview={viewBatch}
-      navigateToSettings={(search) => {show(null); navigateToSettings(search);}} /></Activity>
-    {review.error && sheet !== "actions" && sheet !== "safe" && <>
-      <ErrorBanner message={review.error} />
-      <Button variant="secondary" onClick={review.reload}>{t("common.retry")}</Button>
-    </>}
+    <Activity mode={isActive && sheet === "upload" ? "visible" : "hidden"}><CsvReviewHeader queue={csv} open={sheet === "upload"} onClose={() => leaveUpload(false)} onReview={viewBatch}
+      navigateToSettings={(search) => {leaveUpload(true); navigateToSettings(search);}} /></Activity>
+    {review.error && sheet !== "actions" && sheet !== "safe" && <ViewLoadError partial={partial} onRetry={retry}
+      message={review.error + (partial ? " " + t(review.bank ? "review.onlyBankCounts" : "review.onlyCsvCounts") : "")} />}
     {!review.error && retryCategories &&
       <TextButton onClick={review.reload}>{t("review.refreshCategories")}</TextButton>}
     {review.syncError && showBank && !selectionMode && <TextButton className="review-sync-notice" onClick={() => show("sync")}>
       <RefreshCw aria-hidden="true" />{t("review.checkBankConnection")}
     </TextButton>}
-    {!selectionMode && (filter !== "all" || (showCsv && (multiBatch || (rows && rows.num_pages > 1)))) &&
+    {!selectionMode && ((!desktop && filter !== "all") || (showCsv && (multiBatch || (rows && rows.num_pages > 1)))) &&
       <div className="review-scope">
-        {filter !== "all" && <TextButton onClick={() => filterBy("all")}>{t(filter === "bank" ? "review.bank" : "review.csv")}{" "}<X aria-label={t("review.removeFilter")} /></TextButton>}
+        {!desktop && filter !== "all" && <TextButton onClick={() => filterBy("all")}>{t(filter === "bank" ? "review.bank" : "review.csv")}{" "}<X aria-label={t("review.removeFilter")} /></TextButton>}
         {showCsv && rows && <TextButton onClick={() => show("batches")}>
           {multiBatch ? `${t("review.changeBatch")} · ` : ""}{rows.batch.filename}{rows.num_pages > 1 && ` · ${rows.page}/${rows.num_pages}`}
         </TextButton>}
@@ -189,7 +229,7 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
         focusTargetId="review-workspace" onApply={async (group, selected) => {
           if (group.source === "csv" && group.batchId !== query?.batchId) return false;
           const queue = group.source === "csv" ? csv : bank;
-          return queue.submit("confirm", selected.map((row) => row.sourceId), String(group.rule.category.id));
+          return queue.submit("confirm", selected.map((row) => row.sourceId), {category: String(group.rule.category.id)});
         }} />}
       {loading && !pendingRows.length && <LoadingPanel label={t("review.loading")} />}
       {waitingForPage && <small role="status">{t("review.loadingPage", {page: query?.page ?? 1})}</small>}

@@ -1,5 +1,6 @@
-import {useId} from "react";
+import {useId, useLayoutEffect, useRef, useState} from "react";
 import {uiText, useUiLocale} from "../foundations/locale";
+import {ActionSheet} from "../layout/ActionSheet";
 
 export type LedgerStateAction = Readonly<{
   label: string;
@@ -13,13 +14,56 @@ type LedgerStateProps = {
 };
 
 function LedgerState({kind, title, detail, action}: LedgerStateProps & {kind: "empty" | "error"}) {
+  const locale = useUiLocale();
   const titleId = useId();
   const detailId = useId();
   const isError = kind === "error";
   const hasDetail = isError || Boolean(detail);
+  const canRetry = isError && Boolean(action);
+  const panel = useRef<HTMLElement>(null);
+  const details = useRef<HTMLButtonElement>(null);
+  const retry = useRef<HTMLButtonElement>(null);
+  const [reading, setReading] = useState(false);
 
-  return (
+  useLayoutEffect(() => {
+    const node = panel.current;
+    const more = details.current;
+    if (!node || reading) return;
+    if (!more) {
+      node.removeAttribute("data-compact");
+      return;
+    }
+    const measure = () => {
+      if (!node.getClientRects().length) return;
+      // Always measure the expanded alert, even when only the actions are visible.
+      node.setAttribute("data-measuring", "");
+      const overflow = node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1;
+      node.removeAttribute("data-measuring");
+      if (!overflow && more === document.activeElement) retry.current?.focus({preventScroll: true});
+      // The retry focus effect needs the final button position in this same commit.
+      more.hidden = !overflow;
+      node.toggleAttribute("data-compact", overflow);
+    };
+    measure();
+    // Changing the presentation resizes the alert itself. Wait until the
+    // observer has delivered the current batch before checking its new size.
+    let frame = 0;
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    }) : null;
+    observer?.observe(node);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", measure);
+    };
+  }, [canRetry, reading, title, detail]);
+
+  return <>
     <section
+      ref={panel}
       className={`ui-ledger-state ui-ledger-state--${kind}`}
       role={isError ? "alert" : undefined}
       tabIndex={isError ? undefined : -1}
@@ -30,9 +74,18 @@ function LedgerState({kind, title, detail, action}: LedgerStateProps & {kind: "e
         <h3 id={titleId}>{title}</h3>
         {hasDetail && <p id={detailId}>{detail}</p>}
       </div>
-      {action && <button type="button" onClick={action.onAction}>{action.label}</button>}
+      {canRetry && <button type="button" ref={details} hidden aria-haspopup="dialog"
+        onClick={(event) => {
+          event.currentTarget.focus({preventScroll: true});
+          setReading(true);
+        }}>{uiText("viewError", locale)}</button>}
+      {action && <button type="button" ref={retry} className={isError ? "ui-ledger-state__retry" : undefined}
+        onClick={action.onAction}>{action.label}</button>}
     </section>
-  );
+    {reading && <ActionSheet className="ui-ledger-error-details" title={title} onClose={() => setReading(false)}>
+      <p>{detail}</p>
+    </ActionSheet>}
+  </>;
 }
 
 export function LedgerEmptyState(props: LedgerStateProps) {

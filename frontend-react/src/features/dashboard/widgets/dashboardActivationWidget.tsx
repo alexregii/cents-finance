@@ -35,13 +35,18 @@ export const dashboardActivationWidget: DashboardPanelDefinition = {
         ? {label: t("dashboard.activationActionReview"), detail: t("dashboard.activationActionReviewDetail"), run: onReview}
         : !state.has_reviewed_movement
           ? {label: t("dashboard.activationActionTx"), detail: t("dashboard.activationActionTxDetail"), run: onAddTransaction}
-          : {label: t("dashboard.activationActionGoal"), detail: t("dashboard.activationActionGoalDetail"), run: onCreateObjective};
+          : {label: t("dashboard.activationActionGoal"), detail: t("dashboard.activationActionGoalDetail"), run: onCreateObjective,
+            historyFocus: "dashboard-create-goal"};
     return (
       <Panel className="dashboard-widget dashboard-activation">
         <SectionHeader title={t("dashboard.widget.activation")} detail={t("dashboard.activationDetail")} />
         <p className="dashboard-activation-progress">{t("dashboard.activationProgress", {completed})}</p>
         <div className="dashboard-activation-actions">
-          <Button variant="primary" onClick={action.run}>{action.label}</Button>
+          <Button variant="primary" data-history-focus={action.historyFocus}
+            onClick={event => {
+              if (action.historyFocus) event.currentTarget.focus({preventScroll: true});
+              action.run();
+            }}>{action.label}</Button>
           <TextButton onClick={onHideActivation}>{t("dashboard.activationHide")}</TextButton>
         </div>
         <p className="dashboard-activation-detail">{action.detail}</p>

@@ -4,17 +4,6 @@
   margin-top: 1.25rem;
 }
 
-@media (min-width: 64rem) {
-  .dashboard-shell {
-    min-height: calc(100dvh - var(--app-header-height, 4rem) - 3rem);
-  }
-
-  .dashboard-tools {
-    margin-top: auto;
-    padding-top: clamp(2rem, 7vh, 4.5rem);
-  }
-}
-
 .dashboard-tools.dashboard-tools--back {
   justify-content: space-between;
   column-gap: var(--space-2xs);
@@ -24,14 +13,16 @@
 
 .dashboard-tools:not(.dashboard-tools--back) .dashboard-more-trigger,
 .dashboard-tools:not(.dashboard-tools--back) .dashboard-customize-trigger {
-  color: var(--muted);
+  color: var(--ink-2);
+  color: light-dark(var(--ink-2), var(--muted));
   font-size: 0.8125rem;
   font-weight: 500;
 }
 
 .dashboard-tools:not(.dashboard-tools--back) :is(.dashboard-more-trigger, .dashboard-customize-trigger):not(:disabled):hover {
   color: var(--ink);
-  text-decoration: none;
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
 }
 
 .dashboard-tools .dashboard-customize-trigger {
@@ -45,9 +36,31 @@
 
 .dashboard-tools .dashboard-customize-trigger svg { width: 15px; height: 15px; }
 
+.dashboard-tools :is(.dashboard-more-trigger, .dashboard-customize-trigger) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+@container dashboard (width <= 21rem) {
+  .dashboard-tools { column-gap: var(--space-xs); }
+}
+
+@container dashboard (width >= 42rem) {
+  .dashboard-tools:not(.dashboard-tools--back) {
+    justify-content: space-between;
+    margin-top: 1.5rem;
+  }
+
+  .dashboard-tools:not(.dashboard-tools--back) :is(.dashboard-more-trigger, .dashboard-customize-trigger) {
+    font-size: 0.9375rem;
+    font-weight: 555;
+  }
+}
+
 .ui-icon-button.dashboard-alerts-trigger {
   position: relative;
-  color: var(--muted);
+  color: var(--ink-2);
 }
 
 .ui-icon-button.dashboard-alerts-trigger:not(:disabled):hover {
@@ -57,43 +70,60 @@
 .ui-icon-button.dashboard-alerts-trigger svg {
   width: 1.05rem;
   height: 1.05rem;
+  margin-block-start: 0.375rem;
 }
 
-.dashboard-alerts-dot {
+.dashboard-alerts-badge {
   position: absolute;
-  top: 0.6875rem;
-  right: 0.6875rem;
-  width: 0.3125rem;
-  height: 0.3125rem;
-  border-radius: 50%;
+  inset: 0 0 auto auto;
+  min-width: 1rem;
+  padding-inline: 0.1875rem;
+  border-radius: 1rem;
+  color: var(--paper);
   background: var(--warning);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
-.dashboard-alerts-dot.is-critical {
+.dashboard-alerts-badge.is-critical {
   background: var(--danger);
 }
 
 @media (width < 45rem) {
   .ui-icon-button.dashboard-alerts-trigger {
-    width: 2.25rem;
+    width: 2.5rem;
   }
 
   .ui-icon-button.dashboard-alerts-trigger svg {
     width: 0.95rem;
     height: 0.95rem;
-    opacity: 0.78;
   }
 
-  .dashboard-alerts-dot {
-    top: 0.75rem;
-    right: 0.4375rem;
-    width: 0.25rem;
-    height: 0.25rem;
+  @container page-heading (width < 17rem) {
+    .ui-icon-button.dashboard-alerts-trigger { width: var(--control-height); }
+    .ui-icon-button.dashboard-alerts-trigger svg {
+      max-height: 24px;
+      margin-block-start: 18px;
+    }
+
+    .dashboard-alerts-badge {
+      min-width: 18px;
+      padding-inline: 3px;
+      font-size: min(.6875rem, 15px);
+      line-height: 18px;
+    }
   }
 }
 .dashboard-cover-note .ui-text-button { margin: 0; padding: 0; text-decoration: underline; }
 .dashboard-activity-empty { padding: var(--space-lg) var(--dashboard-inset); margin: 0; color: var(--ink-2); }
-.dashboard-activation { margin-top: 20px; }
+.dashboard-activation {
+  margin-top: 20px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
 
 .dashboard-more-content[hidden] { display: none; }
 .dashboard-more-content {
@@ -112,7 +142,8 @@
 .dashboard-shell .snapshot-widget {
   background: var(--ui-card-surface, var(--surface-strong));
   border: 0;
-  box-shadow: var(--ui-card-shadow, none);
+  box-shadow: var(--ui-section-shadow);
+  border-radius: var(--ui-section-radius);
 }
 
 .dashboard-shell .dashboard-widget--actionable {
@@ -268,6 +299,7 @@
 .dashboard-activation-steps .dashboard-decision-row > svg { width:1.1rem; color:var(--ink-2); }
 .dashboard-activation-steps .dashboard-decision-row.is-complete > svg { color:var(--accent-text); }
 .dashboard-activation-actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-sm); margin-top:var(--space-2xs); }
+.dashboard-activation-actions button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .dashboard-activation-actions .ui-button { min-height:44px; }
 
 .dashboard-decision-row > div {

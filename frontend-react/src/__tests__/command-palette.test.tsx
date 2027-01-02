@@ -50,6 +50,26 @@ function resetScenario() {
 afterEach(resetScenario);
 
 describe("CommandPalette", () => {
+  it.each(["native", "aria"])("leaves shortcuts with the active %s dialog until it closes", kind => {
+    const palette = renderPalette(false);
+    const sheet = render(kind === "native"
+      ? <dialog open><input defaultValue="Borrador" /></dialog>
+      : <div role="dialog" aria-modal="true"><input defaultValue="Borrador" /></div>);
+    const draft = screen.getByDisplayValue("Borrador");
+    draft.focus();
+    for (const modifier of [{ctrlKey: true}, {metaKey: true}]) {
+      expect(fireEvent.keyDown(draft, {key: "k", ...modifier})).toBe(false);
+      expect(draft).toHaveFocus();
+      expect(draft).toHaveValue("Borrador");
+      expect(palette.onOpen).not.toHaveBeenCalled();
+    }
+    sheet.unmount();
+    expect(fireEvent.keyDown(window, {key: "k", metaKey: true, isComposing: true})).toBe(true);
+    expect(palette.onOpen).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, {key: "k", metaKey: true});
+    expect(screen.getByRole("searchbox")).toHaveFocus();
+  });
+
   it.each([{isComposing: true}, {keyCode: 229}])("leaves keyboard commands to the IME during composition (%j)", (composition) => {
     const palette = renderPalette();
     const input = screen.getByRole("searchbox");
@@ -99,7 +119,8 @@ describe("CommandPalette", () => {
     const options = screen.getAllByRole("option");
     const lastOption = options[options.length - 1];
     expect(input).toHaveFocus();
-    lastOption.focus();
+    act(() => lastOption.focus());
+    expect(lastOption).toHaveAttribute("aria-selected", "true");
     fireEvent.keyDown(document, {key: "Tab"});
     expect(input).toHaveFocus();
     fireEvent.keyDown(document, {key: "Tab", shiftKey: true});
@@ -147,6 +168,30 @@ describe("CommandPalette", () => {
     expect(onNavigate).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
     expect(search).not.toHaveAttribute("aria-activedescendant");
+  });
+
+  it("keeps the selected local action when remote results arrive before Enter", async () => {
+    let reply!: () => void;
+    vi.mocked(commandSearchApi.search).mockImplementationOnce(() => new Promise(resolve => {
+      reply = () => resolve({query: "movim", groups: [{id: "transactions", label: "Movimientos", items: [
+        {id: "transaction:8", title: "Movimiento de prueba", detail: "Hoy", href: "/?tab=transactions&q=movim"},
+      ]}]});
+    }));
+    const {onClose, onNavigate, onOpenHref} = renderPalette();
+    const input = screen.getByRole("searchbox", {name: "Buscar en toda la app"});
+    fireEvent.change(input, {target: {value: "movim"}});
+    await waitFor(() => expect(commandSearchApi.search).toHaveBeenCalledOnce());
+    fireEvent.keyDown(input, {key: "ArrowDown"});
+    const choice = screen.getByRole("option", {name: /Añadir movimiento/});
+    expect(choice).toHaveAttribute("aria-selected", "true");
+    await act(async () => reply());
+    expect(screen.getByRole("option", {name: /Movimiento de prueba/})).toBeVisible();
+    expect(input).toHaveAttribute("aria-activedescendant", choice.id);
+    expect(choice).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(input, {key: "Enter"});
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(onOpenHref).not.toHaveBeenCalled();
   });
 
   it("restores each search across repeated category URLs without putting text in browser history", async () => {

@@ -173,6 +173,136 @@ test("la navegación móvil compartida conserva labels, temas y movimiento reduc
   await runAppSteps(browser, testInfo, steps, (step, page) => step.run(page, testInfo));
 });
 
+test("al ampliar la letra, la cabecera conserva el título y cada acción tiene su propio espacio", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page);
+  const bell = page.locator("#dashboard-alert-summary");
+  await expect(bell).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  const title = page.locator("#app-section-title");
+  const fits = () => title.evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth);
+  await expect.poll(fits).toBe(true);
+  const brand = page.locator(".brand-button");
+  expect(await brand.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(rect.right - 1, rect.y + rect.height / 2));
+  })).toBe(true);
+  await brand.focus();
+  await page.keyboard.press("Tab");
+  await expect(bell).toBeFocused();
+  await page.locator(".bottom-nav").getByRole("button", {name: "Estadísticas"}).click();
+  const period = page.locator(".stats-period-shortcut");
+  await expect(period).toBeVisible();
+  await expect.poll(fits).toBe(true);
+  await period.press("Enter");
+  await expect(page.getByRole("dialog", {name: "Cambiar periodo y base"})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(period).toBeFocused();
+});
+
+test("al ampliar la letra, las cinco etiquetas y el contador caben sin tapar el final de la vista", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await page.route("**/api/bootstrap/", async route => {
+    const response = await route.fetch();
+    const bootstrap = await response.json();
+    bootstrap.review.total_pending_count = 117;
+    await route.fulfill({response, json: bootstrap});
+  });
+  await openApp(page, "/?tab=transactions");
+  const nav = page.locator(".bottom-nav");
+  const buttons = nav.getByRole("button");
+  const review = buttons.nth(2);
+  await expect(review).toHaveAccessibleDescription("117 operaciones pendientes");
+  await expect(review.locator(".nav-count")).toHaveText("99+");
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height, size] of [[320, 640, 16], [320, 640, 20], [390, 844, 24], [320, 640, 32], [512, 384, 32], [390, 844, 16]]) {
+    await page.setViewportSize({width, height});
+    await page.evaluate(size => {document.documentElement.style.fontSize = size + "px";}, size);
+    await expect.poll(() => nav.evaluate(bar => {
+      const bounds = bar.getBoundingClientRect();
+      const available = parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom);
+      const layout = Array.from(bar.querySelectorAll("button"), button => {
+        const rect = button.getBoundingClientRect();
+        const label = button.querySelector(".nav-label")!.getBoundingClientRect();
+        const count = button.querySelector(".nav-count")?.getBoundingClientRect();
+        const center = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        const fits = Array.from(button.querySelectorAll(".nav-label, .nav-count, svg")).every(element => {
+          const box = element.getBoundingClientRect();
+          return box.width > 0 && box.left >= rect.left - .5 && box.right <= rect.right + .5;
+        });
+        return button.contains(center) && rect.width >= 44 && rect.height >= 44 && fits && (!count || count.bottom <= label.top + .5);
+      });
+      return layout.every(Boolean) && available >= bounds.height && bar.scrollWidth <= bar.clientWidth;
+    }), `${width} × ${height} con raíz de ${size} px`).toBe(true);
+    if (size === 16) await expect(nav).toHaveCSS("height", "56px");
+    if (size === 32) expect((await nav.boundingBox())!.height).toBeLessThanOrEqual(113);
+  }
+  const reserved = await page.evaluate(() => {
+    // A keyboard return can happen in the same frame, before the next resize notification.
+    document.documentElement.style.fontSize = "32px";
+    return parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom);
+  });
+  expect(reserved).toBeGreaterThanOrEqual((await nav.boundingBox())!.height);
+  await buttons.first().focus();
+  for (const button of (await buttons.all()).slice(1)) {
+    await page.keyboard.press("Tab");
+    await expect(button).toBeFocused();
+    await expect(button).toBeInViewport({ratio: 1});
+  }
+  await page.setViewportSize({width: 1280, height: 768});
+  await expect(nav).toBeHidden();
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingBottom)).toBe("auto");
+});
+
+test("Más mantiene el cierre y cada acción enfocada visibles con texto al doble", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await page.addInitScript(() => localStorage.setItem("app.locale.v1", "de"));
+  await openApp(page, "/?tab=transactions");
+  await expect(page.locator(".transactions-page .ui-statement-ledger")).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  const more = page.locator(".bottom-nav button").last();
+  const sheet = page.locator("#more-sheet");
+  const close = sheet.locator(".sheet-header button");
+  const list = sheet.locator(".sheet-nav");
+  const actions = list.getByRole("button");
+  for (const [width, height] of [[320, 640], [512, 384], [568, 320]]) {
+    await page.setViewportSize({width, height});
+    const top = await page.evaluate(() => {
+      window.scrollTo(0, 200);
+      return window.scrollY;
+    });
+    expect(top).toBeGreaterThan(0);
+    await more.press("Enter");
+    await expect(close).toBeFocused();
+    await expect(actions).toHaveCount(6);
+    expect(await list.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    await page.keyboard.press("Shift+Tab");
+    await expect(actions.last()).toBeFocused();
+    await expect(actions.last()).toBeInViewport({ratio: .99});
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    for (const action of await actions.all()) {
+      await page.keyboard.press("Tab");
+      await expect(action).toBeFocused();
+      await expect(action).toBeInViewport({ratio: .99});
+      await expect(close).toBeInViewport({ratio: 1});
+    }
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(more).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top);
+  }
+});
+
 test("las rutas secundarias tardan dos pulsaciones como máximo y la hoja anuncia la activa @chromium-only", async ({page}) => {
   test.setTimeout(60_000);
   await page.setViewportSize({width: 320, height: 844});
@@ -299,6 +429,23 @@ test("Movimientos y Revisión conservan filtros, detalle y fila de lectura al ca
   await expect(page.getByText("Nueva operación E2E", {exact: true})).toBeVisible();
   await expect(expanded).toHaveAttribute("data-ledger-item-id", id!);
   await expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(1);
+  // Hold a frame of the row animation while the list resizes. A second
+  // alignment must not persist the temporary translation as a scroll.
+  const drift = await expanded.evaluate(async row => {
+    const list = row.closest("ol")!;
+    const y = window.scrollY;
+    const padding = list.style.paddingBottom;
+    const frame = row.animate({transform: ["translateY(-16px)", "none"]}, 180);
+    frame.pause();
+    frame.currentTime = 0;
+    list.style.paddingBottom = "1px";
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const shift = window.scrollY - y;
+    frame.cancel();
+    list.style.paddingBottom = padding;
+    return shift;
+  });
+  expect(Math.abs(drift)).toBeLessThanOrEqual(1);
   await review.click();
   await expectReviewDetail();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(reviewTop);

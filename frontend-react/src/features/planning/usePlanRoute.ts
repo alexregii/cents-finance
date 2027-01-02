@@ -59,7 +59,7 @@ function resolveBudget(search: URLSearchParams, planning: PlanningPayload | null
 
 export function usePlanRoute(key: string | undefined, isActive: boolean, navigate: AppNavigation["navigate"]) {
   const routeKey = useRouteKey(key);
-  const search = useMemo(() => new URL(routeKey, location.origin).searchParams, [routeKey]);
+  const {hash, searchParams: search} = useMemo(() => new URL(routeKey, location.origin), [routeKey]);
   const month = search.get("plan_month");
   const selectedMonth = isValidPlanMonth(month) ? month : ledgerMonth();
 
@@ -92,5 +92,5 @@ export function usePlanRoute(key: string | undefined, isActive: boolean, navigat
   }
 
   const budgetFor = (plan: PlanningPayload | null, loading: boolean) => resolveBudget(search, plan, loading);
-  return {routeKey, selectedMonth, selectMonth, clearPreparedBudgetRoute, budgetFor};
+  return {routeKey, hash, search, selectedMonth, selectMonth, clearPreparedBudgetRoute, budgetFor};
 }

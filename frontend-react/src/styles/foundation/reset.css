@@ -9,7 +9,7 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
-html:has(dialog.ui-sheet[open]) {
+html:has(dialog.ui-sheet[open]:not([data-inline])) {
   overflow: hidden;
 }
 

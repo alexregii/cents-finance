@@ -3,6 +3,7 @@ import {createPortal} from "react-dom";
 import {Button} from "../../ui/controls/Button";
 import {wrapTabFocus} from "../../ui/controls/wrapTabFocus";
 import {useAsyncAction} from "../hooks/useAsyncAction";
+import {hasOpenDialog} from "../lib/dialogFocus";
 import {errorMessage} from "../lib/errors";
 import {t, useI18n} from "../i18n/catalog";
 
@@ -25,8 +26,9 @@ function focusFallbacksFrom(element: HTMLElement | null) {
   return candidates;
 }
 
-function firstFocusable(element: HTMLElement) {
-  const candidates = element.matches(focusableSelector)
+function firstFocusable(element: HTMLElement, preferred: boolean) {
+  // Only an explicit return destination may be outside the tab order.
+  const candidates = element.matches(focusableSelector) || (preferred && element.hasAttribute("tabindex"))
     ? [element, ...Array.from(element.querySelectorAll<HTMLElement>(focusableSelector))]
     : Array.from(element.querySelectorAll<HTMLElement>(focusableSelector));
   return candidates.find((candidate) => {
@@ -74,7 +76,22 @@ export function ConfirmDialog({
         : [];
     }
     const dialog = dialogRef.current;
-    dialog?.querySelector<HTMLElement>("input, [data-confirm-cancel]")?.focus({preventScroll: true});
+    const heading = dialog?.querySelector("h2");
+    // Keep the consequences in view when the first control is below the fold.
+    const initial = dialog && dialog.scrollHeight > dialog.clientHeight
+      ? heading : dialog?.querySelector<HTMLElement>("input, [data-confirm-cancel]");
+    initial?.focus({preventScroll: true});
+    // Firefox may leave a partially visible button clipped when focus wraps.
+    const revealControl = () => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== heading && dialog?.contains(active) && dialog.scrollHeight > dialog.clientHeight) {
+        active.scrollIntoView?.({block: "nearest", behavior: "instant"});
+      }
+    };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(revealControl);
+    if (dialog) observer?.observe(dialog);
+    if (heading?.parentElement) observer?.observe(heading.parentElement);
+    dialog?.addEventListener("focusin", revealControl);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -83,17 +100,20 @@ export function ConfirmDialog({
       }
       if (event.key !== "Tab" || !dialog) return;
       const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(focusableSelector));
+      if (heading && document.activeElement === heading) focusable.unshift(heading);
       wrapTabFocus(event, focusable, true);
     };
     document.addEventListener("keydown", onKeyDown);
     return () => {
+      observer?.disconnect();
+      dialog?.removeEventListener("focusin", revealControl);
       document.removeEventListener("keydown", onKeyDown);
       // Let same-commit removals settle before choosing a surviving focus target.
       queueMicrotask(() => {
-        if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+        if (hasOpenDialog()) return;
         const preferred = preferredTarget();
         for (const candidate of [preferred, ...(focusTargets.current ?? [])]) {
-          const target = candidate && firstFocusable(candidate);
+          const target = candidate && firstFocusable(candidate, candidate === preferred);
           if (target) {
             target.focus({preventScroll: true});
             return;
@@ -124,7 +144,7 @@ export function ConfirmDialog({
     }}>
       <form ref={dialogRef} className="confirm-dialog" onSubmit={(event) => {event.preventDefault(); event.stopPropagation(); void confirm();}} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId}>
         <div className="confirm-dialog-copy">
-          <h2 id={titleId}>{title}</h2>
+          <h2 id={titleId} tabIndex={-1}>{title}</h2>
           <p id={descriptionId}>{description}</p>
         </div>
         {passwordLabel && <label className="ui-field">

@@ -7,6 +7,7 @@ import {useOfflineStatus} from "./app/hooks/useOfflineStatus";
 import {usePwaUpdate} from "./app/hooks/usePwaUpdate";
 import {useUnhandledAppError} from "./app/hooks/useUnhandledAppError";
 import {AuthGate} from "./app/auth/AuthGate";
+import {useDesktop} from "./shared/hooks/useDesktop";
 import {useStoredBoolean} from "./shared/hooks/useStoredBoolean";
 import {setPrivacyMode} from "./format";
 import {sectionById, sectionDefinitions} from "./app/sections";
@@ -58,10 +59,12 @@ function AuthenticatedApp({onLogout, demoMode}: {onLogout: () => Promise<void>; 
   const inputModalityRef = useInputModality<HTMLDivElement>();
   const [railCollapsed, setRailCollapsed] = useStoredBoolean("app.desktop-rail.collapsed", false);
   const [appPreferences, setAppPreferences] = useState(() => readAppPreferences().preferences);
+  const [savedPreferences, setSavedPreferences] = useState(appPreferences);
   const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null);
   const openCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const privacyMode = appPreferences.privacyMode;
+  const desktop = useDesktop();
   useLayoutEffect(() => {
     const root = document.documentElement;
     const previousTheme = root.getAttribute("data-theme");
@@ -74,10 +77,12 @@ function AuthenticatedApp({onLogout, demoMode}: {onLogout: () => Promise<void>; 
       if (previousTheme === null) root.removeAttribute("data-theme");
       else root.setAttribute("data-theme", previousTheme);
     };
-  }, [appPreferences.theme]);
+  }, [appPreferences.theme, desktop]);
   const updateAppPreferences = useCallback((next: typeof appPreferences) => {
+    const result = writeAppPreferences(next);
     setAppPreferences(next);
-    return writeAppPreferences(next);
+    if (result.persisted) setSavedPreferences(next);
+    return result;
   }, []);
   setPrivacyMode(privacyMode);
   const togglePrivacyMode = () => updateAppPreferences({...appPreferences, privacyMode: !privacyMode});
@@ -87,8 +92,8 @@ function AuthenticatedApp({onLogout, demoMode}: {onLogout: () => Promise<void>; 
   const pendingReviews = bootstrap?.review.total_pending_count ?? 0;
   const actionRuntime = useMemo(() => ({...navigation, reload}), [navigation, reload]);
   const runtime = useMemo<SectionRuntime | null>(() => bootstrap && ({
-    ...actionRuntime, bootstrap, options, privacyMode, demoMode, appPreferences, updateAppPreferences,
-  }), [actionRuntime, bootstrap, options, privacyMode, demoMode, appPreferences, updateAppPreferences]);
+    ...actionRuntime, bootstrap, options, privacyMode, demoMode, appPreferences, savedPreferences, updateAppPreferences,
+  }), [actionRuntime, bootstrap, options, privacyMode, demoMode, appPreferences, savedPreferences, updateAppPreferences]);
   const {action} = activeSection;
   const sectionAction = activeSection.id === "planning" || activeSection.id === "accounts" ? (
     <button className="app-section-action" type="button" onClick={async () => {
@@ -111,7 +116,7 @@ function AuthenticatedApp({onLogout, demoMode}: {onLogout: () => Promise<void>; 
   };
 
   return (
-    <div ref={inputModalityRef} data-theme={appPreferences.theme} className={`app-frame${railCollapsed ? " is-rail-collapsed" : ""}${privacyMode ? " is-privacy-mode" : ""}`}>
+    <div ref={inputModalityRef} data-section={activeSection.id} data-theme={appPreferences.theme} className={`app-frame${railCollapsed ? " is-rail-collapsed" : ""}${privacyMode ? " is-privacy-mode" : ""}`}>
       <a className="skip-link" href="#main-content">{t("common.skipToContent")}</a>
       <DesktopRail
         offlineMessage={offline.message}
@@ -120,6 +125,10 @@ function AuthenticatedApp({onLogout, demoMode}: {onLogout: () => Promise<void>; 
         pendingReviews={pendingReviews}
         collapsed={railCollapsed}
         toggleCollapsed={() => setRailCollapsed((current) => !current)}
+        openCommandPalette={openCommandPalette}
+        privacyMode={privacyMode}
+        privacyPending={privacyMode !== savedPreferences.privacyMode}
+        togglePrivacyMode={togglePrivacyMode}
         onLogout={logout}
       />
       <AppHeader

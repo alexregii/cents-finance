@@ -10,6 +10,25 @@
   }
   .dashboard-cover { padding: 20px 25px 23px; }
   .dashboard-balance { margin-bottom: 32px; }
+  .dashboard-cover:has(.dashboard-plot) .dashboard-balance { margin-bottom: 13px; }
+  .dashboard-plot { line-height: 1.0625rem; }
+  .dashboard-plot-hint {
+    display: block;
+    margin: 10px 0 0;
+    font-size: .86rem;
+    font-weight: 455;
+    line-height: 1.48;
+    text-wrap: balance;
+  }
+  /* Reserve the same space while the series loads, even if the hint wraps. */
+  .dashboard-plot-note + .dashboard-plot-hint { visibility: hidden; }
+  .dashboard-results > h2 {
+    display: block;
+    padding: 17px var(--dashboard-inset) 0;
+    font-size: .96rem;
+    line-height: 1.32;
+  }
+  .dashboard-results .dashboard-metrics { padding-top: 12px; }
   .dashboard-list-heading h2 { font-size: 1.195rem; }
   .dashboard-more-content { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -19,4 +38,72 @@
   .dashboard-cover { padding-inline: 17px; }
   .dashboard-shell .dashboard-movement { gap: 8px; font-size: .91rem; }
   .dashboard-movement strong { font-size: .92rem; }
+}
+
+@container dashboard (width < 18rem) {
+  .dashboard-activation-actions button { line-height: 1.25; text-wrap: balance; }
+  .dashboard-activation-actions .ui-button {
+    padding: var(--space-2xs) var(--space-xs);
+    border-radius: var(--ui-radius-control);
+  }
+}
+
+@container dashboard (max-width: 11rem) {
+  .dashboard-shell .dashboard-activation,
+  .dashboard-activation-actions .ui-button { padding-inline: var(--space-2xs); }
+}
+
+.dashboard-movement-meta { display: none; }
+@media (min-width: 64rem) {
+  .dashboard-close-explanation,
+  .dashboard-customizer-hint { color: var(--ink-2); margin: 0; font-size: .9rem; line-height: 1.45; }
+  .dashboard-more-content :is(.dashboard-coverage, .dashboard-month-notes-body) { align-content: start; gap: var(--space-xs); }
+  .dashboard-more-content :is(.dashboard-coverage, .dashboard-month-notes-body) h2 { color: var(--ink); margin: 0; }
+  .account-balance-list strong a {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    color: var(--accent-text);
+    min-height: 2.5rem;
+  }
+  .account-balance-list strong svg { flex: none; width: 1rem; height: 1rem; }
+  @container dashboard (min-width: 42rem) {
+    .dashboard-columns {
+      grid-template-columns: minmax(0, 1.38fr) minmax(21rem, 1fr);
+      gap: clamp(1.25rem, 3cqi, 2.5rem);
+    }
+    .dashboard-activity { gap: 1.25rem; }
+    .dashboard-shell :is(.dashboard-review, .dashboard-plan):where(:not(.dashboard-review--pending)) {
+      background: var(--shortcut-surface, var(--ui-card-surface));
+      border-radius: var(--shortcut-radius, var(--ui-radius-surface));
+      box-shadow: var(--ui-card-shadow);
+    }
+    .dashboard-shell .dashboard-results {
+      background: transparent;
+      box-shadow: var(--ui-section-divider, none);
+      border-radius: 0;
+      --dashboard-inset: .25rem;
+    }
+    .dashboard-results > h2 { padding-top: .25rem; font-size: 1.125rem; }
+    .dashboard-columns + .dashboard-recent {
+      margin-top: 1.5rem;
+      --dashboard-inset: 1.25rem;
+    }
+    .dashboard-more-content .dashboard-recent { grid-column: 1 / -1; }
+    .dashboard-shell .dashboard-recent .dashboard-movement {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1.5fr) 6rem minmax(0, 1fr) minmax(0, .8fr) minmax(7rem, max-content);
+      gap: clamp(.5rem, 1.4cqi, 1.25rem);
+      min-height: 3.5rem;
+    }
+    .dashboard-movement-meta { display: block; color: var(--ink-2); font-size: .875rem; font-weight: 450; overflow-wrap: anywhere; }
+    .dashboard-more-content > .snapshot-widget {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: var(--space-md);
+    }
+    .dashboard-more-content .snapshot-widget .inline-actions { grid-area: 1 / 2 / 3; align-self: center; }
+    .dashboard-more-content .snapshot-widget > :is(.snapshot-preview, .message) { grid-column: 1 / -1; }
+    .dashboard-shell .dashboard-more-content { border-top: 1px solid var(--rule); padding-top: var(--space-md); }
+  }
 }

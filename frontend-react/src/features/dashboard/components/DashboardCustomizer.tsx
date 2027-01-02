@@ -1,3 +1,4 @@
+import {useDesktop} from "../../../shared/hooks/useDesktop";
 import {useLayoutEffect, useRef} from "react";
 import {motion, useReducedMotion} from "motion/react";
 import {createPortal} from "react-dom";
@@ -35,6 +36,7 @@ export function DashboardCustomizer({
   onDensity: (density: DashboardDensity) => void;
 }) {
   const {t} = useI18n();
+  const desktop = useDesktop();
   const dialogRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const reduceMotion = useReducedMotion();
@@ -87,6 +89,7 @@ export function DashboardCustomizer({
             <X aria-hidden="true" />
           </IconButton>
         </div>
+        {desktop && <p className="dashboard-customizer-hint">{t("dashboard.customizerEffect")}</p>}
         <div className="dashboard-view-controls">
           <SegmentedControl aria-label={t("dashboard.densityLabel")}>
             <SegmentedItem selected={density === "normal"} onClick={() => onDensity("normal")}>{t("dashboard.densityNormal")}</SegmentedItem>

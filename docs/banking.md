@@ -184,7 +184,7 @@ balance. Cents labels a previous observation and compares verified closes only.
 
 If the next recurring entry is due within seven days and its account needs
 attention, the dashboard links to that account. Opening it does not start
-another download. Other accounts that need attention appear under **More details**.
+another download. Other accounts that need attention appear under **Alerts and details**.
 
 ### Register your application
 

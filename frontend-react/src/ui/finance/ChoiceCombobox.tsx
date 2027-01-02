@@ -31,8 +31,10 @@ type Search = {
 function revealOption(option: HTMLButtonElement | null) {
   const list = option?.parentElement;
   if (!option || !list) return;
-  const top = option.offsetTop;
-  const bottom = top + option.offsetHeight;
+  // Rounded offsets can clip the focus ring on multiline options.
+  const inset = list.clientHeight >= option.offsetHeight + 4 ? 2 : 0;
+  const top = option.offsetTop - inset;
+  const bottom = option.offsetTop + option.offsetHeight + inset;
   if (top < list.scrollTop) list.scrollTop = top;
   else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
 }

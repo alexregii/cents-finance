@@ -1,3 +1,4 @@
+import {useDesktop} from "../../shared/hooks/useDesktop";
 import {useState} from "react";
 import {ChevronLeft, ChevronRight, Trash2} from "lucide-react";
 import {formatDate} from "../../format";
@@ -15,6 +16,7 @@ type Queue = ReturnType<typeof useCsvQueue>;
 
 export function CsvReviewPanel({queue, onClose, onReview}: {queue: Queue; onClose: () => void; onReview: () => void}) {
   const {t} = useI18n();
+  const desktop = useDesktop();
   const {review, batchDisabled} = queue;
   const {imports, rows, query, selectCsvBatch, csvBulkBusy, deleteCsvBatch} = review;
   const selectedBatchId = query?.batchId ?? null;
@@ -41,7 +43,7 @@ export function CsvReviewPanel({queue, onClose, onReview}: {queue: Queue; onClos
     </div>
   </ActionSheet>;
 
-  return <ActionSheet title={t("review.csvBatches")} onClose={onClose}>
+  return <ActionSheet inline={desktop} className="review-batches" title={t("review.csvBatches")} onClose={onClose}>
     {rows && <SegmentedControl aria-label={t("review.filterCsvRows")} className="review-segments">
       {([
         ["pending", t("review.pending"), rows.batch.pending_count],

@@ -184,6 +184,18 @@ function selectCategoryFilter(name: string) {
 }
 
 describe("SettingsView", () => {
+  it("recovers from a missing profiles payload and keeps technical failures out of the notice", async () => {
+    resetSettingsScenario("/?tab=settings&settings_section=imports");
+    apiMock.imports.mockResolvedValueOnce(null).mockRejectedValueOnce(new TypeError("NetworkError"));
+    render(<SettingsView />);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await screen.findByRole("alert")).toHaveTextContent("No se pudieron cargar los perfiles CSV.");
+      fireEvent.click(screen.getByRole("button", {name: "Reintentar"}));
+    }
+    await waitFor(() => expect(screen.getByRole("button", {name: /Nuevo perfil/i})).toHaveFocus());
+    expect(apiMock.imports).toHaveBeenCalledTimes(3);
+  });
+
   beforeEach(() => {
     resetSettingsScenario();
   });
@@ -239,7 +251,7 @@ describe("SettingsView", () => {
     const preferences: AppPreferences = {theme: "mineral", privacyMode: false};
     const onChange = vi.fn().mockRejectedValueOnce(new Error("Detalle interno"))
       .mockResolvedValueOnce({persisted: true, preferences: {...preferences, privacyMode: true}});
-    render(<SettingsView globalPreferences={{preferences, onChange}} routeKey="http://localhost/?settings_section=general" />);
+    render(<SettingsView globalPreferences={{savedPreferences: preferences, preferences, onChange}} routeKey="http://localhost/?settings_section=general" />);
     const hide = screen.getByRole("switch", {name: "Ocultar importes"});
     fireEvent.click(hide);
     expect(await screen.findByRole("alert")).toHaveTextContent("No se pudieron actualizar las preferencias. Inténtalo otra vez.");
@@ -253,7 +265,7 @@ describe("SettingsView", () => {
 
   it("loads imports only on opening and keeps quick controls and credits on the index", async () => {
     const preferences: AppPreferences = {theme: "mineral", privacyMode: false};
-    render(<SettingsView categories={[category]} globalPreferences={{preferences, onChange: vi.fn(() => ({preferences, persisted: true}))}} />);
+    render(<SettingsView categories={[category]} globalPreferences={{savedPreferences: preferences, preferences, onChange: vi.fn(() => ({preferences, persisted: true}))}} />);
     expect(await screen.findByRole("heading", {name: "Más ajustes"})).toBeInTheDocument();
     expect(screen.queryByRole("button", {name: /General/})).not.toBeInTheDocument();
     expect(screen.getByRole("button", {name: /Mineral Claro/})).toBeInTheDocument();
@@ -776,13 +788,31 @@ describe("SettingsView", () => {
     expect(screen.getByRole("button", {name: "Nueva categoría"})).toHaveFocus();
   });
 
+  it("retries only an unsaved language after reopening settings", async () => {
+    const preferences: AppPreferences = {theme: "mineral", privacyMode: false};
+    const onChange = vi.fn();
+    setLocale("en", {storage: null});
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => undefined);
+    try {
+      render(<SettingsView globalPreferences={{preferences, savedPreferences: preferences, onChange}} />);
+      expect(screen.queryByRole("alert")).toBeNull();
+      const retry = screen.getByRole("button", {name: "Retry"});
+      expect(retry).toHaveAccessibleDescription(/language applies only to this session/);
+      fireEvent.click(retry);
+      await waitFor(() => expect(retry).not.toBeInTheDocument());
+      expect(write).toHaveBeenCalledWith("app.locale.v1", "en");
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", {name: "English"})).toHaveFocus();
+    } finally {write.mockRestore();}
+  });
+
   it("locks pending quick preference writes with focus and surfaces session-only fallback", async () => {
     const preferences: AppPreferences = {theme: "mineral", privacyMode: false};
     let resolve!: () => void;
     const onChange = vi.fn((next: AppPreferences) => new Promise<{preferences: AppPreferences; persisted: boolean}>((done) => {
       resolve = () => done({preferences: next, persisted: false});
     }));
-    const view = render(<SettingsView globalPreferences={{preferences, onChange}} />);
+    const view = render(<SettingsView globalPreferences={{savedPreferences: preferences, preferences, onChange}} />);
     const index = within(document.querySelector<HTMLElement>(".settings-index")!);
     expect(within(screen.getByRole("navigation", {name: "Secciones de ajustes"})).queryByRole("switch")).toBeNull();
     const privacy = index.getByRole("switch", {name: "Ocultar importes"});
@@ -798,14 +828,14 @@ describe("SettingsView", () => {
     expect(onChange).toHaveBeenCalledWith({theme: "basalt", privacyMode: false});
     fireEvent.click(index.getByRole("button", {name: /Clasificación/}));
     await act(async () => resolve());
-    view.rerender(<SettingsView globalPreferences={{preferences: {...preferences, theme: "basalt"}, onChange}} />);
+    view.rerender(<SettingsView globalPreferences={{savedPreferences: preferences, preferences: {...preferences, theme: "basalt"}, onChange}} />);
     fireEvent.click(screen.getByRole("button", {name: "Volver a Ajustes"}));
     expect(basalt).toHaveAttribute("aria-pressed", "true");
     expect(index.getByRole("alert")).toHaveTextContent(/durante esta sesión/);
     fireEvent.click(privacy);
     expect(onChange).toHaveBeenLastCalledWith({theme: "basalt", privacyMode: true});
     await act(async () => resolve());
-    view.rerender(<SettingsView globalPreferences={{preferences: {theme: "basalt", privacyMode: true}, onChange}} />);
+    view.rerender(<SettingsView globalPreferences={{savedPreferences: preferences, preferences: {theme: "basalt", privacyMode: true}, onChange}} />);
     expect(privacy).toHaveAttribute("aria-checked", "true");
     expect(privacy).toHaveFocus();
     apiMock.categoryRules.mockResolvedValueOnce({rules: [{...rule, amount_min: 12.34, amount_max: 45.67}]});
@@ -1943,6 +1973,15 @@ describe("CategoryEditor", () => {
 });
 
 describe("AutomationsView", () => {
+  it("offers a localized retry when a rule response is missing", async () => {
+    resetAutomationsScenario();
+    apiMock.categoryRules.mockResolvedValueOnce(null);
+    render(<AutomationsView categories={[category]} accounts={[account]} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudieron cargar las automatizaciones.");
+    fireEvent.click(screen.getByRole("button", {name: "Reintentar"}));
+    expect(await screen.findByText("Supermercado → Comida")).toBeVisible();
+  });
+
   beforeEach(() => resetAutomationsScenario());
 
   it("renders rules and conflicts without removed Ollama/LLM controls and supports retry", async () => {

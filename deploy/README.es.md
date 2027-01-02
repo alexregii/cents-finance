@@ -14,7 +14,7 @@ Tu usuario del servidor debe poder ejecutar Docker, Compose, curl y sha256sum
 sin sudo. Sustituye `user@server` por tu usuario y servidor o por un alias SSH.
 
 ```sh
-curl -fsSLo cents-install.sh https://github.com/alexregii/cents-finance/releases/download/v0.1.0/install.sh &&
+curl -fsSLo cents-install.sh https://github.com/alexregii/cents-finance/releases/download/v0.2.0/install.sh &&
 sh cents-install.sh user@server
 ```
 

@@ -1,3 +1,4 @@
+import {useDesktop} from "../../../shared/hooks/useDesktop";
 import {useNamedAction} from "../../../shared/hooks/useAsyncAction";
 import {useLayoutEffect, useRef, useState} from "react";
 import {motion, useReducedMotion} from "motion/react";
@@ -22,6 +23,7 @@ export function DashboardSnapshotPanel({
   setPreferences: React.Dispatch<React.SetStateAction<DashboardPreferences>>;
 }) {
   const {t} = useI18n();
+  const desktop = useDesktop();
   const [error, setError] = useState("");
   const [snapshotMessage, setSnapshotMessage] = useState("");
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
@@ -79,13 +81,14 @@ export function DashboardSnapshotPanel({
   return (
     <Panel className="snapshot-widget">
       <SectionHeader
-        title={t("dashboard.snapshotTitle")}
+        title={desktop ? `${t("dashboard.snapshotTitle")} · ${formatMonth(currentMonth)}` : t("dashboard.snapshotTitle")}
         detail={
           preferences.last_snapshot_month
             ? t("dashboard.snapshotSavedDetail", {month: formatMonth(preferences.last_snapshot_month)})
             : t("dashboard.snapshotNone")
         }
       />
+      {desktop && <p className="dashboard-close-explanation">{t("dashboard.snapshotEffect")}</p>}
       <div className="inline-actions">
         <Button
           variant="secondary"

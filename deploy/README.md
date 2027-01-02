@@ -14,7 +14,7 @@ must be able to run Docker, Compose, curl and sha256sum without sudo.
 Replace `user@server` with your SSH destination or configured alias.
 
 ```sh
-curl -fsSLo cents-install.sh https://github.com/alexregii/cents-finance/releases/download/v0.1.0/install.sh &&
+curl -fsSLo cents-install.sh https://github.com/alexregii/cents-finance/releases/download/v0.2.0/install.sh &&
 sh cents-install.sh user@server
 ```
 

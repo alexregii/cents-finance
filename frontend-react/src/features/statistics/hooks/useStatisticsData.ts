@@ -1,3 +1,4 @@
+import {useDesktop} from "../../../shared/hooks/useDesktop";
 import {useCallback, useEffect, useEffectEvent, useLayoutEffect, useState} from "react";
 import {navigateRoute, parseRoute, searchForTab, useRouteKey} from "../../../shared/lib/navigation";
 import {useLatestRead} from "../../../shared/hooks/useLatestRead";
@@ -28,6 +29,7 @@ function replaceReport(filters: Filters, dates?: StatisticsDateRange) {
 }
 
 export function useStatisticsData(isActive: boolean, routeKey?: string) {
+  const desktop = useDesktop();
   const url = new URL(useRouteKey(routeKey));
   const filters = readStatisticsRoute(searchForTab("statistics", parseRoute(url)));
   const {period, basis, range, selectedMonth} = filters;
@@ -61,12 +63,16 @@ export function useStatisticsData(isActive: boolean, routeKey?: string) {
     (period !== "custom" || scope.date_from === range.from && scope.date_to === range.to);
   const point = matches ? data?.monthly_series.find((item) => item.month === selectedMonth) : undefined;
   const [detail, setDetail] = useState<{point: NonNullable<typeof point>; data: MonthStatisticsPayload}>();
-  const monthData = detail && detail.point === point ? detail.data : null;
+  // Back refreshes the report and replaces its points. Keep the same desktop
+  // detail mounted during revalidation so its dialog and focused row survive.
+  const current = detail && detail.point === point;
+  const monthData = detail && (current || (desktop && point && detail.point.detail_url === point.detail_url))
+    ? detail.data : null;
   const month = useLatestRead(t("stats.monthLoadError"));
   const retryMonth = () => point && month.read((signal) => api.monthStatistics(point.detail_url, signal),
     (data) => setDetail({point, data}));
   const loadMonth = useEffectEvent(() => {
-    if (!isActive || !point || monthData) {
+    if (!isActive || !point || current) {
       month.cancel();
       month.setError("");
       if (isActive && !point) setDetail(undefined);
@@ -105,7 +111,8 @@ export function useStatisticsData(isActive: boolean, routeKey?: string) {
   return {
     data, selectMonth,
     detail: {
-      selectedMonth: point?.month ?? "", monthData, retryMonth, monthError: month.error, monthPending: month.loading,
+      selectedMonth: point?.month ?? "", monthData, retryMonth, monthError: month.error,
+      monthPending: month.loading && !monthData, monthRefreshing: month.loading && Boolean(monthData),
       recorded: (monthData ? monthData.activity_status : point?.activity_status) === "recorded",
     },
     reportError: report.error, reportPending: report.loading, retryReport,

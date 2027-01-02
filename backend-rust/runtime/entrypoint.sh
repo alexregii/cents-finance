@@ -3,6 +3,34 @@ set -euo pipefail
 umask 077
 case "${1:-web}" in
     web|prepare) ;;
+    restore-key|restore-backup)
+        # Offline only. Never initialise a new key or run migrations before restoring.
+        [[ $# == 1 && ${DEMO_MODE:-false} == false && ! -t 0 ]] || exit 2
+        cd /app/state
+        if [[ -n $(ls -A) ]]; then
+            echo 'Recovery needs a new, empty data volume.' >&2
+            exit 1
+        fi
+        if [[ $1 == restore-key ]]; then
+            tmp=$(mktemp /app/keys/.restore.XXXXXXXX)
+            trap 'rm -f "$tmp"' EXIT
+            head -c 65 > "$tmp"
+            [[ $(wc -c < "$tmp") == 64 ]] || { echo 'Expected a 64-byte storage.key.' >&2; exit 1; }
+            ln -T "$tmp" /app/keys/storage.key
+            exit 0
+        fi
+        export APP_BASE_DIR=/app/state CENTS_KEY_FILE=/app/keys/storage.key
+        [[ -f $CENTS_KEY_FILE ]] || { echo 'Run restore-key first.' >&2; exit 1; }
+        tmp=$(mktemp)
+        trap 'rm -f "$tmp"' EXIT
+        head -c 2147483649 > "$tmp"
+        mkdir data
+        if ! backend-rust-server restore_csv_pilot "$tmp"; then
+            rmdir data
+            exit 1
+        fi
+        exit 0
+        ;;
     *) exec "$@" ;;
 esac
 export APP_BASE_DIR=/app/state

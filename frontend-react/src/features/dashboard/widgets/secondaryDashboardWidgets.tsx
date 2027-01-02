@@ -1,3 +1,4 @@
+import {ChevronRight} from "lucide-react";
 import {AnimatedNumber} from "../../../ui/finance/AnimatedNumber";
 import {previewCount, RecentMovements} from "./RecentMovements";
 import {MoneyAmount} from "../../../ui/finance/MoneyAmount";
@@ -17,7 +18,7 @@ export const secondaryDashboardWidgets = {
     hideable: true,
     reorderable: true,
     available: ({bootstrap}) => pendingSubscriptions(bootstrap) > 0,
-    render: ({bootstrap, compact}) => {
+    render: ({bootstrap, compact, desktop}) => {
       const count = pendingSubscriptions(bootstrap);
       if (!count) return null;
       const density = compact ? " compact" : "";
@@ -27,7 +28,7 @@ export const secondaryDashboardWidgets = {
             <SectionHeader title={t("dashboard.subscriptionsDetected")} />
             <span className="dashboard-widget-meta">{t(count === 1 ? "dashboard.pendingPatternOne" : "dashboard.pendingPatternMany", {count})}</span>
           </div>
-          <CardAction href="/?tab=planning#planning-candidates-heading">{t("dashboard.reviewSubsInPlan")}</CardAction>
+          <CardAction data-history-focus={desktop ? "dashboard-patterns" : undefined} href="/?tab=planning#planning-candidates-heading">{t("dashboard.reviewSubsInPlan")}</CardAction>
         </Panel>
       );
     },
@@ -39,7 +40,7 @@ export const secondaryDashboardWidgets = {
     hideable: true,
     reorderable: true,
     available: ({bootstrap}) => bootstrap.account_balances.length > 0,
-    render: ({bootstrap, compact}) => {
+    render: ({bootstrap, compact, desktop}) => {
       const density = compact ? " compact" : "";
       return (
         <Panel className={`dashboard-widget activity-accounts-widget${density}`}>
@@ -52,7 +53,9 @@ export const secondaryDashboardWidgets = {
                   style={{background: account.color}}
                   aria-hidden="true"
                 />
-                <strong>{account.name}</strong>
+                <strong>{desktop ? <a href={`/?tab=accounts&account=${account.id}`} data-history-focus={`dashboard-account-${account.id}`}>
+                  {account.name}<ChevronRight aria-hidden="true" />
+                </a> : account.name}</strong>
                 <b><MoneyAmount value={account.balance} tone="inherit" label={account.name} /></b>
               </div>
             ))}
@@ -68,7 +71,7 @@ export const secondaryDashboardWidgets = {
     hideable: true,
     reorderable: true,
     available: ({bootstrap}) => Boolean(bootstrap.category_rise),
-    render: ({bootstrap, compact, privateAmounts, onStats}) => {
+    render: ({bootstrap, compact, desktop, privateAmounts, onStats}) => {
       if (!bootstrap.category_rise) return null;
       const density = compact ? " compact" : "";
       return (
@@ -88,7 +91,7 @@ export const secondaryDashboardWidgets = {
                 : <>+<AnimatedNumber value={bootstrap.category_rise.percent} format={{minimumFractionDigits: 1, maximumFractionDigits: 1}} suffix="%" /> {t("dashboard.vsPreviousMonth")}</>}
             </small>}
           </div>
-          <CardAction onClick={onStats}>{t("dashboard.viewMonthStats")}</CardAction>
+          <CardAction data-history-focus={desktop ? "dashboard-category" : undefined} onClick={onStats}>{t("dashboard.viewMonthStats")}</CardAction>
         </Panel>
       );
     },

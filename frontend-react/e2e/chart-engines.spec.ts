@@ -70,6 +70,7 @@ async function inspectEngine(context: BrowserContext, origin: string, engine: "s
   await expect(page.getByLabel("Mes para profundizar")).not.toHaveValue("");
   await expect(page.locator(".chart-inspector").first()).toBeVisible();
   await expect(page.getByRole("region", {name: /Detalle mensual de/})).toBeVisible();
+  await page.getByRole("button", {name: "Ver anillo"}).click();
   if (engine === "ag-charts") {
     await expect(page.locator(".ag-donut-shell canvas").first()).toBeVisible();
     await toggleAmounts(page, true);
@@ -113,7 +114,7 @@ async function inspectUnknownMonth(context: BrowserContext, origin: string, engi
   await page.getByText("Tabla mensual completa", {exact: true}).click();
   await expect(page.getByRole("table", {name: "Datos de evolución mensual"}).getByRole("row", {name: new RegExp(unknownMonthLabel)})).toContainText("Cobertura sin verificar");
   await page.keyboard.press("Escape");
-  await page.getByText("Análisis avanzado", {exact: true}).click();
+  await page.getByText("Análisis de gastos", {exact: true}).click();
   const matrix = page.getByRole("region", {name: "Matriz de gasto por familia y mes"});
   await expect(matrix.getByRole("table", {name: "Gasto neto de cada familia por mes"})).toBeVisible();
   await expect(matrix.getByRole("cell", {name: `Faltan datos para determinar el gasto de ${unknownMonthLabel}.`}).first()).toBeVisible();
@@ -233,6 +234,7 @@ test("motores de gráficos cargan aislados, cubren cobertura parcial/vacía y cu
         expect(await documentResponse?.headerValue("content-security-policy")).toContain("default-src 'self'");
         await expect(page.locator('.stats-view[data-chart-engine="svg"][aria-busy="false"]')).toBeVisible({timeout: 30_000});
         await expect(page.locator(".svg-flow-chart").first()).toBeVisible();
+        await page.getByRole("button", {name: "Ver anillo"}).click();
         await expect(page.locator(".donut-svg").first()).toBeVisible();
         expect(await page.evaluate(() => (window as Window & {__cspViolations?: string[]}).__cspViolations)).toEqual([]);
         await page.close();

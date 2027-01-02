@@ -5,8 +5,9 @@ import type {AppLocale} from "./locale";
 
 const languages = ["es", "en", "fr", "de"] as const;
 
-export function LanguageSelector({className, onChange}: {
+export function LanguageSelector({className, describedBy, onChange}: {
   className?: string;
+  describedBy?: string;
   onChange?: (persisted: boolean) => void;
 }) {
   const {locale, t, setLocale} = useI18n();
@@ -37,7 +38,7 @@ export function LanguageSelector({className, onChange}: {
   };
 
   return <>
-    <SegmentedControl className={className} aria-label={t("language.label")} aria-busy={loading || undefined}>
+    <SegmentedControl className={className} aria-label={t("language.label")} aria-describedby={describedBy} aria-busy={loading || undefined}>
       {languages.map((code) => {
         const name = t(`language.${code}Name`);
         return <SegmentedItem key={code} selected={locale === code} lang={code}

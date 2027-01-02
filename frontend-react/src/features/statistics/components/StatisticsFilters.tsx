@@ -1,4 +1,5 @@
-import {useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode} from "react";
+import {useDesktop} from "../../../shared/hooks/useDesktop";
+import {useEffectEvent, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent, type MouseEvent, type ReactNode} from "react";
 import {useReducedMotion} from "motion/react";
 import {CalendarRange, ListFilter, Loader2, SlidersHorizontal} from "lucide-react";
 import {ledgerDate} from "../../../format";
@@ -19,17 +20,50 @@ function compactPeriod({period, date_from: start, date_to: end}: StatisticsScope
   return `${shortMonthLabel(start)} – ${shortMonthLabel(end)}`;
 }
 
-export function StatisticsFilters({controls, scope, isActive, reportPending, children}: {
+function revealFilter({target}: FocusEvent<HTMLElement>) {
+  if (target.matches("[data-initial-focus], :focus-visible, [data-input-modality='keyboard'] *")) {
+    target.scrollIntoView?.({block: "nearest", behavior: "instant"});
+  }
+}
+
+export function StatisticsFilters({controls, scope, isActive, wide, reportPending, children}: {
   isActive: boolean;
+  wide: boolean;
   controls: ReturnType<typeof useStatisticsData>["controls"];
   scope?: StatisticsScope;
   reportPending: boolean;
   children?: ReactNode;
 }) {
   const {t: tr} = useI18n();
+  const desktop = useDesktop();
   const trigger = useRef<HTMLButtonElement>(null);
+  const scopeTitle = useRef<HTMLElement>(null);
+  const previousScope = useRef(scope);
+  useLayoutEffect(() => {
+    const before = previousScope.current;
+    previousScope.current = scope;
+    // A late response can remove the report row the user returned to while waiting.
+    if (!desktop || !isActive || !before || !scope || document.activeElement !== document.body) return;
+    if (before.date_from !== scope.date_from || before.date_to !== scope.date_to || before.basis !== scope.basis) {
+      scopeTitle.current?.focus();
+    }
+  }, [scope, desktop, isActive]);
+  const submittedRange = useRef<HTMLFormElement | null>(null);
   const [openedFrom, setOpenedFrom] = useState<"header" | "toolbar" | null>(null);
   const open = openedFrom !== null;
+  // The toolbar can move to the other side of the overview after the sheet closes.
+  useLayoutEffect(() => {
+    const button = trigger.current;
+    if (open || !button || button !== document.activeElement) return;
+    const bounds = button.getBoundingClientRect();
+    const top = document.querySelector(".app-header")?.getBoundingClientRect().bottom ?? 0;
+    const bottom = document.querySelector(".bottom-nav")?.getBoundingClientRect().top || window.innerHeight;
+    if (bounds.top < top || bounds.bottom > bottom) {
+      const toolbar = button.parentElement;
+      const target = toolbar && toolbar.getBoundingClientRect().height <= bottom - top ? toolbar : button;
+      target.scrollIntoView?.({block: "center", behavior: "instant"});
+    }
+  }, [open, wide]);
   const showInvalidRange = useEffectEvent(() => {
     if (open || !isActive || !controls.rangeError) return;
     // An invalid link has no opener for the sheet to return focus to.
@@ -39,6 +73,15 @@ export function StatisticsFilters({controls, scope, isActive, reportPending, chi
   useLayoutEffect(() => showInvalidRange(), [isActive, controls.rangeError]);
   const reduceMotion = useReducedMotion();
   const {basis, period, customEditorOpen, customApplyPending, draftRange, rangeError, setDraftRange} = controls;
+  // A repeated submission can produce exactly the same error. Editing a date must keep focus.
+  useLayoutEffect(() => {
+    const form = submittedRange.current;
+    if (!form) return;
+    submittedRange.current = null;
+    const error = form.querySelector<HTMLElement>("#statistics-range-error");
+    error?.focus({preventScroll: true});
+    error?.scrollIntoView?.({block: "start", behavior: "instant"});
+  });
   const activeFilterCount = Number(period !== "12") + Number(basis !== "analytics");
   const filterLabel = tr(activeFilterCount === 1 ? "stats.activeFilterOne" : "stats.activeFilterMany", {count: activeFilterCount});
   const today = ledgerDate();
@@ -48,6 +91,7 @@ export function StatisticsFilters({controls, scope, isActive, reportPending, chi
   ] as const;
   const openFilters = (event: MouseEvent<HTMLButtonElement>) => {
     event.currentTarget.focus({preventScroll: true});
+    if (desktop && open) return closeFilters();
     setOpenedFrom(event.currentTarget === trigger.current ? "toolbar" : "header");
   };
   const closeFilters = () => {
@@ -56,9 +100,11 @@ export function StatisticsFilters({controls, scope, isActive, reportPending, chi
   };
   const submitRange = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (customApplyPending) return;
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     if (submitter instanceof HTMLButtonElement) submitter.focus({preventScroll: true});
-    if (!customApplyPending) controls.applyCustomRange();
+    submittedRange.current = event.currentTarget;
+    controls.applyCustomRange();
   };
   const feedback = reportPending ? <span className="sr-status" role="status" aria-live="polite" aria-atomic="true">{tr("stats.updatingReport")}</span> : children;
 
@@ -66,23 +112,23 @@ export function StatisticsFilters({controls, scope, isActive, reportPending, chi
     {scope && <SectionTools active={isActive}>
       <TextButton data-header-additive className="stats-period-shortcut" title={scope.label}
         aria-label={tr("stats.reportPeriodAria", {label: scope.label, basis: tr(basis === "analytics" ? "stats.analyticalCategories" : "stats.allCategories")})}
-        aria-haspopup="dialog" onClick={openFilters}>
+        aria-haspopup="dialog" aria-expanded={desktop ? open : undefined} onClick={openFilters}>
         <CalendarRange aria-hidden="true" /><span>{compactPeriod(scope)}</span>
       </TextButton>
     </SectionTools>}
     <div className="stats-scope-toolbar">
       <div className="stats-scope-meta" aria-live="polite">
-        <strong>{scope?.label || (period === "custom" ? tr("stats.customPeriod") : tr("stats.monthsCount", {count: period}))}</strong>
+        <strong ref={scopeTitle} tabIndex={desktop ? -1 : undefined}>{scope?.label || (period === "custom" ? tr("stats.customPeriod") : tr("stats.monthsCount", {count: period}))}</strong>
         <span>{tr(basis === "analytics" ? "stats.analyticalCategories" : "stats.allCategories")}</span>
         {!open && rangeError ? <span className="field-error" role="alert">{rangeError}</span>
-          : !open && activeFilterCount ? <span className="status-chip">{filterLabel}</span> : null}
+          : activeFilterCount ? <span className="status-chip">{filterLabel}</span> : null}
         {scope?.is_partial ? <span className="status-chip">{tr("stats.includesPartial")}</span> : null}
       </div>
       <Button
         variant="secondary"
         ref={trigger}
         className="stats-edit-scope"
-        aria-haspopup="dialog"
+        aria-haspopup="dialog" aria-expanded={desktop ? open : undefined}
         aria-label={tr("stats.changeReport")}
         onClick={openFilters}
       >
@@ -92,12 +138,12 @@ export function StatisticsFilters({controls, scope, isActive, reportPending, chi
       </Button>
     </div>
     {isActive && open ? (
-      <ActionSheet className="stats-filter-panel" title={tr("stats.changePeriodAndBasis")} onClose={closeFilters}>
+      <ActionSheet inline={desktop} className="stats-filter-panel" title={tr("stats.changePeriodAndBasis")} onClose={closeFilters}>
         <span className="stats-filter-status">
           <span aria-hidden={Boolean(activeFilterCount)} style={{visibility: activeFilterCount ? "hidden" : "visible"}}>{tr("stats.standardReport")}</span>
           <span aria-hidden={!activeFilterCount} style={{visibility: activeFilterCount ? "visible" : "hidden"}}>{filterLabel}.</span>
         </span>
-        <div className="stats-filter-groups">
+        <div className="stats-filter-groups" onFocus={revealFilter}>
           <fieldset className="stats-filter-group">
             <legend><CalendarRange aria-hidden="true" />{tr("stats.period")}</legend>
             <SegmentedControl className="stats-period-options" aria-label={tr("stats.period")}>
@@ -136,8 +182,10 @@ export function StatisticsFilters({controls, scope, isActive, reportPending, chi
         </div>
 
         {customEditorOpen ? (
-          <form className="stats-custom-range-row" onSubmit={submitRange} noValidate>
-            {rangeError ? <p className="field-error" id="statistics-range-error" role="alert">{rangeError}</p> : null}
+          <form className="stats-custom-range-row" onFocus={revealFilter} onSubmit={submitRange} noValidate>
+            {rangeError ? <p className="field-error" id="statistics-range-error" tabIndex={-1}>
+              <span role="alert">{rangeError}</span>
+            </p> : null}
             {dates.map(({field, label, min, max}) => (
               <FormField key={field} label={label}>
                 <Input

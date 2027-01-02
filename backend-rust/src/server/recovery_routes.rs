@@ -42,6 +42,10 @@ pub(super) const ROUTES: &[Route] = &[
     ),
     api("/api/recovery/export/", &[("GET", READ, export_portable)]),
     api(
+        "/api/recovery/download/",
+        &[("POST", WRITE, download_backup)],
+    ),
+    api(
         "/api/recovery/restore/preview/",
         &[("POST", RESTORE, restore_preview)],
     )
@@ -49,16 +53,42 @@ pub(super) const ROUTES: &[Route] = &[
     api("/api/recovery/restore/", &[("POST", WRITE, submit_restore)]),
 ];
 
-fn recovery_status(RouteInput { database, .. }: RouteInput<'_>) -> HttpResponse {
+fn can_download(context: &super::RequestContext) -> bool {
+    context.authenticated_user.is_some()
+        && cents_storage::key_path().is_some()
+        && !super::auth_routes::demo_mode()
+}
+
+fn recovery_status(
+    RouteInput {
+        database, context, ..
+    }: RouteInput<'_>,
+) -> HttpResponse {
     let base = base_dir(database);
     let recovery = base.join("data/recovery");
     if fs::create_dir_all(&recovery).is_err() {
         return failure(500, "No se pudo leer el estado de recuperación.");
     }
-    recovery_status_without_request(&base, &backup_destination(&base))
+    recovery_report(&base, &backup_destination(&base), context)
 }
 
-fn create_manual_backup(RouteInput { database, .. }: RouteInput<'_>) -> HttpResponse {
+fn create_manual_backup(input: RouteInput<'_>) -> HttpResponse {
+    manual_backup(input, false)
+}
+
+fn download_backup(input: RouteInput<'_>) -> HttpResponse {
+    if !can_download(input.context) {
+        return failure(403, "La descarga requiere una sesión y un libro cifrado.");
+    }
+    manual_backup(input, true)
+}
+
+fn manual_backup(
+    RouteInput {
+        database, context, ..
+    }: RouteInput<'_>,
+    download: bool,
+) -> HttpResponse {
     if super::auth_routes::demo_mode() {
         return failure(
             403,
@@ -66,15 +96,36 @@ fn create_manual_backup(RouteInput { database, .. }: RouteInput<'_>) -> HttpResp
         );
     }
     let base = base_dir(database);
+    // A download must never serve an older, possibly unencrypted, server backup.
+    let temporary = if download {
+        match tempfile::tempdir() {
+            Ok(dir) => Some(dir),
+            Err(_) => return failure(500, "No se pudo preparar la descarga."),
+        }
+    } else {
+        None
+    };
     let config = BackupConfig {
-        destination: backup_destination(&base),
+        destination: temporary
+            .as_ref()
+            .map_or_else(|| backup_destination(&base), |dir| dir.path().to_owned()),
         base_dir: base,
         database_path: database.to_owned(),
         media_root: media_root(database),
     };
     let now = Utc::now().with_timezone(&backend_rust::ledger::calendar::zone());
     match create_backup(&config, "manual", now) {
-        Ok(_) => recovery_status_without_request(&config.base_dir, &config.destination),
+        Ok(result) if download => {
+            let Ok(file) = checked_download(&result.daily_archive) else {
+                return failure(500, "No se pudo verificar la copia para descargarla.");
+            };
+            http::download(
+                http::file(file, "application/zip"),
+                &format!("cents-{}.zip", now.format("%Y-%m-%d-%H%M%S")),
+            )
+            .with_header(http::header("Cache-Control", "no-store"))
+        }
+        Ok(_) => recovery_report(&config.base_dir, &config.destination, context),
         Err(error @ backup_rust::BackupError::Attachment) => reply_with_headers(
             500,
             json!({"ok":false,"code":"backup_attachment","error":error.to_string()}),
@@ -100,7 +151,34 @@ fn create_manual_backup(RouteInput { database, .. }: RouteInput<'_>) -> HttpResp
     }
 }
 
-fn recovery_status_without_request(base: &Path, destination: &Path) -> HttpResponse {
+fn checked_download(path: &Path) -> Result<File, String> {
+    let mut file = File::open(path).map_err(|e| e.to_string())?;
+    let size = file.metadata().map_err(|e| e.to_string())?.len();
+    {
+        let (mut zip, _) = inspect_archive(&mut file, size)?;
+        // The backup also includes files no longer referenced by the ledger.
+        // Never send a stray plaintext file from the media directory.
+        for i in 0..zip.len() {
+            let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
+            if entry
+                .name()
+                .map_err(|e| e.to_string())?
+                .starts_with("media/")
+            {
+                let size = entry.size();
+                cents_storage::check_attachment(&mut entry, size).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    file.rewind().map_err(|e| e.to_string())?;
+    Ok(file)
+}
+
+fn recovery_report(
+    base: &Path,
+    destination: &Path,
+    context: &super::RequestContext,
+) -> HttpResponse {
     // The Django POST returns the refreshed GET payload after creating a copy.
     let recovery = base.join("data/recovery");
     let lock = read_operation_lock(&recovery);
@@ -127,6 +205,7 @@ fn recovery_status_without_request(base: &Path, destination: &Path) -> HttpRespo
         json!({
             "ok":true,
             "demo_mode":super::auth_routes::demo_mode(),
+            "can_download":can_download(context),
             "latest_backup":latest_backup(destination),
             "backup_status":scheduled_backup_status(base, destination),
             "restore":{"available":!super::standalone() && !super::auth_routes::demo_mode(),"status":status},
@@ -894,7 +973,7 @@ mod tests {
     fn recovery_uses_worker_destination_and_uploaded_media() {
         // Keep environment overrides out of the parallel test process.
         let Some(root) = env::var_os("CENTS_RECOVERY_TEST_ROOT") else {
-            for custom in [false, true] {
+            for (custom, encrypted) in [(false, false), (true, false), (true, true)] {
                 let temp = tempfile::tempdir().unwrap();
                 let mut child = Command::new(env::current_exe().unwrap());
                 child
@@ -904,6 +983,14 @@ mod tests {
                     ])
                     .env_clear()
                     .env("CENTS_RECOVERY_TEST_ROOT", temp.path());
+                if encrypted {
+                    let key = temp.path().join("storage.key");
+                    create_private_file(&key)
+                        .unwrap()
+                        .write_all(&[7; 64])
+                        .unwrap();
+                    child.env("CENTS_KEY_FILE", key);
+                }
                 if custom {
                     child
                         .env("APP_BASE_DIR", temp.path().join("app"))
@@ -928,8 +1015,9 @@ mod tests {
         };
         fs::create_dir(&media).unwrap();
         let pdf = b"%PDF-1.7 synthetic";
-        fs::write(media.join("sample.pdf"), pdf).unwrap();
-        let mut db = rusqlite::Connection::open(&database).unwrap();
+        let stored = cents_storage::encode(cents_storage::MEDIA, pdf).unwrap();
+        fs::write(media.join("sample.pdf"), &stored).unwrap();
+        let mut db = cents_storage::open(&database).unwrap();
         ledger_sqlite_migrations::migrate(&mut db).unwrap();
         db.execute_batch(
             "INSERT INTO ledger_account(id,name,kind,opening_balance,active,color,created_at)
@@ -940,6 +1028,16 @@ mod tests {
              INSERT INTO ledger_attachment(transaction_id,file,original_name,content_type,uploaded_at)
              VALUES(1,'sample.pdf','sample.pdf','application/pdf','2026-01-01');"
         ).unwrap();
+        let context = crate::server::RequestContext {
+            authenticated_user: Some(crate::server::AuthenticatedIdentity {
+                user_id: 1,
+                username: "test".into(),
+                expires_at: String::new(),
+            }),
+            csrf_form_token: String::new(),
+            csrf_cookie_token: String::new(),
+            csrf_cookie_needs_set: false,
+        };
         let mut call = |handler: crate::server::RegisteredHandler| {
             let response = handler(RouteInput {
                 request: &mut tiny_http::TestRequest::new().into(),
@@ -947,17 +1045,32 @@ mod tests {
                 connection: &mut db,
                 database: &database,
                 body: &[],
-                context: &crate::server::RequestContext {
-                    authenticated_user: None,
-                    csrf_form_token: String::new(),
-                    csrf_cookie_token: String::new(),
-                    csrf_cookie_needs_set: false,
-                },
+                context: &context,
                 params: &Default::default(),
             });
             assert_eq!(response.status_code().0, 200);
             response.into_reader()
         };
+        if cents_storage::key_path().is_some() {
+            let mut downloaded = Vec::new();
+            call(download_backup).read_to_end(&mut downloaded).unwrap();
+            let mut zip = zip::ZipArchive::new(io::Cursor::new(downloaded)).unwrap();
+            assert_eq!(zip.len(), 3);
+            let mut received = Vec::new();
+            zip.by_name("media/sample.pdf")
+                .unwrap()
+                .read_to_end(&mut received)
+                .unwrap();
+            assert_eq!(received, stored);
+            assert_ne!(received, pdf);
+            assert!(!destination.exists());
+            fs::write(media.join("stray"), b"plain").unwrap();
+            let archive = root.join("unexpected.zip");
+            backup_rust::create_archive(&archive, &database, &media, "manual", "now").unwrap();
+            assert!(checked_download(&archive).is_err());
+            return;
+        }
+        assert!(!can_download(&context));
         let worker = BackupConfig {
             base_dir: base.clone(),
             destination: destination.clone(),

@@ -1,4 +1,4 @@
-# AGENTS.md — Fresh personal installation of Cents (v0.1.0)
+# AGENTS.md — Fresh personal installation of Cents (v0.2.0)
 
 Use this guide only when the user explicitly requests a fresh personal
 installation. For development, follow [Contributing](CONTRIBUTING.md).
@@ -53,9 +53,9 @@ directory and verifies the official Compose file before starting Docker.
   mkdir cents-finance
   cd cents-finance
   curl -q -fsSL --proto '=https' --proto-redir '=https' -o compose.yml \
-    https://github.com/alexregii/cents-finance/releases/download/v0.1.0/compose.yml
+    https://github.com/alexregii/cents-finance/releases/download/v0.2.0/compose.yml
   printf '%s  compose.yml\n' \
-    '8f71856c2ce5fd3a1820c86540c16d863a03b193c9a8ee4e2468cd89e55ce591' | sha256sum -c -
+    'b0eb83bdc584a6fed53dfc9748f9ef19b578f9b4fb57a3d70a0eb3efb9d8f999' | sha256sum -c -
   printf 'CENTS_PORT=%s\n' "$port" > .env
   unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES CENTS_IMAGE APP_SETUP_ENABLED APP_INTERNAL_WORKERS
   CENTS_PORT="$port" docker compose -p cents-finance -f compose.yml up -d --wait --wait-timeout 120
@@ -82,9 +82,9 @@ verifies the remote Compose download and installs into `~/cents-finance`.
   dir=$(mktemp -d)
   trap 'rm -f "$dir/install.sh" && rmdir "$dir"' EXIT
   curl -q -fsSL --proto '=https' --proto-redir '=https' -o "$dir/install.sh" \
-    https://github.com/alexregii/cents-finance/releases/download/v0.1.0/install.sh
+    https://github.com/alexregii/cents-finance/releases/download/v0.2.0/install.sh
   printf '%s  %s\n' \
-    'ef224ab3a91e029f77f9f91e0c3cac30dd923fc0db880ae0b0d45a1ac9daaaa9' "$dir/install.sh" | sha256sum -c -
+    'cd1b4fba4ef1059a821a5e06409fc25cc60f3935155cc5c5378dedc4e3dea62f' "$dir/install.sh" | sha256sum -c -
   CENTS_PORT="${CENTS_PORT:-8080}" sh "$dir/install.sh" "$CENTS_SSH"
 )
 ```

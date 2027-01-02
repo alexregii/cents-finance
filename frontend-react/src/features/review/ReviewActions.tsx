@@ -1,19 +1,47 @@
 import {Check, X} from "lucide-react";
-import type {ReactNode} from "react";
+import {type ReactNode, useEffect, useState} from "react";
+import {importsApi} from "../../shared/api/imports";
+import {useLatestRead} from "../../shared/hooks/useLatestRead";
 import {Button} from "../../ui/controls/Button";
 import {useI18n} from "../../shared/i18n/catalog";
 import type {PreparedReview, ReviewPreparedAction} from "./adapters/reviewAdapterTypes";
 import type {ReviewQueue} from "./useReviewQueue";
 
-export function SafeReviewAction({queue}: {queue: ReviewQueue}) {
+export function SafeReviewAction({queue, file}: {queue: ReviewQueue; file?: {count: number; pending: number}}) {
   const {t} = useI18n();
-  if (queue.selectionMode || !queue.selectable.size) return null;
-  return <div className="inline-actions">
-    <Button variant="secondary" aria-disabled={queue.batchDisabled || undefined} aria-busy={queue.batchBusy || undefined}
-      onClick={() => queue.submit("import_safe", queue.selectable.keys())}>
-      {t(queue.source === "csv" ? "review.confirmSafeBatch" : "review.confirmSafe")}
+  const count = file?.count ?? queue.selectable.size;
+  const pending = file?.pending ?? queue.rows.filter(row => row.decision === "pending").length;
+  if (queue.selectionMode || !count) return null;
+  const disabled = queue.batchDisabled || queue.review.csvBulkBusy || queue.review.bankActions.has("batch");
+  return <>
+    {pending > count && <p>{t("review.individualReview")} · {pending - count}</p>}
+    <Button variant="secondary" aria-disabled={disabled || undefined} aria-busy={queue.batchBusy || undefined}
+      onClick={() => !disabled && queue.submit("import_safe", queue.selectable.keys(), {expectedCount: count})}>
+      {t(queue.source === "csv" ? "review.confirmSafeBatch" : "review.confirmSafe", {count})}
     </Button>
-  </div>;
+  </>;
+}
+
+export function WholeFileAction({queue, batchId}: {queue: ReviewQueue; batchId: number}) {
+  const {t} = useI18n();
+  const message = t("review.countCsvError");
+  const {read, error, loading} = useLatestRead(message, true);
+  const [file, setFile] = useState<{count: number; pending: number}>();
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    void read(async (signal) => {
+      const {batch, safe_count} = await importsApi.previewSafeBatch(batchId, signal);
+      if (batch?.id !== batchId || !Number.isSafeInteger(safe_count) || safe_count < 0 ||
+          !Number.isSafeInteger(batch.pending_count) || safe_count > batch.pending_count) throw new Error(message);
+      return {count: safe_count, pending: batch.pending_count};
+    }, setFile);
+  }, [batchId, read, message, retry]);
+  if (error) return <>
+    <p role="alert" className="message error">{message}</p>
+    <Button onClick={() => setRetry(retry + 1)}>{t("common.retry")}</Button>
+  </>;
+  if (loading || !file) return <p role="status">{t("review.countingCsv")}</p>;
+  return file.count ? <SafeReviewAction queue={queue} file={file} /> : <p role="status">{t("review.noSafeCsv")}</p>;
 }
 
 export function ReviewSelectionActions({queue}: {queue: ReviewQueue}) {

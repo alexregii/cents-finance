@@ -1,5 +1,5 @@
 import type {Page} from "playwright/test";
-import {expect, expectStableVerticalPosition, openApp, appStep, test} from "./helpers";
+import {apiContext, expect, expectStableVerticalPosition, openApp, appStep, test} from "./helpers";
 import {expectBusyButtonFocused} from "./dialog-helpers";
 
 const mobile = {label: "móvil", width: 390, height: 700};
@@ -43,6 +43,314 @@ function addReviewMotion(
 
 const reviewMenu = (page: Page) => page.getByRole("button", {name: "Más opciones de revisión"});
 
+test("Revisión confirma el CSV completo por origen y detecta un cambio en otra página", async ({page}, testInfo) => {
+  testInfo.setTimeout(60_000);
+  await page.setViewportSize(testInfo.project.name === "webkit" ? mobile : desktop);
+  await openApp(page, "/?tab=review");
+  const {headers} = await apiContext(page);
+  const catalog = await (await page.request.get("/api/imports/")).json();
+  const rows = Array.from({length: 104}, (_, i) => `2026-03-01,Apunte ${i + 1},-12.65,Supermercado,`);
+  rows.push(rows[1]); // Both ends of the duplicate span pages.
+  const uploaded = await page.request.post("/api/imports/upload/", {headers, multipart: {
+    account: String(catalog.accounts[0].id),
+    profile: String(catalog.profiles.find((profile: {name: string}) => profile.name === "CSV E2E").id),
+    file: {name: "dos-paginas.csv", mimeType: "text/csv", buffer: Buffer.from(["date,description,amount,category,subcategory", ...rows].join("\n"))},
+  }});
+  expect(uploaded.ok()).toBe(true);
+  const {batch} = await uploaded.json();
+  const path = `/api/imports/${batch.id}/`;
+  await page.reload();
+  const trigger = page.getByRole("button", {name: "Ver por origen"});
+  await expect(page.getByText("dos-paginas.csv", {exact: false}).first()).toBeVisible();
+  await trigger.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", {name: "Importar 1 del banco"})).toBeVisible();
+  const confirm = dialog.getByRole("button", {name: "Importar 103 del CSV"});
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expect(confirm).toBeVisible();
+  const otherPage = await (await page.request.get(path + "rows/?page=2")).json();
+  const skip = await page.request.post(`/api/import-rows/${otherPage.results[0].id}/skip/`, {headers, data: {}});
+  expect(skip.ok()).toBe(true);
+  let submissions = 0;
+  page.on("request", request => {
+    if (request.method() === "POST" && request.url().endsWith(path + "confirm/")) submissions++;
+  });
+  await page.route(url => url.pathname === path + "rows/", route => route.fulfill({
+    status: 503, json: {error: "No se pudo actualizar el CSV."},
+  }), {times: 1});
+  await confirm.click();
+  await expect(page.getByRole("alert").filter({hasText: "Ha cambiado el número de filas"})).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  const retry = page.getByRole("button", {name: "Reintentar"});
+  await expect(retry).toBeVisible();
+  await expect(page.locator('[data-review-item^="csv:"]')).toHaveCount(0);
+  await expect(page.locator('[data-review-item^="bank:"]')).toHaveCount(2);
+  await page.getByRole("button", {name: "Revisar lote"}).click();
+  await expect(dialog.getByRole("button", {name: "Importar 1 del banco"})).toBeVisible();
+  await expect(dialog.getByRole("button", {name: /del CSV/})).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await retry.press("Enter");
+  await expect(page.locator(".review-page [data-review-item]")).toHaveCount(102);
+  expect(submissions).toBe(1);
+  expect((await (await page.request.get(path)).json()).batch.pending_count).toBe(104);
+  await trigger.click();
+  const response = page.waitForResponse(r => r.url().endsWith(path + "confirm/"));
+  await dialog.getByRole("button", {name: "Importar 102 del CSV"}).click();
+  expect((await (await response).json()).imported).toBe(102);
+  expect(submissions).toBe(2);
+  await expect(page.locator('[data-review-item^="csv:"]')).toHaveCount(2);
+  await expect(page.locator('[data-review-item^="bank:"]')).toHaveCount(2);
+  expect((await (await page.request.get(path)).json()).batch.pending_count).toBe(2);
+});
+
+test("Revisión no presenta una lectura fallida como terminada y recupera el foco al reintentar", async ({page}) => {
+  const unavailable = (url: URL) => url.pathname === "/api/bank-review/" || /^\/api\/imports\/\d+\//.test(url.pathname);
+  await page.route(unavailable, route => route.abort());
+  await openApp(page, "/?tab=review");
+  await expect(page.getByRole("alert")).toContainText(/banco.*CSV/);
+  const filters = page.getByRole("group", {name: "Filtrar revisión"});
+  await expect(filters).not.toContainText("0");
+  await expect(page.locator("#review-empty")).toHaveCount(0);
+  await page.unroute(unavailable);
+  await page.getByRole("button", {name: "Reintentar"}).click();
+  await expect(page.locator("[data-review-item]")).toHaveCount(4);
+  await expect(filters.getByRole("button", {name: "Pendientes 4"})).toBeFocused();
+  await expect(filters.getByRole("button", {name: "Con aviso 2"})).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("Si ambas fuentes fallan, Revisión mantiene un solo título y el reintento a la vista", async ({page}) => {
+  const unavailable = (url: URL) => ["/api/bank-review/", "/api/imports/"].includes(url.pathname);
+  await page.setViewportSize({width: 320, height: 640});
+  await page.route(unavailable, route => route.abort());
+  await openApp(page, "/?tab=review");
+  await expect(page.getByRole("alert")).toContainText(/banco.*CSV/);
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  await expect(page.getByRole("heading", {name: "Revisión", level: 1})).toHaveId("app-section-title");
+  const retry = page.getByRole("button", {name: "Reintentar"});
+  await expect.poll(() => retry.evaluate(button =>
+    button.getBoundingClientRect().bottom <= document.querySelector(".bottom-nav")!.getBoundingClientRect().top
+  )).toBe(true);
+  await page.unroute(unavailable);
+  await retry.press("Enter");
+  await expect(page.getByRole("button", {name: "Pendientes 4"})).toBeFocused();
+});
+
+test("Revisión mantiene el filtro enfocado y las acciones accesibles al ampliar la letra", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 768});
+  await openApp(page, "/?tab=review");
+  const header = page.locator(".app-header");
+  const filters = page.getByRole("group", {name: "Filtrar revisión"});
+  const warnings = filters.getByRole("button", {name: "Con aviso 2"});
+  await expect(header.getByRole("button", {name: "Pendientes 4"})).toBeVisible();
+  await warnings.focus();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  await expect(page.locator(".review-page").getByRole("button", {name: "Con aviso 2"})).toBeVisible();
+  await expect(filters).toHaveCount(1);
+  await expect(warnings).toBeFocused();
+  await expect(header.getByRole("button", {name: "Seleccionar", exact: true})).toBeVisible();
+  expect((await header.boundingBox())!.height).toBeLessThanOrEqual(128);
+  await page.keyboard.press("Enter");
+  await expect(warnings).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-review-item]")).toHaveCount(2);
+  await page.setViewportSize({width: 320, height: 640});
+  const pending = filters.getByRole("button", {name: "Pendientes 4"});
+  await expect(pending).toBeInViewport({ratio: 1});
+  await expect(warnings).toBeInViewport({ratio: 1});
+  expect(await pending.evaluate(button => {
+    const text = document.createRange();
+    text.selectNodeContents(button.firstChild!);
+    return text.getClientRects().length === 1;
+  })).toBe(true);
+  await pending.press("Enter");
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
+  await expect(header.getByRole("button", {name: "Pendientes 4"})).toBeFocused();
+  await expect(page.locator("[data-review-item]")).toHaveCount(4);
+});
+
+test("Seleccionar conserva su destino entre la cabecera y el menú de Revisión al girar", async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await openApp(page, "/?tab=review");
+  const select = {name: "Seleccionar", exact: true};
+  const headerAction = page.locator(".app-header").getByRole("button", select);
+  const menuAction = page.getByRole("dialog").getByRole("button", select);
+  const menu = reviewMenu(page);
+  await expect(headerAction).toBeEnabled();
+  await headerAction.focus();
+  await page.setViewportSize({width: 568, height: 320});
+  await page.evaluate(() => document.documentElement.style.fontSize = "32px");
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Enter");
+  await menuAction.focus();
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
+  await expect(page.locator(".review-tools > .ui-text-button")).toHaveCount(2);
+  await expect(menuAction).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(menuAction).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+});
+
+test("Revisión mantiene legibles el concepto y el importe completo al ampliar la letra", async ({page}) => {
+  await page.route(/\/api\/imports\/\d+\/rows\//, async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.results[0].amount = 8888888888888.88;
+    await route.fulfill({response, json: data});
+  });
+  await openApp(page, "/?tab=review");
+  const rows = page.locator(".review-identity");
+  await expect(rows).toHaveCount(4);
+  await expect(rows.locator(".ui-money-amount").filter({hasText: /888/})).toHaveCount(1);
+  for (const [width, fontSize] of [[1440, 16], [1024, 32], [720, 32], [390, 32], [320, 32]]) {
+    await page.setViewportSize({width, height: 768});
+    await page.evaluate(async size => {
+      document.documentElement.style.fontSize = size + "px";
+      await document.fonts.ready;
+    }, fontSize);
+    await expect.poll(() => rows.evaluateAll(items =>
+      document.documentElement.scrollWidth <= innerWidth && items.length === 4 && items.every(item => {
+        const label = item.querySelector("strong")!.getBoundingClientRect();
+        const bounds = item.getBoundingClientRect();
+        const amount = document.createRange();
+        amount.selectNodeContents(item.querySelector(".ui-money-amount")!);
+        const rect = amount.getBoundingClientRect();
+        return label.width >= 120 && amount.getClientRects().length === 1 &&
+          rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+      }))).toBe(true);
+  }
+});
+
+test("Las flechas mantienen a la vista la categoría activa y Escape devuelve la fila", async ({page}) => {
+  await openApp(page, "/?tab=review");
+  const row = page.locator('[data-review-item^="csv:"]').first();
+  const choice = row.locator(".review-category-choice");
+  const input = row.getByRole("combobox", {name: "Categoría"});
+  await expect(choice).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  for (const [width, height] of [[1024, 768], [320, 640], [568, 320]]) {
+    await page.setViewportSize({width, height});
+    await choice.evaluate(button => {
+      button.scrollIntoView({block: "center", behavior: "instant"});
+      button.focus({preventScroll: true});
+    });
+    await expectStableVerticalPosition(row);
+    const top = (await row.boundingBox())!.y;
+    await page.keyboard.press("Enter");
+    await expect(input).toBeFocused();
+    for (const key of ["ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp"]) {
+      await page.keyboard.press(key);
+      await expect.poll(() => input.evaluate(field => {
+        const active = document.getElementById(field.getAttribute("aria-activedescendant")!);
+        if (!active) return false;
+        const bounds = active.getBoundingClientRect();
+        return [bounds.top + 1, bounds.bottom - 1].every(y =>
+          active.contains(document.elementFromPoint(bounds.left + bounds.width / 2, y)));
+      })).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await expect(choice).toBeFocused();
+    expect(Math.abs((await row.boundingBox())!.y - top)).toBeLessThanOrEqual(1);
+  }
+});
+
+test("El reintento de una fuente no rebasa el aviso al ampliar el texto en alemán", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await page.addInitScript(() => localStorage.setItem("app.locale.v1", "de"));
+  await page.route("**/api/imports/", route => route.abort());
+  await openApp(page, "/?tab=review");
+  const retry = page.getByRole("button", {name: "Erneut versuchen", exact: true});
+  await expect(retry).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  await expect.poll(() => retry.evaluate(button => {
+    const bounds = button.getBoundingClientRect();
+    const notice = button.parentElement!.getBoundingClientRect();
+    return bounds.left >= notice.left && bounds.right <= notice.right &&
+      button.scrollWidth <= button.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth;
+  })).toBe(true);
+  await page.unroute("**/api/imports/");
+  await retry.press("Enter");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.locator("[data-review-item]")).toHaveCount(4);
+});
+
+test("Reintentar el banco conserva la selección del CSV disponible", async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.route("**/api/bank-review/", route => route.abort());
+  await openApp(page, "/?tab=review");
+  await expect(page.getByRole("alert")).toContainText(/banco.*CSV/);
+  await page.getByRole("button", {name: "Seleccionar", exact: true}).click();
+  const selection = page.getByRole("checkbox", {name: "Seleccionar Compra CSV pendiente E2E"});
+  await selection.check();
+  await page.unroute("**/api/bank-review/");
+  await page.getByRole("button", {name: "Reintentar"}).click();
+  await expect(page.locator("[data-review-item]")).toHaveCount(4);
+  await expect(selection).toBeChecked();
+  await expect(page.getByRole("button", {name: "Acciones", exact: true})).toBeEnabled();
+});
+
+test("La selección indica el origen y al cancelar conserva la fila que se está leyendo", async ({page}) => {
+  const filename = "extracto-de-la-cuenta-diaria-de-diciembre.csv";
+  await page.setViewportSize(mobile);
+  await page.route(/\/api\/imports\/2\/rows\//, async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const ready = data.results.find((row: {possible_duplicate: boolean}) => !row.possible_duplicate);
+    const warning = data.results.find((row: {possible_duplicate: boolean}) => row.possible_duplicate);
+    const results = Array.from({length: 32}, (_, i) => ({
+      ...(i > 0 && i < 15 ? warning : ready), id: 100 + i, row_number: i + 1, description: "Pago " + i,
+    }));
+    await route.fulfill({response, json: {...data, count: results.length,
+      batch: {...data.batch, filename, pending_count: results.length, row_count: results.length}, results}});
+  });
+  await openApp(page, "/?tab=review");
+  await expect(page.getByText("Pago 16", {exact: true})).toBeVisible();
+  await reviewAction(page, "Seleccionar");
+  await page.getByRole("checkbox", {name: "Seleccionar Pago 0"}).check();
+  const header = page.locator(".app-selection-header");
+  await expect(header.locator("[aria-live]")).toHaveText("1 elegido CSV");
+  const cancel = header.getByRole("button", {name: "Cancelar selección"});
+  await cancel.focus();
+  const row = page.locator('[data-review-item="csv:116"]');
+  await row.evaluate(element => element.scrollIntoView({block: "center", behavior: "instant"}));
+  const top = (await row.boundingBox())!.y;
+  const actions = header.getByRole("button", {name: "Acciones"});
+  await page.keyboard.press("Tab");
+  await expect(actions).toBeFocused();
+  expect(Math.abs((await row.boundingBox())!.y - top)).toBeLessThanOrEqual(2);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog").getByText(filename)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(actions).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(cancel).toBeFocused();
+  expect(Math.abs((await row.boundingBox())!.y - top)).toBeLessThanOrEqual(2);
+  await page.keyboard.press("Enter");
+  await expect(reviewMenu(page)).toBeFocused();
+  await expectStableVerticalPosition(row);
+  expect(Math.abs((await row.boundingBox())!.y - top)).toBeLessThanOrEqual(2);
+});
+
 test("Al recargar sin conexión, la cola CSV no recupera categorías antiguas del disco", async ({page}) => {
   await openApp(page);
   const csrf = (await page.context().cookies()).find(({name}) => name === "csrftoken")!.value;
@@ -68,12 +376,16 @@ test("Al recargar sin conexión, la cola CSV no recupera categorías antiguas de
 });
 
 async function reviewAction(page: Page, name: string) {
+  if ((page.viewportSize()?.width ?? 0) >= 1024 && ["Importar CSV", "Lotes CSV"].includes(name)) {
+    await page.locator(".review-sources").getByRole("button", {name, exact: true}).click();
+    return;
+  }
   await reviewMenu(page).click();
   await page.getByRole("dialog", {name: "Revisión"}).getByRole("button", {name, exact: true}).click();
 }
 
 async function origin(page: Page, source: "Banco" | "CSV") {
-  await reviewMenu(page).click();
+  if ((page.viewportSize()?.width ?? 0) < 1024) await reviewMenu(page).click();
   await page.getByRole("group", {name: "Origen"}).getByRole("button", {name: source, exact: true}).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
@@ -163,8 +475,11 @@ addReviewStep("@webkit-only", "el menú de reglas en Revisión conserva foco/scr
   }
 
   await page.setViewportSize({width: 1280, height: 900});
+  // Wait for ResizeObserver to insert Select before measuring either button.
+  const select = page.locator(".review-tools").getByRole("button", {name: "Seleccionar", exact: true});
+  await expect(select).toBeVisible();
   const ruleTriggerBounds = await trigger.boundingBox();
-  const selectBounds = await page.getByRole("button", {name: "Seleccionar"}).boundingBox();
+  const selectBounds = await select.boundingBox();
   expect(ruleTriggerBounds).not.toBeNull();
   expect(selectBounds).not.toBeNull();
   expect(ruleTriggerBounds!.x + ruleTriggerBounds!.width).toBeLessThanOrEqual(selectBounds!.x);
@@ -589,11 +904,20 @@ for (const width of [390, 1440]) {
       };
       return files;
     });
-    await page.getByRole("button", {name: /Más información/}).click();
+    await page.getByRole("button", {name: /Avisos y detalles/}).click();
     await page.getByRole("button", {name: "Importar CSV", exact: true}).click();
     await expect(page).toHaveURL(/tab=review.*focus=csv-import|focus=csv-import.*tab=review/);
     const csv = page.getByRole("dialog", {name: "Importar CSV"});
     const file = page.locator('#review-csv-upload input[type="file"]');
+    await expect(file).toBeFocused();
+    const originalSize = await page.evaluate(() => document.documentElement.style.fontSize);
+    await page.setViewportSize({width: 320, height: 640});
+    await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+    await expect.poll(() => csv.evaluate(dialog =>
+      [dialog, ...dialog.querySelectorAll("form button")].every(item => item.scrollWidth <= item.clientWidth + 1)
+    )).toBe(true);
+    await page.evaluate(size => {document.documentElement.style.fontSize = size;}, originalSize);
+    await page.setViewportSize({width, height: width < 500 ? 844 : 900});
     await expect(file).toBeFocused();
     await file.setInputFiles({name: testFileName, mimeType: "text/csv", buffer: Buffer.from(csvContent)});
     const upload = csv.getByRole("button", {name: "Subir CSV"});
@@ -680,11 +1004,12 @@ addReviewMotion("Revisión CSV sin filas pendientes conserva lectura al mostrar 
     await origin(page, "CSV");
     const csv = page.getByRole("region", {name: "Importaciones CSV"});
     await expect(csv.getByText("Sin filas pendientes.")).toBeVisible();
-    const menu = reviewMenu(page);
+    const batches = page.getByRole("button", {name: "Lotes CSV", exact: true});
+    const menu = viewport.width >= 1024 ? batches : reviewMenu(page);
     const menuTop = (await menu.boundingBox())!.y;
     await menu.focus();
     await menu.press("Enter");
-    await page.getByRole("button", {name: "Lotes CSV"}).press("Enter");
+    if (viewport.width < 1024) await batches.press("Enter");
     const allRows = page.getByRole("dialog").getByRole("button", {name: /^Todas/});
     await allRows.press("Enter");
     await allRowsRequest.started;
@@ -888,8 +1213,8 @@ addReviewMotion("Importar filas sin avisos conserva feedback y foco en", "@webki
     const row = csv.locator('[data-review-item^="csv:"]').filter({hasText: "Compra CSV pendiente E2E"});
     await expect(row).toBeVisible();
     rowId = Number((await row.getAttribute("data-review-item"))!.split(":")[1]);
-    await reviewAction(page, "Confirmar movimientos sin avisos");
-    const confirm = page.getByRole("button", {name: "Importar filas sin avisos"});
+    await reviewAction(page, viewport.width >= 1024 ? "Revisar 1 movimiento sin avisos" : "Confirmar movimientos sin avisos");
+    const confirm = page.getByRole("button", {name: "Importar 1 del CSV"});
     await confirm.scrollIntoViewIfNeeded();
     await confirm.focus();
     await expectStableVerticalPosition(row);
@@ -937,13 +1262,13 @@ addReviewMotion("Revisión CSV vacía conserva foco y scroll en", "@webkit-only"
   const importsLoaded = page.waitForResponse((response) => response.url().endsWith("/api/imports/") && response.ok());
   await openApp(page, "/?tab=review");
   await Promise.all([bankReviewLoaded, importsLoaded]);
-  const toggle = reviewMenu(page);
+  const toggle = viewport.width >= 1024 ? page.getByRole("button", {name: "Lotes CSV"}) : reviewMenu(page);
   await toggle.focus();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   const top = (await toggle.boundingBox())!.y;
   const scroll = await page.evaluate(() => window.scrollY);
   await toggle.press("Enter");
-  await page.getByRole("button", {name: "Lotes CSV"}).press("Enter");
+  if (viewport.width < 1024) await page.getByRole("button", {name: "Lotes CSV"}).press("Enter");
   const batches = page.getByRole("dialog", {name: "Lotes CSV"});
   await expect(batches.getByText("No hay lotes CSV en revisión.")).toBeVisible();
   await expect(batches.getByRole("button", {name: "Cerrar"})).toBeFocused();
@@ -954,4 +1279,96 @@ addReviewMotion("Revisión CSV vacía conserva foco y scroll en", "@webkit-only"
   expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
   await expect(page.locator('[data-review-item^="bank:"]')).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});
+
+test("Revisión en PC permite contrastar los dos orígenes, los avisos y los lotes sin tapar la cola", async ({page}, testInfo) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await openApp(page, "/?tab=review");
+  const rows = page.locator("[data-review-item]");
+  const sources = page.locator(".review-sources");
+  await expect(rows).toHaveCount(4);
+  await expect(page.getByRole("button", {name: "Con aviso 2"})).toBeVisible();
+  await expect(page.locator(".review-primary-bar")).toBeVisible();
+  for (const [width, height] of [[1056, 768], [1440, 900], [1920, 1080]]) {
+    await page.setViewportSize({width, height});
+    await page.evaluate(() => document.fonts.ready);
+    await expect(sources).toBeVisible();
+    await expect.poll(() => rows.evaluateAll(items => {
+      const edges = items.map(item => item.querySelector('[data-review-inline-field="amount"]')!.getBoundingClientRect().right);
+      return Math.max(...edges) - Math.min(...edges);
+    })).toBeLessThan(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.screenshot({path: testInfo.outputPath(`review-queue-${width}.png`)});
+  }
+  await sources.getByRole("button", {name: "CSV", exact: true}).press("Enter");
+  await expect(page.locator('[data-review-item^="bank:"]')).toHaveCount(0);
+  await expect(page.locator('[data-review-item^="csv:"]')).toHaveCount(2);
+  await expect(reviewMenu(page)).not.toHaveAttribute("data-filtered", "true");
+  const batches = sources.getByRole("button", {name: "Lotes CSV"});
+  await batches.press("Enter");
+  await expect(page.locator(".review-batches[open]:not(:modal)")).toBeVisible();
+  await expect(rows.first()).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(batches).toBeFocused();
+  await sources.getByRole("button", {name: "Todos"}).press("Enter");
+  await expect(rows).toHaveCount(4);
+  await page.locator(".review-rules-trigger").press("Enter");
+  await expect(page.locator(".review-rules[open]:not(:modal)")).toBeVisible();
+  await page.screenshot({path: testInfo.outputPath("review-rules-1920.png")});
+  const rules = page.locator(".review-rules-trigger");
+  await rules.click();
+  await expect(rules).toHaveAttribute("aria-expanded", "false");
+  await expect(rules).toBeFocused();
+  await rules.click();
+  await page.keyboard.press("Escape");
+  await expect(rules).toBeFocused();
+});
+
+test("Menú de Revisión en PC anticipa el alcance sin importar filas", async ({page}, testInfo) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await openApp(page, "/?tab=review");
+  const rows = page.locator("[data-review-item]");
+  await expect(rows).toHaveCount(4);
+  const writes: string[] = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST" && path !== "/api/bank-connections/sync/auto/") writes.push(path);
+  });
+  const menu = page.getByRole("dialog", {name: "Revisión"});
+  await reviewMenu(page).press("Enter");
+  await expect(menu.getByRole("button", {name: /^Ver sincronización de /})).toBeVisible();
+  await expect(menu.getByRole("button", {name: "Buscar en toda la app"})).toBeVisible();
+  await menu.screenshot({path: testInfo.outputPath("mixto.png")});
+  await menu.getByRole("button", {name: "Revisar 2 movimientos sin avisos"}).click();
+  const confirm = page.locator(".review-batch-sheet[open]");
+  await expect(confirm.getByRole("button", {name: "Importar 1 del CSV"})).toBeVisible();
+  await expect(confirm.getByRole("button", {name: "Importar 1 del banco"})).toBeVisible();
+  await confirm.screenshot({path: testInfo.outputPath("origenes.png")});
+  await page.keyboard.press("Escape");
+  await expect(reviewMenu(page)).toBeFocused();
+  for (const source of ["Banco", "CSV"] as const) {
+    await origin(page, source);
+    await reviewMenu(page).press("Enter");
+    await expect(menu.getByRole("button", {name: "Revisar 1 movimiento sin avisos"})).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+  expect(writes).toEqual([]);
+});
+
+test("Menú de Revisión en PC sin banco evita anticipar un total parcial del CSV", async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 800});
+  await page.route("**/api/bootstrap/", async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, json: {...await response.json(), connections: []}});
+  });
+  await page.route(/\/api\/imports\/\d+\/rows\//, async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, json: {...await response.json(), num_pages: 2}});
+  });
+  await openApp(page, "/?tab=review");
+  await expect(page.locator('[data-review-item^="csv:"]')).toHaveCount(2);
+  await origin(page, "CSV");
+  await reviewMenu(page).press("Enter");
+  await expect(page.getByRole("button", {name: "Resumen de banco"})).toBeVisible();
+  await expect(page.getByRole("button", {name: "Revisar movimientos sin avisos", exact: true})).toBeVisible();
 });

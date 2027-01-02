@@ -1,6 +1,8 @@
-import {useLayoutEffect, useRef, useState, type ReactNode} from "react";
+import {useDesktop} from "../../shared/hooks/useDesktop";
+import {useCallback, useLayoutEffect, useRef, useState, type ReactNode} from "react";
 import {ArrowLeft, Bot, ChevronRight, Database, FileSpreadsheet, Shield, Tag} from "lucide-react";
 import {LoadingPanel, StatusBanner} from "../../shared/components/ui";
+import {useRetryFocus} from "../../shared/hooks/useRetryFocus";
 import {ViewLoadError} from "../../shared/components/ViewLoadError";
 import {AdvancedCatalog} from "./AdvancedCatalog";
 import {AutomationsView} from "./AutomationsView";
@@ -61,33 +63,66 @@ export function SettingsView({
   onReviewRule, onViewCategory, onImport, onCategoriesChanged = async () => undefined, globalPreferences,
 }: SettingsViewProps) {
   const {t} = useI18n();
+  const [compact, setCompact] = useState(false);
+  const desktop = useDesktop() && !compact;
+  const measure = useCallback((view: HTMLDivElement | null) => {
+    if (!view || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (view.clientWidth) setCompact(view.clientWidth < 42 * parseFloat(getComputedStyle(document.documentElement).fontSize));
+    });
+    observer.observe(view);
+    return () => observer.disconnect();
+  }, []);
   const visibleSections = visibleSectionsFor(demoMode);
   const source = routeKey || window.location.href;
   const [page, setPage] = useState(() => visit(source, undefined, source, demoMode));
   if (page.source !== source || page.demoMode !== demoMode) setPage(visit(source, page.visited, source, demoMode));
   const {section, classification, visited} = page;
   const previous = useRef(section);
+  const layout = useRef(desktop);
+  const navigationFocus = useRef<HTMLElement | null>(null);
   const [status, setStatus] = useState("");
   const {imports, error, loading, load} = useSettingsData(visited.has("imports"));
+  const retryImports = useRetryFocus(load, {
+    active: isActive && section === "imports", loading,
+    target: error ? ".load-error-panel button" : ".settings-import-profiles .section-header button",
+  });
   const catalog = useSettingsCategories(page.categoryId, categories, onCategoriesChanged);
   const unavailable = catalog.status === "missing" || catalog.status === "error";
 
   useLayoutEffect(() => {
     const from = previous.current;
     previous.current = section;
+    const resized = layout.current !== desktop;
+    layout.current = desktop;
     if (section !== from) setStatus("");
+    if (desktop && section !== from && isActive) window.scrollTo({top: 0, behavior: "instant"});
+    if (resized && section === from) {
+      const last = navigationFocus.current;
+      if (!isActive || !last || (document.activeElement !== last && document.activeElement !== document.body)) return;
+      const id = last.dataset.settingsSection ?? last.dataset.settingsIndexSection ?? section ?? "appearance";
+      const target = desktop ? `[data-settings-section="${id}"]` : section ? ".settings-back"
+        : id === "appearance" ? ".settings-theme" : `[data-settings-index-section="${id}"]`;
+      document.querySelector<HTMLElement>(target)?.focus();
+      return;
+    }
     if (catalog.categoryId !== null) {
       document.querySelector<HTMLElement>(`.catalog-row[data-category-id="${catalog.categoryId}"]`)?.focus();
       return;
     }
-    const focus = (selector: string) => document.querySelector<HTMLElement>(selector)?.focus({preventScroll: true});
+    const focus = (selector: string) => {
+      const target = document.querySelector<HTMLElement>(selector);
+      target?.focus({preventScroll: true});
+      target?.scrollIntoView?.({block: "nearest", behavior: "instant"});
+    };
     if (unavailable) focus("[data-category-route-recovery]");
     else if (section !== from && catalog.status === "idle") {
-      if (!section) focus(`[data-settings-index-section="${from}"]`);
-      else if (window.matchMedia?.("(max-width: 48rem)").matches) focus(".settings-back");
+      if (desktop) focus(`[data-settings-section="${section ?? "appearance"}"]`);
+      else if (!section) focus(`[data-settings-index-section="${from}"]`);
+      else if (!document.querySelector(".settings-secondary-nav")?.getClientRects().length) focus(".settings-back");
       else if (!from) focus(`[data-settings-section="${section}"]`);
     }
-  }, [page.href, section, catalog.categoryId, catalog.status, unavailable]);
+  }, [page.href, section, catalog.categoryId, catalog.status, unavailable, desktop, isActive]);
 
   const go = (next: SettingsSection | null, view: ClassificationView = "categories") => {
     const url = new URL(source);
@@ -150,10 +185,10 @@ export function SettingsView({
     </>,
     imports: imports
       ? <CsvProfilesPanel visible={isActive && section === "imports"} onImport={onImport} imports={imports} load={load} setStatus={setStatus} />
-      : error ? <ViewLoadError title={t("settings.csvImport")} message={error} onRetry={load} /> : <LoadingPanel label={t("settings.loadingCsvProfiles")} />,
+      : error ? <ViewLoadError title={t("settings.csvImport")} message={error} onRetry={retryImports} /> : <LoadingPanel label={t("settings.loadingCsvProfiles")} />,
     data: <>
       <OperationalStatusPanel connections={connections} />
-      <OfflineDataPanel setStatus={setStatus} />
+      {section === "data" && <OfflineDataPanel />}
       <RecoveryPanel />
     </>,
     security: isActive && section === "security" ? <SecurityPanel setStatus={setStatus} /> : null,
@@ -161,16 +196,30 @@ export function SettingsView({
   };
 
   return (
-    <div className="view-stack settings-view" aria-busy={section === "imports" && loading}>
+    <div ref={measure} className="view-stack settings-view" data-desktop={desktop || undefined} aria-busy={section === "imports" && loading}
+      onFocusCapture={event => {
+        navigationFocus.current = event.target.closest("[data-settings-section], [data-settings-index-section], .settings-back");
+      }}>
       {status && <StatusBanner message={status} />}
+      {desktop && <nav className="settings-secondary-nav" aria-label={t("settings.navLabel")}>
+        <h2>{t("settings.management")}</h2>
+        <button type="button" data-settings-section="appearance" aria-current={!section ? "page" : undefined} onClick={() => go(null)}>
+          <strong>{t("settings.appearancePrivacy")}</strong>
+        </button>
+        {visibleSections.map((entry) => sectionLink(entry, false))}
+      </nav>}
       <div className="settings-index" {...hidden(section !== null)}>
-        {globalPreferences && <QuickPreferences {...globalPreferences} />}
-        <nav aria-label={t("settings.navLabel")}>
-          <h2>{t("settings.preferences")}</h2>
+        {globalPreferences && <QuickPreferences {...globalPreferences} active={isActive && section === null} />}
+        {!desktop && <nav aria-label={t("settings.navLabel")}>
+          <h2 className="settings-compact-title">{t("settings.preferences")}</h2>
+          <hgroup className="settings-wide-heading">
+            <h2>{t("settings.management")}</h2>
+            <p>{t("settings.managementHelp")}</p>
+          </hgroup>
           <div className="settings-options">
             {visibleSections.map((entry) => sectionLink(entry, true))}
           </div>
-        </nav>
+        </nav>}
         <section className="settings-credits">
           <h2>{t("settings.credits")}</h2>
           <p>Cents {t("brand.footer")}</p>
@@ -182,12 +231,13 @@ export function SettingsView({
           <ArrowLeft aria-hidden="true" />{t("settings.backToSettings")}
         </Button>
         <div className="settings-detail-layout">
-          <nav className="settings-secondary-nav" aria-label={t("settings.navLabel")}>
+          {!desktop && <nav className="settings-secondary-nav" aria-label={t("settings.navLabel")}>
             {visibleSections.map((entry) => sectionLink(entry, false))}
-          </nav>
+          </nav>}
           <div className="settings-detail-content">
             {visibleSections.map(({id, title}) => visited.has(id) && (
-              <section key={id} aria-label={title} {...hidden(section !== id)}>{panels[id]}</section>
+              <section key={id} aria-label={title} data-focus-fallback={id === "imports" ? "csv-import csv-profiles" : undefined}
+                {...hidden(section !== id)}>{panels[id]}</section>
             ))}
           </div>
         </div>

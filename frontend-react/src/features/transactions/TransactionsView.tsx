@@ -2,9 +2,10 @@ import {newIdempotencyKey} from "../../shared/lib/idempotencyKey";
 import {Activity, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useTransition, type FocusEvent} from "react";
 import {parseRoute} from "../../shared/lib/navigation";
 import {useLatestTask} from "../../shared/hooks/useLatestRead";
+import {useRetryFocus} from "../../shared/hooks/useRetryFocus";
 import {StatusBanner} from "../../shared/components/ui";
 import {MoneyAmountPrivacy} from "../../ui/finance/MoneyAmount";
-import {errorMessage} from "../../shared/lib/errors";
+import {readErrorMessage} from "../../shared/lib/errors";
 import {t} from "../../shared/i18n/catalog";
 import type {BootstrapPayload, OptionsPayload} from "../../shared/model/bootstrap";
 import {transactionsApi} from "./api";
@@ -13,6 +14,8 @@ import {TransactionComposers, type Composers} from "./TransactionComposers";
 import {buildTransactionParams, readTransactionFiltersFromUrl, type TransactionUrlFilters} from "./transactionModel";
 import {useTransactionFilters} from "./useTransactionFilters";
 import {TransactionsLedgerSection} from "./TransactionsLedgerSection";
+
+const resultsRegion = '.transactions-page [data-ledger-slot="results"]';
 
 export function TransactionsView({
   options, bootstrap, onChanged, openComposerToken = 0, newMovementDate, privateAmounts = false, isActive = true, routeKey = "", onNewRule, onOpenSavedView,
@@ -28,7 +31,8 @@ export function TransactionsView({
   onNewRule?: () => void;
   onOpenSavedView?: (search: URLSearchParams) => void;
 }) {
-  const [payload, setPayload] = useState<TransactionListPayload | null>(null);
+  const [page, setPage] = useState<{payload: TransactionListPayload; query: string} | null>(null);
+  const payload = page?.payload ?? null;
   const filterState = useTransactionFilters({isActive, routeKey, categories: bootstrap.categories});
   const {filters} = filterState;
   const [composers, setComposers] = useState<Composers>({});
@@ -36,22 +40,30 @@ export function TransactionsView({
   const [loadError, setLoadError] = useState("");
   const [isPending, startTransition] = useTransition();
   const {loading, read} = useLatestTask(true);
-  const updating = loading || isPending;
+  // The field changes before the debounced URL and request. Never assign the old count to the new text.
+  const updating = loading || isPending || Boolean(page && !loadError && page.query !== filterState.query.trim());
   const viewRef = useRef<HTMLDivElement>(null);
   const focusedRow = useRef<{id: string; index: number} | null>(null);
 
-  const loadPage = (afterWrite?: TransactionUrlFilters) => read(async (current, signal) => {
+  const loadPage = (afterWrite?: TransactionUrlFilters, cache?: "reload") => read(async (current, signal) => {
     setLoadError("");
     try {
-      const data = await transactionsApi.transactions(buildTransactionParams(afterWrite ?? filters), {signal});
+      const params = buildTransactionParams(afterWrite ?? filters);
+      const data = await transactionsApi.transactions(params, {signal, cache});
       if (!current()) return;
-      if (afterWrite) setPayload(data);
-      else startTransition(() => setPayload(data));
+      if (!Array.isArray(data?.results) || !Number.isSafeInteger(data.count) || data.count < 0) throw new TypeError();
+      const result = {payload: data, query: params.get("q") ?? ""};
+      if (afterWrite) setPage(result);
+      else startTransition(() => setPage(result));
     } catch (reason) {
       if (!current()) return;
-      setLoadError(errorMessage(reason, t(afterWrite ? "tx.refreshError" : "tx.loadError")));
+      setLoadError(readErrorMessage(reason, t(afterWrite ? "tx.refreshError" : "tx.loadError")));
       if (afterWrite) throw reason;
     }
+  });
+  const retry = useRetryFocus(() => void loadPage(undefined, "reload"), {
+    active: isActive, loading: updating, pendingTarget: resultsRegion,
+    target: loadError ? ".transactions-page .ui-ledger-state__retry" : resultsRegion,
   });
   const loadVisiblePage = useEffectEvent(() => {
     if (isActive || !payload) void loadPage();
@@ -135,7 +147,7 @@ export function TransactionsView({
         refresh={refresh}
         updating={updating}
         loadError={loadError}
-        onRetry={() => void loadPage()}
+        onRetry={retry}
         onTransfer={() => setComposers({transfer: newIdempotencyKey()})}
         onManual={(draft) => {
           const key = newIdempotencyKey();

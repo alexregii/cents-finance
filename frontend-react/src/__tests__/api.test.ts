@@ -24,6 +24,22 @@ describe("API cache", () => {
   beforeEach(resetScenario);
   afterEach(resetScenario);
 
+  it("does not display or cache a plan for a different month next to the requested calendar", async () => {
+    const path = "/api/planning/?month=2026-07";
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({period: {month: "2026-06", start: "2026-06-01"}}))
+      .mockResolvedValueOnce(Response.json({period: {month: "2026-07", start: "2026-06-01"}})));
+    await expect(planningApi.planning("2026-07")).rejects.toBeInstanceOf(TypeError);
+    await expect(planningApi.planning("2026-07")).rejects.toBeInstanceOf(TypeError);
+    expect(readCachedGet(path)).toBeNull();
+  });
+
+  it("rejects a broken or mismatched calendar before it replaces the visible month", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response("{"))
+      .mockResolvedValueOnce(Response.json({month: "2026-06", days: []})));
+    await expect(planningApi.calendar("2026-07")).rejects.toBeInstanceOf(TypeError);
+    await expect(planningApi.calendar("2026-07")).rejects.toBeInstanceOf(TypeError);
+  });
+
   it("invalidates cached financial reads on mutations and reuses/expires/invalidates screen prefetches", async () => {
     window.localStorage.setItem("miscuentas.api./api/bootstrap/", JSON.stringify({payload: {cached: true}, cachedAt: "2026-07-13T10:00:00.000Z"}));
     window.localStorage.setItem("miscuentas.session.transactions.saved-views.v1", "criteria only");

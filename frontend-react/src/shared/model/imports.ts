@@ -14,7 +14,7 @@ export type CsvImportRowActionRequest =
   | Readonly<{action: "skip"; input: Readonly<Record<string, never>>}>;
 
 export type CsvImportBulkRequest =
-  | Readonly<{action: "import_safe"}>
+  | Readonly<{action: "import_safe"; expected_count?: number}>
   | Readonly<{action: "confirm"; rows: readonly number[]; categories: Readonly<Record<string, string>>}>
   | Readonly<{action: "skip"; rows: readonly number[]}>;
 

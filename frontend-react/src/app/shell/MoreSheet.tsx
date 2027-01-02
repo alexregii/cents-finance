@@ -64,6 +64,12 @@ export function MoreSheet({more, pwaUpdate, navigation, sectionAction, privacyMo
             </div>
             <motion.div
               className="sheet-nav"
+              tabIndex={-1}
+              onFocus={event => {
+                if (event.target.matches("button:focus-visible, [data-input-modality='keyboard'] button")) {
+                  event.target.scrollIntoView?.({block: "nearest", behavior: "instant"});
+                }
+              }}
               initial={reduceMotion ? false : "closed"}
               animate="open"
               variants={{

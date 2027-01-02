@@ -1,4 +1,4 @@
-import {type MouseEventHandler, useEffect, useEffectEvent, useLayoutEffect, useRef, useState} from "react";
+import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState} from "react";
 import {FileUp, Loader2, RefreshCw} from "lucide-react";
 import {canSyncConnection} from "../../shared/adapters/bankConnection";
 import {useI18n} from "../../shared/i18n/catalog";
@@ -63,14 +63,14 @@ function clearBankReturn() {
   window.history.replaceState(window.history.state, "", url);
 }
 
-export function BankReturnNotice({connections, bank, onReview, onImport, onAddAccount, choice, refresh}: {
+export function BankReturnNotice({connections, bank, onReview, onImport, needsAccount, choice, refresh}: {
   choice?: BankChoice;
   refresh: () => Promise<void>;
   connections: Connection[];
   bank: ReturnType<typeof useBankConnectionSync>;
   onReview: () => void;
   onImport: () => void;
-  onAddAccount?: MouseEventHandler<HTMLButtonElement>;
+  needsAccount: boolean;
 }) {
   const {t} = useI18n();
   const [outcome, setOutcome] = useState(readBankReturn);
@@ -103,7 +103,7 @@ export function BankReturnNotice({connections, bank, onReview, onImport, onAddAc
       {counts && counts.currency > 0 && <p>{t("accounts.return.skippedCurrency", {count: counts.currency})}</p>}
       {counts && counts.other > 0 && <p>{t("accounts.return.skippedOther", {count: counts.other})}</p>}
       {missing && <p>{t("accounts.return.missing")}</p>}
-      {missing && onAddAccount && <p>{t("review.noActiveAccountsImport")}</p>}
+      {missing && needsAccount && <p>{t("review.noActiveAccountsImport")}</p>}
     </div>
     <div className="inline-actions">
       {retry && <Button variant="secondary" aria-disabled={syncing || undefined} aria-busy={syncing || undefined}
@@ -115,9 +115,8 @@ export function BankReturnNotice({connections, bank, onReview, onImport, onAddAc
         {syncing ? <Loader2 className="spin" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}
         {t(syncing ? "accounts.syncing" : "accounts.retrySync")} · {retry.bank_name}
       </Button>}
-      {missing && onAddAccount
-        ? <TextButton aria-haspopup="dialog" onClick={onAddAccount}>{t("accounts.newManualAccount")}</TextButton>
-        : !retry && result !== "connected" && <TextButton onClick={onReview}>{t("dashboard.queue.bankConnection")}</TextButton>}
+      {!retry && result !== "connected" && !(missing && needsAccount) &&
+        <TextButton onClick={onReview}>{t("dashboard.queue.bankConnection")}</TextButton>}
       {missing && <Button variant="secondary" onClick={onImport}><FileUp aria-hidden="true" />{t("accounts.return.csv")}</Button>}
     </div>
   </div>;

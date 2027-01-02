@@ -38,16 +38,18 @@ export const AccountCard = memo(function AccountCard({account, privateAmounts = 
     <div className={`account-card${inactive ? " inactive-account" : ""}`}>
       <Button className="account-card-detail" data-account-id={account.id} data-kind={account.kind} aria-label={t("accounts.openDetail", {name: account.name})} aria-describedby={`${detailId}-info ${detailId}-balance`} onClick={() => onOpenDetail(account.id)}>
         <span className="account-cover-shape" aria-hidden="true"><i /><i /><i /></span>
-        <strong><Icon aria-hidden="true" />{account.name}<ChevronRight aria-hidden="true" /></strong>
+        <span className="account-card-identity">
+          <strong><Icon aria-hidden="true" />{account.name}<ChevronRight aria-hidden="true" /></strong>
+          <small id={`${detailId}-info`}>
+            <i style={{backgroundColor: account.color}} aria-hidden="true" />
+            <span>
+              {count != null && <>{t(count === 1 ? "accounts.movementOne" : "accounts.movementMany", {count})}</>}
+              <span className={count == null ? undefined : "sr-only"}>{account.kind === "checking" ? t("accounts.checking") : account.kind === "savings" ? t("accounts.savings") : account.kind_display} · {accountSource}</span>
+              {bankLink && inactive && ` · ${t("accounts.syncPausedShort")}`}
+            </span>
+          </small>
+        </span>
         <b id={`${detailId}-balance`}><MoneyAmount value={account.balance} animated={false} separateDecimals tone="inherit" privateAmounts={privateAmounts} label={t("accounts.balanceOf", {name: account.name})} /></b>
-        <small id={`${detailId}-info`}>
-          <i style={{backgroundColor: account.color}} aria-hidden="true" />
-          <span>
-            {count != null && <>{t(count === 1 ? "accounts.movementOne" : "accounts.movementMany", {count})}</>}
-            <span className={count == null ? undefined : "sr-only"}>{account.kind === "checking" ? t("accounts.checking") : account.kind === "savings" ? t("accounts.savings") : account.kind_display} · {accountSource}</span>
-            {bankLink && inactive && ` · ${t("accounts.syncPausedShort")}`}
-          </span>
-        </small>
       </Button>
       <OverflowMenu label={t("accounts.actionsOf", {name: account.name})} placement="top">
         <OverflowMenuItem onClick={() => onEdit(account)}><Pencil aria-hidden="true" />{t("common.edit")}</OverflowMenuItem>

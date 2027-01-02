@@ -1,4 +1,5 @@
 import {importsApi} from "../../shared/api/imports";
+import {ApiError} from "../../shared/api/client";
 import {getLocale} from "../../shared/i18n/locale";
 import {t} from "../../shared/i18n/catalog";
 import {reviewApi} from "./api";
@@ -28,7 +29,7 @@ function send(request: ReviewSubmission, completed: number[]) {
       : reviewApi.bankReviewAction(request.sourceId, request.kind, request.input ?? {});
   }
   if ("bulk" in request) {
-    return request.bulk.action === "import_safe" ? importsApi.confirmImportBatch(request.batchId)
+    return request.bulk.action === "import_safe" ? importsApi.confirmImportBatch(request.batchId, request.bulk.expected_count)
       : importsApi.importBulk(request.batchId, request.bulk);
   }
   return importsApi.importRowAction(request.sourceId, request.kind === "skip"
@@ -63,7 +64,7 @@ function batchSummary(bank: boolean, count: number, failed: number) {
 }
 
 export async function submitReview(request: ReviewSubmission, publish: (feedback: ReviewActionFeedback) => void,
-  committed: (removed: readonly number[], partial: boolean) => Promise<void>) {
+  committed: (removed: readonly number[], partial: boolean) => Promise<void>, batchChanged?: () => void) {
   const bulk = "bulk" in request;
   const bank = request.source === "bank";
   const operation = !bulk ? request.source : bank ? "bankBatch"
@@ -76,6 +77,11 @@ export async function submitReview(request: ReviewSubmission, publish: (feedback
   try {
     response = await send(request, removed);
   } catch (reason) {
+    if (operation === "safe" && reason instanceof ApiError && reason.status === 409) {
+      publish({kind: "error", message: t("review.batchChanged")});
+      batchChanged?.();
+      return false;
+    }
     const problem = t("review.submit.failed", {action, detail: reason instanceof Error ? ": " + reason.message : "."});
     let message = problem;
     if (bulk && bank) {

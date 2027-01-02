@@ -76,6 +76,7 @@
 /api/planning/savings-objectives/{pk}/	html:auth+csrf@1048576	PATCH:auth+csrf@1048576	PATCH
 /api/planning/savings-objectives/{pk}/allocation/	html:auth+csrf@1048576	PUT:auth+csrf@1048576	PUT
 /api/recovery/	html:auth+csrf@1048576	GET:auth@1048576	POST:auth+csrf@1048576	GET, POST
+/api/recovery/download/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
 /api/recovery/export/	html:auth+csrf@1048576	GET:auth@1048576	GET
 /api/recovery/restore/	html:auth+csrf@1048576	POST:auth+csrf@1048576	POST
 /api/recovery/restore/preview/	html:auth+csrf@1048576	POST:auth+csrf@2147614720+stream	POST

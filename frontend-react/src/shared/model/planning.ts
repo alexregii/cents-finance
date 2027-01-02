@@ -169,6 +169,7 @@ export interface CalendarSubscription {
   transaction_ids: string[];
   rule_ids: number[];
   annual_cost: number;
+  annual_cost_confirmed?: boolean;
   changed_id: string | null;
   previous_median: number;
 }

@@ -215,9 +215,17 @@ describe("European CSV preview", () => {
     await preview();
     fireEvent.click(check());
     rerender(view(false, false));
+    const refresh = deferred<ImportPayload>();
+    vi.mocked(importsApi.imports).mockReturnValueOnce(refresh.promise);
     rerender(view());
     expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(button("Ver vista previa")).toBeDisabled();
+    submit();
+    expect(transport).toHaveBeenCalledTimes(3);
+    await act(async () => refresh.resolve(catalog));
+    expect(button("Ver vista previa")).toBeEnabled();
     await preview();
+    expect(check()).not.toBeChecked();
     fireEvent.click(check());
     fireEvent.click(button("Elegir otro perfil"));
     expect(screen.getByRole("combobox", {name: "Perfil"})).toHaveValue("11");

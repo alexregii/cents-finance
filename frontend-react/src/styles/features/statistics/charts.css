@@ -10,9 +10,9 @@
   flex-direction: column;
   min-width: 0;
   scroll-margin-block-start: var(--space-lg);
-  border-radius: var(--ui-radius-surface);
+  border-radius: var(--ui-section-radius);
   background: var(--ui-card-surface, var(--surface-strong));
-  box-shadow: var(--ui-card-shadow, none);
+  box-shadow: var(--ui-section-shadow);
   overflow: hidden;
 }
 
@@ -82,9 +82,9 @@
 
 .stats-flow-card {
   padding: var(--stats-inset) var(--stats-inset) var(--space-sm);
-  border-radius: var(--ui-radius-surface);
+  border-radius: var(--ui-section-radius);
   background: var(--ui-card-surface, var(--surface-strong));
-  box-shadow: var(--ui-card-shadow, none);
+  box-shadow: var(--ui-section-shadow);
 }
 
 .stats-flow-head {
@@ -111,6 +111,7 @@
 
 .stats-flow-period {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-xs);
 }
@@ -245,6 +246,9 @@
   opacity: 0.6;
 }
 
+.svg-flow-date-mark { stroke: var(--ink-2); stroke-width: 1.5; }
+.svg-flow-col.is-active .svg-flow-date-mark { stroke: var(--accent-strong); stroke-width: 4; }
+
 .svg-flow-xlabel.is-active {
   fill: var(--ink);
   font-weight: 700;
@@ -336,6 +340,13 @@
   color: var(--ink-2);
   font-size: 0.8rem;
   font-weight: 800;
+}
+
+@container statistics (width < 30rem) {
+  .stats-trend-panel .section-header { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+  .stats-trend-panel .status-chip { max-width: 100%; overflow-wrap: anywhere; }
+  .stats-flow-active { min-width: 0; }
+  .stats-flow-card { grid-template-columns: minmax(0, 1fr); }
 }
 
 .legend-chip i {

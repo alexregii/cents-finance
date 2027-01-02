@@ -1,3 +1,6 @@
+import {useRef, useState} from "react";
+import {useDesktop} from "../../shared/hooks/useDesktop";
+import {Button} from "../../ui/controls/Button";
 import {ApiError} from "../../shared/api/client";
 import {toLedgerItem} from "../../shared/adapters/transactionLedgerItem";
 import {ActionSheet} from "../../ui/layout/ActionSheet";
@@ -30,6 +33,21 @@ export function TransactionComposers({
   refresh: () => Promise<void>;
 }) {
   const {t} = useI18n();
+  const desktop = useDesktop();
+  const transferForm = useRef<HTMLFormElement>(null);
+  const [discard, setDiscard] = useState(false);
+  function cancelTransfer() {
+    const form = transferForm.current;
+    if (desktop && form) {
+      if (form.getAttribute("aria-busy") === "true") return;
+      const changed = Array.from(form.elements).some(field => {
+        if (field instanceof HTMLSelectElement) return Array.from(field.options).some(option => option.selected !== option.defaultSelected);
+        return (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.value !== field.defaultValue;
+      });
+      if (changed) return setDiscard(true);
+    }
+    close("transfer");
+  }
   const {manual, allocation, transfer} = composers;
   const {accounts} = bootstrap;
   const editing = manual?.editing;
@@ -121,12 +139,18 @@ export function TransactionComposers({
       </ActionSheet> : null}
 
       {transfer ? <ActionSheet className="composer-panel transaction-composer-open" title={t("tx.transfers")}
-        icon={<MovementIllustration kind="shift" />} onClose={() => close("transfer")}>
-        <TransferForm accounts={accounts} onCancel={() => close("transfer")} onSubmit={async (input) => {
+        icon={<MovementIllustration kind="shift" />} onClose={cancelTransfer}>
+        <TransferForm ref={transferForm} accounts={accounts} onCancel={cancelTransfer} onSubmit={async (input) => {
           await confirm(api.createTransfer({...input, idempotency_key: transfer}));
           await saved("transfer", t("tx.transferSaved"));
         }} />
       </ActionSheet> : null}
+      {transfer && discard && <ActionSheet title={t("tx.discardTitle")} onClose={() => setDiscard(false)}>
+        <div className="ui-sheet__actions">
+          <Button onClick={() => setDiscard(false)}>{t("tx.keepEditing")}</Button>
+          <Button variant="danger" onClick={() => {setDiscard(false); close("transfer");}}>{t("tx.discard")}</Button>
+        </div>
+      </ActionSheet>}
     </>
   );
 }

@@ -1,7 +1,8 @@
 import {t} from "../../shared/i18n/catalog";
 import {useCallback, useEffectEvent, useLayoutEffect, useRef, useState} from "react";
 import {useLatestTask, useRequestScope} from "../../shared/hooks/useLatestRead";
-import {errorMessage} from "../../shared/lib/errors";
+import {formatMonth} from "../../format";
+import {readErrorMessage} from "../../shared/lib/errors";
 import type {PlanningCalendarPayload, PlanningPayload} from "../../shared/model/planning";
 import {planningApi as api} from "./api";
 import {useSavedPlanningResult, type SavedResult} from "./focusPlanningResult";
@@ -27,6 +28,7 @@ export function usePlanRefresh(data: object, load: () => Promise<void>, setError
 export function useMonthlyPlan(isActive: boolean, selectedMonth: string) {
   const [savedResult, setSavedResult] = useSavedPlanningResult(isActive);
   const currentMonth = useRef(selectedMonth);
+  const preparedMonth = useRef<string | null>(null);
 
   const [{planning, calendar}, setView] = useState<{
     planning: PlanningPayload | null; calendar: PlanningCalendarPayload | null;
@@ -48,16 +50,20 @@ export function useMonthlyPlan(isActive: boolean, selectedMonth: string) {
       try {
         // Preparing may change balances even when created is zero. Let the POST invalidate the cache.
         if (mode !== "revalidate") {
+          preparedMonth.current = null;
           // StrictMode can unmount the first visit before this turn commits.
           // Cancel discarded reads before starting a non-cancellable write.
           await Promise.resolve();
           if (!current()) return;
-          await api.prepare(month);
+          const preparation = await api.prepare(month);
+          if (!preparation?.ok) throw new TypeError();
           if (!current()) return;
+          preparedMonth.current = month;
         }
         const plan = await api.planning(month, {signal, cache: mode ? "reload" : undefined}, acceptPlan);
         if (!current()) return;
-        const days = await api.calendar(month, signal);
+        if (!plan?.period) throw new TypeError();
+        const days = await api.calendar(month, signal, mode === "revalidate" ? "reload" : undefined);
         if (!current()) return;
         const publish = sameMargin();
         setView((current) => ({planning: publish ? plan : current.planning, calendar: days ?? null}));
@@ -67,7 +73,7 @@ export function useMonthlyPlan(isActive: boolean, selectedMonth: string) {
         }
       } catch (reason) {
         if (!current()) return;
-        setError(errorMessage(reason, t("planning.loadError")));
+        setError(readErrorMessage(reason, t("planning.loadError", {month: formatMonth(month + "-01")})));
         throw reason;
       }
     });
@@ -108,7 +114,11 @@ export function useMonthlyPlan(isActive: boolean, selectedMonth: string) {
 
   const load = () => request();
   const reload = () => request({mode: "reload"});
-  const retry = () => {void load().catch(() => undefined);};
+  const retry = () => {
+    // Retry both reads together without repeating a successful write on this visit.
+    const mode = preparedMonth.current === currentMonth.current ? "revalidate" : "reload";
+    void request({mode}).catch(() => undefined);
+  };
   const loadMonth = useEffectEvent(() => {
     if (!isActive) return;
     const active = planning?.period.month === selectedMonth ? reload() : load();

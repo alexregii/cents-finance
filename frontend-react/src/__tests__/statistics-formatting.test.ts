@@ -2,6 +2,7 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {
   categoryChartColors,
+  categoryChartColor,
   categoryChartColorMap,
   formatPercentagePoints,
   formatPercent,
@@ -12,7 +13,6 @@ import {
 import {dateInputValue, euroAxisNumber} from "../format";
 import {isIsoDate, validateStatisticsRange} from "../shared/api/statisticsRange";
 import {defaultStatisticsRange} from "../features/statistics/statisticsRoute";
-import type {StatisticsCategoryFamily} from "../features/statistics/types";
 
 describe("statistics formatting", () => {
   afterEach(() => vi.useRealTimers());
@@ -44,8 +44,8 @@ describe("statistics formatting", () => {
       {family_id: 3, family_name: "Ocio", color: "#123456"},
       {family_id: 8, family_name: "Hogar", color: "#123456"},
       {family_id: 11, family_name: "Salud", color: "#123456"},
-    ] as StatisticsCategoryFamily[];
-    const palette = categoryChartColorMap(categories);
+    ];
+    const palette = categoryChartColorMap(categories.map(item => ({id: item.family_id, parent_id: null})));
     const colors = categoryChartColors(categories, palette);
     expect(new Set(colors).size).toBe(categories.length);
     expect(categoryChartColors(categories, palette)).toEqual(colors);
@@ -65,5 +65,31 @@ describe("statistics formatting", () => {
     expect(validateStatisticsRange({from: "2016-01-31", to: "2026-01-01"}, "2026-07-13")).toContain("120 meses");
     expect(validateStatisticsRange({from: "2016-01-31", to: "2025-12-31"}, "2026-07-13")).toBe("");
     expect(validateStatisticsRange({from: "2026-01-01", to: "2026-07-13"}, "2026-07-13")).toBe("");
+  });
+
+  it("uses family identity across ranks, omissions, catalogue ordering and translated names", () => {
+    const catalogue = [1, 10, 15, 22, 28, 33, 38, 45, 49].map(id => ({id, parent_id: null}));
+    const year = [1, 10, 38, 45, 15, 22, 49, 28, 33].map(family_id => ({family_id}));
+    const quarter = [1, 10, 45, 22, 15, 28, 38].map(family_id => ({family_id}));
+    const colors = categoryChartColorMap(catalogue);
+    const reordered = categoryChartColorMap([...catalogue].reverse().filter(item => item.id !== 33));
+    const annual = categoryChartColors(year, colors);
+    const quarterly = categoryChartColors(quarter, reordered);
+    expect(annual[2]).toBe(quarterly[6]);
+    expect(annual[3]).toBe(quarterly[2]);
+    expect(new Set(annual).size).toBe(annual.length);
+    const missing = [{family_id: null, family_name: "Sin categoría"}, {family_id: null, family_name: "Uncategorized"}];
+    expect(new Set(categoryChartColors(missing, colors)).size).toBe(1);
+    expect(annual).not.toContain(categoryChartColor(missing[0], colors));
+  });
+
+  it("resolves collisions over all families without assigning slots to children or exhausting the palette", () => {
+    const catalogue = Array.from({length: 50}, (_, i) => ({id: i * 25 + 1, parent_id: null}));
+    const colors = categoryChartColorMap([{id: 2, parent_id: 1}, ...catalogue]);
+    expect(colors.has(2)).toBe(false);
+    expect(colors.size).toBe(50);
+    expect(new Set([...colors.values()].slice(0, 25)).size).toBe(25);
+    expect(colors).toEqual(categoryChartColorMap([...catalogue].reverse()));
+    expect(categoryChartColor({family_id: 26}, colors)).not.toBe(categoryChartColor({family_id: 1}, colors));
   });
 });

@@ -1,4 +1,5 @@
-import {useEffect, useRef, useState, type FormEvent} from "react";
+import {useDesktop} from "../../shared/hooks/useDesktop";
+import {useEffect, useLayoutEffect, useRef, useState, type FormEvent} from "react";
 import {Bookmark, BookmarkPlus, Settings2} from "lucide-react";
 import {ledgerMonth} from "../../format";
 import type {BootstrapPayload} from "../../shared/model/bootstrap";
@@ -67,12 +68,14 @@ export function SavedTransactionViewsPanel({filters, bootstrap, onOpenView, isAc
     focusRequested.current = true;
     setMenu(editor);
   };
-  const focusEditor = (element: HTMLElement | null) => {
-    // Activity also reattaches refs when returning to an existing draft.
-    if (!element || !focusRequested.current) return;
+  const control = useRef<HTMLElement | null>(null);
+  const focusEditor = (element: HTMLElement | null) => {control.current = element;};
+  useLayoutEffect(() => {
+    // The parent dialog reopens after its children's refs when leaving Manage.
+    if (!focusRequested.current) return;
     focusRequested.current = false;
-    focusControl(element);
-  };
+    focusControl(control.current);
+  }, [menu]);
 
   const startSave = () => {
     if (views.length >= MAX_SAVED_TRANSACTION_VIEWS) {
@@ -139,6 +142,7 @@ export function SavedTransactionViewsPanel({filters, bootstrap, onOpenView, isAc
     setFeedback({openedId: view.id, message: t("tx.viewOpened", {name: view.name})});
   };
 
+  const desktop = useDesktop();
   const unavailableFilters: string[] = [];
   const openedView = views.find(({id}) => id === feedback?.openedId);
   if (openedView) {
@@ -155,7 +159,7 @@ export function SavedTransactionViewsPanel({filters, bootstrap, onOpenView, isAc
   }
 
   return <section ref={panelRef} className="transactions-saved-views" aria-label={t("tx.savedViews")}>
-    {open && <ActionSheet title={{list: t("tx.savedViews"), manage: t("tx.manageViews"), save: t("tx.saveView"), rename: t("tx.renameView")}[menu]} onClose={closeEditor}>
+    {open && <ActionSheet inline={desktop && menu === "list"} title={{list: t("tx.savedViews"), manage: t("tx.manageViews"), save: t("tx.saveView"), rename: t("tx.renameView")}[menu]} onClose={closeEditor}>
       {feedback?.error && <p className="transactions-saved-views__feedback" role="alert">{feedback.message}</p>}
       {menu === "list" && <div className="ui-sheet__menu">
         {!views.length && <p className="transactions-saved-views__feedback">{t("tx.noSavedViews")}</p>}

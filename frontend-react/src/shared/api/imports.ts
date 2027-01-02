@@ -22,7 +22,14 @@ export const importsApi = {
   importRows: (batchId: number, params: URLSearchParams, options?: ReadOptions) => request<ImportRowsPayload>(`/api/imports/${batchId}/rows/?${params}`, {
     ...options, headers: {Prefer: 'include="review"'},
   }),
-  confirmImportBatch: (batchId: number) => request<{ok: true; message: string; imported: number; removed: number[]}>(`/api/imports/${batchId}/confirm/`, {method: "POST"}),
+  previewSafeBatch: (batchId: number, signal: AbortSignal) =>
+    request<{batch: {id: number; pending_count: number}; safe_count: number}>(`/api/imports/${batchId}/`, {
+      signal, cache: "no-store", headers: {Prefer: 'include="review"'},
+    }),
+  confirmImportBatch: (batchId: number, expectedCount?: number) =>
+    request<{ok: true; message: string; imported: number; removed: number[]}>(`/api/imports/${batchId}/confirm/`, {
+      method: "POST", body: jsonBody({expected_count: expectedCount}), invalidateOnFailure: true,
+    }),
   importRowAction: (rowId: number, input: CsvImportRowActionRequest) =>
     request<{ok: true; message: string; removed?: number[]; row?: ImportRow}>(`/api/import-rows/${rowId}/${input.action}/`, {method: "POST", body: jsonBody(input.input)}),
   importBulk: (batchId: number, input: CsvImportBulkRequest) =>

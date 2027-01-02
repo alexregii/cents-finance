@@ -66,6 +66,7 @@ export const uiMessages = {
     de: "Buchungen konnten nicht geladen werden",
   },
   retry: {es: "Reintentar", en: "Retry", fr: "Réessayer", de: "Erneut versuchen"},
+  viewError: {es: "Ver error", en: "View error", fr: "Voir l’erreur", de: "Fehler anzeigen"},
   loadingTransactions: {es: "Cargando movimientos…", en: "Loading transactions…", fr: "Chargement des opérations…", de: "Buchungen werden geladen…"},
   amount: {es: "Importe", en: "Amount", fr: "Montant", de: "Betrag"},
   description: {es: "Descripción", en: "Description", fr: "Description", de: "Beschreibung"},

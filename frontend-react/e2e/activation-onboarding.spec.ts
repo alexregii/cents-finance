@@ -55,6 +55,28 @@ test("instalación vacía ofrece una cuenta accesible por teclado", async ({page
   await expect(page.getByRole("button", {name: /Añadir cuenta/})).toBeVisible();
 });
 
+test("Primeros pasos mantiene las dos acciones dentro del panel al ampliar el texto", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await showActivationState(page, {...empty, has_active_account: true});
+  await openApp(page);
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  const guide = page.locator(".dashboard-activation");
+  const add = guide.getByRole("button", {name: "Añadir mi primer movimiento"});
+  const hide = guide.getByRole("button", {name: "Ocultar guía"});
+  await add.focus();
+  for (const action of [add, hide]) {
+    if (action === hide) await page.keyboard.press("Tab");
+    await expect(action).toBeFocused();
+    await action.evaluate(button => button.scrollIntoView({block: "center", behavior: "instant"}));
+    await expect.poll(() => action.evaluate(button => {
+      const panel = button.closest(".dashboard-activation")!.getBoundingClientRect();
+      const {left, right, top, height} = button.getBoundingClientRect();
+      return left >= panel.left && right <= panel.right && button.scrollWidth <= button.clientWidth
+        && [left + 7, right - 7].every(x => button.contains(document.elementFromPoint(x, top + height / 2)));
+    })).toBe(true);
+  }
+});
+
 test("los recorridos de activación y preferencia Dashboard conservan foco y navegación @chromium-only", async ({browser}, testInfo) => {
   const steps: ReadonlyArray<{title: string; run: (page: Page, info: TestInfo) => Promise<void>}> = [
     {
@@ -90,14 +112,15 @@ test("los recorridos de activación y preferencia Dashboard conservan foco y nav
       },
     },
     {
-      title: "el primer objetivo abre su formulario, y las instalaciones maduras no reciben guía",
+      title: "la primera meta abre su formulario, y las instalaciones maduras no reciben guía",
       run: async (page) => {
         const withMovement = {...empty, has_active_account: true, has_reviewed_movement: true, distinct_activity_months: 1, time_to_first_reviewed_movement_seconds: 12};
         await showActivationState(page, withMovement);
         await openApp(page, "/");
         const guide = page.locator(".dashboard-activation");
-        await expect(guide.getByRole("button", {name: "Crear un objetivo de ahorro"})).toBeVisible();
-        await guide.getByRole("button", {name: "Crear un objetivo de ahorro"}).click();
+        const create = guide.getByRole("button", {name: "Crear una meta de ahorro", exact: true});
+        await expect(create).toBeVisible();
+        await create.click();
 
         await expect(page).toHaveURL(/tab=planning#planning-objective-create$/);
         const editor = page.getByRole("dialog", {name: "Añadir meta"});
@@ -107,8 +130,11 @@ test("los recorridos de activación y preferencia Dashboard conservan foco y nav
         await editor.getByRole("button", {name: "Cerrar creación de meta"}).click();
         await expect(editor).toBeHidden();
         await page.goBack();
-        await expect(page.locator(".dashboard-activation")).toBeVisible();
-        await page.locator(".dashboard-activation").getByRole("button", {name: "Crear un objetivo de ahorro"}).click();
+        await expect(create).toBeFocused();
+        await expect(create).toBeInViewport();
+        await page.keyboard.press("Tab");
+        await expect(guide.getByRole("button", {name: "Ocultar guía"})).toBeFocused();
+        await create.press("Enter");
         await expect(page).toHaveURL(/tab=planning#planning-objective-create$/);
         await expect(editor).toBeVisible();
         await expect(editor.getByLabel("Nombre de la meta")).toBeFocused();

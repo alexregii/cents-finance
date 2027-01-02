@@ -1,8 +1,10 @@
 import {act, fireEvent, render, screen} from "@testing-library/react";
+import {useState} from "react";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {FinanceLineChart} from "../features/statistics/charts/FinanceLineChart";
 import {CategoryBreakdown, expenseSegments} from "../features/statistics/components/StatisticsTables";
 import {CategoryDonut} from "../features/statistics/charts/CategoryDonut";
+import type {CategoryChartProps} from "../features/statistics/charts/chartTypes";
 import {shortDayLabel, shortMonthLabel} from "../features/statistics/statisticsFormatting";
 import {MoneyAmountPrivacy} from "../ui/finance/MoneyAmount";
 import {euro} from "../format";
@@ -167,14 +169,39 @@ describe("finance chart", () => {
     expect(container.querySelector(".svg-flow-highlight")).toBeInTheDocument();
 
     rerender(chart(true, "2026-02"));
-    const ticks = Array.from(container.querySelectorAll(".svg-flow-tick")).map((node) => node.textContent);
-    expect(ticks).toEqual(["••••", "••••", "••••"]);
+    expect(container.querySelector(".svg-flow-tick, .svg-flow-bar-income, .svg-flow-bar-expense, .svg-flow-net-dot, .svg-flow-net-line")).toBeNull();
+    expect(container.querySelectorAll(".svg-flow-date-mark")).toHaveLength(2);
+    expect(container.querySelectorAll(".svg-flow-unknown")).toHaveLength(1);
     expect(container.querySelector(".chart-inspector")).not.toHaveTextContent(/\d[\d.,\s]*€/u);
     expect(container.querySelector(".chart-inspector")).toHaveTextContent("••••");
 
     rerender(chart(true));
     expect(container.querySelector(".svg-flow-highlight")).toBeNull();
     expect(container.querySelector(".chart-inspector")).toBeNull();
+  });
+
+  it("keeps the same private timeline and keyboard targets for opposite results", () => {
+    const select = vi.fn();
+    const chart = (factor: number) => <MoneyAmountPrivacy value={true}>
+      <FinanceLineChart title="Flujo" points={points.map(point => ({
+        ...point, income: point.income * factor, netExpense: point.netExpense / factor, netResult: undefined,
+      }))} selectedDate="2025-12" onSelectPoint={select} />
+    </MoneyAmountPrivacy>;
+    const {container, rerender} = render(chart(100));
+    const layer = screen.getByRole("img", {name: /Importes y evolución ocultos/});
+    layer.focus();
+    const first = container.innerHTML;
+    rerender(chart(0.01));
+    expect(container.innerHTML).toBe(first);
+    expect(layer).toHaveFocus();
+    expect(layer).toHaveAccessibleDescription(/Periodo parcial/);
+    fireEvent.keyDown(layer, {key: "ArrowRight"});
+    expect(layer).toHaveAccessibleDescription(/Sin cobertura/);
+    expect(container.querySelector(".chart-inspector")).not.toHaveTextContent("€");
+    fireEvent.keyDown(layer, {key: "ArrowRight"});
+    expect(layer).toHaveAccessibleDescription(/feb 26/i);
+    fireEvent.keyDown(layer, {key: "Enter"});
+    expect(select).toHaveBeenCalledWith("2026-02");
   });
 
   it("labels a single day and stops listening for window resizes when the data disappears", async () => {
@@ -241,9 +268,14 @@ describe("finance chart", () => {
   });
 });
 
+function InteractiveDonut(props: CategoryChartProps) {
+  const [key, select] = useState<string | null>(null);
+  return <CategoryDonut {...props} selectedKey={key} onSelectSegment={select} />;
+}
+
 it("switches the donut center between the reported total and the selected share", async () => {
   const casa = {family_id: 1, family_name: "Casa", amount: 45, percentage: 75, color: "red", movements_url: "/?tab=transactions&category_family=1"};
-  const {container} = render(<CategoryDonut segments={[casa]} total={60} label="Gasto neto del mes" />);
+  const {container} = render(<InteractiveDonut segments={[casa]} total={60} label="Gasto neto del mes" />);
   const sector = await screen.findByRole("button", {name: /Casa: 45,00\s*€.*75/});
   expect(container.querySelector(".donut-copy strong")).toHaveTextContent("60,00 €");
   fireEvent.click(sector);
@@ -256,9 +288,9 @@ it("selects individual sectors before opening movements and leaves only private 
   const category = {family_id: 1, family_name: "Casa", net_expense: 45, percentage: 100, color: "red",
     gross_expense: 45, refunds_applied: 0, movements_url: "/?tab=transactions&category_family=1", subcategories: []};
   const items = [category, {...category, family_id: 2, family_name: "Sin gasto", net_expense: 0}];
-  const colors = new Map([["id:1", "#336699"]]);
+  const colors = new Map([[1, "#336699"]]);
   const breakdown = (hidden: boolean) => <MoneyAmountPrivacy value={hidden}>
-    <CategoryDonut segments={expenseSegments(items, colors)} total={45} label="Gasto neto del mes" />
+    <InteractiveDonut segments={expenseSegments(items, colors)} total={45} label="Gasto neto del mes" />
     <CategoryBreakdown items={items} categoryColors={colors} />
   </MoneyAmountPrivacy>;
   const {container, rerender} = render(breakdown(false));
@@ -280,7 +312,7 @@ it("selects individual sectors before opening movements and leaves only private 
   expect(container).not.toHaveTextContent(/45,00|100\s*%/);
   expect(container.querySelector(".stats-category-quick-links a")).toHaveAttribute("href", category.movements_url);
   rerender(<MoneyAmountPrivacy value={false}>
-    <CategoryDonut segments={expenseSegments(items.slice(1), colors)} total={0} label="Gasto neto del mes" />
+    <InteractiveDonut segments={expenseSegments(items.slice(1), colors)} total={0} label="Gasto neto del mes" />
     <CategoryBreakdown items={items.slice(1)} categoryColors={colors} />
   </MoneyAmountPrivacy>);
   expect(container.querySelector(".donut-empty-ring")).toBeInTheDocument();

@@ -40,7 +40,7 @@ async function login(page: import("playwright/test").Page) {
   await expect(page.getByRole("heading", {name: "Inicia sesión"})).toBeVisible();
   await page.getByLabel("Usuario").fill(testUsername);
   await page.getByLabel("Contraseña").fill(testPassword);
-  await page.getByRole("button", {name: "Entrar"}).click();
+  await page.getByRole("button", {name: "Entrar", exact: true}).click();
   await expect(page.getByRole("heading", {name: "Resumen"})).toBeVisible();
 }
 
@@ -76,7 +76,7 @@ test("auth flows preserve mobile scale, session isolation, revocation, and More 
 
         await page.getByLabel("Usuario").fill(testUsername);
         await page.getByLabel("Contraseña").fill(testPassword);
-        await page.getByRole("button", {name: "Entrar"}).click();
+        await page.getByRole("button", {name: "Entrar", exact: true}).click();
         await expect(page.getByRole("heading", {name: "Resumen"})).toBeVisible();
         expect(await page.evaluate((key) => localStorage.getItem(key), bootstrapCacheKey)).toBeNull();
         // Simulate a copy left behind by a pre-Cents installation.

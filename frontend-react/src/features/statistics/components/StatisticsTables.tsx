@@ -1,5 +1,6 @@
+import {useDesktop} from "../../../shared/hooks/useDesktop";
 import {CalendarDays, ChevronRight, Table2} from "lucide-react";
-import {memo, useLayoutEffect, useMemo, useRef, useState} from "react";
+import {useLayoutEffect, useMemo, useRef, useState} from "react";
 import {formatMonth} from "../../../format";
 import {categoryChartColor, formatPercent, type StatisticsCategoryColorMap} from "../statisticsFormatting";
 import type {
@@ -7,7 +8,7 @@ import type {
   StatisticsMonthlyPoint,
 } from "../types";
 import {useAmountsPrivate, useChartFormat} from "../charts/chartPresentation";
-import type {CategorySegment} from "../charts/chartTypes";
+import {categorySegmentKey, type CategorySegment} from "../charts/chartTypes";
 import {Button, ButtonLink, TextButton} from "../../../ui/controls/Button";
 import {MoneyAmount} from "../../../ui/finance/MoneyAmount";
 import {Select} from "../../../ui/controls/FormField";
@@ -25,6 +26,7 @@ interface MonthlySeriesProps {
 export function MonthlySeriesControls(props: MonthlySeriesProps) {
   const {t} = useI18n();
   const {rows, selectedMonth, onSelectMonth} = props;
+  const desktop = useDesktop();
   const [open, setOpen] = useState(false);
   const requestedDetail = useRef("");
   useLayoutEffect(() => {
@@ -38,6 +40,7 @@ export function MonthlySeriesControls(props: MonthlySeriesProps) {
     });
   }, [open, selectedMonth]);
   const selected = rows.find((row) => row.month === selectedMonth);
+  const monthLabel = desktop && selected ? formatMonth(selected.month) : undefined;
   const reversedRows = useMemo(() => [...rows].reverse(), [rows]);
   const count = t(rows.length === 1 ? "stats.monthCountOne" : "stats.monthCountMany", {count: rows.length});
 
@@ -80,7 +83,8 @@ export function MonthlySeriesControls(props: MonthlySeriesProps) {
         <span className="stats-month-table-label-compact" aria-hidden="true">{t("stats.tableShort")}</span>
         <small aria-hidden="true">{count}</small>
       </TextButton>
-      {open && <ActionSheet title={t("stats.monthlyTrend")} className="stats-report-sheet" onClose={() => setOpen(false)}>
+      {open && <ActionSheet title={monthLabel ? t("stats.monthlyTrend") + " · " + monthLabel : t("stats.monthlyTrend")}
+        closeLabel={monthLabel ? t("common.close") + " · " + monthLabel : undefined} className="stats-report-sheet" onClose={() => setOpen(false)}>
         <MonthlySeriesTable {...props} onSelectMonth={(month) => {
           requestedDetail.current = month;
           setOpen(false);
@@ -155,55 +159,63 @@ export function expenseSegments(items: StatisticsCategoryFamily[], categoryColor
     .map((item) => ({...item, amount: item.net_expense, color: categoryChartColor(item, categoryColors)}));
 }
 
-export function CategoryBreakdown({items, categoryColors}: {
+export function CategoryBreakdown({items, categoryColors, month}: {
+  month?: string;
   items: StatisticsCategoryFamily[];
   categoryColors: StatisticsCategoryColorMap;
-}) {
-  const {t} = useI18n();
-  const rows = useMemo(() => expenseSegments(items, categoryColors), [items, categoryColors]);
-  return <>
-    {rows.length ? <CategoryQuickLinks rows={rows} monthly label={t("stats.col.netExpense")} /> : <p className="stats-empty-breakdown">{t("stats.noCategorizedExpense")}</p>}
-    <CategoryTableAction items={items} categoryColors={categoryColors} monthly />
-  </>;
-}
-
-export const CategoryTableAction = memo(function CategoryTableAction({items, categoryColors, monthly = false}: {
-  items: StatisticsCategoryFamily[];
-  categoryColors: StatisticsCategoryColorMap;
-  monthly?: boolean;
 }) {
   const {t} = useI18n();
   const [open, setOpen] = useState(false);
-  const period = t(monthly ? "stats.ofMonth" : "stats.ofPeriod");
-  return (
-    <>
-      <TextButton className="stats-report-action" aria-haspopup="dialog" onClick={(event) => {
-        event.currentTarget.focus({preventScroll: true});
-        setOpen(true);
-      }}>
-        <Table2 aria-hidden="true" />
-        <span>{t("stats.exactAmounts")}</span>
-        <small>{t(items.length === 1 ? "stats.familyCountOne" : "stats.familyCountMany", {count: items.length, period})}</small>
-      </TextButton>
-      {open && <ActionSheet title={t("stats.expensesTitle", {period})} className="stats-report-sheet" onClose={() => setOpen(false)}>
-        <CategoryFamilyTable rows={items} title={t("stats.distributionTitle", {period})} categoryColors={categoryColors} />
-      </ActionSheet>}
-    </>
-  );
-});
+  const origin = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    // After Back the native modal was reopened without its original invoker.
+    if (open || !origin.current) return;
+    if (month) origin.current.focus({preventScroll: true});
+    origin.current = null;
+  }, [open, month]);
+  const period = t("stats.ofMonth");
+  const rows = useMemo(() => expenseSegments(items, categoryColors), [items, categoryColors]);
+  return <>
+    {rows.length ? <CategoryQuickLinks rows={rows} monthly label={t("stats.col.netExpense")} /> : <p className="stats-empty-breakdown">{t("stats.noCategorizedExpense")}</p>}
+    <TextButton className="stats-report-action" aria-haspopup="dialog" onClick={event => {
+      if (month) origin.current = event.currentTarget;
+      event.currentTarget.focus({preventScroll: true});
+      setOpen(true);
+    }}>
+      <Table2 aria-hidden="true" />
+      <span>{t("stats.exactAmounts")}</span>
+      <small>{t(items.length === 1 ? "stats.familyCountOne" : "stats.familyCountMany", {count: items.length, period})}</small>
+    </TextButton>
+    {open && <ActionSheet title={month ? t("dashboard.expenses") + " · " + month : t("stats.expensesTitle", {period})}
+      closeLabel={month ? t("common.close") + " · " + month : undefined} className="stats-report-sheet" onClose={() => setOpen(false)}>
+      <CategoryFamilyTable monthly scopeLabel={month} rows={items} title={t("stats.distributionTitle", {period})} categoryColors={categoryColors} />
+    </ActionSheet>}
+  </>;
+}
 
-export function CategoryQuickLinks({rows, label, monthly = false}: {rows: CategorySegment[]; label: string; monthly?: boolean}) {
+export function CategoryQuickLinks({rows, label, monthly = false, barTotal, selectedKey, focusedKey}: {
+  rows: CategorySegment[]; label: string; monthly?: boolean; barTotal?: number;
+  selectedKey?: string | null; focusedKey?: string | null;
+}) {
   const {t} = useI18n();
   const hidden = useAmountsPrivate();
+  const desktop = useDesktop();
+  const indexFor = (key?: string | null) => !hidden && key ? rows.findIndex(row => categorySegmentKey(row) === key) : -1;
+  const selected = indexFor(selectedKey);
+  const focused = indexFor(focusedKey);
   const title = t(monthly ? "stats.openTxMonthFamily" : "stats.openTxPeriodFamily");
   return (
     <nav className="stats-category-rank stats-category-quick-links" aria-label={title}>
-      <StatisticsList items={rows} pageSize={monthly ? 4 : 9} data-wide={!hidden && rows.some(({amount}) => amount >= 1_000_000) || undefined}
+      <StatisticsList items={rows} pageSize={monthly ? 4 : 9} minVisible={Math.max(selected, focused) + 1}
+        data-wide={!hidden && rows.some(({amount}) => amount >= 1_000_000) || undefined}
         moreLabel={(count) => t(count === 1 ? "stats.viewMoreCatsOne" : "stats.viewMoreCatsMany", {count})}>
-        {(item) => (
+        {(item, index) => (
           <li key={`${item.family_id ?? "uncategorized"}-${item.family_name}`}>
-            <a href={item.movements_url}>
-              <i style={{background: item.color}} aria-hidden="true" />
+            <a href={item.movements_url} data-history-focus={desktop ? `stats-${monthly ? "month" : "period"}-${item.family_id}` : undefined}
+              aria-current={index === selected || undefined} data-chart-focus={index === focused || undefined}>
+              {barTotal !== undefined && barTotal > 0 && !hidden ? <i className="stats-share" aria-hidden="true">
+                <span style={{width: Math.min(100, item.amount / barTotal * 100) + "%"}} />
+              </i> : <i style={{background: item.color}} aria-hidden="true" />}
               <strong>{item.family_name}</strong>
               <small>{hidden ? null : formatPercent(item.percentage)}</small>
               <b><MoneyAmount animated={false} tone="inherit" value={item.amount} label={`${label} · ${item.family_name}`} /></b>
@@ -216,10 +228,14 @@ export function CategoryQuickLinks({rows, label, monthly = false}: {rows: Catego
   );
 }
 
-function CategoryFamilyTable({rows, title, categoryColors}: {rows: StatisticsCategoryFamily[]; title: string; categoryColors: StatisticsCategoryColorMap}) {
+export function CategoryFamilyTable({rows, title, categoryColors, scopeLabel, monthly = false}: {
+  monthly?: boolean;
+  rows: StatisticsCategoryFamily[]; title: string; categoryColors: StatisticsCategoryColorMap; scopeLabel?: string;
+}) {
   const {t} = useI18n();
   const hidden = useAmountsPrivate();
   const {amount: euro} = useChartFormat();
+  const historyPrefix = monthly ? "stats-month" : "stats-period";
   const withSubcategories = rows.filter((item) => item.subcategories.length);
   const [subcategories, setSubcategories] = useState(false);
   return (
@@ -252,7 +268,11 @@ function CategoryFamilyTable({rows, title, categoryColors}: {rows: StatisticsCat
                 <td data-label={t("stats.percentage")}>{hidden ? "••••" : formatPercent(item.percentage)}</td>
                 <td data-label={t("stats.col.refunds")}><MoneyAmount animated={false} tone="inherit" value={item.refunds_applied} label={t("stats.col.refunds")} /></td>
                 <td data-label={t("stats.col.netExpense")}><MoneyAmount animated={false} tone="inherit" value={item.net_expense} label={t("stats.col.netExpense")} /></td>
-                <td data-label={t("stats.col.action")}><a className="stats-table-link" href={item.movements_url}>{t("stats.viewAllMovements")}</a></td>
+                <td data-label={t("stats.col.action")}>
+                  <a className="stats-table-link" href={item.movements_url} data-history-focus={scopeLabel ? `${historyPrefix}-family-${item.family_id}` : undefined}>
+                    {scopeLabel ? <>{t("nav.viewTransactions")}<span className="sr-only"> · {item.family_name} · {scopeLabel}</span></> : t("stats.viewAllMovements")}
+                  </a>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -265,7 +285,7 @@ function CategoryFamilyTable({rows, title, categoryColors}: {rows: StatisticsCat
               <ul>
                 {family.subcategories.map((subcategory) => (
                   <li key={`${subcategory.category_id ?? "uncategorized"}-${subcategory.name}`}>
-                    <a href={subcategory.movements_url}>{subcategory.name}</a>
+                    <a href={subcategory.movements_url} data-history-focus={scopeLabel ? `${historyPrefix}-sub-${family.family_id}-${subcategory.category_id}` : undefined}>{subcategory.name}</a>
                     <span>{hidden ? euro(subcategory.net_expense) : subcategory.refunds_applied > 0
                       ? t("stats.grossMinusRefund", {gross: euro(subcategory.gross_expense), refund: euro(subcategory.refunds_applied), net: euro(subcategory.net_expense)})
                       : `${euro(subcategory.net_expense)} · ${t("stats.ofFamily", {pct: formatPercent(subcategory.percentage_of_family)})}`}</span>

@@ -5,6 +5,7 @@ import {beforeEach, describe, expect, it, vi} from "vitest";
 import {AccountsView} from "../features/accounts/AccountsView";
 import {AccountDetailView} from "../features/accounts/AccountDetailView";
 import {PlanningView} from "../features/planning/PlanningView";
+import {PlanningSections} from "../features/planning/PlanningSections";
 import {PlanningResults} from "../features/planning/PlanningResults";
 import {setPrivacyMode} from "../format";
 import {ApiError} from "../shared/api/client";
@@ -288,6 +289,38 @@ function resetAccountDetailScenario() {
   }});
 }
 
+it("keeps the savings link when every goal is archived and counts achieved goals still in use", () => {
+  const goal = {
+    id: 1, name: "Viaje", target_amount: 660, assigned_amount: 660, remaining_amount: 0,
+    target_date: "2027-07-26", priority: 1, achieved: true, archived: true,
+    revision: 1, recurring_rule_id: null, annual_reserve: null,
+  } as const;
+  const sections = (items: PlanningPayload["savings_objectives"]["items"]) =>
+    <PlanningSections onOpen={vi.fn()} planning={{...planningPayload,
+      savings_objectives: {...planningPayload.savings_objectives, items},
+    }} />;
+  const view = render(sections([goal]));
+  expect(screen.getByRole("link", {name: "Ahorro y metas"})).toHaveAttribute("href", "#planning-savings");
+  view.rerender(sections([goal, {...goal, id: 2, archived: false}]));
+  expect(screen.getByRole("link", {name: /^Ahorro y metas\s*1$/})).toHaveAttribute("href", "#planning-savings");
+});
+
+it("counts the pending subscription reviews, including a due review, and keeps saved decisions reachable", () => {
+  const sections = (subscription_candidates: PlanningPayload["subscription_candidates"]) =>
+    <PlanningSections onOpen={vi.fn()} planning={{...planningPayload, subscription_candidates,
+      calendar_subscriptions: [{transaction_ids: ["1"], rule_ids: [], annual_cost: 144, changed_id: null, previous_median: 12}],
+    }} />;
+  const saved = {...videoCandidate, review_status: "accepted", reviewed_status: "accepted", review_reason: ""} as const;
+  const view = render(sections([saved]));
+  expect(screen.getByRole("link", {name: "Suscripciones"})).toHaveAttribute("href", "#planning-candidates-heading");
+  view.rerender(sections([
+    {...saved, review_status: "pending", review_reason: "review_due"},
+    {...videoCandidate, key: "music"},
+    {...videoCandidate, key: "ignored", review_status: "dismissed", review_reason: ""},
+  ]));
+  expect(screen.getByRole("link", {name: /^Suscripciones por revisar\s*2$/})).toHaveAttribute("href", "#planning-candidates-heading");
+});
+
 describe("PlanningView", () => {
   const routeKey = "http://localhost/?tab=planning&plan_month=2026-07&budget_category=2";
   const withCandidate = {...planningPayload, subscription_candidates: [videoCandidate]};
@@ -540,6 +573,23 @@ describe("PlanningView", () => {
     fireEvent.click(close);
     await waitFor(() => expect(day).toHaveFocus());
     await waitFor(() => expect(screen.queryByRole("heading", {name: /detalle del 1 de julio/i})).not.toBeInTheDocument());
+  });
+
+  it("names the requested month on a network failure and keeps the retry and recovery reachable", async () => {
+    apiMock.planning.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(null);
+    render(<PlanningView />);
+    const message = "No se ha podido cargar el plan de julio de 2026.";
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    const retry = screen.getByRole("button", {name: "Reintentar"});
+    expect(alert.closest(".load-error-panel")).toContainElement(retry);
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByRole("button", {name: "Reintentar"})).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    fireEvent.click(screen.getByRole("button", {name: "Reintentar"}));
+    await waitFor(() => expect(screen.getByLabelText("Mes del plan")).toHaveFocus());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("retries a failed plan load", async () => {

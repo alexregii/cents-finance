@@ -47,10 +47,13 @@ async function confirmBatch(page: Page, text: Labels, batchId: number, count: nu
   const rows = page.locator('[data-review-item^="csv:"]');
   await expect(rows).toHaveCount(count);
   await page.getByRole("button", {name: text["review.moreOptions"]}).click();
-  await page.getByRole("button", {name: text["review.confirmReady"]}).click();
+  const action = (page.viewportSize()?.width ?? 0) >= 1024
+    ? text[expected === 1 ? "review.checkOne" : "review.checkMany"].replace("{count}", String(expected))
+    : text["review.confirmReady"];
+  await page.getByRole("button", {name: action}).click();
   const imported = page.waitForResponse(response => response.url().endsWith("/api/imports/" + batchId + "/confirm/"));
   const refreshed = pendingAfterWrite(page, batchId, count - expected);
-  await page.getByRole("button", {name: text["review.confirmSafeBatch"]}).click();
+  await page.getByRole("button", {name: text["review.confirmSafeBatch"].replace("{count}", String(expected))}).click();
   expect((await (await imported).json()).imported).toBe(expected);
   await refreshed;
 }

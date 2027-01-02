@@ -119,6 +119,132 @@ addAccountStep("@chromium-only", "separa la carga de otro archivo de la revisió
   await page.getByRole("button", {name: "Cerrar carga CSV"}).click();
 });
 
+test("los nombres largos de banca caben con la letra al doble y dejan Más al alcance", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await page.addInitScript(() => localStorage.setItem("app.locale.v1", "de"));
+  await openApp(page, "/?tab=accounts");
+  const heading = page.locator("#bank-connections-title");
+  await expect(heading).toHaveText("Bankverbindungen");
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  const actions = page.locator(".connection-main button");
+  await expect(actions.first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  for (const element of [heading, ...await actions.all()]) {
+    expect(await element.evaluate(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const bounds = node.getBoundingClientRect();
+      return [...range.getClientRects()].every(rect => rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1);
+    })).toBe(true);
+  }
+  const more = page.locator(".bottom-nav button").last();
+  await expect(more).toBeInViewport({ratio: 1});
+  await more.click();
+  await expect(page.locator("#more-sheet")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+});
+
+test("sin banca disponible Cuentas da prioridad a los saldos y mantiene las acciones de CSV", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 768});
+  await page.route("**/api/bootstrap/", async (route) => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.review.has_banking_configured = false;
+    payload.review.bank_pending_count = 0;
+    payload.connections = [];
+    payload.can_setup_bank = false;
+    await route.fulfill({response, json: payload});
+  });
+  await openApp(page, "/?tab=accounts");
+  const bank = page.getByRole("region", {name: "Banca conectada"});
+  const imports = page.getByRole("region", {name: "Importaciones", exact: true});
+  const accounts = page.getByRole("region", {name: "Saldos por cuenta"});
+  await expect(bank).toContainText("aún no está configurada");
+  expect((await accounts.boundingBox())!.width).toBeGreaterThan((await imports.boundingBox())!.width);
+  expect((await bank.boundingBox())!.y).toBeGreaterThan((await imports.boundingBox())!.y);
+  await expect(imports.getByRole("button", {name: /Archivos CSV.*filas pendientes/})).toBeVisible();
+  await page.setViewportSize({width: 390, height: 844});
+  await expect(bank.getByRole("heading")).toBeVisible();
+  expect((await bank.boundingBox())!.y).toBeLessThan((await imports.boundingBox())!.y);
+  await page.setViewportSize({width: 1024, height: 768});
+  await imports.getByRole("button", {name: "Importar CSV", exact: true}).click();
+  await expect(page.getByLabel("Archivo CSV", {exact: true})).toBeFocused();
+});
+
+test("la lista de Cuentas alinea los saldos y permite volver a la misma cuenta", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 768});
+  await page.route("**/api/bootstrap/", async (route) => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.accounts[0].name = "Cuenta de gastos compartidos y suministros de la vivienda habitual";
+    payload.accounts[0].balance = -999999999999.99;
+    await route.fulfill({response, json: payload});
+  });
+  await openApp(page, "/?tab=accounts");
+  const cards = page.locator(".account-card-detail");
+  const list = page.getByRole("button", {name: "Ver lista"});
+  const showCards = page.getByRole("button", {name: "Ver tarjetas"});
+  await expect(cards).toHaveCount(2);
+  const initial = (await cards.last().boundingBox())!.height;
+  await list.press("Enter");
+  await expect(showCards).toBeFocused();
+  await page.evaluate(() => document.fonts.ready);
+  const balances = cards.locator(".ui-money-amount");
+  const edges = await balances.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().right));
+  expect(edges[0]).toBeCloseTo(edges[1]);
+  expect(await cards.evaluateAll((rows) => rows.every((row) => row.scrollWidth <= row.clientWidth + 1))).toBe(true);
+  await expect(balances.first()).toHaveCSS("white-space", "nowrap");
+  expect((await cards.last().boundingBox())!.height).toBeLessThan(initial);
+  await cards.last().press("Enter");
+  await page.locator(".account-detail-open-ledger").press("Enter");
+  await expect(page).toHaveURL(/tab=transactions/);
+  await page.goBack();
+  await page.getByRole("button", {name: "Volver a cuentas"}).press("Enter");
+  await expect(cards.last()).toBeFocused();
+  await expect(showCards).toBeVisible();
+  await page.setViewportSize({width: 390, height: 844});
+  await expect(showCards).toBeHidden();
+  await expect(cards.last()).toHaveCSS("flex-direction", "column");
+  await page.setViewportSize({width: 1024, height: 768});
+  await showCards.press("Enter");
+  await expect(list).toBeFocused();
+  expect((await cards.last().boundingBox())!.height).toBeCloseTo(initial);
+});
+
+test("al corregir un nombre largo se conserva el borrador y solo se guarda la edición válida", async ({page}) => {
+  await openApp(page, "/?tab=accounts");
+  await page.getByRole("button", {name: "Acciones de Cuenta diaria E2E"}).click();
+  await page.getByRole("button", {name: "Editar", exact: true}).click();
+  const field = page.getByRole("textbox", {name: "Nombre", exact: true});
+  const balance = page.getByLabel("Saldo inicial");
+  const save = page.getByRole("button", {name: "Guardar cuenta"});
+  const valid = "Casa ".repeat(15) + "2026🏠";
+  const updates: string[] = [];
+  page.on("request", (req) => {if (req.method() === "PATCH") updates.push(req.url());});
+  await page.setViewportSize({width: 320, height: 640});
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  await balance.fill("45.63");
+  await field.fill(valid + "x");
+  await save.scrollIntoViewIfNeeded();
+  await save.press("Enter");
+  await expect(field).toBeFocused();
+  await expect(field).toBeInViewport({ratio: 1});
+  await expect(page.getByRole("alert").filter({hasText: "80 caracteres"})).toBeInViewport();
+  await expect(field).toHaveValue(valid + "x");
+  await expect(field).toHaveAccessibleDescription(/80 caracteres/);
+  await expect(balance).toHaveValue("45.63");
+  expect(updates).toHaveLength(0);
+  await field.fill(valid);
+  await expect(field).not.toHaveAttribute("aria-invalid");
+  await save.press("Enter");
+  await expect(page.getByRole("button", {name: `Abrir detalle de ${valid}`})).toBeVisible();
+  expect(updates).toHaveLength(1);
+});
+
 test("una cuenta inactiva se puede recuperar sin mezclar su saldo con el total", async ({page}, testInfo) => {
   await page.setViewportSize(testInfo.project.name === "webkit" ? {width: 375, height: 667} : {width: 1280, height: 800});
   await openApp(page, "/?tab=accounts");
@@ -742,7 +868,16 @@ test("el detalle recupera las comprobaciones por fecha sin recortar los importes
   expect(await result.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
   const activity = detail.locator(".account-detail-activity");
   await expect(activity.getByRole("heading", {name: "Movimientos recientes"})).toBeVisible();
-  expect(await activity.evaluate((node: HTMLElement) => node.parentElement!.clientWidth - node.offsetWidth)).toBeLessThanOrEqual(1);
+  if (mobile) {
+    expect(await activity.evaluate((node: HTMLElement) => node.parentElement!.clientWidth - node.offsetWidth)).toBeLessThanOrEqual(1);
+  } else {
+    await expect(page.locator(".account-switcher [aria-current]")).toContainText("Cuenta diaria E2E");
+    const reconciliation = await form.boundingBox();
+    const recent = await activity.boundingBox();
+    expect(recent!.x).toBeGreaterThan(reconciliation!.x + reconciliation!.width);
+    expect(recent!.y).toBeLessThan(reconciliation!.y);
+    expect(await activity.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  }
   await toggleAmounts(page, true);
   await expect(detail).not.toContainText(/4321,98|1234,56/);
   await historyTrigger.click();
@@ -762,7 +897,7 @@ addAccountStep("@webkit-only", "Detalle de cuenta conserva su workbench y usa ac
   await expect(page.getByText("Sin verificar")).toBeVisible();
   const accountName = (await page.locator(".account-detail-header h1").textContent())?.trim();
   await expect(page.getByRole("button", {name: "Volver a cuentas"})).toHaveClass(/ui-text-button/);
-  await expect(page.getByRole("button", {name: "Ver movimientos"})).toHaveClass(/ui-button--primary/);
+  await expect(page.getByRole("button", {name: "Ver historial"})).toHaveClass(/ui-button--primary/);
 
   await page.getByText("Más acciones", {exact: true}).click();
   const actions = page.getByLabel("Acciones de la cuenta", {exact: true});
@@ -771,9 +906,80 @@ addAccountStep("@webkit-only", "Detalle de cuenta conserva su workbench y usa ac
   await expect(actions.locator('a[href^="/exportar/"]')).toHaveCount(0);
   expect((await stableControlGeometry(page)).legacyControls).toBe(0);
   await page.getByRole("button", {name: "Editar", exact: true}).click();
-  await expect(page.getByRole("region", {name: "Resumen de cuentas"})).toBeVisible();
+  await expect(page.locator(".account-detail-header h1")).toHaveText(accountName || "");
   await expect(page.getByLabel("Nombre")).toHaveValue(accountName || "");
   await expect(page.getByLabel("Nombre")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(actions.locator(".ui-overflow-menu__trigger")).toBeFocused();
+});
+
+test("Cuentas PC conserva detalle, borradores y foco al editar una cuenta manual", async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 900});
+  let changes: Record<string, unknown> = {};
+  await page.route("**/api/accounts/1/", async route => {
+    if (route.request().method() === "PATCH") {
+      changes = route.request().postDataJSON();
+      await route.fulfill({json: {ok: true, account: {id: 1, ...changes}}});
+      return;
+    }
+    const response = await route.fetch();
+    const detail = await response.json();
+    detail.connection = null;
+    detail.account = {...detail.account, bank_link: null, ...changes};
+    await route.fulfill({response, json: detail});
+  });
+  await openApp(page, "/?tab=accounts&account=1");
+  const url = page.url();
+  const edit = page.getByRole("button", {name: "Editar", exact: true});
+  const statement = page.getByLabel("Saldo según el extracto");
+  await statement.fill("87");
+  await expect(page.locator(".account-detail-more-actions")).toHaveCount(0);
+  await edit.press("Enter");
+  const name = page.getByRole("dialog").getByLabel("Nombre");
+  await name.fill("Borrador de cuenta");
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(url);
+  await expect(edit).toBeFocused();
+  await expect(statement).toHaveValue("87");
+  await edit.click();
+  await expect(name).toHaveValue("Borrador de cuenta");
+  await page.getByRole("button", {name: "Cerrar editor de cuenta"}).click();
+  await expect(edit).toBeFocused();
+  await edit.click();
+  await expect(name).toHaveValue("Borrador de cuenta");
+  await page.getByRole("checkbox", {name: "Cuenta activa"}).uncheck();
+  await page.getByRole("button", {name: "Guardar cuenta"}).click();
+  await expect(page.getByText("Cuenta desactivada. La encontrarás en Cuentas inactivas.")).toBeVisible();
+  await expect(page.locator(".account-detail-header h1")).toHaveText("Borrador de cuenta");
+  await expect(page).toHaveURL(url);
+  await expect(edit).toBeFocused();
+  await expect(statement).toHaveValue("87");
+});
+
+test("Cuentas PC diferencia el historial de los movimientos del periodo", async ({page}) => {
+  await page.setViewportSize({width: 1056, height: 800});
+  await page.route("**/api/accounts/1/", async route => {
+    const response = await route.fetch();
+    const detail = await response.json();
+    detail.period = {...detail.period, start: "2026-07-01", end: "2026-07-31"};
+    await route.fulfill({response, json: detail});
+  });
+  await openApp(page, "/?tab=accounts&account=1");
+  await expect(page.locator(".account-detail-balances")).toContainText("Saldo inicial");
+  const flows = page.locator(".account-detail-flows");
+  await expect(flows).toContainText("01/07/2026 – 31/07/2026");
+  await flows.getByRole("button", {name: "Movimientos del periodo"}).click();
+  await expect(page).toHaveURL(/tab=transactions/);
+  const params = new URL(page.url()).searchParams;
+  expect(params.get("account")).toBe("1");
+  expect(params.get("date_from")).toBe("2026-07-01");
+  expect(params.get("date_to")).toBe("2026-07-31");
+  await page.goBack();
+  await page.getByRole("button", {name: "Ver historial"}).click();
+  await expect(page).toHaveURL(/tab=transactions/);
+  const history = new URL(page.url()).searchParams;
+  expect(history.get("account")).toBe("1");
+  expect(history.has("date_from") || history.has("date_to")).toBe(false);
 });
 
 addAccountStep("@chromium-only", "los diagnósticos de conciliación abren las colas bancarias y CSV correctas", async (page) => {
@@ -1123,6 +1329,12 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
     await expect(addAccount, `Active element after removing the last account: ${JSON.stringify(focusedElement)}`).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
     await expect(page.getByText("Cuenta eliminada.", {exact: true})).toBeVisible();
+    await expect(addAccount).toHaveText("Añadir cuenta");
+    await addAccount.press("Enter");
+    await expect(page.getByLabel("Nombre", {exact: true})).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(addAccount).toBeFocused();
+    await expect(addAccount).toBeInViewport();
   });
 }
 

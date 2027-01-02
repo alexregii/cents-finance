@@ -1,4 +1,4 @@
-import type {Page} from "playwright/test";
+import type {Locator, Page} from "playwright/test";
 import {expect, openApp, openCreation, replaceControlledInput, runAppSteps, test} from "./helpers";
 
 const authTestMode = process.env.E2E_AUTH_MODE === "1" || process.env.E2E_AUTH_TEST_MODE === "1";
@@ -9,7 +9,7 @@ async function loginAsE2eOperator(page: Page) {
   await expect(page.getByRole("heading", {name: "Inicia sesión"})).toBeVisible();
   await page.getByLabel("Usuario").fill("e2e-operator");
   await page.getByLabel("Contraseña").fill("E2E-only-test-password-2026!");
-  await page.getByRole("button", {name: "Entrar"}).click();
+  await page.getByRole("button", {name: "Entrar", exact: true}).click();
   await expect(page.getByRole("heading", {name: "Resumen"})).toBeVisible();
 }
 
@@ -48,8 +48,16 @@ test("la navegación compartida conserva foco, historial y confirmaciones", asyn
         await page.setViewportSize({width: 1280, height: 900});
         await openApp(page, "/?tab=settings");
         const rail = page.locator(".desktop-rail");
-        await expect(rail.getByRole("button", {name: "Ocultar importes"})).toHaveCount(0);
-        await expect(page.getByRole("switch", {name: "Ocultar importes"})).toHaveAttribute("aria-checked", "false");
+        const privacy = page.getByRole("switch", {name: "Ocultar importes"});
+        const amounts = rail.getByRole("button", {name: /Ocultar importes|Mostrar importes/});
+        await expect(amounts).toHaveAccessibleName("Ocultar importes");
+        await expect(privacy).toHaveAttribute("aria-checked", "false");
+        await amounts.click();
+        await expect(privacy).toHaveAttribute("aria-checked", "true");
+        await expect(amounts).toHaveAccessibleName("Mostrar importes");
+        await expect(amounts).toHaveAccessibleDescription("Importes ocultos");
+        await privacy.click();
+        await expect(amounts).toHaveAccessibleName("Ocultar importes");
         await expect(rail.locator('a[href="/exportar/excel/"]')).toHaveCount(0);
         await page.getByRole("button", {name: /^Datos y copias/}).click();
         await expect(page.getByRole("link", {name: "Excel", exact: true})).toHaveAttribute("href", "/exportar/excel/");
@@ -211,8 +219,133 @@ test("el menú permanece en su sitio y las ayudas del lateral se pueden descarta
   await logout.scrollIntoViewIfNeeded();
   await expect(logout).toBeInViewport({ratio: 1});
   await toggle.click();
-  await expect(rail).toHaveCSS("width", "208px");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(review.locator(".nav-label")).toBeVisible();
+  await expect(rail).toHaveCSS("width", "152px");
   await expect(toggle).toBeFocused();
+});
+
+test("al tabular por el lateral contraído el foco y el nombre del icono se desplazan juntos", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 470});
+  await openApp(page, "/?tab=transactions");
+  const rail = page.locator(".desktop-rail");
+  const toggle = rail.getByRole("button", {name: "Contraer barra lateral"});
+  await toggle.click();
+  await expect(rail).toHaveCSS("width", "68px");
+  await expect(page.locator(".ui-statement-ledger")).toBeVisible();
+  await page.mouse.move(30, 104);
+  const y = await page.evaluate(() => {window.scrollTo(0, 250); return window.scrollY;});
+  expect(y).toBeGreaterThan(0);
+  const hint = rail.locator(".rail-hint");
+  const buttons = await rail.getByRole("button").all();
+  const step = async (direction: string, button: Locator) => {
+    await page.keyboard.press(direction);
+    await expect(button).toBeFocused();
+    await expect(button).toBeInViewport({ratio: 1});
+    const label = (await button.getAttribute("aria-label"))!;
+    if (label === "Ocultar importes") {
+      await expect(hint).toContainText(label);
+      await expect(hint.locator("small")).toHaveText("Importes visibles");
+    } else await expect(hint).toHaveText(label);
+    await expect(hint).toBeInViewport({ratio: 1});
+  };
+  for (const button of buttons.slice(1)) await step("Tab", button);
+  expect(await rail.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  for (const button of buttons.slice(0, -1).reverse()) await step("Shift+Tab", button);
+  expect(await page.evaluate(() => window.scrollY)).toBe(y);
+  await page.keyboard.press("Escape");
+  await expect(hint).toHaveCount(0);
+  await expect(buttons[0]).toBeFocused();
+});
+
+test("el lateral avisa de importes ocultos temporalmente y conserva el registro al deshacer", async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 470});
+  await openApp(page, "/?tab=transactions&q=E2E");
+  const rail = page.locator(".desktop-rail");
+  const amounts = rail.getByRole("button", {name: /Ocultar importes|Mostrar importes/});
+  const context = page.locator(".transactions-page .ui-statement-ledger [aria-description]").first();
+  await expect(context).toHaveAccessibleDescription(/\d[\d.,\s]*€/);
+  await expect(amounts).toBeInViewport({ratio: 1});
+  const y = await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "app.preferences.v1") throw new DOMException("Full", "QuotaExceededError");
+      write.call(this, key, value);
+    };
+    window.scrollTo(0, 200);
+    return window.scrollY;
+  });
+  expect(y).toBeGreaterThan(0);
+  const start = (await amounts.boundingBox())!.y;
+  await amounts.click();
+  await expect(amounts).toBeFocused();
+  await expect(amounts).toHaveAccessibleDescription("Importes ocultos hasta que recargues.");
+  await expect(rail.getByText("Importes ocultos hasta que recargues.")).toBeInViewport({ratio: 1});
+  await expect(amounts).toBeInViewport({ratio: 1});
+  await expect(context).toHaveAccessibleDescription(/importe oculto/);
+  await expect(context).not.toHaveAccessibleDescription(/€/);
+  expect(Math.abs((await amounts.boundingBox())!.y - start)).toBeLessThan(2);
+  await amounts.press("Space");
+  await expect(amounts).toHaveAccessibleDescription("Importes visibles");
+  await expect(context).toHaveAccessibleDescription(/\d[\d.,\s]*€/);
+  expect(Math.abs((await amounts.boundingBox())!.y - start)).toBeLessThan(2);
+  await expect(page.locator(".transactions-tools__find input")).toHaveValue("E2E");
+  expect(await page.evaluate(() => window.scrollY)).toBe(y);
+});
+
+test("Escape cierra solo la ayuda de importes cuando hay un día abierto en Plan", async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await openApp(page, "/?tab=planning&plan_month=2026-12");
+  const rail = page.locator(".desktop-rail");
+  await rail.getByRole("button", {name: "Contraer barra lateral"}).click();
+  const day = page.locator('.planning-calendar-day[data-date="2026-12-10"]');
+  await day.press("Enter");
+  await expect(day).toHaveAttribute("aria-expanded", "true");
+  await rail.getByRole("button", {name: "Buscar y ejecutar"}).focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Space");
+  const show = rail.getByRole("button", {name: "Mostrar importes"});
+  const hint = rail.locator(".rail-hint");
+  await expect(show).toBeFocused();
+  await expect(hint).toContainText("Mostrar importes");
+  await expect(hint.locator("small")).toHaveText("Importes ocultos");
+  await expect(hint).toBeInViewport({ratio: 1});
+  await page.keyboard.press("Escape");
+  await expect(hint).toHaveCount(0);
+  await expect(show).toBeFocused();
+  await expect(day).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(".planning-calendar")).not.toContainText(/\d[\d.,\s]*€/);
+});
+
+test("al aparecer el lateral se conservan los nombres, la fecha y las columnas del registro", async ({page}) => {
+  await page.setViewportSize({width: 1023, height: 768});
+  await openApp(page, "/?tab=transactions");
+  const rail = page.locator(".desktop-rail");
+  const ledger = page.locator(".transactions-page .ui-statement-ledger");
+  const day = ledger.locator(".ui-statement-ledger__day").first();
+  await expect(day).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1023, 1024, 1093, 1106, 1280]) {
+    await page.setViewportSize({width, height: 768});
+    if (width === 1023) await expect(rail).toBeHidden();
+    else {
+      await expect(rail.locator(".rail-nav-group .nav-label:visible")).toHaveCount(6);
+      await expect(rail.getByRole("button", {name: "Movimientos", exact: true})).toHaveAttribute("aria-current", "page");
+      await expect(rail.locator(".rail-actions").getByRole("button", {name: "Cerrar sesión"})).toBeInViewport();
+    }
+    await expect.poll(() => day.evaluate(group => group.querySelector("h2")!.getBoundingClientRect().right
+      <= group.querySelector("ol")!.getBoundingClientRect().left)).toBe(true);
+    const axes = await ledger.locator(".ui-statement-ledger__summary").evaluateAll(rows => rows.map(row =>
+      ["category", "account", "amount"].map(column => {
+        const box = row.querySelector(`.ui-statement-ledger__${column}`)!.getBoundingClientRect();
+        return column === "amount" ? box.right : box.left;
+      })));
+    expect(axes.length).toBeGreaterThan(1);
+    expect(new Set(axes.map(axis => axis.join(","))).size).toBe(1);
+    expect(axes[0][0]).toBeGreaterThan(0);
+    expect(axes[0][0]).toBeLessThan(axes[0][1]);
+    expect(axes[0][1]).toBeLessThan(axes[0][2]);
+  }
 });
 
 test("Añadir al plan muestra las opciones aunque se esté leyendo el calendario", async ({page}) => {

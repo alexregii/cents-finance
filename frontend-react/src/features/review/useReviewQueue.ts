@@ -51,9 +51,11 @@ export function useReviewQueue(source: ReviewAdapterSource, entries: ReviewEntry
 
   const finish = exit.beginExit;
 
-  async function submit(action: BankReviewBulkInput["action"], ids: Iterable<number>, category?: string) {
+  async function submit(action: BankReviewBulkInput["action"], ids: Iterable<number>,
+    {category, expectedCount}: {category?: string; expectedCount?: number} = {}) {
     const rows = [...ids];
-    if (batchDisabled || !rows.length) return false;
+    // A paginated CSV can have eligible rows exclusively on other pages.
+    if (batchDisabled || (!rows.length && !(csv && action === "import_safe" && expectedCount))) return false;
     const complete = (removed: readonly number[], partial = false) => {
       if (!partial || removed.length > 0) onBatchComplete(source, !partial);
       finish(rows, removed);
@@ -63,7 +65,7 @@ export function useReviewQueue(source: ReviewAdapterSource, entries: ReviewEntry
       : {action, rows};
     if (!csv) return review.submit({source: "bank", bulk: input}, complete);
     if (!page) return false;
-    const bulk = input.action === "import_safe" ? {action: input.action} as const : input;
+    const bulk = input.action === "import_safe" ? {action: input.action, expected_count: expectedCount} : input;
     return review.submit({source: "csv", batchId: page.batchId, bulk}, complete);
   }
 

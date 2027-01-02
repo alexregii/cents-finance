@@ -18,6 +18,6 @@ export function NavigationItem({section, navigation, pendingReviews, collapsed, 
     {indicator}
     <span className="nav-symbol"><Icon aria-hidden="true" /></span>
     <span className="nav-label">{label}</span>
-    {count ? <span className="nav-count" aria-hidden="true">{count > 99 ? "99+" : count}</span> : null}
+    {count ? <span className="nav-count" aria-hidden="true" data-capped={count > 99 || undefined}>{count > 99 ? "99+" : count}</span> : null}
   </button>;
 }

@@ -399,6 +399,79 @@ for (const {viewport, reducedMotion} of formFocusScenarios) {
     });
 }
 
+test("Movimientos muestra el recuento de texto sin quitar ancho de escritura", async ({page}) => {
+  await openApp(page, "/?tab=transactions&q=Movimiento%20manual%20editable%20E2E");
+  const search = page.getByRole("searchbox", {name: "Búsqueda"});
+  const live = page.locator("[data-transaction-count]");
+  await expect(live).toHaveText("1 resultado en el registro");
+  await expect(live).toHaveAttribute("aria-live", "polite");
+  for (const width of [1366, 1024, 390]) {
+    await page.setViewportSize({width, height: 768});
+    await search.focus();
+    const inline = page.locator(".transactions-tools__count");
+    const visible = width === 1366 ? inline : live;
+    await expect(visible).toBeInViewport();
+    await expect(visible).toHaveText(/^1 resultado/);
+    expect((await visible.boundingBox())!.height).toBeGreaterThan(10);
+    await expect(inline).toHaveAttribute("aria-hidden", "true");
+    if (width === 1366) {
+      expect((await inline.boundingBox())!.x).toBeLessThan((await search.boundingBox())!.x);
+      expect((await live.boundingBox())!.height).toBeLessThanOrEqual(1);
+    } else {
+      await expect(inline).toBeHidden();
+      expect((await live.boundingBox())!.y).toBeLessThan((await ledgerRows(page).first().boundingBox())!.y);
+    }
+    const inputWidth = (await search.boundingBox())!.width;
+    const withoutCount = await inline.evaluate((el) => {
+      el.style.display = "none";
+      const width = document.querySelector(".transactions-tools__find input")!.getBoundingClientRect().width;
+      el.style.removeProperty("display");
+      return width;
+    });
+    expect(inputWidth).toBeCloseTo(withoutCount, 0);
+    await expect(search).toBeFocused();
+  }
+  await search.press("Escape");
+  await expect(search).toBeHidden();
+  await expect(page.getByRole("button", {name: "Buscar movimientos", exact: true})).toBeFocused();
+  await expect(page).not.toHaveURL(/[?&]q=/);
+  await expect(live).toHaveClass("sr-only");
+});
+
+test("Movimientos mantiene la búsqueda y ambos destinos de teclado con texto al 200 %", async ({page}) => {
+  await openApp(page, "/?tab=transactions&q=E2E");
+  await expect(ledgerRows(page).first()).toBeVisible();
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  const search = page.getByRole("searchbox", {name: "Búsqueda"});
+  const menu = ledgerMenu(page);
+  for (const width of [1024, 390]) {
+    await page.setViewportSize({width, height: 768});
+    if (width === 1024) await expect(page.getByRole("heading", {name: "Movimientos", level: 1})).toHaveCount(1);
+    await search.focus();
+    expect((await search.boundingBox())!.width).toBeGreaterThanOrEqual(118);
+    await page.keyboard.press("Tab");
+    const clear = page.getByRole("button", {name: "Limpiar búsqueda"});
+    await expect(clear).toBeFocused();
+    expect((await clear.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", {name: "Filtros", exact: true})).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(menu).toBeFocused();
+    for (const name of ["Totales de esta vista", "Vistas guardadas"]) {
+      await menu.press("Enter");
+      const sheet = page.getByRole("dialog", {name: "Movimientos", exact: true});
+      const destination = sheet.getByRole("button", {name});
+      await expect(destination).toBeVisible();
+      expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await destination.press("Enter");
+      await expect(page.getByRole("dialog", {name})).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeFocused();
+      await expect(search).toHaveValue("E2E");
+    }
+  }
+});
+
 addTransactionStep("webkit", "mantiene filas, scroll y foco mientras llega una nueva búsqueda", async (page) => {
   const {promise: heldRequest, resolve: releaseRequest} = Promise.withResolvers<void>();
   const {promise: requestStarted, resolve: markRequestStarted} = Promise.withResolvers<void>();
@@ -424,6 +497,7 @@ addTransactionStep("webkit", "mantiene filas, scroll y foco mientras llega una n
     await replaceControlledInput(search, "sin-resultados-lento-e2e");
     await requestStarted;
     await expect(page.locator(".view-stack")).toHaveAttribute("aria-busy", "true");
+    await expect(page.locator("[data-transaction-count]")).toHaveText("Actualizando resultados…");
     await expect(row).toBeVisible();
     await expect(search).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
@@ -432,6 +506,7 @@ addTransactionStep("webkit", "mantiene filas, scroll y foco mientras llega una n
   }
 
   await expect(page.getByRole("region", {name: "No hay movimientos para mostrar."})).toBeVisible();
+  await expect(page.locator("[data-transaction-count]")).toHaveText("0 resultados en el registro");
   await expect(page.getByRole("searchbox", {name: "Búsqueda"})).toBeFocused();
 });
 
@@ -467,6 +542,131 @@ for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "des
   });
 }
 
+test("Movimientos conserva el listado y el foco al reintentar una búsqueda interrumpida", appStep(scenarioTimeout, async (page) => {
+  const query = "Compra con adjuntos E2E";
+  let attempts = 0;
+  await page.route("**/api/transactions/**", (route) => {
+    if (new URL(route.request().url()).searchParams.get("q") !== query) return route.continue();
+    attempts += 1;
+    if (attempts === 1) return route.abort("failed");
+    if (attempts === 2) return route.fulfill({contentType: "application/json", body: '{"results":['});
+    return route.continue();
+  });
+  await openApp(page, "/?tab=transactions&q=E2E");
+  const first = ledgerRows(page).first();
+  await first.evaluate(row => row.setAttribute("data-retained", "true"));
+  const field = page.getByRole("searchbox", {name: "Búsqueda"});
+  await field.fill(query);
+  const retry = page.getByRole("button", {name: "Reintentar", exact: true});
+  await expect(page.getByRole("alert")).toContainText("Puedes reintentar sin perder los filtros. Se muestran los resultados anteriores.");
+  await expect(field).toBeFocused();
+  await retry.press("Enter");
+  await expect.poll(() => attempts).toBe(2);
+  await expect(retry).toBeFocused();
+  await expect(first).toHaveAttribute("data-retained", "true");
+  await expect(page.locator("[data-transaction-count]")).toHaveText("Resultados anteriores");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("[data-transaction-count]")).toHaveText("1 resultado en el registro");
+  await expect(page.locator('.transactions-page [data-ledger-slot="results"]')).toBeFocused();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(field).toHaveValue(query);
+  expect(new URL(page.url()).searchParams.get("q")).toBe(query);
+  expect(attempts).toBe(3);
+}));
+
+test("Movimientos separa el aviso sin conexión del reintento en horizontal", appStep(scenarioTimeout, async (page) => {
+  await page.setViewportSize({width: 568, height: 320});
+  await openApp(page, "/?tab=transactions&q=E2E");
+  const row = ledgerRows(page).first();
+  await expect(row).toBeVisible();
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  await page.waitForLoadState("networkidle");
+  const search = page.getByRole("searchbox", {name: "Búsqueda"});
+  await search.focus();
+  const top = (await row.boundingBox())!.y;
+  await page.context().setOffline(true);
+  const offline = page.getByRole("status", {name: /Sin conexión/});
+  await expect(offline).toBeVisible();
+  await replaceControlledInput(search, "Compra con adjuntos E2E");
+  const retry = page.getByRole("button", {name: "Reintentar"});
+  await expect(retry).toBeInViewport({ratio: 1});
+  await expect(search).toBeFocused();
+  await expect(offline).toHaveText("Sin conexión");
+  expect((await row.boundingBox())!.y).toBeCloseTo(top, 0);
+  for (const width of [568, 720, 390]) {
+    await page.setViewportSize({width, height: width === 390 ? 400 : 338});
+    await expect.poll(() => offline.evaluate(el => {
+      const status = el.getBoundingClientRect();
+      const input = document.querySelector("#transactions-query")!.getBoundingClientRect();
+      return status.left >= input.right && status.right <= innerWidth && status.bottom <= input.bottom + 1
+        && input.width >= 100 && document.documentElement.scrollWidth <= innerWidth;
+    })).toBe(true);
+    await expect(retry).toBeInViewport({ratio: 1});
+  }
+  await page.setViewportSize({width: 568, height: 320});
+  await selectRows(page);
+  await row.getByRole("checkbox").press("Space");
+  const actions = page.getByRole("button", {name: "Acciones", exact: true});
+  await expect(actions).toBeEnabled();
+  await expect.poll(async () => (await offline.boundingBox())!.x - await actions.evaluate(el => el.getBoundingClientRect().right))
+    .toBeGreaterThanOrEqual(0);
+  await expect(retry).toBeInViewport({ratio: 1});
+  await page.getByRole("button", {name: "Cancelar selección"}).click();
+  await page.context().setOffline(false);
+  await expect(offline).toHaveCount(0);
+  await retry.press("Enter");
+  await expect(page.locator("[data-transaction-count]")).toHaveText("1 resultado en el registro");
+  await expect(search).toHaveValue("Compra con adjuntos E2E");
+}));
+
+test("Movimientos deja leer el error entero y reintentar con texto al 200 %", appStep(scenarioTimeout, async (page) => {
+  const query = "Compra con adjuntos E2E";
+  const message = "Consulta interrumpida. Referencia ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890.";
+  let attempts = 0;
+  await page.route("**/api/transactions/**", route => {
+    if (new URL(route.request().url()).searchParams.get("q") !== query) return route.continue();
+    if (++attempts < 3) return route.fulfill({status: 503, json: {error: message}});
+    return route.continue();
+  });
+  await page.setViewportSize({width: 320, height: 568});
+  await openApp(page, "/?tab=transactions&q=E2E");
+  await expect(ledgerRows(page).first()).toBeVisible();
+  await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
+  await page.getByRole("searchbox", {name: "Búsqueda"}).fill(query);
+  const alert = page.getByRole("alert");
+  const more = alert.getByRole("button", {name: "Ver error"});
+  const retry = alert.getByRole("button", {name: "Reintentar"});
+  await expect(alert).toHaveAccessibleName("No se pudieron cargar los movimientos");
+  await expect(alert).toHaveAccessibleDescription(message + " Se muestran los resultados anteriores.");
+  for (const viewport of [{width: 320, height: 568}, {width: 568, height: 320}]) {
+    await page.setViewportSize(viewport);
+    for (const button of [more, retry]) {
+      await expect.poll(() => button.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      })).toBe(true);
+    }
+    await more.press("Enter");
+    const sheet = page.getByRole("dialog", {name: "No se pudieron cargar los movimientos"});
+    await expect(sheet).toContainText(message);
+    expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(more).toBeFocused();
+  }
+  expect(attempts).toBe(1);
+  await page.setViewportSize({width: 320, height: 568});
+  await expect(retry).toBeInViewport();
+  const anchor = await page.evaluate(() => scrollY);
+  await retry.press("Enter");
+  await expect.poll(() => attempts).toBe(2);
+  await expect(retry).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBeCloseTo(anchor, 0);
+  await page.keyboard.press("Enter");
+  await expect(page.locator("[data-transaction-count]")).toHaveText("1 resultado en el registro");
+  await expect(alert).toHaveCount(0);
+  expect(attempts).toBe(3);
+}));
+
 for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "desktop", width: 1280, height: 480}]) {
 addTransactionStep("webkit", `Movimientos conserva la fila y el ancla si falla una nueva búsqueda en ${viewport.label}`, async (page) => {
   await page.setViewportSize({width: viewport.width, height: viewport.height});
@@ -496,6 +696,8 @@ addTransactionStep("webkit", `Movimientos conserva la fila y el ancla si falla u
   await failedResponse;
 
   await expect(page.getByRole("alert")).toContainText("Se muestran los resultados anteriores.");
+  await expect(page.locator("[data-transaction-count]")).toHaveText("Resultados anteriores");
+  await expect(page.locator("[data-transaction-count]")).toHaveAttribute("aria-hidden", "true");
   await expect(page.getByRole("button", {name: "Reintentar", exact: true})).toBeInViewport();
   await expect(page.locator(".view-stack")).toHaveAttribute("aria-busy", "false");
   await expect(row).toBeVisible();
@@ -701,6 +903,142 @@ test("Encuentra un gasto por importe en el móvil, corrige su categoría y la de
   await expect(category).toHaveValue(original);
 });
 
+test("Movimientos mantiene el signo y la moneda con la cifra y alinea las columnas entre días", async ({page}) => {
+  await page.route(url => url.pathname === "/api/transactions/", async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    Object.assign(payload.results[1], {amount: 1921345, signed_amount: -1921345});
+    await route.fulfill({response, json: payload});
+  });
+  await openApp(page, "/?tab=transactions");
+  const rows = ledgerRows(page);
+  await expect(rows.nth(1).locator(".ui-money-amount")).toHaveText(/-1\.921\.345,00\s*€/);
+  expect(await page.locator(".ui-statement-ledger__day").count()).toBeGreaterThan(1);
+  const geometry = () => rows.locator(".ui-statement-ledger__summary").evaluateAll(elements => elements.map(row => {
+    const field = (name: string) => row.querySelector(".ui-statement-ledger__" + name)!.getBoundingClientRect();
+    const value = row.querySelector(".ui-money-amount")!;
+    const ink = document.createRange();
+    ink.selectNodeContents(value);
+    const amount = value.getBoundingClientRect();
+    return {
+      columns: [field("concept").left, field("category").left, field("account").left],
+      amountRight: amount.right,
+      lines: new Set([...ink.getClientRects()].map(rect => Math.round(rect.top))).size,
+      fits: amount.right <= row.getBoundingClientRect().right && amount.left >= field("account").right,
+    };
+  }));
+  for (const width of [390, 1024, 1366, 1920]) {
+    await page.setViewportSize({width, height: 900});
+    const readings = await geometry();
+    expect(readings.every(row => row.lines === 1 && row.fits)).toBe(true);
+    if (width === 390) continue;
+    expect(new Set(readings.map(row => row.columns.join())).size).toBe(1);
+    // In Firefox, DOMRect.right adds a separately rounded x and width.
+    // Compare the full spread across rows, keeping raw values for state changes.
+    const edges = readings.map(row => row.amountRight);
+    expect(Math.max(...edges) - Math.min(...edges)).toBeCloseTo(0, 3);
+    await openRowActions(rows.nth(1));
+    await expect.poll(geometry).toEqual(readings);
+    await page.keyboard.press("Escape");
+  }
+  const before = await geometry();
+  await selectRows(page);
+  await expect(rows.first().getByRole("checkbox")).toBeVisible();
+  await expect.poll(geometry).toEqual(before);
+});
+
+test("al ampliar la letra, volver al movimiento anterior lo deja debajo de la cabecera fija", async ({page}) => {
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await openApp(page, "/?tab=transactions");
+  const action = ledgerRows(page).nth(5).getByRole("button", {name: /^Acciones para/});
+  await expect(action).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  const visibleTop = () => action.evaluate(button =>
+    button.getBoundingClientRect().top - document.querySelector(".app-header")!.getBoundingClientRect().bottom);
+  for (const width of [320, 1024]) {
+    await page.setViewportSize({width, height: 640});
+    await action.focus();
+    await action.evaluate(button => button.scrollIntoView({block: "start", behavior: "instant"}));
+    await expect.poll(visibleTop).toBeGreaterThanOrEqual(0);
+    await page.keyboard.press("Tab");
+    await page.evaluate(() => window.scrollBy({top: 270, behavior: "instant"}));
+    await page.keyboard.press("Shift+Tab");
+    await expect(action).toBeFocused();
+    await expect.poll(visibleTop).toBeGreaterThanOrEqual(0);
+  }
+});
+
+test("Movimientos mantiene legibles la cabecera, el concepto y el importe con letra doble al seleccionar", async ({page}) => {
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page, "/?tab=transactions");
+  const rows = ledgerRows(page);
+  await expect(rows.nth(1)).toBeVisible();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  const readable = () => rows.locator(".ui-statement-ledger__summary").evaluateAll(items => items.every(item => {
+    const label = item.querySelector(".ui-statement-ledger__concept")!.getBoundingClientRect();
+    const amount = item.querySelector(".ui-money-amount")!;
+    const ink = document.createRange();
+    ink.selectNodeContents(amount);
+    const lines = new Set([...ink.getClientRects()].map(rect => Math.round(rect.top)));
+    return lines.size === 1 && label.width >= item.clientWidth / 2 && amount.getBoundingClientRect().top >= label.bottom;
+  }));
+  const title = page.getByRole("heading", {name: "Movimientos", level: 1});
+  await expect(title).toBeInViewport();
+  expect(await title.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect.poll(readable).toBe(true);
+  await selectRows(page);
+  const last = rows.last().getByRole("checkbox");
+  await last.press("Space");
+  await expect(last).toBeChecked();
+  await expect.poll(readable).toBe(true);
+  const cancel = page.getByRole("button", {name: "Cancelar selección"});
+  const actions = page.getByRole("button", {name: "Acciones", exact: true});
+  await cancel.focus();
+  await page.keyboard.press("Tab");
+  await expect(actions).toBeFocused();
+  await expect(actions).toBeInViewport({ratio: 1});
+  await expect(cancel).toBeInViewport({ratio: 1});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  await expect(cancel).toBeFocused();
+  await cancel.press("Enter");
+  await expect(last).toBeHidden();
+  await expect.poll(readable).toBe(true);
+});
+
+test("Movimientos conserva los céntimos y la moneda incluso con trece cifras y texto ampliado", async ({page}) => {
+  await page.route(url => url.pathname === "/api/transactions/", async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    for (const [index, amount] of [1_234_567_890_123.45, -1_921_345.67].entries()) {
+      Object.assign(payload.results[index], {amount: Math.abs(amount), signed_amount: amount});
+    }
+    await route.fulfill({response, json: payload});
+  });
+  await page.setViewportSize({width: 320, height: 640});
+  await openApp(page, "/?tab=transactions");
+  const values = ledgerRows(page).locator(".ui-money-amount");
+  await expect(values.first()).toHaveText(/\+1\.234\.567\.890\.123,45\s*€/);
+  await expect(values.nth(1)).toHaveText(/-1\.921\.345,67\s*€/);
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "32px";
+    await document.fonts.ready;
+  });
+  expect(await values.evaluateAll(items => items.slice(0, 2).every(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const rects = range.getClientRects();
+    const row = el.closest(".ui-statement-ledger__row")!.getBoundingClientRect();
+    return rects.length === 1 && rects[0].left >= row.left && rects[0].right <= row.right;
+  }))).toBe(true);
+});
+
 test("Movimientos consume el arquetipo estable sin Panel y conserva su geometría @chromium-only", {tag: "@app-critical"}, async ({page}) => {
   for (const width of [320, 393, 1280]) {
     await page.setViewportSize({width, height: 900});
@@ -779,34 +1117,47 @@ addTransactionStep("critical-webkit", "la selección productiva mantiene rango y
 });
 
 for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "desktop", width: 1280, height: 480}]) {
-addTransactionStep("webkit", `la búsqueda vacía conserva el foco y devuelve la posición al cancelar en ${viewport.label}`, async (page) => {
+for (const initialQuery of ["E2E", ""]) {
+addTransactionStep("webkit", `la búsqueda vacía conserva el foco y devuelve la posición al cancelar en ${viewport.label} ${initialQuery ? "con consulta previa" : "sin filtros"}`, async (page) => {
   await page.setViewportSize({width: viewport.width, height: viewport.height});
-  await openApp(page, "/?tab=transactions&q=E2E");
+  await openApp(page, initialQuery ? "/?tab=transactions&q=E2E" : "/?tab=transactions");
   await page.waitForLoadState("networkidle");
   await expect(ledgerRows(page).first()).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, Math.min(120, document.documentElement.scrollHeight - innerHeight)));
+  if (!initialQuery && viewport.width === 390) await page.getByRole("button", {name: "Buscar movimientos", exact: true}).click();
   const search = page.getByRole("searchbox", {name: "Búsqueda"});
   await search.focus();
-  await page.evaluate(() => window.scrollTo(0, Math.min(120, document.documentElement.scrollHeight - innerHeight)));
   const scrollBefore = await page.evaluate(() => window.scrollY);
+  const anchor = await ledgerRows(page).evaluateAll((rows) => {
+    const header = document.querySelector(".app-header")!.getBoundingClientRect();
+    const first = rows.find((row) => row.getBoundingClientRect().top >= header.bottom)!;
+    return {id: first.getAttribute("data-ledger-item-id"), y: first.getBoundingClientRect().top};
+  });
+  const countHeight = initialQuery ? (await page.locator("[data-transaction-count]").boundingBox())!.height : 0;
   const searchTopBefore = (await search.boundingBox())?.y;
   expect(searchTopBefore).not.toBeUndefined();
 
   await replaceControlledInput(search, "movimiento que no existe E2E");
   await expect(page.getByRole("heading", {name: "No hay movimientos para mostrar."})).toBeVisible();
   await expect(page.getByRole("button", {name: "Limpiar filtros"})).toBeVisible();
-    await expect(page.getByRole("button", {name: "Limpiar búsqueda"})).toBeVisible();
+  await expect(page.getByRole("button", {name: "Limpiar búsqueda"})).toBeVisible();
   await expect(search).toHaveValue("movimiento que no existe E2E");
   await expect(search).toBeFocused();
   await expect(page.locator(".view-stack")).toHaveAttribute("aria-busy", "false");
-    expect(scrollBefore).toBeGreaterThan(0);
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect(scrollBefore).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
   expect((await search.boundingBox())?.y).toBeCloseTo(searchTopBefore!, 0);
-    await ledgerMenu(page).click();
-    await expect(page.getByRole("button", {name: "Seleccionar", exact: true})).toBeDisabled();
-    await page.keyboard.press("Escape");
-    await page.getByRole("button", {name: "Limpiar búsqueda"}).click();
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+  await ledgerMenu(page).click();
+  await expect(page.getByRole("button", {name: "Seleccionar", exact: true})).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", {name: "Limpiar búsqueda"}).click();
+
+  // Clearing an initial query also removes its count line. Keep the very same row at the same screen position.
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBefore - Math.round(countHeight));
+  const restored = page.locator(`[data-ledger-item-id="${anchor.id}"]`);
+  expect((await restored.boundingBox())!.y).toBeCloseTo(anchor.y, 0);
 });
+}
 }
 
 for (const viewport of [{label: "móvil", width: 390, height: 700}, {label: "desktop", width: 1280, height: 480}]) {
@@ -1013,3 +1364,94 @@ test("Repetir conserva el reparto de la compra y reintentar crea un único gasto
   expect(writes[0]).toMatch(/^[a-f0-9-]{36}$/);
   expect(writes[1]).toBe(writes[0]);
 }));
+
+test("El filtro de escritorio conserva la búsqueda, el borrador y los movimientos al redimensionar", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await openApp(page, "/?tab=transactions");
+  await expect(ledgerRows(page).first()).toBeVisible();
+  const opener = page.locator(".transactions-tools__filters");
+  await opener.press("Enter");
+  const filter = page.locator("dialog:has(.transactions-filter-form)");
+  await expect(filter).toHaveAttribute("data-inline", "true");
+  await expect(ledgerRows(page).first()).toBeInViewport();
+  const concept = filter.locator('input[type="text"]');
+  await concept.fill("Borrador");
+  await page.setViewportSize({width: 390, height: 844});
+  await expect(page.locator("dialog:modal .transactions-filter-form")).toBeVisible();
+  await expect(concept).toHaveValue("Borrador");
+  await page.setViewportSize({width: 1440, height: 900});
+  await expect(filter).toHaveAttribute("data-inline", "true");
+  await expect(concept).toHaveValue("Borrador");
+  await concept.fill("");
+  await page.locator("#transactions-query").fill("E2E");
+  await filter.locator('button[type="submit"]').press("Enter");
+  await expect(filter).toHaveCount(0);
+  await expect(page.locator("#transactions-query")).toHaveValue("E2E");
+  await expect(ledgerRows(page).first()).toBeVisible();
+  const totals = page.locator(".transactions-tools__desktop button").first();
+  await totals.press("Enter");
+  await expect(page.locator(".transactions-totals[open]:not(:modal)")).toBeVisible();
+  await expect(ledgerRows(page).first()).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(totals).toBeFocused();
+});
+
+test("PC protege el borrador de traspaso en las cuatro salidas y distingue datos revertidos", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await openApp(page, "/?tab=transactions");
+  const open = async () => {
+    await ledgerMenu(page).click();
+    await page.getByRole("button", {name: "Registrar traspaso", exact: true}).click();
+  };
+  await open();
+  const dialog = page.getByRole("dialog", {name: "Nuevo traspaso"});
+  const amount = dialog.getByLabel("Importe");
+  const concept = dialog.getByLabel("Concepto");
+  const initial = await concept.inputValue();
+  await amount.fill("93,41");
+  await concept.fill("Prueba");
+  const prompt = page.getByRole("dialog", {name: "¿Descartar este traspaso?"});
+  for (const exit of [
+    () => page.mouse.click(10, 10),
+    () => page.keyboard.press("Escape"),
+    () => dialog.locator(".ui-sheet__close").click(),
+    () => dialog.getByRole("button", {name: "Cancelar"}).click(),
+  ]) {
+    await exit();
+    await expect(prompt.getByRole("button", {name: "Seguir editando"})).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(amount).toHaveValue("93.41");
+    await expect(concept).toHaveValue("Prueba");
+  }
+  await amount.fill("");
+  await concept.fill(initial);
+  await page.keyboard.press("Escape");
+  await expect(ledgerMenu(page)).toBeFocused();
+  await open();
+  await dialog.getByLabel("Notas").fill("Borrador");
+  await page.keyboard.press("Escape");
+  await prompt.getByRole("button", {name: "Descartar traspaso"}).click();
+  await expect(ledgerMenu(page)).toBeFocused();
+  await open();
+  await expect(dialog.getByLabel("Notas")).toHaveValue("");
+});
+
+test("PC distingue cerrar Acciones de cancelar la selección", async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 800});
+  await openApp(page, "/?tab=transactions");
+  await selectRows(page);
+  const rows = ledgerRows(page).getByRole("checkbox");
+  const actions = page.getByRole("button", {name: "Acciones", exact: true});
+  for (const count of [1, 2]) {
+    await rows.nth(count - 1).check();
+    await actions.press("Enter");
+    const dialog = page.getByRole("dialog", {name: count === 1 ? "Acciones para 1 movimiento" : "Acciones para 2 movimientos"});
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", {name: /Cancelar/})).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(actions).toBeFocused();
+    await expect(rows.first()).toBeChecked();
+  }
+  await page.getByRole("button", {name: "Cancelar selección"}).click();
+  await expect(ledgerMenu(page)).toBeFocused();
+});

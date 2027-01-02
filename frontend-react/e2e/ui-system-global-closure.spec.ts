@@ -331,18 +331,20 @@ async function assertNoDocumentOverflow(page: Page) {
 
 async function assertNoVisibleEuroLeak(page: Page) {
   const evidence = await page.locator("#main-content").evaluate((root: HTMLElement) => {
-    const attributes = Array.from(root.querySelectorAll<HTMLElement>("[aria-label], [title]"))
+    const names = ["aria-label", "aria-description", "aria-valuetext", "title"];
+    const attributes = Array.from(root.querySelectorAll<HTMLElement>(names.map(name => `[${name}]`).join(",")))
       .filter((element) => {
         const style = window.getComputedStyle(element);
         const rect = element.getBoundingClientRect();
         return style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
       })
-      .flatMap((element) => [element.getAttribute("aria-label"), element.getAttribute("title")])
+      .flatMap((element) => names.map(name => element.getAttribute(name)))
       .filter((value): value is string => Boolean(value));
     return [root.innerText, ...attributes];
   });
-  const moneyPattern = /[-+]?\d[\d.,\s]*\s*€/u;
-  expect(evidence.filter((value) => moneyPattern.test(value)), "Privacy mode no debe exponer importes numéricos en texto visible, aria-label o title").toEqual([]);
+  // The next line after a masked amount on the calendar may be a day number.
+  const moneyPattern = /\d[\d.,\s]*(?:mil|M|k)?\s*€|€\p{Zs}*\d/u;
+  expect(evidence.filter((value) => moneyPattern.test(value)), "No deben quedar importes en el texto ni en los atributos accesibles").toEqual([]);
 }
 
 async function screenshotEvidence(page: Page, testInfo: TestInfo, filename: string) {
@@ -403,7 +405,7 @@ addClosureStep("core-webkit", "G5 Resumen matriz pairwise global", async (page, 
     await screenshotEvidence(page, testInfo, `${state.viewport.slug}-${state.theme}-${state.privacyMode ? "privacy" : "normal"}-dashboard.png`);
 
     if (state.privacyMode) {
-      const moreDetails = page.getByRole("button", {name: "Más información"});
+      const moreDetails = page.getByRole("button", {name: "Avisos y detalles"});
       await moreDetails.click();
       const viewSnapshot = page.getByRole("button", {name: "Ver cierre"});
       await expect(viewSnapshot).toBeVisible();
@@ -613,6 +615,8 @@ addClosureStep("core-webkit", "G10 Estadísticas pairwise matriz global", async 
   await expect(page.locator(".stats-view")).toHaveCSS("--accent-strong", "#2f4d60");
   const monthlyChart = page.locator('.stats-trend-panel .svg-flow-shell[role="img"][tabindex="0"]');
   await expect(monthlyChart.locator(".svg-flow-chart")).toBeVisible();
+  await expect(page.locator(".stats-share")).toHaveCount(0);
+  await page.getByRole("button", {name: "Ver anillo"}).press("Enter");
   const donut = page.locator(".stats-overview .category-donut");
   await expect(donut).toHaveAttribute("data-interactive", "false");
   await expect(donut.locator(".donut-empty-ring")).toBeVisible();
@@ -666,14 +670,14 @@ addClosureStep("core-webkit", "G10 Estadísticas pairwise matriz global", async 
 
   await page.keyboard.press("Escape");
   await expect(tableTrigger).toBeFocused();
-  const categoryTrigger = page.getByRole("button", {name: /Importes exactos y subcategorías/});
+  const categoryTrigger = page.getByRole("button", {name: /Desglose de gastos/});
   await categoryTrigger.press("Enter");
   await expect(page.getByRole("table", {name: "Distribución del periodo por familias principales"})).toBeVisible();
   await assertNoVisibleEuroLeak(page);
 
   await page.keyboard.press("Escape");
   await expect(categoryTrigger).toBeFocused();
-  await page.getByRole("button", {name: /Análisis avanzado/}).press("Enter");
+  await page.getByRole("button", {name: /Análisis de gastos/}).press("Enter");
   await expect(page.getByRole("table", {name: "Gasto neto de cada familia por mes"})).toBeVisible();
   const matrixScroller = page.locator(".stats-matrix-scroll");
   const matrixGeometry = await matrixScroller.evaluate((element) => ({
@@ -1110,6 +1114,7 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
 
     const csvPanel = page.locator(".settings-import-profiles");
     await expect(csvPanel.getByText("Guarda un formato para cada tipo de extracto.")).toBeVisible();
+    await expect(csvPanel.getByRole("button", {name: "Importar CSV en Revisión"})).toHaveCount(0);
     const newProfile = csvPanel.getByRole("button", {name: "Nuevo perfil"});
     await newProfile.click();
     await expect(csvPanel.getByLabel("Nombre")).toBeVisible();
@@ -1169,6 +1174,30 @@ for (const {viewport, reducedMotion, settingsScope: scope} of motionStates) {
     await expect(populatedPanel.getByRole("button", {name: "Nuevo perfil"})).toBeVisible();
     await expect(populatedPanel.getByText("Perfil creado E2E")).toBeVisible();
     await assertNoDocumentOverflow(page);
+    const openImporter = populatedPanel.getByRole("button", {name: "Importar CSV en Revisión", exact: true});
+    await openImporter.click();
+    await expect(page).toHaveURL(/[?&]tab=review(?:&|$)/);
+    const importer = page.getByRole("dialog", {name: "Importar CSV", exact: true});
+    await expect(importer.locator('input[type="file"]')).toBeFocused();
+    await expect(importer.locator('select[name="profile"]')).toHaveValue(String(csvProfile.id));
+    await page.goBack();
+    await expect(openImporter).toBeFocused();
+    await expect(openImporter).toBeInViewport({ratio: 1});
+    await page.goForward();
+    await importer.getByRole("button", {name: "Gestionar perfiles CSV"}).press("Enter");
+    await expect(newProfile).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(openImporter).toBeFocused();
+    await page.goBack();
+    await expect(importer.locator('input[type="file"]')).toBeFocused();
+    await page.keyboard.press("Escape");
+    const reviewMenu = page.getByRole("button", {name: "Más opciones de revisión"});
+    await expect(reviewMenu).toBeFocused();
+    await page.goForward();
+    await expect(openImporter).toBeFocused();
+    await page.goBack();
+    await expect(reviewMenu).toBeFocused();
+    await expect(importer).toBeHidden();
   });
 }
 
@@ -1866,6 +1895,29 @@ for (const {viewport, input, reducedMotion} of focusMotionPairwiseStates(viewpor
   });
 }
 
+addClosureStep("recovery-shared", "El resultado de la consulta mantiene visible la exportación elegida", async (page) => {
+  await page.setViewportSize({width: 568, height: 320});
+  const fixture = await installRecoveryStatusRetryFixture(page);
+  await openApp(page, "/?tab=settings&settings_section=data");
+  await fixture.failureReached;
+  await page.evaluate(() => document.documentElement.style.fontSize = "32px");
+  fixture.releaseFailure();
+  const panel = page.locator(".recovery-panel");
+  await panel.getByRole("button", {name: "Reintentar consulta"}).press("Enter");
+  await fixture.successReached;
+  const excel = panel.getByRole("link", {name: "Excel", exact: true});
+  await excel.focus();
+  fixture.releaseSuccess();
+  await expect(panel.getByRole("status")).toContainText("Todavía no hay una copia programada");
+  await expect(excel).toBeFocused();
+  await expect.poll(() => excel.evaluate(link => {
+    const rect = link.getBoundingClientRect();
+    return rect.top >= document.querySelector(".app-header")!.getBoundingClientRect().bottom &&
+      rect.bottom <= document.querySelector(".bottom-nav")!.getBoundingClientRect().top;
+  })).toBe(true);
+  expect(fixture.requests).toBe(2);
+});
+
 for (const viewport of viewports) {
   for (const input of ["teclado", "puntero"] as const) {
     addClosureStep("recovery-shared", `Reintentar consulta de copias conserva foco ${viewport.slug} ${input}`, async (page) => {
@@ -1883,6 +1935,7 @@ for (const viewport of viewports) {
         fixture.releaseFailure();
 
         await expect(panel.getByRole("alert")).toContainText("No se pudo consultar el estado de las copias.");
+        await expect(panel.getByText("No se pudo consultar el estado de las copias.", {exact: true})).toHaveCount(1);
         const retry = panel.getByRole("button", {name: /Reintentar consulta|Consultando copias/});
         await expect(retry).toBeVisible();
         await expect(page.locator(".view-stack > .message.error")).toHaveCount(0);
@@ -1893,6 +1946,9 @@ for (const viewport of viewports) {
         else await retry.click();
         await fixture.successReached;
         await expect(retry).toHaveAttribute("aria-busy", "true");
+        await expect(recoveryStatus).toHaveAttribute("aria-busy", "true");
+        await expect(panel.getByRole("alert")).toHaveCount(0);
+        await expect(panel.getByText("No se pudo consultar el estado de las copias.")).toHaveCount(0);
         await expect(retry).toHaveAttribute("aria-disabled", "true");
         expect(await retry.evaluate((button: HTMLButtonElement) => button.disabled)).toBe(false);
         await expect(retry).toBeFocused();

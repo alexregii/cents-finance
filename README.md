@@ -4,8 +4,8 @@
   <p><strong>Your money on your phone. Your data on your server.</strong></p>
   <p>Self-hosted personal finance by <a href="https://github.com/alexregii">Alejandro Regidor Orellana</a></p>
   <a href="https://github.com/alexregii/cents-finance/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/alexregii/cents-finance/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/alexregii/cents-finance/actions/workflows/release.yml?query=branch%3Av0.1.0"><img alt="Container" src="https://github.com/alexregii/cents-finance/actions/workflows/release.yml/badge.svg?branch=v0.1.0"></a>
-  <a href="https://github.com/alexregii/cents-finance/releases/tag/v0.1.0"><img alt="v0.1.0" src="https://img.shields.io/badge/release-0.1.0-156256"></a>
+  <a href="https://github.com/alexregii/cents-finance/actions/workflows/release.yml?query=branch%3Av0.2.0"><img alt="Container" src="https://github.com/alexregii/cents-finance/actions/workflows/release.yml/badge.svg?branch=v0.2.0"></a>
+  <a href="https://github.com/alexregii/cents-finance/releases/tag/v0.2.0"><img alt="v0.2.0" src="https://img.shields.io/badge/release-0.2.0-156256"></a>
   <a href="https://github.com/alexregii/cents-finance/pkgs/container/cents-finance"><img alt="GHCR" src="https://img.shields.io/badge/GHCR-amd64%20%7C%20arm64-304D5A"></a>
   <a href="LICENSE"><img alt="AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0-103B43"></a>
   <p><a href="README.es.md">Español</a> · <strong><a href="https://cents.regiatlas.com/">Live demo</a></strong> · <a href="deploy/README.md">Server or NAS</a> · <a href="deploy/README.md#from-your-phone">Phone guide</a> · <a href="docs/operations.md">Backups</a> · <a href="CONTRIBUTING.md">Contribute</a></p>
@@ -34,7 +34,7 @@ In an empty directory, download [the demo file](docker-compose.demo.yml)
 and start the container.
 
 ```sh
-curl -fLO https://github.com/alexregii/cents-finance/releases/download/v0.1.0/docker-compose.demo.yml
+curl -fLO https://github.com/alexregii/cents-finance/releases/download/v0.2.0/docker-compose.demo.yml
 docker compose -f docker-compose.demo.yml up -d --wait
 ```
 
@@ -80,7 +80,7 @@ To install on this computer, download [the installation file](compose.yml) into 
 If you cloned this repository, run just the second command from its root.
 
 ```sh
-curl -fLO https://github.com/alexregii/cents-finance/releases/download/v0.1.0/compose.yml
+curl -fLO https://github.com/alexregii/cents-finance/releases/download/v0.2.0/compose.yml
 docker compose up -d --wait
 ```
 
@@ -114,8 +114,7 @@ To build from source, see [local development](CONTRIBUTING.md#local-development)
 Cents is designed for **one owner and one euro ledger**. You can track EUR
 accounts from any country. Cents does not convert currencies.
 
-Version 0.1.0 offers English and Spanish. A build from this branch also offers
-French and German. Your setup language determines the names of the ten starter
+Cents supports English, Spanish, French and German. Your setup language determines the names of the ten starter
 categories and the CSV profile. You can rename them. Changing the interface
 language later leaves your records and the ledger time zone alone.
 
@@ -135,7 +134,7 @@ language later leaves your records and the ledger time zone alone.
   you choose to. Use a summary file or grant temporary read-only access.
   An AI provider may keep the answers. Cents needs no AI service to run.
 
-[Release checks and limitations](docs/audit-0.1.0.md) ·
+[Release checks and limitations](docs/audit-0.2.0.md) ·
 [Upgrade an existing installation](docs/operations.md#updates)
 
 ## Build with us
