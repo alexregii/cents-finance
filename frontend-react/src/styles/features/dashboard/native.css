@@ -76,13 +76,14 @@
 .dashboard-alerts-badge {
   position: absolute;
   inset: 0 0 auto auto;
-  min-width: 1rem;
-  padding-inline: 0.1875rem;
-  border-radius: 1rem;
+  --badge-height: 1rem;
+  min-width: var(--badge-height);
+  padding-inline: calc(var(--badge-base, .1875rem) + var(--ui-pill-text-factor) * var(--badge-height) / 2);
+  border-radius: calc(var(--badge-height) / 2);
   color: var(--paper);
   background: var(--warning);
   font-size: 0.6875rem;
-  line-height: 1rem;
+  line-height: var(--badge-height);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   text-align: center;
@@ -110,10 +111,9 @@
     }
 
     .dashboard-alerts-badge {
-      min-width: 18px;
-      padding-inline: 3px;
+      --badge-height: 18px;
+      --badge-base: 3px;
       font-size: min(.6875rem, 15px);
-      line-height: 18px;
     }
   }
 }
@@ -300,7 +300,7 @@
 .dashboard-activation-steps .dashboard-decision-row.is-complete > svg { color:var(--accent-text); }
 .dashboard-activation-actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-sm); margin-top:var(--space-2xs); }
 .dashboard-activation-actions button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.dashboard-activation-actions .ui-button { min-height:44px; }
+.dashboard-activation-actions .ui-button { --pill-height: 44px; }
 
 .dashboard-decision-row > div {
   display: grid;

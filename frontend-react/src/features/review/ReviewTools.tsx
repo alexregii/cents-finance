@@ -176,7 +176,7 @@ export function ReviewTools({connections, bank, csv, visibleQueues, history, she
       <Button variant="primary" className="review-primary-bar__action" disabled={busy} aria-busy={busy || undefined}
         aria-haspopup="dialog" aria-expanded={sheet === "safe"}
         onClick={(event) => {event.currentTarget.focus({preventScroll: true}); show("safe");}}>
-        {tr(mixed ? "review.bySource" : "review.reviewBatch")}<ChevronRight aria-hidden="true" />
+        <span>{tr(mixed ? "review.bySource" : "review.reviewBatch")}</span><ChevronRight aria-hidden="true" />
       </Button>
     </div>}
     {sheet === "menu" && <ActionSheet title={tr("nav.review")} onClose={close}>

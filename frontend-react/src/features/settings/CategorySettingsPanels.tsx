@@ -120,7 +120,7 @@ export function RuleSettingsPanels(props: CategorySettingsPanelsProps) {
 
       {saved?.active && review && !editor.saving && <div className="rule-saved">
         <strong>{saved.description} → {saved.category.display_name}</strong>
-        <Button variant="secondary" onClick={() => review(saved)}>{t("settings.rules.applyToPending")} <ArrowRight aria-hidden="true" /></Button>
+        <Button variant="secondary" onClick={() => review(saved)}><span>{t("settings.rules.applyToPending")}</span><ArrowRight aria-hidden="true" /></Button>
       </div>}
 
       <div ref={ruleListPanelRef} tabIndex={-1} role="region" aria-label={title} className="automation-rule-list">

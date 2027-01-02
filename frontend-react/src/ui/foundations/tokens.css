@@ -8,6 +8,7 @@
 
 :root {
   /* Structural tokens only. Theme/color tokens live in ui/foundations/themes.css. */
+  --ui-pill-text-factor: 0.21;
   --ui-radius-control: 12px;
   --ui-radius-surface: 16px;
   --ui-radius-overlay: 24px;

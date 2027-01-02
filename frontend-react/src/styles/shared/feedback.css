@@ -182,7 +182,8 @@
 
 .load-error-panel .ui-button {
   max-width: 100%;
-  padding: .375rem min(1rem, 5vw);
+  --pill-base: min(1rem, 5vw);
+  padding-block: .375rem;
   white-space: normal;
   line-height: 1.25;
 }

@@ -98,7 +98,7 @@
     overflow-wrap: anywhere;
     line-height: 1.25;
   }
-  .planning-rule-groups .ui-button { flex-wrap: wrap; padding-inline: var(--space-2xs); }
+  .planning-rule-groups .ui-button { flex-wrap: wrap; --pill-base: var(--space-2xs); }
   .planning-candidates-panel > .ui-button {
     padding: var(--space-2xs);
     border-radius: var(--ui-radius-control);

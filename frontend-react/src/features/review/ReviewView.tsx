@@ -216,8 +216,8 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
     </TextButton>}
     {!selectionMode && ((!desktop && filter !== "all") || (showCsv && (multiBatch || (rows && rows.num_pages > 1)))) &&
       <div className="review-scope">
-        {!desktop && filter !== "all" && <TextButton onClick={() => filterBy("all")}>{t(filter === "bank" ? "review.bank" : "review.csv")}{" "}<X aria-label={t("review.removeFilter")} /></TextButton>}
-        {showCsv && rows && <TextButton onClick={() => show("batches")}>
+        {!desktop && filter !== "all" && <TextButton className="ui-pill" onClick={() => filterBy("all")}><span>{t(filter === "bank" ? "review.bank" : "review.csv")}</span>{" "}<X aria-label={t("review.removeFilter")} /></TextButton>}
+        {showCsv && rows && <TextButton className="ui-pill" onClick={() => show("batches")}>
           {multiBatch ? `${t("review.changeBatch")} · ` : ""}{rows.batch.filename}{rows.num_pages > 1 && ` · ${rows.page}/${rows.num_pages}`}
         </TextButton>}
       </div>}

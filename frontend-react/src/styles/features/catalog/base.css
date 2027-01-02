@@ -379,8 +379,10 @@
 .catalog-state-tag {
   display: inline-flex;
   align-items: center;
-  padding: .08rem .42rem;
-  border-radius: var(--ui-radius-control);
+  --tag-inset: .08rem;
+  --pill-radius: calc(0.5lh + var(--tag-inset));
+  padding: var(--tag-inset) calc(.42rem + var(--ui-pill-text-factor) * var(--pill-radius));
+  border-radius: var(--pill-radius);
   background: var(--paper-2);
   color: var(--ink-2);
   font-size: .71rem;
@@ -540,6 +542,10 @@
 .rule-row:last-child {
   border-bottom: 0;
 }
+.status-chip {
+  padding-inline: calc(var(--ui-pill-text-factor) * 0.5lh);
+}
+
 .status-chip,
 .rule-count {
   flex: 0 0 auto;
@@ -581,6 +587,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .catalog-create-button.ui-button {
+    display: inline-flex;
     min-width: 44px;
     min-height: 44px;
     width: 44px;

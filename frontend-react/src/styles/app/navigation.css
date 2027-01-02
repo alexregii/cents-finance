@@ -51,10 +51,11 @@
   position: absolute;
   top: 0.18rem;
   left: calc(50% + 0.5rem);
-  min-width: 0.9375rem;
-  height: 0.9375rem;
-  padding-inline: 0.1875rem;
-  border-radius: 1rem;
+  --badge-height: .9375rem;
+  min-width: var(--badge-height);
+  height: var(--badge-height);
+  padding-inline: calc(var(--badge-base, .1875rem) + var(--ui-pill-text-factor) * var(--badge-height) / 2);
+  border-radius: calc(var(--badge-height) / 2);
   background: var(--accent);
   color: var(--accent-ink);
   box-shadow: 0 0 0 1.5px var(--ui-card-surface);
@@ -199,9 +200,8 @@
   .bottom-nav button .nav-count {
     top: 1px;
     left: calc(50% + 13px);
-    min-width: max(15px, .6875rem);
-    height: max(15px, .6875rem);
-    padding-inline: .13rem;
+    --badge-height: max(15px, .6875rem);
+    --badge-base: .13rem;
   }
 
   .bottom-nav [data-update-available]::after {

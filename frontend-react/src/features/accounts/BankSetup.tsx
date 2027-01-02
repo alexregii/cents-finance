@@ -77,7 +77,7 @@ export function BankSetup({onReady}: {onReady: () => Promise<void>}) {
   if (!info || (!info.certificate && error)) return failure
     ? <div className="accounts-bank-setup">{failure}</div> : <LoadingPanel label={t("bankSetup.loading")} />;
   const registered = <Button variant="primary" onClick={() => {setError(""); setLinking(true);}}>
-    {t(info.revalidate ? "bankSetup.updated" : "bankSetup.registered")}<ArrowRight aria-hidden="true" />
+    <span>{t(info.revalidate ? "bankSetup.updated" : "bankSetup.registered")}</span><ArrowRight aria-hidden="true" />
   </Button>;
   return <div className="accounts-bank-setup">
     <h3 ref={title} tabIndex={-1}>{t(info.revalidate ? "bankSetup.revalidate" : linking ? "bankSetup.link" : info.certificate ? "bankSetup.register" : "bankSetup.personal")}</h3>
@@ -111,7 +111,7 @@ export function BankSetup({onReady}: {onReady: () => Promise<void>}) {
         }}><Copy aria-hidden="true" /><span aria-live="polite">{t(copied ? "bankSetup.copied" : "bankSetup.copy")}</span></Button>
       </div>
       <ButtonLink variant="secondary" target="_blank" rel="noreferrer" href="https://enablebanking.com/cp/applications">
-        {t("bankSetup.panel")}<ExternalLink aria-hidden="true" />
+        <span>{t("bankSetup.panel")}</span><ExternalLink aria-hidden="true" />
       </ButtonLink>
       {!info.resumed && registered}
     </> : <>

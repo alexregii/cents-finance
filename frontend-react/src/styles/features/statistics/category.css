@@ -40,10 +40,11 @@
 
 .stats-kind .ui-segmented__item {
   flex: 1 1 5rem;
-  min-height: 44px;
-  padding-inline: var(--space-xs);
+  --pill-height: 44px;
+  min-height: var(--pill-height);
+  padding-inline: calc(var(--space-xs) + var(--ui-pill-text-factor) * var(--pill-height) / 2);
   border: 0;
-  border-radius: 22px;
+  border-radius: calc(var(--pill-height) / 2);
   font-size: .91rem;
   font-weight: 550;
   letter-spacing: -.02em;
