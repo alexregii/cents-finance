@@ -1213,7 +1213,7 @@ addReviewMotion("Importar filas sin avisos conserva feedback y foco en", "@webki
     const row = csv.locator('[data-review-item^="csv:"]').filter({hasText: "Compra CSV pendiente E2E"});
     await expect(row).toBeVisible();
     rowId = Number((await row.getAttribute("data-review-item"))!.split(":")[1]);
-    await reviewAction(page, "Confirmar movimientos sin avisos");
+    await reviewAction(page, viewport.width >= 1024 ? "Revisar 1 movimiento sin avisos" : "Confirmar movimientos sin avisos");
     const confirm = page.getByRole("button", {name: "Importar 1 del CSV"});
     await confirm.scrollIntoViewIfNeeded();
     await confirm.focus();
@@ -1322,4 +1322,53 @@ test("Revisión en PC permite contrastar los dos orígenes, los avisos y los lot
   await rules.click();
   await page.keyboard.press("Escape");
   await expect(rules).toBeFocused();
+});
+
+test("Menú de Revisión en PC anticipa el alcance sin importar filas", async ({page}, testInfo) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await openApp(page, "/?tab=review");
+  const rows = page.locator("[data-review-item]");
+  await expect(rows).toHaveCount(4);
+  const writes: string[] = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST" && path !== "/api/bank-connections/sync/auto/") writes.push(path);
+  });
+  const menu = page.getByRole("dialog", {name: "Revisión"});
+  await reviewMenu(page).press("Enter");
+  await expect(menu.getByRole("button", {name: /^Ver sincronización de /})).toBeVisible();
+  await expect(menu.getByRole("button", {name: "Buscar en toda la app"})).toBeVisible();
+  await menu.screenshot({path: testInfo.outputPath("mixto.png")});
+  await menu.getByRole("button", {name: "Revisar 2 movimientos sin avisos"}).click();
+  const confirm = page.locator(".review-batch-sheet[open]");
+  await expect(confirm.getByRole("button", {name: "Importar 1 del CSV"})).toBeVisible();
+  await expect(confirm.getByRole("button", {name: "Importar 1 del banco"})).toBeVisible();
+  await confirm.screenshot({path: testInfo.outputPath("origenes.png")});
+  await page.keyboard.press("Escape");
+  await expect(reviewMenu(page)).toBeFocused();
+  for (const source of ["Banco", "CSV"] as const) {
+    await origin(page, source);
+    await reviewMenu(page).press("Enter");
+    await expect(menu.getByRole("button", {name: "Revisar 1 movimiento sin avisos"})).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+  expect(writes).toEqual([]);
+});
+
+test("Menú de Revisión en PC sin banco evita anticipar un total parcial del CSV", async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 800});
+  await page.route("**/api/bootstrap/", async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, json: {...await response.json(), connections: []}});
+  });
+  await page.route(/\/api\/imports\/\d+\/rows\//, async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, json: {...await response.json(), num_pages: 2}});
+  });
+  await openApp(page, "/?tab=review");
+  await expect(page.locator('[data-review-item^="csv:"]')).toHaveCount(2);
+  await origin(page, "CSV");
+  await reviewMenu(page).press("Enter");
+  await expect(page.getByRole("button", {name: "Resumen de banco"})).toBeVisible();
+  await expect(page.getByRole("button", {name: "Revisar movimientos sin avisos", exact: true})).toBeVisible();
 });

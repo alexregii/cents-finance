@@ -1,3 +1,5 @@
+import {canSyncConnection} from "../../shared/adapters/bankConnection";
+import type {Connection} from "../../shared/model/accounts";
 import {useDesktop} from "../../shared/hooks/useDesktop";
 import {useCallback, useContext, useLayoutEffect, useRef, useState} from "react";
 import {CheckCheck, ChevronRight, Ellipsis, FileUp, Files, ListChecks, RefreshCw, Search, WandSparkles} from "lucide-react";
@@ -58,8 +60,9 @@ const sources = {
   get csv() { return t("review.csv"); },
 } as const;
 
-export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, select, filter, onFilter, warningsOnly, onWarnings,
+export function ReviewTools({connections, bank, csv, visibleQueues, history, sheet, show, select, filter, onFilter, warningsOnly, onWarnings,
   total, warnings}: {
+  connections: Connection[];
   bank: ReviewQueue;
   csv: ReviewQueue;
   visibleQueues: ReviewQueue[];
@@ -75,7 +78,7 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
   warnings?: number;
 }) {
   const {t: tr} = useI18n();
-  const permanentSources = useDesktop();
+  const isDesktop = useDesktop();
   const host = useContext(SectionToolsHost);
   const {measure, inline, wide, menuButton, selectButton, selectInMenu} = useReviewLayout(sheet === "menu");
   const {review, selectionMode} = bank;
@@ -119,6 +122,14 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
   const ready = visibleQueues.filter((queue) => queue.selectable.size || (queue === csv && file));
   const canReview = !warningsOnly && ready.length > 0;
   const mixed = ready.length > 1;
+  const syncable = connections.filter(canSyncConnection);
+  const syncLabel = !isDesktop ? tr("review.syncBank") : !syncable.length ? tr("review.bankSummary")
+    : syncable.length === 1 ? tr("review.syncNamed", {name: syncable[0].bank_name})
+    : tr("review.syncConnections", {count: syncable.length});
+  // A multi-page file has an exact count only after the preview has loaded.
+  const safeCount = bankCount + csvCount;
+  const checkLabel = !isDesktop ? tr("review.confirmReady") : file ? tr("review.checkFile")
+    : tr(safeCount === 1 ? "review.checkOne" : "review.checkMany", {count: safeCount});
   const breakdown = file ? tr(mixed ? "review.bankAndFile" : "review.wholeFile", {bank: bankCount}) :
     mixed ? tr("review.readyBySource", {bank: bankCount, csv: csvCount}) : sources[bankCount ? "bank" : "csv"];
   const later = (action: () => void) => {close(); action();};
@@ -145,12 +156,12 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
           </TextButton>
           {wide && <TextButton ref={selectButton} disabled={!canSelect} onClick={begin}><ListChecks aria-hidden="true" />{tr("tx.select")}</TextButton>}
           <IconButton id="review-menu-trigger" ref={menuButton} aria-label={tr("review.moreOptions")} aria-haspopup="dialog" aria-expanded={sheet === "menu"}
-            data-filtered={!permanentSources && filter !== "all" || undefined}
+            data-filtered={!isDesktop && filter !== "all" || undefined}
             onClick={event => togglePanel(event.currentTarget, "menu")}><Ellipsis aria-hidden="true" /></IconButton>
         </div>}
     </SectionTools>
     {!inline && !selectionMode && segments}
-    {!selectionMode && permanentSources && <div className="review-sources">
+    {!selectionMode && isDesktop && <div className="review-sources">
       <span>{tr("tx.source")}</span>
       {sourceSelector}
       <TextButton disabled={csv.batchBusy} aria-haspopup="dialog" onClick={event => togglePanel(event.currentTarget, "upload")}><FileUp aria-hidden="true" />{tr("nav.importCsv")}</TextButton>
@@ -169,14 +180,14 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
       </Button>
     </div>}
     {sheet === "menu" && <ActionSheet title={tr("nav.review")} onClose={close}>
-      {!permanentSources && sourceSelector}
+      {!isDesktop && sourceSelector}
       <div className="ui-sheet__menu">
         {selectInMenu && <Button disabled={!canSelect} onClick={begin}><ListChecks aria-hidden="true" />{tr("tx.select")}</Button>}
-        {!permanentSources && <Button disabled={csv.batchBusy} onClick={() => show("upload")}><FileUp aria-hidden="true" />{tr("nav.importCsv")}</Button>}
-        {!permanentSources && <Button onClick={() => show("batches")}><Files aria-hidden="true" />{tr("review.csvBatches")}</Button>}
-        <Button onClick={() => show("sync")}><RefreshCw aria-hidden="true" />{tr("review.syncBank")}</Button>
-        {canReview && <Button onClick={() => show("safe")}><CheckCheck aria-hidden="true" />{tr("review.confirmReady")}</Button>}
-        {host && <Button onClick={() => later(host.openCommandPalette)}><Search aria-hidden="true" />{tr("common.search")}</Button>}
+        {!isDesktop && <Button disabled={csv.batchBusy} onClick={() => show("upload")}><FileUp aria-hidden="true" />{tr("nav.importCsv")}</Button>}
+        {!isDesktop && <Button onClick={() => show("batches")}><Files aria-hidden="true" />{tr("review.csvBatches")}</Button>}
+        <Button onClick={() => show("sync")}><RefreshCw aria-hidden="true" />{syncLabel}</Button>
+        {canReview && <Button onClick={() => show("safe")}><CheckCheck aria-hidden="true" />{checkLabel}</Button>}
+        {host && <Button onClick={() => later(host.openCommandPalette)}><Search aria-hidden="true" />{tr(isDesktop ? "nav.searchAllApp" : "common.search")}</Button>}
       </div>
     </ActionSheet>}
     {sheet === "actions" && count > 0 && <ActionSheet className="review-batch-sheet" title={tr("review.selectionActions")} onClose={close}>

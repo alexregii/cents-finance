@@ -190,7 +190,7 @@ export function ReviewView({connections, refreshConnections, privateAmounts = fa
   return <div className="review-page" data-review-bank-ready={Boolean(review.bank)} data-review-imports-ready={Boolean(imports)}
     data-review-rows-ready={Boolean(rows)}
     data-unsaved-draft={hasUnsavedEdits(review.csvDrafts) || hasUnsavedEdits(review.bankDraftById) || undefined}>
-    <ReviewTools {...{bank, csv, visibleQueues, history, sheet, show, select, filter, warningsOnly}}
+    <ReviewTools {...{connections, bank, csv, visibleQueues, history, sheet, show, select, filter, warningsOnly}}
       onWarnings={(enabled) => {setWarnings(enabled); setGroupsOpen(false);}}
       onFilter={filterBy} total={countsKnown ? (history ? csv.display.length : pendingRows.length) : undefined}
       warnings={countsKnown ? warningRows.length : undefined} />
