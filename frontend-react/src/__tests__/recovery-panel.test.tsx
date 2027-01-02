@@ -149,7 +149,7 @@ describe("RecoveryPanel", () => {
     expect(pending).toHaveAttribute("aria-disabled", "true");
     expect(pending).not.toBeDisabled();
     expect(pending).toHaveFocus();
-    expect(screen.getByRole("alert")).toBe(alert);
+    expect(screen.getByRole("status")).toBe(alert);
     fireEvent.click(pending);
     expect(apiMock.recovery).toHaveBeenCalledTimes(2);
     resolveRetry(emptyRecovery);
