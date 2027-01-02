@@ -136,7 +136,7 @@ export function ReviewTools({bank, csv, visibleQueues, history, sheet, show, sel
         <div className="review-tools" ref={measure}>
           {inline && segments}
           <TextButton className="review-rules-trigger" aria-haspopup="dialog" aria-expanded={sheet === "rules"}
-            onClick={(event) => {event.currentTarget.focus({preventScroll: true}); show("rules");}}>
+            onClick={(event) => {event.currentTarget.focus({preventScroll: true}); show(sheet === "rules" ? null : "rules");}}>
             {wide && <WandSparkles aria-hidden="true" />}{tr("review.rules")}
           </TextButton>
           {wide && <TextButton ref={selectButton} disabled={!canSelect} onClick={begin}><ListChecks aria-hidden="true" />{tr("tx.select")}</TextButton>}

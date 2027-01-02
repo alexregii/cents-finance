@@ -1315,4 +1315,11 @@ test("Revisión en PC permite contrastar los dos orígenes, los avisos y los lot
   await page.locator(".review-rules-trigger").press("Enter");
   await expect(page.locator(".review-rules[open]:not(:modal)")).toBeVisible();
   await page.screenshot({path: testInfo.outputPath("review-rules-1920.png")});
+  const rules = page.locator(".review-rules-trigger");
+  await rules.click();
+  await expect(rules).toHaveAttribute("aria-expanded", "false");
+  await expect(rules).toBeFocused();
+  await rules.click();
+  await page.keyboard.press("Escape");
+  await expect(rules).toBeFocused();
 });
